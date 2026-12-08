@@ -6,6 +6,7 @@ import ArrowDownRegular from "@mingcute/icons/core-regular/arrow-down";
 import ArrowRightRegular from "@mingcute/icons/core-regular/arrow-right";
 import ArrowRightUpRegular from "@mingcute/icons/core-regular/arrow-right-up";
 import ArrowUpRegular from "@mingcute/icons/core-regular/arrow-up";
+import BookMarkedRegular from "@mingcute/icons/core-regular/book-marked";
 import BookOpenTextRegular from "@mingcute/icons/core-regular/book-open-text";
 import BookmarkRegular from "@mingcute/icons/core-regular/bookmark";
 import Chat3Regular from "@mingcute/icons/core-regular/chat-3";
@@ -35,8 +36,10 @@ import MinimizeRegular from "@mingcute/icons/core-regular/minimize";
 import MoonRegular from "@mingcute/icons/core-regular/moon";
 import More1Regular from "@mingcute/icons/core-regular/more-1";
 import PaletteRegular from "@mingcute/icons/core-regular/palette";
+import PaperRegular from "@mingcute/icons/core-regular/paper";
 import PauseRegular from "@mingcute/icons/core-regular/pause";
 import PencilRegular from "@mingcute/icons/core-regular/pencil";
+import PencilRulerRegular from "@mingcute/icons/core-regular/pencil-ruler";
 import PlayRegular from "@mingcute/icons/core-regular/play";
 import QuillPenRegular from "@mingcute/icons/core-regular/quill-pen";
 import Refresh3Regular from "@mingcute/icons/core-regular/refresh-3";
@@ -70,6 +73,7 @@ import ArrowDownFilled from "@mingcute/icons/core-filled/arrow-down";
 import ArrowRightFilled from "@mingcute/icons/core-filled/arrow-right";
 import ArrowRightUpFilled from "@mingcute/icons/core-filled/arrow-right-up";
 import ArrowUpFilled from "@mingcute/icons/core-filled/arrow-up";
+import BookMarkedFilled from "@mingcute/icons/core-filled/book-marked";
 import BookOpenTextFilled from "@mingcute/icons/core-filled/book-open-text";
 import BookmarkFilled from "@mingcute/icons/core-filled/bookmark";
 import Chat3Filled from "@mingcute/icons/core-filled/chat-3";
@@ -99,8 +103,10 @@ import MinimizeFilled from "@mingcute/icons/core-filled/minimize";
 import MoonFilled from "@mingcute/icons/core-filled/moon";
 import More1Filled from "@mingcute/icons/core-filled/more-1";
 import PaletteFilled from "@mingcute/icons/core-filled/palette";
+import PaperFilled from "@mingcute/icons/core-filled/paper";
 import PauseFilled from "@mingcute/icons/core-filled/pause";
 import PencilFilled from "@mingcute/icons/core-filled/pencil";
+import PencilRulerFilled from "@mingcute/icons/core-filled/pencil-ruler";
 import PlayFilled from "@mingcute/icons/core-filled/play";
 import QuillPenFilled from "@mingcute/icons/core-filled/quill-pen";
 import Refresh3Filled from "@mingcute/icons/core-filled/refresh-3";
@@ -135,6 +141,9 @@ const glyphs = {
   dices: [DicesRegular, DicesFilled],
   world: [Earth3Regular, Earth3Filled],
   book: [BookOpenTextRegular, BookOpenTextFilled],
+  workshop: [PencilRulerRegular, PencilRulerFilled],
+  scroll: [PaperRegular, PaperFilled],
+  rulebook: [BookMarkedRegular, BookMarkedFilled],
   module: [GridRegular, GridFilled],
   quill: [QuillPenRegular, QuillPenFilled],
   archive: [ArchiveRegular, ArchiveFilled],

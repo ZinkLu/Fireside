@@ -21,7 +21,7 @@ function HearthNavigation({ showAssistant }: { showAssistant: boolean }) {
   return <nav className="fs-nav" aria-label="主导航">
     <Link to={APP_MODULES.home.to} className="fs-nav__brand" aria-label={`Fireside ${APP_MODULES.home.label}`}><Icon name="flame" size={27} /><b>Fireside</b></Link>
     <Link className="fs-nav__item" to={APP_MODULES.home.to} aria-current={module === "home" ? "page" : undefined}><NavigationIcon name={APP_MODULES.home.icon} size={17} weight={module === "home" ? "fill" : "regular"} /><span>{APP_MODULES.home.label}</span></Link>
-    <Link className="fs-nav__item" to={APP_MODULES.modules.to} aria-current={craft ? "page" : undefined}><Icon name="module" size={17} weight={craft ? "fill" : "regular"} /><span>工坊</span></Link>
+    <Link className="fs-nav__item" to={APP_MODULES.modules.to} aria-current={craft ? "page" : undefined}><Icon name="workshop" size={17} weight={craft ? "fill" : "regular"} /><span>工坊</span></Link>
     <span className="fs-nav__spacer" />{showAssistant ? <AgentOrb /> : null}
     <Link className="fs-nav__item" aria-current={module === "settings" ? "page" : undefined} to={APP_MODULES.settings.to}><NavigationIcon name={APP_MODULES.settings.icon} size={17} weight={module === "settings" ? "fill" : "regular"} /><span>{APP_MODULES.settings.label}</span></Link>
   </nav>;
