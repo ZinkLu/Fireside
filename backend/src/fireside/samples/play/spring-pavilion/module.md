@@ -1,5 +1,6 @@
 ---
 title: 春风亭·雪夜刀
+front_page: 雪夜访友.md
 rules: dnd5e_srd
 description: 腊月二十，大雪封镇。卧病的沈先生——北地旧称「寒江剑」的沈平——今夜三更会被四个扮作皮货客的杀手摸上门。金家护院闯进春风亭包场清客，要带走哑伙计去北边小丘「送东西」；两名来看望恩人的过路刀客恰好推门撞见。缴弩、逼反东家、说动二楼独饮的贺七、转移病人，还是在旧木长亭和杀手谈一笔交差的买卖？写实古龙风单幕新手模组，2 名
   3 级角色，一个雪夜收束。使用 D&D 5E SRD 5.2.1 规则。
@@ -8,6 +9,7 @@ license: 原创写实武侠单幕示例模组（CC-BY-NC-SA-4.0），人物、�
 rule_folder: dnd5e-srd
 world_folder: dnd5e-srd
 tree_order:
+- 雪夜访友.md
 - GM手册.md
 - GM速查.md
 - 主持资料/
@@ -127,9 +129,10 @@ assets:
     mime: image/png
     role: portrait
     focus:
-      x: 335
-      y: 175
-      s: 360
+      x: 392
+      y: 112
+      s: 302
+    stage_frame: {x: 0, y: 74, width: 1086, height: 1342}
   assets/C08-ya-huoji.png:
     name: C08-ya-huoji.png
     mime: image/png
@@ -146,6 +149,24 @@ assets:
       x: 450
       y: 0
       s: 280
+  assets/C10-zhao-si.png:
+    name: C10-zhao-si.png
+    mime: image/png
+    role: portrait
+    focus: {x: 392, y: 0, s: 290}
+    stage_frame: {x: 106, y: 0, width: 848, height: 952}
+  assets/C11-fur-carter.png:
+    name: C11-fur-carter.png
+    mime: image/png
+    role: portrait
+    focus: {x: 434, y: 20, s: 310}
+    stage_frame: {x: 168, y: 8, width: 636, height: 876}
+  assets/P01-snowbound-baiyang.webp:
+    name: P01-snowbound-baiyang.webp
+    mime: image/webp
+    role: cover
+    focus: {x: 716, y: 12, s: 910}
+    stage_frame: {x: 40, y: 32, width: 1592, height: 864}
   assets/L01-spring-pavilion-default.png:
     name: L01-spring-pavilion-default.png
     mime: image/png
