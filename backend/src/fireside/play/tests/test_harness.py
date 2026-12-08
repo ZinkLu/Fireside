@@ -842,15 +842,20 @@ async def test_runtime_attributes_follow_the_rule_schema(bench):
     with pytest.raises(ValidationError, match="must be one of"):
         async with bench.env.write():
             await bench.table.set_state(game.id, "Mara", "stance", "angry")
-    # A calculation validates every edit before it writes any of them.
-    calc, seq = await bench.table.prepare_calculation(
-        game.id,
-        "{'apply': [{'doc': 'Quinn', 'key': 'hp', 'value': 5}, {'doc': 'Mara', 'key': 'hp', 'value': 'x'}]}",
-        "Bad",
-    )
-    with pytest.raises(ValidationError, match="expects a number"):
-        async with bench.env.write():
-            await bench.table.record_calculation(game.id, calc, expected_seq=seq)
+    # A calculation validates every edit before it writes any of them: one invalid edit rejects them all.
+    rows = await bench.env.repos.game_state.for_game(game.id)
+    last = await bench.env.repos.game_events.last_seq(game.id)
+    for code, error in (
+        ("docs['Quinn']['hp'] = 5\ndocs['Mara']['hp'] = 'x'\nstate['alarm'] = 'on'", "expects a number"),
+        ("state['alarm'] = 'on'\ndocs['Quinn']['stance'] = 'angry'", "must be one of"),
+        ("docs['Quinn']['hp'] = 5\ndocs['Mara']['HP'] = 3\ndocs['Mara']['hp'] = 2", 'changes "hp" of Mara twice'),
+    ):
+        calc, seq = await bench.table.prepare_calculation(game.id, code, "Bad")
+        with pytest.raises(ValidationError, match=error):
+            async with bench.env.write():
+                await bench.table.record_calculation(game.id, calc, expected_seq=seq)
+        assert await bench.env.repos.game_state.for_game(game.id) == rows
+        assert await bench.env.repos.game_events.last_seq(game.id) == last
     assert await bench.env.repos.game_state.get(game.id, quinn.entity_id, "hp") is None
     async with bench.env.write():
         shared = await bench.table.set_state(game.id, None, "alarm", "ringing")
@@ -871,32 +876,21 @@ async def test_calculate_reports_each_committed_edit_so_the_gm_can_verify_it(ben
     tools = await _tools(bench, game.id)
     deps = _deps(game.id, seats["GM"].id)
     wound = json.loads(
-        await tools.calculate(
-            deps,
-            "hp = docs['Mara']['hp'] - 3\n"
-            "{'result': hp, 'apply': [{'doc': 'Mara', 'key': 'HP', 'value': hp}, {'key': 'alarm', 'value': 'ringing'}]}",
-            "Wound",
-        )
+        await tools.calculate(deps, "docs['Mara']['HP'] = docs['Mara']['hp'] - 3\nstate['alarm'] = 'ringing'", "Wound")
     )
     # The stored key, the live value before and the committed value, per document; shared state has no doc.
-    assert wound["committed_edits"] == [
-        {"doc": "Mara", "key": "hp", "previous": 10, "value": 7},
-        {"key": "alarm", "previous": None, "value": "ringing"},
-    ]
+    assert wound == {
+        "result": None,
+        "committed_edits": [
+            {"doc": "Mara", "key": "hp", "previous": 10, "value": 7},
+            {"key": "alarm", "previous": None, "value": "ringing"},
+        ],
+    }
     assert json.loads(await tools.read_doc(deps, "Mara"))["attributes"]["hp"] == 7
-    healed = json.loads(
-        await tools.calculate(
-            deps,
-            "{'result': 'healed', 'apply': [{'doc': 'Mara', 'key': 'hp', 'value': None}, {'key': 'alarm', 'value': None}]}",
-            "Rest",
-        )
-    )
-    # None clears the runtime value: the frozen attribute is the committed value again.
+    healed = json.loads(await tools.calculate(deps, "del docs['Mara']['hp']\nstate['alarm'] = None\n'healed'", "Rest"))
+    # Deleting a key or setting it to None clears the runtime value: the frozen attribute is the committed value again.
     assert healed == {
-        "result": {
-            "result": "healed",
-            "apply": [{"doc": "Mara", "key": "hp", "value": None}, {"key": "alarm", "value": None}],
-        },
+        "result": "healed",
         "committed_edits": [
             {"doc": "Mara", "key": "hp", "previous": 7, "value": 10, "cleared": True},
             {"key": "alarm", "previous": "ringing", "value": None, "cleared": True},
@@ -913,6 +907,145 @@ async def test_calculate_reports_each_committed_edit_so_the_gm_can_verify_it(ben
         healed["committed_edits"],
         [],
     ]
+
+
+async def _aliased_game(bench):
+    """A game whose module gives Mara two aliases and a strength score."""
+    modules = await bench.env.load(ModuleService)
+    entities = await bench.env.load(EntityService)
+    async with bench.env.write():
+        await entities.update_entity(
+            bench.entity("Mara"), aliases=["Captain Mara", "Cap"], attributes={"hp": 10, "str": 14}
+        )
+        version = await modules.save_version(bench.seeded.module_id)
+        game = await bench.games.open(version.id, plans=(bench.me(),))
+    bench.opened.append(game.id)
+    seats = await bench.seats(game.id)
+    return game, seats, await _tools(bench, game.id), _deps(game.id, seats["GM"].id)
+
+
+async def _since(bench, game, seq):
+    return [e for e in await bench.visible(game.id, None) if e.seq > seq]
+
+
+async def test_calculate_commits_a_change_made_in_place_with_its_state_and_audit_events(bench):
+    game, seats, tools, deps = await _aliased_game(bench)
+    gm, mara = seats["GM"], seats["Mara"]
+    seq = await bench.env.repos.game_events.last_seq(game.id)
+    code = "docs['Mara']['hp'] -= 5"
+    reply = json.loads(await tools.calculate(deps, code, "Arrow"))
+    edit = {"doc": "Mara", "key": "hp", "previous": 10, "value": 5}
+    # Nothing is returned, and nothing has to be: the change itself is the outcome.
+    assert reply == {"result": None, "committed_edits": [edit]}
+    state, audit = await _since(bench, game, seq)
+    assert (state.kind, state.detail.state.doc_key, state.detail.state.key, state.detail.state.value) == (
+        "state",
+        mara.entity_id,
+        "hp",
+        5,
+    )
+    assert state.visibility == EventVisibility(kind="seats", seat_ids=(gm.id, mara.id))
+    assert (audit.kind, audit.visibility.kind, audit.author_seat_id) == ("calculation", "gm_only", gm.id)
+    assert audit.detail.mechanics == {"code": code, "reason": "Arrow", "result": None, "committed_edits": [edit]}
+    assert (await bench.env.repos.game_state.get(game.id, mara.entity_id, "hp")).value == 5
+
+
+async def test_calculate_changes_one_document_through_any_of_its_aliases(bench):
+    game, seats, tools, deps = await _aliased_game(bench)
+    mara = seats["Mara"]
+    reply = json.loads(
+        await tools.calculate(
+            deps, "docs['Captain Mara']['hp'] -= 3\ndocs['Cap']['hp'] -= 2\ndocs['Mara']['hp']", "Hits"
+        )
+    )
+    # Every reference names the same dict, so the three references make one edit of one document.
+    assert reply == {"result": 5, "committed_edits": [{"doc": "Mara", "key": "hp", "previous": 10, "value": 5}]}
+    rows = await bench.env.repos.game_state.for_game(game.id)
+    assert [(row.doc_key, row.key, row.value) for row in rows] == [(mara.entity_id, "hp", 5)]
+    for ref in ("Mara", "Captain Mara", "Cap"):
+        assert json.loads(await tools.read_doc(deps, ref))["attributes"]["hp"] == 5
+    seen = json.loads(await tools.calculate(deps, "[docs['Cap']['hp'], docs['Captain Mara'] is docs['Mara']]", "See"))
+    assert seen == {"result": [5, True], "committed_edits": []}
+
+
+async def test_deleting_or_nulling_an_attribute_clears_it_back_to_the_frozen_value(bench):
+    game, _, tools, deps = await _aliased_game(bench)
+    for clear in ("del docs['Captain Mara']['hp']", "docs['Cap']['hp'] = None", "docs['Mara'].pop('hp')"):
+        wounded = json.loads(await tools.calculate(deps, "docs['Mara']['hp'] = 4", "Wound"))
+        assert wounded["committed_edits"] == [{"doc": "Mara", "key": "hp", "previous": 10, "value": 4}]
+        cleared = json.loads(await tools.calculate(deps, clear, "Heal"))
+        assert cleared["committed_edits"] == [
+            {"doc": "Mara", "key": "hp", "previous": 4, "value": 10, "cleared": True}
+        ], clear
+        assert await bench.env.repos.game_state.for_game(game.id) == ()
+        assert json.loads(await tools.read_doc(deps, "Mara"))["attributes"]["hp"] == 10
+
+
+async def test_calculate_sets_and_deletes_shared_state(bench):
+    game, _, tools, deps = await _aliased_game(bench)
+    seq = await bench.env.repos.game_events.last_seq(game.id)
+    raised = json.loads(await tools.calculate(deps, "state['flag'] = True", "Raise the alarm"))
+    assert raised == {"result": None, "committed_edits": [{"key": "flag", "previous": None, "value": True}]}
+    state, audit = await _since(bench, game, seq)
+    # Shared state is public: its change reaches the scene, while the calculation stays behind the screen.
+    assert (state.kind, state.detail.state.key, state.detail.state.doc_key, state.visibility.kind) == (
+        "state",
+        "flag",
+        "",
+        "scene",
+    )
+    assert audit.visibility.kind == "gm_only" and audit.detail.mechanics["committed_edits"] == raised["committed_edits"]
+    assert (await bench.env.repos.game_state.get(game.id, "", "flag")).value is True
+    lowered = json.loads(await tools.calculate(deps, "del state['flag']", "Stand down"))
+    assert lowered["committed_edits"] == [{"key": "flag", "previous": True, "value": None, "cleared": True}]
+    assert await bench.env.repos.game_state.for_game(game.id) == ()
+
+
+async def test_a_read_only_calculation_commits_nothing_and_may_publish_its_scalar(bench):
+    game, _, tools, deps = await _aliased_game(bench)
+    seq = await bench.env.repos.game_events.last_seq(game.id)
+    code = "import math\nmath.floor((docs['Mara']['str'] - 10) / 2)"
+    modifier = json.loads(await tools.calculate(deps, code, "Strength modifier", secret=False))
+    assert modifier == {"result": 2, "committed_edits": []}
+    audit, public = await _since(bench, game, seq)
+    assert audit.visibility.kind == "gm_only" and audit.detail.mechanics["committed_edits"] == []
+    assert (public.kind, public.text, public.visibility.kind) == ("calculation", "2", "scene")
+    assert public.detail.mechanics == {"reason": "Strength modifier", "result": 2}
+    assert await bench.env.repos.game_state.for_game(game.id) == ()
+    # A scalar stays behind the screen when the calculation is secret or changed a document; shared state is public.
+    for code, secret, published in (
+        ("3", True, False),
+        ("docs['Mara']['hp'] = 9\n4", False, False),
+        ("state['round'] = 2\n5", False, True),
+    ):
+        seq = await bench.env.repos.game_events.last_seq(game.id)
+        await tools.calculate(deps, code, "Check", secret=secret)
+        scene = [
+            e for e in await _since(bench, game, seq) if e.kind == "calculation" and e.visibility.kind != "gm_only"
+        ]
+        assert bool(scene) is published, code
+
+
+async def test_an_invalid_calculation_writes_nothing(bench):
+    game, _, tools, deps = await _aliased_game(bench)
+    await tools.calculate(deps, "docs['Mara']['hp'] = 7\nstate['round'] = 1", "Setup")
+    rows = await bench.env.repos.game_state.for_game(game.id)
+    last = await bench.env.repos.game_events.last_seq(game.id)
+    for code, error in (
+        ("docs['Mara']['hp'] = 1\nstate['alarm'] = True\ndocs['Nobody'] = {'hp': 1}", "docs has no document 'Nobody'"),
+        ("state['alarm'] = True\ndocs['Mara'] = 0", "docs['Mara'] must stay a dict of attributes"),
+        ("state['alarm'] = True\ndocs.pop('Cap')", "A calculation cannot remove docs['Cap']"),
+        (
+            "state['alarm'] = True\ndocs['Cap'] = {'hp': 1}\ndocs['Mara']['hp'] = 2",
+            "are one document but ended with different attributes",
+        ),
+        ("state['alarm'] = True\nstate['pair'] = (1, 2)", "state must be JSON"),
+        ("state['alarm'] = True\ndocs['Mara']['hp'] -= 1\n1 / 0", "ZeroDivisionError"),
+    ):
+        with pytest.raises(ValidationError, match=re.escape(error)):
+            await tools.calculate(deps, code, "Bad")
+        assert await bench.env.repos.game_state.for_game(game.id) == rows, code
+        assert await bench.env.repos.game_events.last_seq(game.id) == last, code
 
 
 async def _world_bound_game(bench):
@@ -969,25 +1102,26 @@ async def test_runtime_state_belongs_to_module_documents_for_writes_reads_and_th
     deps = _deps(game.id, seats["GM"].id)
     assert json.loads(await tools.read_doc(deps, "world:Sea Serpent"))["attributes"] == {"hp": 30}
     assert json.loads(await tools.read_doc(deps, "rule:Combat"))["attributes"] == {"round": 1}
-    # Bound rule and world documents are read-only: set_state and calculate refuse them before writing anything.
+    # Bound rule and world documents are read-only: set_state refuses them before writing anything, and calculate's
+    # docs holds module documents only, so it can neither reach nor add one.
     for ref in ("world:Sea Serpent", f"world:{source.name}/Sea Serpent", "Sea Serpent", "rule:Combat", serpent.id):
         with pytest.raises(ValidationError, match="bound rule or world material") as refused:
             async with bench.env.write():
                 await bench.table.set_state(game.id, ref, "hp", 25)
         assert "omit doc" in refused.value.message
-        with pytest.raises(ValidationError, match="bound rule or world material"):
-            await tools.calculate(
-                deps,
-                f"{{'apply': [{{'doc': 'Mara', 'key': 'hp', 'value': 5}}, {{'doc': {ref!r}, 'key': 'hp', 'value': 25}}]}}",
-                "Strike",
-            )
+        with pytest.raises(ValidationError, match=f"KeyError: {re.escape(ref)}"):
+            await tools.calculate(deps, f"docs['Mara']['hp'] = 5\ndocs[{ref!r}]['hp'] = 25", "Strike")
+        with pytest.raises(ValidationError, match="changes only the attributes of existing module documents"):
+            await tools.calculate(deps, f"docs['Mara']['hp'] = 5\ndocs[{ref!r}] = {{'hp': 25}}", "Strike")
     assert await bench.env.repos.game_state.for_game(game.id) == ()
-    # A module rewrite of a world document is a module document, under its world reference or its own name.
-    lit = json.loads(
-        await tools.calculate(
-            deps, f"{{'apply': [{{'doc': 'world:{source.name}/Beacon', 'key': 'lit', 'value': True}}]}}", "Light"
-        )
-    )
+    # A module rewrite of a world document is a module document: set_state reaches it under its world reference or
+    # its own name, and calculate under its own name.
+    lit = json.loads(await tools.calculate(deps, "docs['Beacon']['lit'] = True", "Light"))
+    assert lit["committed_edits"] == [{"doc": "Beacon", "key": "lit", "previous": False, "value": True}]
+    async with bench.env.write():
+        dimmed = await bench.table.set_state(game.id, f"world:{source.name}/Beacon", "lit", None)
+    assert (dimmed.detail.state.doc_name, dimmed.detail.state.value) == ("Beacon", False)
+    lit = json.loads(await tools.calculate(deps, "docs['Beacon']['lit'] = True", "Light"))
     assert lit["committed_edits"] == [{"doc": "Beacon", "key": "lit", "previous": False, "value": True}]
     async with bench.env.write():
         await bench.table.set_state(game.id, "Tavern", "open", True)

@@ -19,7 +19,7 @@ Read the [root AGENTS.md](../AGENTS.md) first. This file describes how `backend/
 | `libs/fireside-llmkit/` | Model provider plumbing: provider failures and the classification of HTTP and SDK errors, retry backoff, per-provider concurrency limits, pydantic-ai models over the Anthropic and OpenAI SDKs (including DeepSeek's OpenAI-compatible API), and the models.dev catalog with its snapshot document |
 | `libs/fireside-websearch/` | Web search API clients for Brave Search and Wikipedia: bounded JSON requests, `SearchError` failures and plain-text results with safe links |
 | `libs/fireside-dice/` | Dice notation: formulas with keep-highest and keep-lowest pools and constants, target checks, and the `Dice` random source with its `SystemDice` default |
-| `libs/fireside-calc/` | The calculation sandbox: deterministic, resource-bounded Python over read-only JSON inputs, run in Monty |
+| `libs/fireside-calc/` | The calculation sandbox: resource-bounded Python over JSON inputs, run in Monty, which isolates it from the host; it returns the value and the inputs as the code changed them |
 | `tests/` | Integration tests, the architecture and contract gates, and shared test helpers in `tests/support/` |
 
 The business modules are `access`, `agents`, `authoring`, `llm`, `media`, `module`, `play`, `rule`, `samples` and `world`. `models` is not a business module: it holds the data the modules share and has no services.

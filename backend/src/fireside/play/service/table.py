@@ -44,7 +44,7 @@ from fireside.models.world import Entity, document_paths
 from fireside.play.beats import split_beats
 from fireside.play.calculator import run_calculation
 from fireside.play.dice import parse_formula, roll_check
-from fireside.play.live import calculation_docs, checked_attribute, shared_state, state_overlay
+from fireside.play.live import calculation_docs, checked_attribute, module_doc_refs, shared_state, state_overlay
 from fireside.play.service.games import gm_seat, judgment_due
 from fireside.store.repos.games import (
     GameEventRepository,
@@ -95,28 +95,6 @@ class ResolvedDocumentImage:
     doc_id: EntityId | None
     image_id: MediaAssetId | None
     label: str
-
-
-def _state_edits(result: JsonValue) -> list[tuple[str | None, str, JsonValue]]:
-    """Parse a calculation's `apply` list into (doc reference, key, value) edits."""
-    edits: JsonValue = result.get("apply", []) if isinstance(result, dict) else []
-    if not isinstance(edits, list):
-        raise ValidationError("apply must be a list of state edits.")
-    changes: list[tuple[str | None, str, JsonValue]] = []
-    for edit in edits:
-        if (
-            not isinstance(edit, dict)
-            or not isinstance(edit.get("key"), str)
-            or "value" not in edit
-            or set(edit) - {"doc", "key", "value"}
-        ):
-            raise ValidationError("Each edit requires key and value, with an optional doc reference.")
-        ref = edit.get("doc")
-        if ref is not None and not isinstance(ref, str):
-            raise ValidationError("An edit's doc must be a document path or name.")
-        key = edit["key"]
-        changes.append((ref, _text(key if isinstance(key, str) else "", 120), edit["value"]))
-    return changes
 
 
 def _committed_edit(change: StateChange, *, cleared: bool) -> dict[str, JsonValue]:
@@ -1131,6 +1109,12 @@ class TableService(BaseService):
         return entity
 
     async def prepare_calculation(self, game_id: GameId, code: str, reason: str) -> tuple[CalcResult, int]:
+        """Run a calculation over the live table, outside any write, and return it with the last sequence it read.
+
+        The code changes module documents through docs and shared values through state in place, and the result's
+        edits are what it changed. Each edit names its document by ID, whichever reference the code changed it
+        through.
+        """
         game = await self._active(game_id)
         events = await self.game_events.visible(game_id, None)
         rows = await self.game_state.for_game(game_id)
@@ -1145,7 +1129,9 @@ class TableService(BaseService):
         )
         if calc.error:
             raise ValidationError(calc.error)
-        return calc, events[-1].seq if events else 0
+        refs = module_doc_refs(content)
+        edits = tuple(e if e.doc is None else e.model_copy(update={"doc": refs[e.doc].id}) for e in calc.edits)
+        return calc.model_copy(update={"edits": edits}), events[-1].seq if events else 0
 
     async def record_calculation(
         self,
@@ -1156,36 +1142,53 @@ class TableService(BaseService):
         client_key: str | None = None,
         secret: bool = False,
     ) -> GameEvent:
+        """Commit a prepared calculation unless the table moved on since it was prepared.
+
+        Every edit is checked before any is written, so one invalid edit rejects them all. Each edit then writes its
+        runtime value with its own state event, and a GM-only calculation event records the code, the reason, the
+        result and the committed edits.
+        """
         game = await self._active(game_id)
         if client_key and (hit := await self.game_events.by_client_key(game_id, client_key)):
             return hit
         if await self.game_events.last_seq(game.id) != expected_seq:
             raise ValidationError("State changed during calculation. Read the latest values and calculate again.")
-        result = calc.result
-        changes = _state_edits(result)
-        # Validate every edit before writing any of them.
         snapshot = await self.rule_snapshots.get(game.rule_snapshot_id) if game.rule_snapshot_id else None
-        for ref, key, value in changes:
-            if (entity := await self._state_doc(game, ref)) is not None:
-                checked_attribute(snapshot, entity, key, value)
+        stored: set[tuple[str, str]] = set()
+        for edit in calc.edits:
+            key = _text(edit.key, 120)
+            entity = await self._state_doc(game, edit.doc)
+            if entity is not None:
+                key = checked_attribute(snapshot, entity, key, edit.value)
+            slot = (entity.id if entity is not None else "", key)
+            if slot in stored:
+                holder = entity.name if entity is not None else "shared state"
+                raise ValidationError(f'The calculation changes "{key}" of {holder} twice. Change it once.')
+            stored.add(slot)
         committed: list[JsonValue] = []
-        for ref, key, value in changes:
-            _, change = await self._set_state(game, ref, key, value)
-            committed.append(_committed_edit(change, cleared=value is None))
+        for edit in calc.edits:
+            _, change = await self._set_state(game, edit.doc, edit.key, edit.value)
+            committed.append(_committed_edit(change, cleared=edit.value is None))
         gm = gm_seat(await self.seats.for_game(game_id))
         event = await self._append(
             game,
             "calculation",
-            json.dumps(result, ensure_ascii=False),
+            json.dumps(calc.result, ensure_ascii=False),
             await self._private(game),
             author=gm.id,
             detail=EventDetail(
-                mechanics={"code": calc.code, "reason": calc.reason, "result": result, "committed_edits": committed}
+                mechanics={
+                    "code": calc.code,
+                    "reason": calc.reason,
+                    "result": calc.result,
+                    "committed_edits": committed,
+                }
             ),
             key=client_key,
         )
-        public = result.get("result") if isinstance(result, dict) else result
-        if not secret and not any(ref for ref, _, _ in changes) and isinstance(public, (int, float, bool)):
+        # A scalar result reaches the scene unless it is secret or the calculation changed a private document.
+        public = calc.result
+        if not secret and not any(edit.doc for edit in calc.edits) and isinstance(public, (int, float, bool)):
             await self._append(
                 game,
                 "calculation",
