@@ -792,14 +792,14 @@ test("Players and an observing owner count only present scene members @consumer"
 
     const game: GameSeats = await (await request.get(`${API}/games/${gameId}`)).json();
     const present = game.seats.filter(seat => seat.role === "gm" || seat.on_scene).length;
-    expect(game.seats).toHaveLength(8);
+    expect(game.seats).toHaveLength(7);
     expect(present).toBe(3);
-    expect(game.seats.filter(seat => seat.role === "npc" && !seat.on_scene)).toHaveLength(5);
+    expect(game.seats.filter(seat => seat.role === "npc" && !seat.on_scene)).toHaveLength(4);
 
     const hostCast = presentSection(host);
     await expect(hostCast.locator(".fs-panel-section__meta")).toHaveText("3");
-    await expect(hostCast.locator(".fs-cast__row")).toHaveCount(8);
-    await expect(hostCast.locator(".fs-cast__row.is-away")).toHaveCount(5);
+    await expect(hostCast.locator(".fs-cast__row")).toHaveCount(7);
+    await expect(hostCast.locator(".fs-cast__row.is-away")).toHaveCount(4);
 
     const sceneButton = player.getByRole("button", { name: "场景与在场人物", exact: true });
 
