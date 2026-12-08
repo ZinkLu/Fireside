@@ -23,7 +23,7 @@ from fireside.models.module import ModuleContent
 from fireside.models.play import GameEvent, Seat, StateItem
 from fireside.play.config import PlayConfig
 from fireside.play.live import state_overlay
-from fireside.play.service.agent_tools import TurnTools, document_index
+from fireside.play.service.agent_tools import TurnTools, documents_by_path
 from fireside.play.service.games import gm_seat, is_story_event
 from fireside.play.service.turns import event_message, scene_view, stage_events
 
@@ -76,7 +76,7 @@ def _live_state(content: ModuleContent, seats: Sequence[Seat], rows: Sequence[St
     overlay = state_overlay(rows)
     shared = overlay.pop("", {})
     names: dict[str, str] = {s.id: s.name for s in seats}
-    for path, doc in document_index(content).items():
+    for path, doc in documents_by_path(content).items():
         names[doc.id] = path
     documents: dict[str, dict[str, JsonValue]] = {}
     for key, values in overlay.items():

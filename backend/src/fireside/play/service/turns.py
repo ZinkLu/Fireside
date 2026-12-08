@@ -26,7 +26,7 @@ from fireside.play.drafts import DraftField, LiveDraft
 from fireside.play.live import live_attributes, state_overlay
 from fireside.play.prompts import DIRECTOR_BASE, GM_BASE, SEAT_BASE
 from fireside.play.seat_output import parse_seat_output
-from fireside.play.service.agent_tools import TurnTools, available_sources, document_index, private_records
+from fireside.play.service.agent_tools import TurnTools, available_sources, documents_by_path, private_records
 from fireside.play.service.games import gm_seat
 from fireside.store.repos.games import SeatAgentSessionRepository
 
@@ -114,15 +114,19 @@ class TurnService(BaseService):
         snapshot = await self.rule_tool_service.snapshot(game.id) if game.rule_snapshot_id else None
         roles = {s.entity_id: s.role for s in seats if s.entity_id and s.role != "gm"}
         directory = [
-            {"path": path, "type": doc.doc_type, **({"seat": roles[doc.id]} if doc.id in roles else {})}
-            for path, doc in document_index(content).items()
+            {"path": path, "doc_type": doc.doc_type, **({"seat": roles[doc.id]} if doc.id in roles else {})}
+            for path, doc in documents_by_path(content).items()
         ]
+        # Everything here follows from the game's immutable snapshots and its seats' roles, so the text is the same
+        # on every turn and the prompt prefix it opens stays cached.
+        doc_types = await self.rule_tool_service.doc_types(content, snapshot)
         return json.dumps(
             {
                 "adventure": content.title,
                 "premise": project_images_for_play(content.seed),
                 "directory": directory,
                 "available_sources": available_sources(content, snapshot.title if snapshot else ""),
+                "available_doc_types": [doc_type.view() for doc_type in doc_types],
                 "core_rules": project_images_for_play(snapshot.core_markdown) if snapshot else "",
             },
             ensure_ascii=False,

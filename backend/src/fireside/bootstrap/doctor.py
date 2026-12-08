@@ -60,6 +60,22 @@ async def _agent_loop_checks(c: Container) -> list[DoctorCheck]:
     return out
 
 
+async def _document_index_check(c: Container) -> DoctorCheck:
+    """Compare the document index with the stored snapshots it is derived from."""
+    from fireside.play.service.document_index import DocumentIndexService
+
+    fix = "Run fireside index rebuild"
+    try:
+        drift = await (await c.load(DocumentIndexService)).drift()
+    except Exception as exc:  # noqa: BLE001 - Continue the remaining checks if the index cannot be read.
+        logger.warning("doctor: document index unavailable", exc_info=True)
+        return DoctorCheck("document_index", False, str(exc), fix)
+    if not drift:
+        return DoctorCheck("document_index", True, f"indexed snapshots: {drift.current}")
+    detail = f"snapshots not indexed: {len(drift.missing)}, stale snapshots: {len(drift.stale)}"
+    return DoctorCheck("document_index", False, detail, fix)
+
+
 async def run_checks(c: Container, *, static_dir: Path | None) -> list[DoctorCheck]:
     """Run every check. The host reports the frontend build directory it serves, if any."""
     out: list[DoctorCheck] = []
@@ -99,6 +115,7 @@ async def run_checks(c: Container, *, static_dir: Path | None) -> list[DoctorChe
         )
     if not pending:
         out.extend(await _agent_loop_checks(c))
+        out.append(await _document_index_check(c))
     free = shutil.disk_usage(next(path for path in (c.home, *c.home.parents) if path.exists())).free
     out.append(DoctorCheck("disk_free", free >= 500 * 1024 * 1024, f"{free // (1024 * 1024)} MB"))
     try:
