@@ -1,0 +1,299 @@
+"""Where GM preparation finds its material (#78), on the bundled adventures.
+
+A game reads the sources it binds and nothing else. Spring Pavilion declares no world, so the public reference
+library its installation brings along stays out of its games: the frozen reference lists no world, and a search for a
+library document finds nothing. Sunken Belfry binds that library, so the reference lists it and both the
+front-stage GM and the backstage Director find and read its documents. A seated player's card is named in the
+frozen reference but none of it is copied there, so the GM reads it before ruling on what the character knows.
+
+Whether a live model spends its preparation well on these surfaces is measured separately.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import AsyncGenerator
+from dataclasses import dataclass, field
+
+import pytest
+from fireside_dice import Dice
+from fireside_files.blobs import LocalFsBlobStore
+from fireside_files.probes import PillowImageProbe, SimpleAudioProbe
+from fireside_kernel.blobs import BlobStore
+from fireside_kernel.errors import ValidationError
+
+from fireside.agents.config import AgentsConfig
+from fireside.agents.host import AgentHost
+from fireside.agents.tools import TurnDeps
+from fireside.llm.config import LlmConfig
+from fireside.llm.gateway import build_gateway
+from fireside.llm.secrets import InMemorySecretsStore
+from fireside.llm.testing import TestProviderControl
+from fireside.media.config import MediaConfig
+from fireside.media.probes import AudioProbe, ImageProbe
+from fireside.media.service.avatars import MediaAvatarFiles
+from fireside.models.agents import AgentTrace
+from fireside.models.ids import GameId, ModuleVersionId
+from fireside.models.llm import CallContext, Purpose
+from fireside.models.module import ModuleContent
+from fireside.models.play import Game, Occupant, Seat, SeatPlan
+from fireside.module.avatars import AvatarFiles
+from fireside.play import offline
+from fireside.play.prompts import DIRECTOR_BASE, GM_BASE
+from fireside.play.service.agent_tools import ToolRole, TurnTools, documents_by_path
+from fireside.play.service.director import DirectorService
+from fireside.play.service.games import GameService
+from fireside.play.service.table import TableService
+from fireside.play.service.turns import TurnService
+from fireside.samples.play import load_play_sample, load_world_folder
+from fireside.samples.service.installs import SampleService
+from fireside.store.orm.transaction import transaction_scope
+from fireside.world.markdown.world import parse_world_folder
+from tests.support.env import Env, make_env
+
+#: A creature of the public reference library that neither bundled adventure copies or rewrites.
+LIBRARY_ONLY = "Aboleth"
+#: The ideographic full stop that ends a sentence of the Chinese adventure.
+FULL_STOP = chr(0x3002)
+
+
+class Faces:
+    def roll(self, sides: int) -> int:
+        return 10
+
+
+@dataclass
+class Traces:
+    recorded: list[AgentTrace] = field(default_factory=list)
+
+    async def record(self, trace: AgentTrace) -> None:
+        self.recorded.append(trace)
+
+    def tool_calls(self, purpose: Purpose) -> list[list[tuple[str, dict]]]:
+        return [[(c.name, c.args) for c in t.tool_calls] for t in self.recorded if t.purpose == purpose.value]
+
+
+@dataclass
+class Table:
+    env: Env
+    traces: Traces
+    games: GameService
+    table: TableService
+    turns: TurnService
+
+    async def install(self, sample: str) -> ModuleVersionId:
+        async with self.env.read():
+            return (await (await self.env.load(SampleService)).install(sample)).module_version_id
+
+    async def open(self, version_id: ModuleVersionId, *plans: SeatPlan) -> tuple[Game, dict[str, Seat], ModuleContent]:
+        async with self.env.write() as repos:
+            game = await self.games.open(version_id, plans=plans)
+            seats = {seat.name: seat for seat in await repos.seats.for_game(game.id)}
+            content = (await self.games.version(game)).content
+        return game, seats, content
+
+    async def reference(self, game_id: GameId) -> dict:
+        async with self.env.read() as repos:
+            game = await self.games.game(game_id)
+            content = (await self.games.version(game)).content
+            return json.loads(await self.turns.reference(game, content, await repos.seats.for_game(game_id)))
+
+    async def tools(self, game_id: GameId, role: ToolRole) -> tuple[TurnTools, TurnDeps]:
+        async with self.env.read() as repos:
+            game = await self.games.game(game_id)
+            seats = await repos.seats.for_game(game_id)
+            gm = next(seat for seat in seats if seat.role == "gm")
+            content = (await self.games.version(game)).content
+            vis = await self.table.scene_visibility(game)
+            last = await repos.game_events.last_seq(game_id)
+        tools = TurnTools(
+            game,
+            gm,
+            content,
+            self.table,
+            self.turns.rule_tool_service,
+            self.turns.transaction,
+            last,
+            vis,
+            last,
+            role=role,
+        )
+        return tools, TurnDeps(role="gm", ctx=CallContext(game_id=game_id, seat_id=gm.id), config=AgentsConfig())
+
+    async def step(self, game_id: GameId) -> str:
+        """Run one worker step the way the game worker does, the Director's opening run included."""
+        async with self.env.read():
+            step = await self.games.next_step(game_id)
+            if step.kind == "gm" and step.seat_id:
+                director = await self.env.load(DirectorService)
+                if (trigger := await director.due(game_id)) is not None and trigger.reason == "open":
+                    await director.run(game_id, trigger)
+            if step.kind in ("gm", "seat") and step.seat_id:
+                await self.turns.run(game_id, step.seat_id)
+        return step.kind
+
+
+@pytest.fixture
+async def table(tmp_path) -> AsyncGenerator[Table]:
+    env = await make_env(tmp_path)
+    env.container.bind_instance(BlobStore, LocalFsBlobStore(tmp_path / "blobs"))
+    env.container.bind_instance(ImageProbe, PillowImageProbe())
+    env.container.bind_instance(AudioProbe, SimpleAudioProbe())
+    env.container.bind_instance(MediaConfig, MediaConfig())
+    env.container.bind_async(AvatarFiles, lambda: env.container.load(MediaAvatarFiles))
+    gateway = build_gateway(
+        LlmConfig(model="test"),
+        repos=env.repos,
+        transaction=transaction_scope,
+        clock=env.clock,
+        secrets=InMemorySecretsStore(),
+    )
+    traces = Traces()
+    env.container.bind_instance(AgentHost, AgentHost(gateway, traces=traces))
+    env.container.bind_instance(Dice, Faces())
+    TestProviderControl.reset()
+    offline.install()
+    yield Table(
+        env=env,
+        traces=traces,
+        games=await env.load(GameService),
+        table=await env.load(TableService),
+        turns=await env.load(TurnService),
+    )
+    TestProviderControl.reset()
+    offline.install()
+    await env.db.dispose()
+
+
+def _library(sample: str):
+    """The public reference library a bundled adventure installs from its world folder, as its binding names it."""
+    spec = load_play_sample(sample).spec
+    return parse_world_folder(spec.world_folder, load_world_folder(spec)).binding
+
+
+def _payload(result: str) -> dict:
+    """The JSON a tool returned, as the offline model reads it after the tool's name in brackets."""
+    return json.loads(result.split("] ", 1)[1] if result.startswith("[") else result)
+
+
+def _scripted(purpose: Purpose, steps: list) -> list[str]:
+    """Answer one agent's calls with the given steps; a callable step builds its call from the previous result."""
+    seen: list[str] = []
+    queue = iter(steps)
+
+    def respond(messages, seed) -> str:
+        seen.append(messages[-1].content)
+        step = next(queue)
+        step = step(messages[-1].content) if callable(step) else step
+        return step if isinstance(step, str) else json.dumps(step)
+
+    TestProviderControl.register_responder(purpose, respond)
+    return seen
+
+
+async def test_an_adventure_that_binds_no_world_keeps_the_library_it_installed_out_of_play(table):
+    version = await table.install("spring-pavilion")
+    library = _library("spring-pavilion")
+    async with table.env.read() as repos:
+        # The installation brings the public reference library along as an editable world of its own...
+        assert (await repos.worlds.get(library.world_id)) is not None
+    game, _, content = await table.open(version)
+    # ...but the adventure binds no world, so its games list none and never reach it.
+    assert content.sources == ()
+    reference = await table.reference(game.id)
+    assert set(reference["available_sources"]) == {"module", "rule"}
+    assert reference["available_sources"]["module"] == content.title
+    roles: tuple[ToolRole, ...] = ("gm", "director")
+    for role in roles:
+        tools, deps = await table.tools(game.id, role)
+        found = json.loads(await tools.search_docs(deps, LIBRARY_ONLY))
+        assert found["results"] == []
+        with pytest.raises(ValidationError, match=f"No document of this game matches '{LIBRARY_ONLY}'"):
+            await tools.read_doc(deps, LIBRARY_ONLY)
+    # The prompts say to trust that list rather than look for an absent source.
+    assert "available_sources lists exactly which references are bound, so never look for a source that is absent" in (
+        GM_BASE
+    )
+    assert "never look for a source that available_sources does not list" in DIRECTOR_BASE
+
+
+async def test_an_adventure_that_binds_the_library_lets_the_gm_and_the_director_consult_it(table):
+    version = await table.install("sunken-belfry")
+    library = _library("sunken-belfry")
+    game, _, content = await table.open(version)
+    assert content.sources == (library,)
+    reference = await table.reference(game.id)
+    assert reference["available_sources"]["world"] == [library.name]
+    # The front-stage GM finds a library document the adventure does not copy and reads it by the ref it was given.
+    tools, deps = await table.tools(game.id, "gm")
+    found = json.loads(await tools.search_docs(deps, LIBRARY_ONLY))
+    ref = found["results"][0]["ref"]
+    assert found["results"][0]["name"] == LIBRARY_ONLY and found["results"][0]["doc_type"] == "creature"
+    assert ref not in documents_by_path(content)
+    read = json.loads(await tools.read_doc(deps, ref))
+    assert (read["name"], read["doc_type"], read["attributes"]["hp"]) == (LIBRARY_ONLY, "creature", 150)
+    # The Director prepares from the same bound library: a search, then a read of the ref that search returned.
+    brief = "## Now\nThe bell tolls.\n\n## Cast and knowledge\n-\n\n## Threads\n-\n\n## Cues\n-"
+    _scripted(
+        Purpose.gm_prep,
+        [
+            {"tool_name": "search_docs", "arguments": {"query": LIBRARY_ONLY, "doc_type": "creature"}},
+            lambda result: {"tool_name": "read_doc", "arguments": {"ref": _payload(result)["results"][0]["ref"]}},
+            brief,
+        ],
+    )
+    director = await table.env.load(DirectorService)
+    async with table.env.read():
+        await director.run(game.id, await director.due(game.id))
+        assert (await table.games.game(game.id)).director_brief == brief
+    ((search, reading),) = table.traces.tool_calls(Purpose.gm_prep)
+    assert search == ("search_docs", {"query": LIBRARY_ONLY, "doc_type": "creature"})
+    assert reading == ("read_doc", {"ref": ref})
+    (prep,) = [t for t in table.traces.recorded if t.purpose == Purpose.gm_prep.value]
+    assert [call.error for call in prep.tool_calls] == [None, None]
+    assert f'"name": "{LIBRARY_ONLY}"' in prep.tool_calls[1].result_preview
+
+
+async def test_the_gm_reads_a_players_card_before_ruling_on_what_the_character_knows(table):
+    version = await table.install("spring-pavilion")
+    async with table.env.read() as repos:
+        frozen = (await repos.module_versions.get(version)).content
+    card = next(entity for entity, role in frozen.seated if role == "player")
+    # What the card says its character knows at the start: the closing sentence of its starting knowledge.
+    *_, claim, _ = card.body_markdown.strip().split(FULL_STOP)
+    claim = claim.strip() + FULL_STOP
+    assert len(claim) > 10 and claim in card.body_markdown
+    me = SeatPlan(entity_id=card.id, occupant=Occupant(kind="human", display_name="Me"))
+    game, seats, content = await table.open(version, me)
+    path = next(path for path, doc in documents_by_path(content).items() if doc.id == card.id)
+    player = next(seat for seat in seats.values() if seat.entity_id == card.id)
+    reference = await table.reference(game.id)
+    # The reference names the card and its seat but carries none of its text, so it is unread until read_doc.
+    assert {"path": path, "doc_type": "character", "seat": "player"} in reference["directory"]
+    assert claim not in json.dumps(reference, ensure_ascii=False)
+    _scripted(
+        Purpose.gm_turn,
+        [
+            {"tool_name": "handoff", "arguments": {"kind": "speak", "seats": [player.name]}},
+            "The snow ticks against the shutters.",
+            {"tool_name": "read_doc", "arguments": {"ref": path}},
+            {"tool_name": "handoff", "arguments": {"kind": "speak", "seats": [player.name]}},
+            "The room waits on the next word.",
+        ],
+    )
+    assert await table.step(game.id) == "gm"
+    async with table.env.write():
+        await table.table.post(game.id, player.id, speech=claim)
+    assert await table.step(game.id) == "gm"
+    # The beat that rules on the claim reads the card first, and the read returns the claimed knowledge verbatim.
+    *_, ruling = table.traces.tool_calls(Purpose.gm_turn)
+    assert [name for name, _ in ruling] == ["read_doc", "handoff"]
+    assert ruling[0][1] == {"ref": path} and ruling[1][1]["seats"] == [player.name]
+    tools, deps = await table.tools(game.id, "gm")
+    assert claim in json.loads(await tools.read_doc(deps, path))["body"]
+    assert "Do not treat an unread character card as proof of what a character does not know; read it first." in (
+        GM_BASE
+    )
+    assert "every starting player character's card, noting each one's starting knowledge with its document path" in (
+        DIRECTOR_BASE
+    )
