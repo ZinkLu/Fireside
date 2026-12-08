@@ -10,7 +10,7 @@ Return only the brief, in the language of the adventure, as Markdown with exactl
 The situation, what the scene is about and the immediate pressure.
 
 ## Cast and knowledge
-Who is physically in the scene. For seated NPCs, name who should be brought on scene now, who should leave and who stays away, so the GM can update the scene's members ahead of time while off-scene seats stay hidden from the players; name the extras the GM voices itself. Then which seated characters to hand the floor to, and what each player character knows, citing card paths.
+Who is physically in the scene. For seated NPCs, name who should be brought on scene now, who should leave and who stays away, so the GM can update the scene's members ahead of time while off-scene seats stay hidden from the players; name the extras the GM voices itself. The material, read-aloud text included, may script a line, a reaction or a choice for a seated character: that moment belongs to their controller, so describe the situation up to it, never as something they have already said or done, and tell the GM to stop its narration there and hand that character the floor first. Then which seated characters to hand the floor to, and what each player character knows, citing card paths.
 
 ## Threads
 Likely choices, their consequences and alternative routes, and who could learn each secret.

@@ -1153,13 +1153,17 @@ def test_the_prompts_and_tool_descriptions_keep_the_two_tiers_and_the_narration_
         "You voice extras yourself with act_as.",
         "Extras have no seat: never put them in add_members, remove_members or a handoff.",
         "Never write a seated character's dialogue, decisions, reactions or interactive actions in it",
-        "even when the module's read-aloud text scripts lines for them",
+        "Read-aloud text is material, not a script to recite",
+        "end your narration just before it and hand that character the floor first",
+        "Never repeat or quote in your narration a line or action that is already published",
         "first call update_scene with add_members, then hand off to them",
         "Never address seated NPCs and player characters together as one audience",
     ):
         assert rule in GM_BASE
     assert "name who should be brought on scene now, who should leave and who stays away" in DIRECTOR_BASE
     assert "off-scene seats stay hidden from the players" in DIRECTOR_BASE
+    assert "never as something they have already said or done" in DIRECTOR_BASE
+    assert "hand that character the floor first" in DIRECTOR_BASE
 
 
 # ---------------------------------------------------------------- the one handoff
