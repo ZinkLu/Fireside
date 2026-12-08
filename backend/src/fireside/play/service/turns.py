@@ -345,12 +345,16 @@ class TurnService(BaseService):
         return instance.compaction_due(session.messages_json, context_window=model.context_window)
 
     async def compact(self, game_id: GameId, seat_id: SeatId) -> bool:
-        """Summarize a snapshot of the seat's session and splice it in, keeping turns committed meanwhile."""
+        """Summarize a snapshot of the seat's session and splice it in, keeping turns committed meanwhile.
+
+        The summary is metered and traced as `compact`, apart from the turns. It runs on the model the seat's turns
+        use: the seat's own model, else its role template's, else the default slot that turns share.
+        """
         seat = await self.game_service.seat(game_id, seat_id)
         snapshot = await self.seat_agent_sessions.get(seat_id)
         if snapshot is None:
             return False
-        instance = await self.agent_host.instance(seat.role, await self._purpose(seat))
+        instance = await self.agent_host.instance(seat.role, Purpose.compact.value)
         ctx = CallContext(game_id=game_id, seat_id=seat_id, model_override=seat.model_id)
         compacted = await instance.compact(
             session_json=snapshot.messages_json, ctx=ctx, private_records=lambda: self.private_records(seat)

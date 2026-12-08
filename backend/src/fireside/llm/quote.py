@@ -25,6 +25,8 @@ DEFAULTS: Final[Mapping[Purpose, tuple[int, int]]] = {
     Purpose.seat_turn: (4000, 300),
     Purpose.summary_draft: (2000, 150),
     Purpose.channel_judge: (800, 60),
+    # A session compacts at 70% of its context window by default, most of which the summary request carries.
+    Purpose.compact: (60000, 1500),
 }
 FALLBACK_DEFAULT = (3000, 300)
 

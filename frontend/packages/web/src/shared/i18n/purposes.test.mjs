@@ -10,7 +10,7 @@ test("Table purposes that share the GM role read differently", () => {
 });
 
 test("Every purpose the server sends has its own name", () => {
-  const server = ["authoring_chat", "authoring_generate", "rule_sandbox", "wiki_rewrite", "summary_draft", "gm_turn", "gm_prep", "seat_turn", "channel_judge"];
+  const server = ["authoring_chat", "authoring_generate", "rule_sandbox", "wiki_rewrite", "summary_draft", "gm_turn", "gm_prep", "seat_turn", "channel_judge", "compact"];
 
   assert.deepEqual(server.filter((purpose) => purposeLabel(purpose) === "其他调用"), []);
 });
