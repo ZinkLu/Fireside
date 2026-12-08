@@ -89,6 +89,49 @@
   color: var(--accent-ink);
 }
 
+/* The lobby die alone follows route selection; hover and focus keep its current static state. */
+.hearth-shell .fs-nav__item .fs-nav__die {
+  color: var(--text-3);
+  transition: none;
+}
+
+.hearth-shell .fs-nav__item .fs-nav__die .fs-d20-emblem__back-shell,
+.hearth-shell .fs-nav__item .fs-nav__die .fs-d20-emblem__body {
+  fill: transparent;
+  stroke: currentColor;
+}
+
+.hearth-shell .fs-nav__item .fs-nav__die .fs-d20-emblem__back-struts,
+.hearth-shell .fs-nav__item .fs-nav__die .fs-d20-emblem__facets,
+.hearth-shell .fs-nav__item .fs-nav__die .fs-d20-emblem__core {
+  stroke: currentColor;
+}
+
+.hearth-shell .fs-nav__item .fs-nav__die .fs-d20-emblem__core {
+  fill: transparent;
+}
+
+.hearth-shell .fs-nav__item .fs-nav__die .fs-d20-emblem__glint {
+  fill: currentColor;
+}
+
+.hearth-shell .fs-nav__item[aria-current="page"] .fs-nav__die {
+  color: var(--accent-ink);
+}
+
+.hearth-shell .fs-nav__item[aria-current="page"] .fs-nav__die .fs-d20-emblem__body {
+  stroke-width: 1.55;
+}
+
+.hearth-shell .fs-nav__item[aria-current="page"] .fs-nav__die .fs-d20-emblem__core {
+  fill: currentColor;
+  stroke-width: 1.15;
+}
+
+.hearth-shell .fs-nav__item[aria-current="page"] .fs-nav__die .fs-d20-emblem__glint {
+  fill: var(--bg-raised);
+}
+
 .hearth-shell .fs-nav > .fs-nav__assistant.fs-btn[aria-expanded="true"] {
   background: var(--bg-raised);
   border-color: var(--line);

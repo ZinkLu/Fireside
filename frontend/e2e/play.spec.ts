@@ -19,17 +19,79 @@ const story = (page: Page) => page.getByRole("region", { name: "这一局的记�
 const seatRow = (page: Page, name: string) => page.locator(".table-seat").filter({ hasText: name });
 const presentSection = (page: Page) => page.locator(".fs-panel-section").filter({ has: page.getByRole("heading", { name: "在场", exact: true }) });
 
+// Exact transform sequence from b7059152. Geometry and timing are deliberately asserted apart.
+const BASELINE_D20_POSES = [
+  "translate3d(0, 0, 0) scale(1) rotateX(0deg) rotateY(0deg) rotateZ(0deg)",
+  "translate3d(0, 0, 0.3px) scale(1.015) rotateX(6deg) rotateY(-7deg) rotateZ(-1.8deg)",
+  "translate3d(0, 0, 0.6px) scale(1.028) rotateX(-8deg) rotateY(9deg) rotateZ(2.4deg)",
+  "translate3d(0, 0, 0.9px) scale(1.038) rotateX(10deg) rotateY(8deg) rotateZ(-3deg)",
+  "translate3d(-0.2px, 0.15px, 1.2px) scale(1.045) rotateX(-12deg) rotateY(-12deg) rotateZ(3.6deg)",
+  "translate3d(0.2px, -0.15px, 1.4px) scale(1.05) rotateX(13deg) rotateY(-11deg) rotateZ(-4deg)",
+  "translate3d(-0.25px, -0.15px, 1.5px) scale(1.052) rotateX(-14deg) rotateY(14deg) rotateZ(4.5deg)",
+  "translate3d(0.25px, 0.2px, 1.6px) scale(1.055) rotateX(15deg) rotateY(13deg) rotateZ(-4.8deg)",
+  "translate3d(-0.25px, 0.2px, 1.7px) scale(1.058) rotateX(-16deg) rotateY(-15deg) rotateZ(5deg)",
+  "translate3d(0.25px, -0.2px, 1.8px) scale(1.06) rotateX(16deg) rotateY(-14deg) rotateZ(-5deg)",
+  "translate3d(-0.25px, -0.2px, 1.8px) scale(1.06) rotateX(-15deg) rotateY(16deg) rotateZ(5deg)",
+  "translate3d(0.2px, 0.15px, 1.6px) scale(1.054) rotateX(13deg) rotateY(13deg) rotateZ(-4.2deg)",
+  "translate3d(-0.15px, 0.1px, 1.3px) scale(1.046) rotateX(-11deg) rotateY(-11deg) rotateZ(3.4deg)",
+  "translate3d(0.1px, -0.1px, 1px) scale(1.036) rotateX(9deg) rotateY(-8deg) rotateZ(-2.6deg)",
+  "translate3d(0, 0, 0.7px) scale(1.026) rotateX(-6.5deg) rotateY(7deg) rotateZ(1.9deg)",
+  "translate3d(0, 0, 0.4px) scale(1.016) rotateX(4.2deg) rotateY(4.5deg) rotateZ(-1.2deg)",
+  "translate3d(0, 0, 0.2px) scale(1.008) rotateX(-2.2deg) rotateY(-2.4deg) rotateZ(0.6deg)",
+  "translate3d(0, 0, 0) scale(1.002) rotateX(0.8deg) rotateY(1deg) rotateZ(-0.2deg)",
+  "translate3d(0, 0, 0) scale(1) rotateX(0deg) rotateY(0deg) rotateZ(0deg)",
+  "translate3d(0, 0, 0) scale(1) rotateX(0deg) rotateY(0deg) rotateZ(0deg)",
+];
+
+const BASELINE_D20_OFFSETS = [0, 0.105, 0.195, 0.265, 0.32, 0.358, 0.386, 0.409, 0.428, 0.444, 0.46, 0.48, 0.51, 0.55, 0.605, 0.675, 0.76, 0.855, 0.94, 1];
+const RETIMED_D20_OFFSETS = [0, 0.05, 0.13, 0.21, 0.27, 0.305, 0.332, 0.355, 0.373, 0.4, 0.42, 0.44, 0.47, 0.51, 0.56, 0.63, 0.7, 0.82, 0.92, 1];
+const TRANSPARENT = "rgba(0, 0, 0, 0)";
+
+async function lobbyDieState(die: Locator) {
+  return die.evaluate((element) => {
+    const body = element.querySelector(".fs-d20-emblem__body");
+    const core = element.querySelector(".fs-d20-emblem__core");
+    const cube = element.querySelector(".fs-d20-emblem__cube");
+
+    if (!body || !core || !cube) throw new Error("The lobby die drawing is incomplete.");
+
+    const rect = element.getBoundingClientRect();
+    const bodyStyle = getComputedStyle(body);
+    const coreStyle = getComputedStyle(core);
+
+    return {
+      width: rect.width,
+      height: rect.height,
+      bodyFill: bodyStyle.fill,
+      bodyStroke: bodyStyle.stroke,
+      bodyStrokeWidth: bodyStyle.strokeWidth,
+      coreFill: coreStyle.fill,
+      coreStroke: coreStyle.stroke,
+      animations: element.getAnimations({ subtree: true }).length,
+      transform: getComputedStyle(cube).transform,
+    };
+  });
+}
+
+function expectPoseMatrix(actual: number[], expected: number[]) {
+  expect(actual).toHaveLength(expected.length);
+
+  for (const [index, value] of actual.entries()) {
+    expect(Math.abs(value - (expected[index] ?? 0))).toBeLessThanOrEqual(0.0001);
+  }
+}
+
 async function sampleDieMotion(button: Locator) {
   const cube = button.locator(".fs-d20-emblem__cube");
-  await expect(cube).toHaveCSS("animation-name", "fs-d20-heartbeat-3d");
-  await expect(cube).toHaveCSS("animation-duration", "1.08s");
+  await expect(cube).toHaveCSS("animation-name", "fs-d20-tremor-3d");
+  await expect(cube).toHaveCSS("animation-duration", "1.8s");
 
-  return cube.evaluate((element) => {
+  return cube.evaluate((element, baselinePoses) => {
     const animation = element.getAnimations()[0];
     const buttonElement = element.closest("button");
     const socket = element.parentElement;
 
-    if (!animation || !buttonElement || !socket) throw new Error("The die heartbeat or button geometry is missing.");
+    if (!animation || !buttonElement || !socket) throw new Error("The die tremor or button geometry is missing.");
 
     animation.pause();
 
@@ -39,15 +101,29 @@ async function sampleDieMotion(button: Locator) {
       return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
     };
 
+    const matrixOf = (transform: string) => Array.from(
+      new DOMMatrixReadOnly(transform).toFloat64Array(),
+      value => Math.abs(value) < 0.000001 ? 0 : Number(value.toFixed(6)),
+    );
+
     const keyframes = animation.effect instanceof KeyframeEffect
-      ? animation.effect.getKeyframes().map(frame => ({ offset: frame.offset, easing: frame.easing, transform: frame.transform }))
+      ? animation.effect.getKeyframes().map(frame => ({
+          offset: frame.offset,
+          easing: frame.easing,
+          transform: frame.transform,
+          matrix: frame.transform ? matrixOf(frame.transform) : null,
+        }))
       : [];
 
     return {
       artwork: element.innerHTML,
       duration: animation.effect?.getComputedTiming().duration,
+      baselineMatrices: baselinePoses.map(matrixOf),
       keyframes,
-      frames: [0, 86.4, 172.8, 410.4, 561.6, 928.8, 1080].map((time) => {
+      frames: keyframes.map((frame) => {
+        if (frame.offset === null || !frame.transform) throw new Error("A tremor keyframe is missing its offset or transform.");
+
+        const time = frame.offset * 1800;
         animation.currentTime = time;
 
         return {
@@ -55,18 +131,15 @@ async function sampleDieMotion(button: Locator) {
           button: box(buttonElement),
           socket: box(socket),
           artwork: box(element),
-          transform: getComputedStyle(element).transform,
-          matrix: Array.from(
-            new DOMMatrixReadOnly(getComputedStyle(element).transform).toFloat64Array(),
-            value => Math.abs(value) < 0.000001 ? 0 : Number(value.toFixed(6)),
-          ),
+          matrix: matrixOf(getComputedStyle(element).transform),
+          poseMatrix: matrixOf(frame.transform),
         };
       }),
     };
-  });
+  }, BASELINE_D20_POSES);
 }
 
-test("Lobby, launch and GM-requested roll dice keep their static and heartbeat roles @consumer", async ({ page: host, browser, request }, testInfo) => {
+test("Lobby route states and baseline tremor geometry survive the shared die retiming @consumer", async ({ page: host, browser, request }, testInfo) => {
   const versionId = await sampleVersion(request);
 
   const friendContext = await browser.newContext({
@@ -87,20 +160,58 @@ test("Lobby, launch and GM-requested roll dice keep their static and heartbeat r
     await expect(homeLink.locator(".fs-icon--glyph, canvas")).toHaveCount(0);
     await expect(homeCube).toHaveCSS("animation-name", "none");
     await expect(homeCube).toHaveCSS("transform", "none");
-    expect(await homeDie.evaluate(element => element.getAnimations({ subtree: true }).length)).toBe(0);
     const homeArtwork = await homeCube.evaluate(element => element.innerHTML);
+    const activeDie = await lobbyDieState(homeDie);
+    expect(activeDie).toMatchObject({
+      width: 17,
+      height: 17,
+      bodyFill: TRANSPARENT,
+      bodyStrokeWidth: "1.55px",
+      coreStroke: activeDie.bodyStroke,
+      coreFill: activeDie.bodyStroke,
+      animations: 0,
+      transform: "none",
+    });
+    await homeDie.screenshot({ path: testInfo.outputPath(`${testInfo.project.name}-lobby-active-17px.png`) });
+    await host.evaluate(() => { document.documentElement.style.filter = "grayscale(1)"; });
+    await homeDie.screenshot({ path: testInfo.outputPath(`${testInfo.project.name}-lobby-active-17px-grayscale.png`) });
+    await host.evaluate(() => { document.documentElement.style.filter = ""; });
 
     await homeLink.hover();
     await host.waitForTimeout(200);
-    await expect(homeCube).toHaveCSS("animation-name", "none");
-    await expect(homeCube).toHaveCSS("transform", "none");
-    await host.screenshot({ path: testInfo.outputPath(`${testInfo.project.name}-lobby-selected-hover.png`), fullPage: true });
+    expect(await lobbyDieState(homeDie)).toEqual(activeDie);
+    await host.keyboard.press("Tab");
+    await homeLink.focus();
+    await expect(homeLink).toBeFocused();
+    expect(await lobbyDieState(homeDie)).toEqual(activeDie);
+    await host.screenshot({ path: testInfo.outputPath(`${testInfo.project.name}-lobby-active-route.png`), fullPage: true });
 
     await host.goto("/settings");
     await expect(homeLink).not.toHaveAttribute("aria-current", "page");
+    const inactiveDie = await lobbyDieState(homeDie);
+    expect(inactiveDie).toMatchObject({
+      width: 17,
+      height: 17,
+      bodyFill: TRANSPARENT,
+      bodyStrokeWidth: "1.3px",
+      coreStroke: inactiveDie.bodyStroke,
+      coreFill: TRANSPARENT,
+      animations: 0,
+      transform: "none",
+    });
+    expect(inactiveDie.bodyStroke).not.toBe(activeDie.bodyStroke);
+    await homeDie.screenshot({ path: testInfo.outputPath(`${testInfo.project.name}-lobby-inactive-17px.png`) });
+    await host.evaluate(() => { document.documentElement.style.filter = "grayscale(1)"; });
+    await homeDie.screenshot({ path: testInfo.outputPath(`${testInfo.project.name}-lobby-inactive-17px-grayscale.png`) });
+    await host.evaluate(() => { document.documentElement.style.filter = ""; });
+
     await homeLink.hover();
-    await expect(homeCube).toHaveCSS("animation-name", "none");
-    await expect(homeCube).toHaveCSS("transform", "none");
+    expect(await lobbyDieState(homeDie)).toEqual(inactiveDie);
+    await host.keyboard.press("Tab");
+    await homeLink.focus();
+    await expect(homeLink).toBeFocused();
+    expect(await lobbyDieState(homeDie)).toEqual(inactiveDie);
+    await host.screenshot({ path: testInfo.outputPath(`${testInfo.project.name}-lobby-inactive-route.png`), fullPage: true });
 
     await host.goto(`/play/new/${versionId}`);
     await host.getByRole("button", { name: "查看 GM", exact: true }).click();
@@ -116,16 +227,20 @@ test("Lobby, launch and GM-requested roll dice keep their static and heartbeat r
     await expect(launchEmblem).toHaveClass(/is-breathing/);
     await expect(launchButton.locator(".fs-start-game-icon")).toHaveCount(0);
     await expect(launchRing).toHaveCSS("animation-name", "fs-d20-resonate");
-    await expect(launchRing).toHaveCSS("animation-duration", "1.08s");
+    await expect(launchRing).toHaveCSS("animation-duration", "1.8s");
     const launchMotion = await sampleDieMotion(launchButton);
     expect(launchMotion.artwork).toBe(homeArtwork);
-    expect(launchMotion.duration).toBe(1080);
-    expect(launchMotion.frames[2]?.transform).not.toBe(launchMotion.frames[0]?.transform);
-    expect(launchMotion.frames[3]?.matrix).toEqual(launchMotion.frames[0]?.matrix);
-    expect(launchMotion.frames[4]?.transform).not.toBe(launchMotion.frames[3]?.transform);
-    expect(launchMotion.frames[5]?.matrix).toEqual(launchMotion.frames[0]?.matrix);
+    expect(launchMotion.duration).toBe(1800);
+    expect(launchMotion.keyframes.map(frame => frame.matrix)).toEqual(launchMotion.baselineMatrices);
+    expect(launchMotion.keyframes.map(frame => frame.offset)).toEqual(RETIMED_D20_OFFSETS);
+    expect(RETIMED_D20_OFFSETS).not.toEqual(BASELINE_D20_OFFSETS);
+    expect(RETIMED_D20_OFFSETS[1]! * 1800).toBeLessThan(BASELINE_D20_OFFSETS[1]! * 2650);
+    expect(RETIMED_D20_OFFSETS[10]! * 1800).toBeLessThan(BASELINE_D20_OFFSETS[10]! * 2650);
+    expect((0.92 - 0.82) * 1800).toBeLessThan((0.94 - 0.855) * 2650);
+    expect((1 - 0.92 + 0.05) * 1800).toBeLessThan((1 - 0.94 + 0.105) * 2650);
 
     for (const frame of launchMotion.frames) {
+      expectPoseMatrix(frame.matrix, frame.poseMatrix);
       expect(frame.button).toEqual(launchMotion.frames[0]?.button);
       expect(frame.artwork.x).toBeGreaterThanOrEqual(frame.socket.x);
       expect(frame.artwork.y).toBeGreaterThanOrEqual(frame.socket.y);
@@ -136,7 +251,7 @@ test("Lobby, launch and GM-requested roll dice keep their static and heartbeat r
     expect(await host.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await expect(host.locator(".fs-spotlight__visual")).toHaveCSS("opacity", "1");
     await expect(host.locator(".fs-spotlight__visual")).toHaveCSS("filter", "blur(0px)");
-    await host.screenshot({ path: testInfo.outputPath(`${testInfo.project.name}-launch-heartbeat.png`), fullPage: true });
+    await host.screenshot({ path: testInfo.outputPath(`${testInfo.project.name}-launch-retimed-tremor.png`), fullPage: true });
 
     await host.emulateMedia({ reducedMotion: "reduce" });
     await expect(launchCube).toHaveCSS("animation-name", "none");
@@ -188,10 +303,15 @@ test("Lobby, launch and GM-requested roll dice keep their static and heartbeat r
     const rollMotion = await sampleDieMotion(rollButton);
     expect(rollMotion.artwork).toBe(homeArtwork);
     expect(rollMotion.duration).toBe(launchMotion.duration);
+    expect(rollMotion.keyframes.map(frame => frame.matrix)).toEqual(rollMotion.baselineMatrices);
+    expect(rollMotion.keyframes.map(frame => frame.offset)).toEqual(RETIMED_D20_OFFSETS);
     expect(rollMotion.keyframes).toEqual(launchMotion.keyframes);
+
+    for (const frame of rollMotion.frames) expectPoseMatrix(frame.matrix, frame.poseMatrix);
+
     expect(rollMotion.frames.map(frame => ({ time: frame.time, matrix: frame.matrix })))
       .toEqual(launchMotion.frames.map(frame => ({ time: frame.time, matrix: frame.matrix })));
-    await friend.screenshot({ path: testInfo.outputPath(`${testInfo.project.name}-gm-requested-roll-heartbeat.png`), fullPage: true });
+    await friend.screenshot({ path: testInfo.outputPath(`${testInfo.project.name}-gm-requested-roll-retimed-tremor.png`), fullPage: true });
 
     await friend.emulateMedia({ reducedMotion: "reduce" });
     await expect(rollCube).toHaveCSS("animation-name", "none");
