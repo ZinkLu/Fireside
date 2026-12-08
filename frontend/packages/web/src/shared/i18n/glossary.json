@@ -35,6 +35,7 @@
     "rating",
     "grade"
   ],
+  "allowedCompounds": { "舞台": ["舞台取景"] },
   "retired": {
     "说话口吻": "说话方式",
     "人物目标": "动机",

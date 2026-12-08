@@ -1,14 +1,13 @@
-/* Story Table visual assets: scene backdrop, mobile banner, standing portrait, speaker faces, roll avatars, character sheet portrait, and clue attachments.
+/* Story Table visual assets: scene backdrop, standing portrait, speaker faces, roll avatars, character sheet portrait, and clue attachments.
  * Kept standalone from table.css and layout.css to avoid merge conflicts with #67 / PR #68. */
 
 /* Raise reading and dock layers above backdrop (z-index: 0) and standing portrait (z-index: 1). */
-.fs-col--main > .fs-read,
-.fs-col--main > .fs-dock {
+.fs-story-surface > :is(.fs-read, .fs-phone__feed) {
   position: relative;
   z-index: 2;
 }
 
-/* Desktop scene backdrop: fade-to-paper atmospheric plate with >= 4.5:1 text contrast scrim. */
+/* Both presentations use this single plate behind the story and its controls. */
 .fs-table-backdrop {
   position: absolute;
   inset: 0;
@@ -22,10 +21,9 @@
   position: absolute;
   inset: 0;
   width: 100%;
-  height: 76%;
+  height: 100%;
   object-fit: cover;
-  object-position: center 24%;
-  opacity: 0.42;
+  object-position: center;
 }
 
 .fs-table-backdrop__img.is-entering {
@@ -34,54 +32,6 @@
 
 .fs-table-backdrop__img.is-leaving {
   animation: fs-table-art-out 500ms var(--ease-standard) both;
-}
-
-/* Multi-stop scrim guarantees >= 4.5:1 contrast even over bright illustrations and dissolves smoothly into --bg-base paper. */
-.fs-table-backdrop__scrim {
-  position: absolute;
-  inset: 0;
-  background:
-    radial-gradient(62% 72% at 50% 42%, color-mix(in srgb, var(--bg-base) 88%, transparent) 0%, color-mix(in srgb, var(--bg-base) 74%, transparent) 100%),
-    linear-gradient(
-      to bottom,
-      color-mix(in srgb, var(--bg-base) 58%, transparent) 0%,
-      color-mix(in srgb, var(--bg-base) 82%, transparent) 38%,
-      color-mix(in srgb, var(--bg-base) 96%, transparent) 64%,
-      var(--bg-base) 76%
-    );
-}
-
-/* Mobile top scene banner (medium variant). */
-.fs-phone-banner {
-  position: relative;
-  flex: none;
-  height: 112px;
-  overflow: hidden;
-  pointer-events: none;
-  border-bottom: 1px solid var(--line-subtle);
-  background: var(--bg-base);
-}
-
-.fs-phone-banner > img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: center 28%;
-  opacity: 0.72;
-  animation: fs-table-art-in 500ms var(--ease-standard) both;
-}
-
-.fs-phone-banner::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    to bottom,
-    color-mix(in srgb, var(--bg-base) 18%, transparent) 0%,
-    color-mix(in srgb, var(--bg-base) 54%, transparent) 62%,
-    var(--bg-base) 100%
-  );
 }
 
 /* Standing portrait: desktop >1360px right-margin full portrait for the active speaker. */
@@ -113,8 +63,8 @@
     inset: 0;
     width: 100%;
     height: 100%;
-    object-fit: cover;
-    object-position: 50% 14%;
+    object-fit: contain;
+    object-position: center bottom;
     opacity: var(--portrait-opacity);
     transition: opacity 360ms var(--ease-standard);
   }
@@ -307,7 +257,7 @@
 
 @keyframes fs-table-art-in {
   from { opacity: 0; }
-  to { opacity: 0.42; }
+  to { opacity: 1; }
 }
 
 @keyframes fs-table-portrait-in {
@@ -321,14 +271,13 @@
 }
 
 @keyframes fs-table-art-out {
-  from { opacity: 0.42; }
+  from { opacity: 1; }
   to { opacity: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .fs-table-backdrop__img.is-entering,
   .fs-table-backdrop__img.is-leaving,
-  .fs-phone-banner > img,
   .fs-table-portrait__img,
   .fs-table-portrait__img.is-entering,
   .fs-table-portrait__img.is-leaving {

@@ -155,13 +155,11 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, resolveMent
 
   const isRule = scope === "rule";
   const isCharacter = fields.doc_type === "character";
-  // Every document outside a rule container can carry a portrait as its visual identity.
-  const showAvatar = !isRule;
   const seat = seatOptionOf(fields.meta);
   const changeSeat = (next: SeatOption) => { editor.change({ meta: next === "none" ? null : { seat: next } }); };
   const showSummary = (!isRule && isCharacter) || Boolean(fields.summary) || addingSummary;
   const source = entity.source;
-  const avatarImage = useMediaAsset(showAvatar ? fields.avatar_ref : null).data?.image;
+  const avatarImage = useMediaAsset(fields.avatar_ref).data?.image;
   const avatarUrl = fields.avatar_ref && avatarImage ? faceImageUrl(avatarImage) : null;
 
   const restore = useAction(() => client.POST<Entity>(`/modules/${String(moduleId)}/references/${entity.id}/restore`), {
@@ -233,20 +231,18 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, resolveMent
   }}>
     <header className="ed-head">
       <div className="ed-title-row">
-        {showAvatar ? (
-          <Button
-            variant="ghost"
-            className="ed-avatar-btn"
-            aria-label={fields.avatar_ref ? "更换头像" : "设置头像"}
-            title={fields.avatar_ref ? "更换头像" : "设置头像"}
-            disabled={disabled}
-            onClick={() => { setAvatarOpen(true); }}
-          >
-            <span className={`fs-avatar fs-avatar--lg${fields.avatar_ref ? "" : " fs-avatar--empty"}`}>
-              {avatarUrl ? <img src={avatarUrl} alt="" /> : <span className="fs-avatar__char" aria-hidden="true">{seatInitial(fields.name)}</span>}
-            </span>
-          </Button>
-        ) : null}
+        <Button
+          variant="ghost"
+          className="ed-avatar-btn"
+          aria-label={fields.avatar_ref ? "更换头像" : "设置头像"}
+          title={fields.avatar_ref ? "更换头像" : "设置头像"}
+          disabled={disabled}
+          onClick={() => { setAvatarOpen(true); }}
+        >
+          <span className={`fs-avatar fs-avatar--lg${fields.avatar_ref ? "" : " fs-avatar--empty"}`}>
+            {avatarUrl ? <img src={avatarUrl} alt="" /> : <span className="fs-avatar__char" aria-hidden="true">{seatInitial(fields.name)}</span>}
+          </span>
+        </Button>
         <div className="ed-title-main">
           <div className="ed-title-line">
             <TextInput className="ed-title" aria-label="标题" placeholder="未命名" value={fields.name} readOnly={readingMode} disabled={disabled} onChange={name => { if (!readingMode) editor.change({name}); }} />
@@ -446,9 +442,10 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, resolveMent
         }} />}
     </div>
 
-    {avatarOpen && showAvatar ? (
+    {avatarOpen ? (
       <AvatarPickerDialog
         worldId={entity.container_id}
+        character={isCharacter}
         current={fields.avatar_ref}
         documentName={fields.name}
         onSelect={avatar_ref => { editor.change({avatar_ref}); }}

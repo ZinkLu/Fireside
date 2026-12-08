@@ -8,8 +8,8 @@ import threading
 
 from fireside.media.policy import IMAGE_MIMES
 from fireside.media.probes import BundledImage, ImageProbe
-from fireside.media.variants import check_focus, image_view_of
-from fireside.models.media import FaceFocus, ImageView
+from fireside.media.variants import check_focus, check_stage_frame, image_view_of
+from fireside.models.media import FaceFocus, ImageView, StageFrame
 from fireside.samples.play import list_play_samples, load_sample_cover
 
 logger = logging.getLogger(__name__)
@@ -21,7 +21,7 @@ class SampleCoverCatalog:
     def __init__(self, image_probe: ImageProbe) -> None:
         self._image_probe = image_probe
         self._lock = threading.Lock()
-        self._by_raw: dict[tuple[str, str, FaceFocus | None], BundledImage] = {}
+        self._by_raw: dict[tuple[str, str, FaceFocus | None, StageFrame | None], BundledImage] = {}
         self._by_key: dict[str, BundledImage] = {}
 
     def _prepare(self, name: str) -> BundledImage | None:
@@ -33,7 +33,7 @@ class SampleCoverCatalog:
         if cover is None:
             return None
         raw_digest = hashlib.sha256(cover.data).hexdigest()
-        cache_key = (name, raw_digest, cover.focus)
+        cache_key = (name, raw_digest, cover.focus, cover.stage_frame)
         with self._lock:
             cached = self._by_raw.get(cache_key)
             if cached is not None:
@@ -46,11 +46,15 @@ class SampleCoverCatalog:
                 return None
             if cover.focus is not None:
                 check_focus(cover.focus, width, height)
+            if cover.stage_frame is not None:
+                check_stage_frame(cover.stage_frame, width, height)
         except Exception as exc:  # noqa: BLE001 - Skip unreadable sample cover rather than failing lobby load.
             logger.warning("bundled sample cover probe failed sample=%s: %s", name, exc)
             return None
         key = hashlib.sha256(clean).hexdigest()
-        prepared = BundledImage(key=key, data=clean, width=width, height=height, focus=cover.focus)
+        prepared = BundledImage(
+            key=key, data=clean, width=width, height=height, focus=cover.focus, stage_frame=cover.stage_frame
+        )
         with self._lock:
             self._by_raw[cache_key] = prepared
             self._by_key[key] = prepared
@@ -61,7 +65,7 @@ class SampleCoverCatalog:
         prepared = self._prepare(name)
         if prepared is None:
             return None
-        return image_view_of(prepared.key, prepared.width, prepared.height, prepared.focus)
+        return image_view_of(prepared.key, prepared.width, prepared.height, prepared.focus, prepared.stage_frame)
 
     def by_key(self, key: str) -> BundledImage | None:
         """Find a bundled sample cover by its stripped-original SHA-256 digest."""

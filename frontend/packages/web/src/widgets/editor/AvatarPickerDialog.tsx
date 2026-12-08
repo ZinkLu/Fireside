@@ -1,5 +1,5 @@
 import type { MediaAsset, Page } from "@fireside/api-client";
-import { Banner, Button, Dialog, FilePicker } from "@fireside/ui";
+import { Banner, Button, Dialog, FilePicker, Segmented } from "@fireside/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useMediaAsset } from "../../entities/media";
@@ -7,12 +7,13 @@ import { useClient } from "../../shared/api/client";
 import { coverImageSrcSet, mediaImageUrl } from "../../shared/api/mediaImage";
 import { useAction } from "../../shared/api/useAction";
 import { errorText } from "../../shared/i18n/errors";
-import { FaceFrameEditor } from "./FaceFrameEditor";
+import { ImageFrameEditor } from "./ImageFrameEditor";
 
 interface AvatarPickerDialogProps {
   worldId: string;
   current: string | null;
   documentName: string;
+  character?: boolean;
   mode?: "avatar" | "body" | "cover";
   onSelect?: (avatarId: string | null) => void;
   onPickAsset?: (asset: MediaAsset) => void;
@@ -46,12 +47,14 @@ export function AvatarPickerDialog({
   worldId,
   current,
   documentName,
+  character = false,
   mode = "avatar",
   onSelect,
   onPickAsset,
   onClose,
 }: AvatarPickerDialogProps) {
   const client = useClient();
+  const [frameMode, setFrameMode] = useState<"face" | "stage">("face");
   const isBody = mode === "body";
   const isCover = mode === "cover";
   const isAvatar = mode === "avatar";
@@ -118,8 +121,9 @@ export function AvatarPickerDialog({
       <div className="ed-dialog-grid">
         {isAvatar && currentAsset.data && currentImage ? (
           <div className="ed-avatar-section">
-            <span className="ed-avatar-section-label">头像取景</span>
-            <FaceFrameEditor key={currentImage.face} asset={currentAsset.data} image={currentImage} worldId={worldId} />
+            <Segmented aria-label="图片取景" value={frameMode} onChange={setFrameMode}
+              options={[{ value: "face", label: "头像取景" }, { value: "stage", label: "舞台取景" }]} />
+            <ImageFrameEditor key={[currentAsset.data.id, frameMode, currentImage.face, JSON.stringify(currentImage.stage_frame), String(character)].join("/")} mode={frameMode} character={character} asset={currentAsset.data} image={currentImage} worldId={worldId} />
           </div>
         ) : null}
         {isCover && currentImage && failedPreviewKey !== currentImage.key ? (

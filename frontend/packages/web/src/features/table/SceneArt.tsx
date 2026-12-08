@@ -1,10 +1,11 @@
 import type { ImageView } from "@fireside/api-client";
 import { useMediaQuery } from "@fireside/ui";
 import { useEffect, useState } from "react";
-import { backdropSrcSet, mediaImageUrl } from "../../shared/api/mediaImage";
+import { backdropSrcSet, stageImageUrl } from "../../shared/api/mediaImage";
 import type { ActiveSpeaker } from "./tableVisuals";
 
-const BACKDROP_SIZES = "(min-width: 1100px) calc(100vw - 616px), 100vw";
+// A cover-fitted landscape on a tall screen needs enough pixels for its height as well.
+const BACKDROP_SIZES = "max(100vw, 160dvh)";
 const CROSSFADE_MS = 520;
 const PORTRAIT_FADE_MS = 380;
 
@@ -20,7 +21,7 @@ interface TransitionState<T> {
 function useCrossfadeImage<T>(
   target: T | null,
   imageOf: (item: T) => ImageView,
-  { durationMs, srcset, sizes }: { durationMs: number; srcset?: (image: ImageView) => string; sizes?: string },
+  { durationMs, character, srcset, sizes }: { durationMs: number; character: boolean; srcset?: (image: ImageView) => string | undefined; sizes?: string },
 ) {
   const [state, setState] = useState<TransitionState<T>>({ current: null, leaving: null });
 
@@ -30,25 +31,27 @@ function useCrossfadeImage<T>(
   }
 
   const targetImage = target ? imageOf(target) : null;
-  const targetKey = targetImage?.key ?? null;
-  const currentKey = state.current ? imageOf(state.current).key : null;
-  const leavingKey = state.leaving ? imageOf(state.leaving).key : null;
+  const targetKey = targetImage ? stageImageUrl(targetImage, character) : null;
+  const currentKey = state.current ? stageImageUrl(imageOf(state.current), character) : null;
+  const leavingKey = state.leaving ? stageImageUrl(imageOf(state.leaving), character) : null;
 
   useEffect(() => {
-    if (!target || !targetImage || targetKey === currentKey) return;
+    if (!target || !targetImage || !targetKey || targetKey === currentKey) return;
     let cancelled = false;
     const preloader = new Image();
 
     if (sizes) preloader.sizes = sizes;
 
-    if (srcset) preloader.srcset = srcset(targetImage);
-    preloader.src = mediaImageUrl(targetImage.key, "medium");
+    const candidates = srcset?.(targetImage);
+
+    if (candidates) preloader.srcset = candidates;
+    preloader.src = targetKey;
     preloader.decoding = "async";
 
     void preloader.decode().then(() => {
       if (cancelled) return;
       setState((prev) => {
-        if (prev.current && imageOf(prev.current).key === targetImage.key) return prev;
+        if (prev.current && stageImageUrl(imageOf(prev.current), character) === targetKey) return prev;
 
         return { current: target, leaving: prev.current };
       });
@@ -58,17 +61,17 @@ function useCrossfadeImage<T>(
     });
 
     return () => { cancelled = true; };
-  }, [target, targetImage, targetKey, currentKey, imageOf, sizes, srcset]);
+  }, [target, targetImage, targetKey, currentKey, imageOf, sizes, srcset, character]);
 
   useEffect(() => {
     if (!leavingKey) return;
 
     const timer = setTimeout(() => {
-      setState((prev) => prev.leaving && imageOf(prev.leaving).key === leavingKey ? { ...prev, leaving: null } : prev);
+      setState((prev) => prev.leaving && stageImageUrl(imageOf(prev.leaving), character) === leavingKey ? { ...prev, leaving: null } : prev);
     }, durationMs);
 
     return () => { clearTimeout(timer); };
-  }, [leavingKey, imageOf, durationMs]);
+  }, [leavingKey, imageOf, durationMs, character]);
 
   const clear = () => { setState({ current: null, leaving: null }); };
 
@@ -79,12 +82,12 @@ const identityImage = (image: ImageView): ImageView => image;
 const speakerImage = (speaker: ActiveSpeaker): ImageView => speaker.image;
 
 /**
- * Desktop main-column scene backdrop with img.decode(), 500ms crossfade, wide/medium srcset,
- * fetchPriority="high", and automatic fallback to the paper ground on failure or absence.
+ * Shared table backdrop. Decode before crossfading, including when browsing earlier scenes.
  */
 export function SceneBackdrop({ image }: { image: ImageView | null }) {
   const { current, leaving, clear } = useCrossfadeImage(image, identityImage, {
     durationMs: CROSSFADE_MS,
+    character: false,
     srcset: backdropSrcSet,
     sizes: BACKDROP_SIZES,
   });
@@ -97,7 +100,7 @@ export function SceneBackdrop({ image }: { image: ImageView | null }) {
         <img
           key={`leave:${leaving.key}`}
           className="fs-table-backdrop__img is-leaving"
-          src={mediaImageUrl(leaving.key, "medium")}
+          src={stageImageUrl(leaving, false)}
           srcSet={backdropSrcSet(leaving)}
           sizes={BACKDROP_SIZES}
           alt=""
@@ -108,7 +111,7 @@ export function SceneBackdrop({ image }: { image: ImageView | null }) {
         <img
           key={`enter:${current.key}`}
           className="fs-table-backdrop__img is-entering"
-          src={mediaImageUrl(current.key, "medium")}
+          src={stageImageUrl(current, false)}
           srcSet={backdropSrcSet(current)}
           sizes={BACKDROP_SIZES}
           fetchPriority="high"
@@ -117,29 +120,6 @@ export function SceneBackdrop({ image }: { image: ImageView | null }) {
           onError={clear}
         />
       ) : null}
-      <div className="fs-table-backdrop__scrim" />
-    </div>
-  );
-}
-
-/** Mobile top scene banner loading only the medium rendition and hiding cleanly when absent or broken. */
-export function MobileSceneBanner({ image }: { image: ImageView | null }) {
-  const [failedKey, setFailedKey] = useState<string | null>(null);
-
-  if (!image || failedKey === image.key) return null;
-
-  return (
-    <div className="fs-phone-banner" aria-hidden="true">
-      <img
-        key={image.key}
-        src={mediaImageUrl(image.key, "medium")}
-        fetchPriority="high"
-        decoding="async"
-        alt=""
-        width={image.width}
-        height={image.height}
-        onError={() => { setFailedKey(image.key); }}
-      />
     </div>
   );
 }
@@ -153,6 +133,7 @@ export function StandingPortrait({ speaker }: { speaker: ActiveSpeaker | null })
 
   const { current, leaving, clear } = useCrossfadeImage(wideDesktop ? speaker : null, speakerImage, {
     durationMs: PORTRAIT_FADE_MS,
+    character: true,
   });
 
   if (!wideDesktop || (!current && !leaving)) return null;
@@ -163,7 +144,7 @@ export function StandingPortrait({ speaker }: { speaker: ActiveSpeaker | null })
         <img
           key={`leave:${leaving.image.key}`}
           className="fs-table-portrait__img is-leaving"
-          src={mediaImageUrl(leaving.image.key, "medium")}
+          src={stageImageUrl(leaving.image, true)}
           alt=""
           decoding="async"
         />
@@ -172,7 +153,7 @@ export function StandingPortrait({ speaker }: { speaker: ActiveSpeaker | null })
         <img
           key={`enter:${current.image.key}`}
           className="fs-table-portrait__img is-entering"
-          src={mediaImageUrl(current.image.key, "medium")}
+          src={stageImageUrl(current.image, true)}
           alt=""
           decoding="async"
           onError={clear}

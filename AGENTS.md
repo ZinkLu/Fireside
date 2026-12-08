@@ -44,6 +44,8 @@ The frontend presentation layer uses these terms only; do not mix in retired wor
 | Player panel | 我所知, 自由笔记本, 场外讨论, 私信 | 主持笔记 (on the player side) |
 | Empty states | Narrative prompt plus a single primary action | 暂无 X, 还没有 + data noun |
 
+The image editor uses 舞台取景 for the stage framing control.
+
 Enforcement: `frontend/packages/web/src/shared/i18n/glossary.json` (the glossary) and `frontend/packages/web/src/glossaryScan.test.mjs` (the regression scan).
 
 ## Checks

@@ -5717,7 +5717,7 @@
           "media"
         ],
         "summary": "Media Image",
-        "description": "Serve a fixed WebP rendition of an image by content digest, without credentials.\n\nThe digest acts as the capability: it leaves the server only in owner media payloads and in payloads filtered\nfor their audience. Variants are thumb, medium, wide and face-{x}-{y}-{s}, where the face box must be the\nimage's current or default box. Originals are never served here.",
+        "description": "Serve a fixed WebP rendition of an image by content digest, without credentials.\n\nThe digest acts as the capability: it leaves the server only in owner media payloads and in payloads filtered\nfor their audience. Variants are thumb, medium, wide and the face and stage boxes projected for this digest.\nOriginals are never served here.",
         "operationId": "media_image",
         "parameters": [
           {
@@ -9003,6 +9003,28 @@
             "type": "string",
             "title": "Face",
             "description": "Variant name of the face crop, such as face-384-122-768"
+          },
+          "stage_frame": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StageFrame"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Author's stage frame for any use of this asset"
+          },
+          "portrait_frame": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StageFrame"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Automatic frame for use as a character portrait"
           }
         },
         "type": "object",
@@ -9619,6 +9641,17 @@
               }
             ],
             "title": "License Note"
+          },
+          "stage_frame": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StageFrame"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Stage crop in original pixels; null restores automatic framing"
           },
           "focus": {
             "anyOf": [
@@ -12637,6 +12670,39 @@
         ],
         "title": "SourceDocumentOut",
         "description": "A pinned world document returned to an authorized reader with its scoped body images."
+      },
+      "StageFrame": {
+        "properties": {
+          "x": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "X"
+          },
+          "y": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Y"
+          },
+          "width": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Width"
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Height"
+          }
+        },
+        "type": "object",
+        "required": [
+          "x",
+          "y",
+          "width",
+          "height"
+        ],
+        "title": "StageFrame",
+        "description": "A rectangular stage composition in pixels of the stored original."
       },
       "StateChange": {
         "properties": {

@@ -335,6 +335,8 @@ export interface UsageAggregate {
 // Media
 export type ImageView = Schemas["ImageView"];
 
+export type StageFrame = Schemas["StageFrame"];
+
 export type FaceFocus = Schemas["FaceFocus"];
 
 export type MediaRole = "portrait" | "scene" | "cover" | "bgm" | "ambience" | "sfx" | "voice" | "reference" | "other";
@@ -360,6 +362,7 @@ export interface MediaAsset {
   key: string;
   /** The face box the author set; null means the server's default box. */
   focus: FaceFocus | null;
+  stage_frame?: StageFrame | null;
   /** How payloads describe the image; null for audio. */
   image: ImageView | null;
   created?: boolean;

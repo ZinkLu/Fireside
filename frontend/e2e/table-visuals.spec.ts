@@ -180,16 +180,16 @@ test("Story Table renders scene backdrop, speaker faces, standing portrait, roll
     await expect(clueImg).toHaveAttribute("loading", "lazy");
     await expect(clueImg).toHaveAttribute("src", new RegExp(`/api/v1/media/img/${clueArt.key}/medium\\.webp$`));
 
-    // Mobile (390px): renders top scene banner (medium) and does not mount standing portrait.
+    // Mobile (390px): shares the scene backdrop and does not mount standing portrait.
     await page.setViewportSize({ width: 390, height: 844 });
-    const mobileBanner = page.locator(".fs-phone-banner > img");
-    await expect(mobileBanner).toBeVisible();
-    await expect(mobileBanner).toHaveAttribute("src", new RegExp(`/api/v1/media/img/${sceneArt.key}/medium\\.webp$`));
+    const mobileBackdrop = page.locator(".fs-phone__stage .fs-table-backdrop__img:not(.is-leaving)");
+    await expect(mobileBackdrop).toBeVisible();
+    await expect(mobileBackdrop).toHaveAttribute("src", new RegExp(`/api/v1/media/img/${sceneArt.key}/medium\\.webp$`));
     await expect(page.locator(".fs-table-portrait")).toHaveCount(0);
 
     // Clearing scene place falls back cleanly to paper with no empty placeholders.
     expect((await request.post(`${API}/games/${gameId}/scene`, { data: { place: null } })).ok()).toBe(true);
-    await expect(page.locator(".fs-phone-banner")).toHaveCount(0);
+    await expect(page.locator(".fs-phone__stage .fs-table-backdrop")).toHaveCount(0);
 
     expect(errors).toEqual([]);
   } finally {

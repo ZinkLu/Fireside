@@ -1,39 +1,38 @@
+import { Button } from "@fireside/ui";
 import { useState } from "react";
-import type { ImageView } from "@fireside/api-client";
-import { mediaImageUrl } from "../../shared/api/mediaImage";
-import { SceneBackdrop } from "./SceneArt";
+import { stageImageUrl } from "../../shared/api/mediaImage";
+import { Icon } from "../../shared/ui/Icon";
 import type { ActiveSpeaker } from "./tableVisuals";
 
 /** Artwork is decorative; the scene and speaker labels remain readable without it. */
-export function ImmersiveStage({ scene, speaker, title, time }: {
-  scene: ImageView | null;
+export function ImmersiveStage({ speaker, title, time, onBack }: {
   speaker: ActiveSpeaker | null;
   title: string;
   time: string;
+  onBack: () => void;
 }) {
   const [failedKey, setFailedKey] = useState<string | null>(null);
-  const portrait = speaker && speaker.image.key !== failedKey ? speaker : null;
+  const src = speaker ? stageImageUrl(speaker.image, true) : null;
 
   return (
     <section className="fs-immersive-stage" aria-label="此刻的场景">
-      <SceneBackdrop image={scene} />
       <div className="fs-immersive-stage__heading">
-        <span className="fs-immersive-stage__eyebrow">此刻 · {time || "故事之中"}</span>
+        <Button className="fs-story-back" variant="ghost" size="sm" onClick={onBack} title="向上滚动，或按 Page Up">
+          <Icon name="up" size={16} /> 返回事件流
+        </Button>
+        {time && <span className="fs-immersive-stage__eyebrow">{time}</span>}
         <h2>{title || "故事正在展开"}</h2>
       </div>
-      {portrait ? (
+      {speaker && src && src !== failedKey ? (
         <img
-          key={portrait.image.key}
+          key={src}
           className="fs-immersive-stage__portrait"
-          src={mediaImageUrl(portrait.image.key, "medium")}
-          width={portrait.image.width}
-          height={portrait.image.height}
-          alt={portrait.name}
+          src={src}
+          alt={speaker.name}
           decoding="async"
-          onError={() => { setFailedKey(portrait.image.key); }}
+          onError={() => { setFailedKey(src); }}
         />
-      ) : <div className="fs-immersive-stage__seal" aria-hidden="true">炉边</div>}
-      {speaker ? <span className="fs-immersive-stage__speaker">{speaker.name}</span> : null}
+      ) : null}
     </section>
   );
 }

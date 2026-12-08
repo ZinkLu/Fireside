@@ -16,6 +16,7 @@ const seatStyle = (seat?: string): SeatStyle | undefined => seat ? { "--seat": s
 
 export interface StoryFeedItemProps {
   id?: string;
+  seq?: number;
   hidden?: boolean;
   continuation?: boolean;
   highlighted?: boolean;
@@ -25,6 +26,7 @@ export interface StoryFeedItemProps {
 /** Feed item wrapper carrying jump anchor, continuation spacing, and highlight state. */
 export function StoryFeedItem({
   id,
+  seq,
   hidden,
   continuation = false,
   highlighted = false,
@@ -37,7 +39,7 @@ export function StoryFeedItem({
   ].filter(Boolean).join(" ");
 
   return (
-    <div id={id} className={classes} hidden={hidden}>
+    <div id={id} data-story-seq={seq} className={classes} hidden={hidden}>
       {children}
     </div>
   );

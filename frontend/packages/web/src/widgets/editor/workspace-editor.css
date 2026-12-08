@@ -471,8 +471,8 @@
 }
 .ed-face-handle {
   position: absolute;
-  right: -8px;
-  bottom: -8px;
+  right: -2px;
+  bottom: -2px;
   width: 16px;
   height: 16px;
   border: 2px solid var(--accent);
@@ -495,6 +495,13 @@
   overflow: hidden;
   border-radius: 50%;
   background: var(--bg-panel);
+}
+.ed-stage-preview {
+  height: auto;
+  border-radius: var(--radius-sm);
+}
+@media (max-width: 540px) {
+  .ed-face-editor { grid-template-columns: minmax(0, 1fr) minmax(112px, 38%); }
 }
 .ed-face-preview > img {
   position: absolute;

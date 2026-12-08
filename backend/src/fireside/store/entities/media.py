@@ -2,8 +2,9 @@
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Self
+from typing import Annotated, Self
 
+from pydantic import Field
 from sqlalchemy import CheckConstraint, ForeignKey, Index, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -16,6 +17,7 @@ from fireside.models.media import (
     MediaProvenanceKind,
     MediaRole,
     MediaStatus,
+    StageFrame,
 )
 from fireside.store.orm.base import Base
 from fireside.store.orm.types import JsonOf
@@ -33,6 +35,7 @@ class MediaAssetData:
     tags: tuple[str, ...] = ()
     license_note: str | None = None
     focus: FaceFocus | None = None
+    stage_frame: Annotated[StageFrame | None, Field(exclude_if=lambda value: value is None)] = None
 
     @classmethod
     def of(cls, a: MediaAsset) -> Self:
@@ -45,6 +48,7 @@ class MediaAssetData:
             tags=tuple(a.tags),
             license_note=a.license_note,
             focus=a.focus,
+            stage_frame=a.stage_frame,
         )
 
 
@@ -95,6 +99,7 @@ class MediaAssetEntity(Base):
             tags=d.tags,
             license_note=d.license_note,
             focus=d.focus,
+            stage_frame=d.stage_frame,
             provenance=self.prov,
             status=self.status,
             created_at=self.created_at,

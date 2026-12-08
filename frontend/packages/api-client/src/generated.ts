@@ -1056,8 +1056,8 @@ export interface paths {
          * @description Serve a fixed WebP rendition of an image by content digest, without credentials.
          *
          *     The digest acts as the capability: it leaves the server only in owner media payloads and in payloads filtered
-         *     for their audience. Variants are thumb, medium, wide and face-{x}-{y}-{s}, where the face box must be the
-         *     image's current or default box. Originals are never served here.
+         *     for their audience. Variants are thumb, medium, wide and the face and stage boxes projected for this digest.
+         *     Originals are never served here.
          */
         get: operations["media_image"];
         put?: never;
@@ -3099,6 +3099,10 @@ export interface components {
              * @description SHA-256 digest of the stored original
              */
             key: string;
+            /** @description Automatic frame for use as a character portrait */
+            portrait_frame?: components["schemas"]["StageFrame"] | null;
+            /** @description Author's stage frame for any use of this asset */
+            stage_frame?: components["schemas"]["StageFrame"] | null;
             /** Width */
             width: number;
         };
@@ -3298,6 +3302,8 @@ export interface components {
             license_note?: string | null;
             /** Role */
             role?: string | null;
+            /** @description Stage crop in original pixels; null restores automatic framing */
+            stage_frame?: components["schemas"]["StageFrame"] | null;
             /** Tags */
             tags?: string[] | null;
             /** Title */
@@ -4694,6 +4700,20 @@ export interface components {
              * @default
              */
             summary: string;
+        };
+        /**
+         * StageFrame
+         * @description A rectangular stage composition in pixels of the stored original.
+         */
+        StageFrame: {
+            /** Height */
+            height: number;
+            /** Width */
+            width: number;
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
         };
         /** StateChange */
         StateChange: {

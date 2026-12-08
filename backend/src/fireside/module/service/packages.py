@@ -26,7 +26,7 @@ from pydantic import ValidationError as PydanticValidationError
 
 from fireside.models.ids import EntityId, MediaAssetId, ModuleVersionId, RuleSnapshotId, stable_id
 from fireside.models.limits import MODULE_PACKAGE_BYTES
-from fireside.models.media import MEDIA_ROLES, AvatarFile, FaceFocus, MediaRole
+from fireside.models.media import MEDIA_ROLES, AvatarFile, FaceFocus, MediaRole, StageFrame
 from fireside.models.module import ModuleContent, ModuleVersion
 from fireside.models.rule import RuleDocumentSchema, RuleSnapshot, resolve_rule_schema, rule_fingerprint
 from fireside.models.world import DocumentMeta, Entity, Origin, WorldSnapshot, document_paths
@@ -173,6 +173,8 @@ def _asset_manifest_entry(file: AvatarFile) -> dict[str, object]:
         entry["role"] = file.role
     if file.focus is not None:
         entry["focus"] = file.focus.model_dump()
+    if file.stage_frame is not None:
+        entry["stage_frame"] = file.stage_frame.model_dump()
     if file.license_note is not None:
         entry["license_note"] = file.license_note
     return entry
@@ -212,6 +214,12 @@ def _parse_asset_entry(raw_path: str, metadata: object, raw_files: Mapping[str, 
             focus = FaceFocus.model_validate(focus_raw)
         except PydanticValidationError as exc:
             raise ValidationError("Invalid asset face focus", {"path": raw_path}) from exc
+    stage_frame = None
+    if (frame_raw := metadata.get("stage_frame")) is not None:
+        try:
+            stage_frame = StageFrame.model_validate(frame_raw)
+        except PydanticValidationError as exc:
+            raise ValidationError("Invalid asset stage frame", {"path": raw_path}) from exc
     license_raw = metadata.get("license_note")
     return AvatarFile(
         data=raw_files[raw_path],
@@ -219,6 +227,7 @@ def _parse_asset_entry(raw_path: str, metadata: object, raw_files: Mapping[str, 
         mime=str(metadata["mime"]),
         role=role,
         focus=focus,
+        stage_frame=stage_frame,
         license_note=str(license_raw) if license_raw is not None else None,
     )
 

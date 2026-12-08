@@ -1,121 +1,108 @@
-/* One feed and one dock stay mounted in both presentations. */
-.fs-story-view-switch {
-  display: inline-flex;
-  flex: none;
-  gap: 3px;
-  padding: 3px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-full);
-  background: var(--bg-sunken);
-}
-.fs-story-view-switch .fs-btn { min-height: 32px; padding-inline: 14px; border-radius: var(--radius-full); white-space: nowrap; }
-.fs-story-view-switch [aria-pressed="true"] { color: var(--text); background: var(--bg-raised); box-shadow: 0 1px 5px #0002; }
-.fs-phone > .fs-story-view-switch { align-self: center; margin: 6px; }
-.fs-phone > .fs-story-view-switch .fs-btn { min-height: 38px; }
-
-.fs-story--immersive {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  overflow: auto;
-  --script-pad-x: 24px;
-}
-.fs-immersive-stage {
+.fs-story-surface {
+  --story-glass: color-mix(in srgb, var(--bg-base) 78%, transparent);
+  --story-dialog-width: min(48rem, calc(100% - 2rem));
   position: relative;
   isolation: isolate;
-  flex: 1 0 160px;
-  min-height: 160px;
   overflow: hidden;
-  background: radial-gradient(ellipse at 65% 65%, var(--accent-soft), transparent 65%), var(--bg-sunken);
 }
-.fs-immersive-stage .fs-table-backdrop__img {
-  height: 100%;
-  object-position: center;
+.fs-story-surface > :is(.fs-read, .fs-phone__feed) {
+  overscroll-behavior-y: contain;
+  overflow-wrap: anywhere;
+  mask-image: none;
+  background: linear-gradient(to bottom, var(--story-glass) calc(100% - var(--script-dock-h)), transparent calc(100% - var(--script-dock-h)));
 }
-/* The crossfade animates opacity inside a permanently translucent container. */
-.fs-immersive-stage .fs-table-backdrop { opacity: 0.78; }
-.fs-immersive-stage .fs-table-backdrop__scrim {
-  background: linear-gradient(180deg, color-mix(in srgb, var(--bg-base) 65%, transparent), transparent 45%, color-mix(in srgb, var(--bg-base) 50%, transparent));
+.fs-story-surface:has(> .is-away) > :is(.fs-read, .fs-phone__feed) { background: var(--story-glass); }
+.fs-story-surface > :is(.fs-dock, .fs-phone__dock) {
+  background: var(--story-glass);
+  border-top: 1px solid var(--line);
+}
+.fs-story-surface .fs-story-enter {
+  align-self: center;
+  gap: var(--space-1);
+  margin-block: var(--space-2);
+  color: var(--text);
+}
+.fs-story-surface :is(.fs-read, .fs-phone__feed):focus-visible { outline: 2px solid var(--focus); outline-offset: -3px; }
+
+.fs-immersive-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
 }
 .fs-immersive-stage__heading {
   position: absolute;
-  top: clamp(16px, 3vh, 32px);
-  left: clamp(20px, 4vw, 56px);
-  z-index: 2;
+  z-index: 1;
+  top: clamp(12px, 3vh, 32px);
+  left: clamp(12px, 3vw, 40px);
   max-width: 65%;
-  text-shadow: 0 1px 12px var(--bg-base);
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  color: white;
+  text-shadow: 0 1px 4px #000, 0 1px 16px #000;
 }
-.fs-immersive-stage__eyebrow { color: var(--text-2); font: 500 11px/1.7 var(--font-sans); letter-spacing: .14em; }
-.fs-immersive-stage__heading h2 { margin: 8px 0; color: var(--text); font: 600 clamp(20px, 2.4vw, 34px)/1.35 var(--font-display); text-wrap: balance; }
+.fs-immersive-stage__heading h2 { margin: 0; font: 600 clamp(20px, 2.4vw, 34px)/1.35 var(--font-display); text-wrap: balance; }
+.fs-immersive-stage__eyebrow { font: 500 12px/1.5 var(--font-sans); letter-spacing: .12em; }
+.fs-story-back.fs-btn { color: var(--text); background: var(--story-glass); border: 1px solid var(--line); text-shadow: none; }
 .fs-immersive-stage__portrait {
   position: absolute;
-  right: 8%;
+  right: 4%;
   bottom: 0;
-  width: 60%;
+  width: 72%;
   height: 94%;
   object-fit: contain;
   object-position: center bottom;
-  filter: drop-shadow(0 8px 12px #0003);
-  animation: fs-immersive-portrait-in 240ms ease-out;
+  filter: drop-shadow(0 6px 10px #0004);
 }
-.fs-immersive-stage__speaker {
-  position: absolute;
-  bottom: 16px;
-  left: 24px;
-  z-index: 2;
-  padding: 6px 14px;
+
+.fs-story--immersive > :is(.fs-read, .fs-phone__feed, .fs-dock, .fs-phone__dock) {
+  position: relative;
+  inset: auto;
+  align-self: center;
+  flex: none;
+  box-sizing: border-box;
+  width: var(--story-dialog-width);
+  min-height: 0;
+  padding: 12px clamp(12px, 2vw, 24px);
+  overflow: auto;
+  overscroll-behavior-y: contain;
+  pointer-events: auto;
+  background: var(--story-glass);
   border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--bg-base);
-  color: var(--text);
-  font: 600 14px/1.5 var(--font-display);
-}
-.fs-immersive-stage__seal {
-  position: absolute;
-  right: 18%;
-  top: 50%;
-  transform: translateY(-50%);
-  padding: 18px 12px;
-  border: 1px solid var(--line-bright);
-  color: var(--text-3);
-  font: 400 28px/1.5 var(--font-display);
-  writing-mode: vertical-rl;
-  letter-spacing: .3em;
 }
 .fs-story--immersive > :is(.fs-read, .fs-phone__feed) {
-  flex: 0 1 auto;
-  min-height: 88px;
-  max-height: 26dvh;
-  padding: 18px 24px;
-  mask-image: none;
-  border-top: 1px solid var(--line);
-  background: var(--bg-base);
-  overflow: auto;
+  height: clamp(3.5rem, 15%, 8rem);
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
 }
-.fs-story--immersive :is(.fs-read__col, .fs-dock__col) { max-width: 760px; padding-left: 0; }
-.fs-story--immersive .fs-read__col .fs-line__who { position: static; display: block; width: auto; margin-bottom: 6px; text-align: left; }
-.fs-story--immersive .fs-speaker-cue { flex-direction: row; }
-.fs-story--immersive .fs-feed__earlier { display: none; }
-.fs-story--immersive .fs-scene-cue { margin-block: 0; }
 .fs-story--immersive > :is(.fs-dock, .fs-phone__dock) {
-  position: relative;
-  flex: none;
-  padding: 8px 24px 16px;
-  background: var(--bg-base);
+  height: clamp(5rem, 20%, 9rem);
+  margin-bottom: min(2.5dvh, 18px);
+  border-top: 0;
+  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
 }
+.fs-story--immersive :is(.fs-read__col, .fs-dock__col) { max-width: none; padding-left: 0; }
+.fs-story--immersive .fs-read__col .fs-line__who { position: static; display: inline-flex; width: auto; margin-right: .6em; }
+.fs-story--immersive .fs-speaker-cue { flex-direction: row; }
+.fs-story--immersive .fs-feed__earlier, .fs-story--immersive [hidden] { display: none; }
+.fs-story--immersive .fs-scene-cue { margin-block: 0; }
 .fs-story--immersive .fs-composer__who { position: static; width: auto; margin-right: 8px; }
 .fs-story--immersive .fs-composer__box { display: grid; grid-template-columns: auto minmax(0, 1fr); }
-.fs-story--immersive .fs-composer--gm .fs-composer__speech,
-.fs-story--immersive .fs-composer__row { grid-column: 1 / -1; }
-.fs-story--immersive [hidden] { display: none; }
-.fs-story--immersive :is(.fs-read, .fs-phone__feed):focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -3px; }
-@keyframes fs-immersive-portrait-in { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+.fs-story--immersive .fs-composer--gm .fs-composer__speech, .fs-story--immersive .fs-composer__row { grid-column: 1 / -1; }
+.fs-story--immersive .fs-dock-card { max-height: none; }
 @media (max-width: 720px) {
-  .fs-immersive-stage { flex-basis: 140px; min-height: 140px; }
-  .fs-immersive-stage__portrait { right: 0; width: 72%; }
-  .fs-immersive-stage__heading { max-width: 62%; }
-  .fs-story--immersive > :is(.fs-read, .fs-phone__feed) { padding: 12px 16px; max-height: 23dvh; }
-  .fs-story--immersive > .fs-phone__dock { padding: 4px 16px 10px; }
-  .fs-story--immersive .fs-dock-card { max-height: none; }
+  .fs-story-surface { --story-dialog-width: calc(100% - 1rem); }
+  .fs-story-surface .fs-phone__col :is(.fs-line, .fs-narration) { font: var(--type-read); }
+  .fs-immersive-stage__portrait { right: 0; width: 85%; }
+  .fs-immersive-stage__heading { max-width: 60%; }
+  .fs-story--immersive > .fs-phone__dock { margin-bottom: .5rem; }
 }
-@media (prefers-reduced-motion: reduce) { .fs-immersive-stage__portrait { animation: none; } }
+
+/* Snapshot just the moving history. The live location stays underneath throughout. */
+:root[data-story-transition] { view-transition-name: none; }
+:root[data-story-transition] .fs-story-surface:not(.fs-story--immersive) > :is(.fs-read, .fs-phone__feed) { view-transition-name: story-history; }
+::view-transition-group(story-history) { overflow: clip; pointer-events: none; }
+::view-transition-old(story-history) { animation: fs-history-out 300ms var(--ease-standard) both; }
+::view-transition-new(story-history) { animation: fs-history-in 300ms var(--ease-standard) both; }
+@keyframes fs-history-out { to { transform: translateY(-100%); } }
+@keyframes fs-history-in { from { transform: translateY(-100%); } }

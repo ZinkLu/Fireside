@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 from fireside.media.variants import image_view
 from fireside.models.ids import MediaAssetId, WorldId
-from fireside.models.media import FaceFocus, GcReport, MediaAsset, References
+from fireside.models.media import FaceFocus, GcReport, MediaAsset, References, StageFrame
 from fireside.server.container import ServerContainer
 from fireside.server.deps import (
     get_container,
@@ -49,6 +49,9 @@ class MediaPatch(BaseModel):
     tags: list[str] | None = None
     role: str | None = None
     license_note: str | None = None
+    stage_frame: StageFrame | None = Field(
+        default=None, description="Stage crop in original pixels; null restores automatic framing"
+    )
     focus: FaceFocus | None = Field(
         default=None, description="Face box in the pixels of the original; null restores the default box"
     )
@@ -224,8 +227,8 @@ async def media_image(
     """Serve a fixed WebP rendition of an image by content digest, without credentials.
 
     The digest acts as the capability: it leaves the server only in owner media payloads and in payloads filtered
-    for their audience. Variants are thumb, medium, wide and face-{x}-{y}-{s}, where the face box must be the
-    image's current or default box. Originals are never served here.
+    for their audience. Variants are thumb, medium, wide and the face and stage boxes projected for this digest.
+    Originals are never served here.
     """
     async with read(c):
         spec = await images.resolve(key, variant)

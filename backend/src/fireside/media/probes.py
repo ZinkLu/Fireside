@@ -7,7 +7,7 @@ from typing import Protocol
 
 from fireside_kernel.blobs import BlobStore
 
-from fireside.models.media import FaceFocus
+from fireside.models.media import FaceFocus, StageFrame
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -19,6 +19,7 @@ class BundledImage:
     width: int
     height: int
     focus: FaceFocus | None = None
+    stage_frame: StageFrame | None = None
 
 
 class BundledImages(Protocol):

@@ -23,7 +23,7 @@ import { SeatAvatar } from "../features/table/CastList";
 import { useClient } from "../shared/api/client";
 import { qk } from "../shared/api/qk";
 import { useAction } from "../shared/api/useAction";
-import { mediaImageUrl } from "../shared/api/mediaImage";
+import { stageImageUrl } from "../shared/api/mediaImage";
 import { errorText } from "../shared/i18n/errors";
 import { APP_MODULES } from "../shared/modules";
 import { useAppTheme } from "../shared/appTheme";
@@ -199,7 +199,7 @@ function Lobby({ versionId, lobby }: { versionId: string; lobby: LobbyData }) {
       ? `${String(focusedPlayerIndex + 1)} / ${String(playerEntries.length)}`
       : undefined;
 
-  const focusedPortrait = focused.avatar && focused.role !== "gm" ? mediaImageUrl(focused.avatar.key, "medium") : null;
+  const focusedPortrait = focused.avatar && focused.role !== "gm" ? stageImageUrl(focused.avatar, true) : null;
 
   const mine = choices.find((choice) => choice.occupant === "me");
   const mineEntry = mine ? pickEntries.find((entry) => entry.entityId === mine.entity_id) : undefined;

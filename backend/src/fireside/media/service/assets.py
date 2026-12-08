@@ -19,7 +19,7 @@ from pydantic import ValidationError as PydanticValidationError
 from fireside.media.config import MediaConfig
 from fireside.media.policy import IMAGE_MIMES, MediaPolicy, check_role_for_kind, default_role, kind_of_mime
 from fireside.media.probes import AudioProbe, ImageProbe
-from fireside.media.variants import check_focus
+from fireside.media.variants import check_focus, check_stage_frame
 from fireside.models.events import MediaAssetArchived, MediaAssetCreated, MediaAssetUpdated
 from fireside.models.ids import MediaAssetId, WorldId, new_media_asset_id
 from fireside.models.media import (
@@ -31,6 +31,7 @@ from fireside.models.media import (
     MediaProvenance,
     MediaProvenanceKind,
     References,
+    StageFrame,
     UploadResult,
 )
 from fireside.store.repos.media import MediaAssetRepository
@@ -148,15 +149,17 @@ class MediaAssetService(BaseService):
             raise NotFound("world", world_id, "World not found")
 
     async def _reuse_existing(
-        self, existing: MediaAsset, *, world_id: WorldId | None, focus: FaceFocus | None
+        self, existing: MediaAsset, *, world_id: WorldId | None, focus: FaceFocus | None, stage_frame: StageFrame | None
     ) -> UploadResult:
         reactivate = existing.status == "archived"
         apply_focus = focus if focus is not None and existing.focus is None else None
-        if reactivate or apply_focus is not None:
+        apply_frame = stage_frame if existing.stage_frame is None else None
+        if reactivate or apply_focus is not None or apply_frame is not None:
             existing = await self.media_assets.update_meta(
                 existing.id,
                 status="active" if reactivate else None,
                 focus=apply_focus,
+                stage_frame=apply_frame,
             )
             self.collector.collect(MediaAssetUpdated(world_id=world_id, asset_id=existing.id))
             logger.info("upload dedupe hit updated asset=%s reactivated=%s", existing.id, reactivate)
@@ -177,6 +180,7 @@ class MediaAssetService(BaseService):
         tags: Sequence[str] = (),
         license_note: str | None = None,
         focus: FaceFocus | None = None,
+        stage_frame: StageFrame | None = None,
         provenance_kind: MediaProvenanceKind = "uploaded",
     ) -> UploadResult:
         """Validate and store an upload, reusing identical content."""
@@ -206,10 +210,27 @@ class MediaAssetService(BaseService):
             except Exception as exc:  # noqa: BLE001 - Duration metadata is optional.
                 logger.warning("audio probe failed (%s): %s", mime, exc)
         _check_upload_focus(focus, kind, width, height)
+        if stage_frame is not None:
+            check_stage_frame(stage_frame, width, height)
         info = await asyncio.to_thread(self.blobs.put, data, mime=mime)
         existing = await self.media_assets.find_by_blob(world_id, info.ref)
+        if existing is not None and kind == "image" and provenance_kind == "imported":
+            # Two archived references can share pixels while prescribing different compositions.
+            # Reuse matching metadata or create a distinct asset over the same stored blob.
+            copies = await self.media_assets.images_by_blob(info.ref)
+            existing = next(
+                (
+                    asset
+                    for asset in copies
+                    if asset.world_id == world_id
+                    and asset.stage_frame == stage_frame
+                    and asset.focus == focus
+                    and asset.role == (role or default_role(kind))
+                ),
+                None,
+            )
         if existing is not None:
-            return await self._reuse_existing(existing, world_id=world_id, focus=focus)
+            return await self._reuse_existing(existing, world_id=world_id, focus=focus, stage_frame=stage_frame)
         now = self.clock.now()
         asset = MediaAsset(
             id=new_media_asset_id(),
@@ -227,6 +248,7 @@ class MediaAssetService(BaseService):
             tags=tuple(t.strip() for t in tags if t and t.strip()),
             license_note=license_note,
             focus=focus,
+            stage_frame=stage_frame,
             provenance=MediaProvenance(kind=provenance_kind, license_note=license_note),
             status="active",
             created_at=now,
@@ -285,6 +307,18 @@ class MediaAssetService(BaseService):
             raise Immutable("Media content and provenance are immutable", {"fields": bad, "asset_id": asset_id})
         c = _meta_changes(patch, a.kind)
         focus = _focus_change(patch["focus"], a) if "focus" in patch else None
+        stage_frame = None
+        if "stage_frame" in patch:
+            if a.kind != "image":
+                raise ValidationError("Only images have a stage frame")
+            if patch["stage_frame"] is None:
+                c.clear.append("stage_frame")
+            else:
+                try:
+                    stage_frame = StageFrame.model_validate(patch["stage_frame"])
+                except PydanticValidationError as exc:
+                    raise ValidationError("Invalid stage frame") from exc
+                check_stage_frame(stage_frame, a.width, a.height)
         out = await self.media_assets.update_meta(
             asset_id,
             title=c.title,
@@ -293,6 +327,7 @@ class MediaAssetService(BaseService):
             role=c.role,
             license_note=c.license_note,
             focus=focus,
+            stage_frame=stage_frame,
             clear=[*c.clear, "focus"] if "focus" in patch and focus is None else c.clear,
         )
         self.collector.collect(MediaAssetUpdated(world_id=a.world_id, asset_id=asset_id))
