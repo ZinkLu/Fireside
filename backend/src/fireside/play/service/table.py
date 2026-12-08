@@ -1112,7 +1112,8 @@ class TableService(BaseService):
         """Run a calculation over the live table, outside any write, and return it with the last sequence it read.
 
         The code changes module documents through docs and shared values through state in place, and the result's
-        edits are what it changed. Each edit names its document by ID, which no path, name or alias can shadow.
+        edits are what it changed. Each edit names its document by ID, whichever reference the code changed it
+        through.
         """
         game = await self._active(game_id)
         events = await self.game_events.visible(game_id, None)

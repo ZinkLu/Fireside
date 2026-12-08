@@ -160,6 +160,16 @@ def test_monty_keeps_the_host_out_of_reach(code, message):
     assert str(_error(code)) == message
 
 
+def test_each_calculation_starts_without_the_names_of_earlier_ones():
+    assert _value("kept = 41\nresult = kept + 1") == 42
+    # The pool has two processes; every run, whichever process serves it, starts from fresh globals.
+    for _ in range(4):
+        assert str(_error("kept")) == NO_HOST
+        assert _value("result") is None
+    assert evaluate("state['seen'] = True", {"state": {}}).inputs == {"state": {"seen": True}}
+    assert evaluate("state", {"state": {}}) == Evaluation(value={}, inputs={"state": {}})
+
+
 def test_a_calculation_cannot_write_files(tmp_path):
     target = tmp_path / "written.txt"
     assert str(_error(f"open({str(target)!r}, 'w').write('x')")) == NO_HOST
