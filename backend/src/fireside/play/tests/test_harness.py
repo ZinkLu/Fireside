@@ -8,7 +8,7 @@ import re
 from contextlib import asynccontextmanager
 
 import pytest
-from fireside_kernel.errors import ErrorCode, PreconditionFailed, ValidationError
+from fireside_kernel.errors import DomainError, ErrorCode, PreconditionFailed, ValidationError
 from pydantic_ai.messages import CompactionPart, ModelMessagesTypeAdapter, ModelRequest, ModelResponse, TextPart
 from pydantic_ai.messages import UserPromptPart
 
@@ -194,7 +194,52 @@ async def test_channel_judge_runs_only_after_a_seat_spoke_while_others_wait(benc
     (prompt,) = judged
     assert prompt["speaker"] == "Mara" and prompt["next"] == "Quinn"
     assert prompt["turn"] == ["speech: I examine the passage before moving forward."]
-    assert set(prompt) == {"scene", "speaker", "turn", "next"}
+    assert prompt["on_scene"] == [{"name": "Mara", "role": "player"}, {"name": "Quinn", "role": "player"}]
+    assert prompt["queue"] == [{"kind": "speak", "seat": "Quinn"}]
+    assert set(prompt) == {"scene", "on_scene", "speaker", "turn", "next", "queue"}
+
+
+async def test_the_judge_tells_the_seated_cast_on_scene_from_extras_and_reads_the_typed_queue(bench):
+    game = await _table_with_extras(bench)
+    seats = await bench.seats(game.id)
+    mara, quinn, asha = seats["Mara"], seats["Quinn"], seats["Asha"]
+    async with bench.env.write():
+        await bench.table.set_scene(game.id, add_members=[asha.id])
+        await bench.table.call_on(game.id, [mara.id, asha.id, quinn.id])
+    TestProviderControl.register_responder(
+        Purpose.seat_turn, lambda messages, seed: "Sister, who rented the room above the bell?"
+    )
+    assert await bench.step(game.id) == "seat"
+    judged = []
+
+    def interrupted_then_ruled(messages, seed):
+        judged.append(json.loads(messages[-1].content))
+        if len(judged) == 1:
+            raise DomainError(ErrorCode.E_INTERRUPTED, "The server stopped mid-ruling.")
+        return json.dumps({"decision": "continue_queue", "reason": "Mara asks a seated character."})
+
+    TestProviderControl.register_responder(Purpose.channel_judge, interrupted_then_ruled)
+    with pytest.raises(DomainError) as stopped:
+        await bench.step(game.id)
+    assert stopped.value.code == ErrorCode.E_INTERRUPTED
+    # An interrupted ruling changes nothing: the turn is still owed its judgment and is ruled on again in full.
+    held = await bench.games.game(game.id)
+    assert held.floor_queue == (*_speak(asha, quinn), GM) and held.channel.unjudged_seq > 0
+    assert await bench.step(game.id) == "judge"
+    first, ruled = judged
+    assert ruled == first
+    # Only seated characters on scene are cast: the extra and the seats still off scene are not, and the shared
+    # alias the turn uses belongs to the seated NPC listed with it.
+    assert ruled["on_scene"] == [
+        {"name": "Mara", "role": "player"},
+        {"name": "Quinn", "role": "player"},
+        {"name": "Asha", "role": "npc", "aliases": ["Sister"]},
+    ]
+    assert (ruled["speaker"], ruled["turn"]) == ("Mara", ["speech: Sister, who rented the room above the bell?"])
+    assert ruled["next"] == "Asha"
+    assert ruled["queue"] == [{"kind": "speak", "seat": "Asha"}, {"kind": "speak", "seat": "Quinn"}]
+    assert (await bench.games.game(game.id)).floor_queue == (*_speak(asha, quinn), GM)
+    assert await bench.games.next_step(game.id) == Step(kind="seat", seat_id=asha.id)
 
 
 async def test_gm_intervention_suspends_the_queue_until_the_gm_answers(bench):
