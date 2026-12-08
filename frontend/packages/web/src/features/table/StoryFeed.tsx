@@ -274,7 +274,7 @@ export const EventLine = memo(function EventLine({
   const resolvedAnchor = anchorId === undefined ? storyEventAnchorId(event.id) : (anchorId ?? undefined);
 
   return (
-    <StoryFeedItem id={resolvedAnchor} hidden={hidden} continuation={continuation} highlighted={highlighted}>
+    <StoryFeedItem id={resolvedAnchor} seq={event.seq} hidden={hidden} continuation={continuation} highlighted={highlighted}>
       {body}
     </StoryFeedItem>
   );
@@ -294,7 +294,7 @@ export const StateRunLine = memo(function StateRunLine({
   hidden?: boolean;
 }) {
   return (
-    <div hidden={hidden}>
+    <div hidden={hidden} data-story-seq={events.at(-1)?.seq}>
       <StateChangeCluster>
         {events.map((event) => {
           const change = event.detail.state;

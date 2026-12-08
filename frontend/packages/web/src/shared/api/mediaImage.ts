@@ -8,7 +8,7 @@ export { COVER_CARD_SIZES };
 /**
  * Build the address of an image rendition from the image key and a variant name.
  *
- * Variants are thumb (256 px), medium (1024 px), wide (1600 px) and the face variant that ImageView.face names.
+ * Variants are thumb (256 px), medium (1024 px), wide (1600 px), and coordinate-addressed face and stage crops.
  * Renditions are public, immutable WebP files addressed by content, so a plain img element can load and cache
  * them. This is the only place that knows where they are served, so moving images to a CDN changes only this.
  */
@@ -21,8 +21,21 @@ export function faceImageUrl(image: ImageView): string {
   return mediaImageUrl(image.key, image.face);
 }
 
+/** A manual composition applies everywhere; only character art uses an automatic half portrait. */
+export function stageFrameOf(image: ImageView, character: boolean) {
+  return image.stage_frame ?? (character ? image.portrait_frame : null);
+}
+
+export function stageImageUrl(image: ImageView, character: boolean) {
+  const box = stageFrameOf(image, character);
+
+  return mediaImageUrl(image.key, box ? `stage-${String(box.x)}-${String(box.y)}-${String(box.width)}-${String(box.height)}` : "medium");
+}
+
 /** Responsive srcset for full-column scene backdrops (medium 1024px / wide 1600px). */
-export function backdropSrcSet(image: ImageView): string {
+export function backdropSrcSet(image: ImageView): string | undefined {
+  if (image.stage_frame) return undefined;
+
   return `${mediaImageUrl(image.key, "medium")} 1024w, ${mediaImageUrl(image.key, "wide")} 1600w`;
 }
 

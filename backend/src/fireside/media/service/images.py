@@ -17,13 +17,13 @@ from fireside.media.variants import (
     WEBP_METHOD,
     WEBP_QUALITY,
     VariantSpec,
-    face_boxes,
-    face_boxes_of,
+    allows_variant,
     image_view,
+    image_view_of,
     parse_variant,
 )
 from fireside.models.ids import MediaAssetId
-from fireside.models.media import ImageView
+from fireside.models.media import FaceFocus, ImageView
 from fireside.store.repos.media import MediaAssetRepository
 
 logger = logging.getLogger(__name__)
@@ -34,7 +34,9 @@ _DIGEST = re.compile(r"^[0-9a-f]{64}$")
 def _crop_box(spec: VariantSpec) -> tuple[int, int, int, int] | None:
     if spec.box is None:
         return None
-    return (spec.box.x, spec.box.y, spec.box.x + spec.box.s, spec.box.y + spec.box.s)
+    box = spec.box
+    w, h = (box.s, box.s) if isinstance(box, FaceFocus) else (box.width, box.height)
+    return (box.x, box.y, box.x + w, box.y + h)
 
 
 def _render_bytes(image_probe: ImageProbe, data: bytes, spec: VariantSpec) -> bytes:
@@ -73,25 +75,25 @@ class MediaImageService(BaseService):
         return await asyncio.to_thread(source.by_key, key)
 
     async def resolve(self, key: str, variant: str) -> VariantSpec:
-        """Check that the digest belongs to an image asset and that a face box is its current or default box."""
+        """Resolve a fixed size or a frame advertised by an image with this digest."""
         if not _DIGEST.match(key):
             raise ValidationError("Invalid image key", {"key": key[:80]})
         spec = parse_variant(variant)
         assets = await self.media_assets.images_by_blob(key)
-        if assets:
-            if spec.box is not None:
-                allowed = {box for asset in assets for box in face_boxes(asset)}
-                if spec.box not in allowed:
-                    logger.info("face variant refused ref=%s variant=%s", key, variant)
-                    raise NotFound("media", None, "Image variant not found")
+        if assets and spec.box is None:
             return spec
-        bundled = await self._bundled(key)
-        if bundled is None:
-            raise NotFound("media", None, "Image not found")
-        if spec.box is not None and spec.box not in face_boxes_of(bundled.width, bundled.height, bundled.focus):
-            logger.info("face variant refused ref=%s variant=%s", key, variant)
-            raise NotFound("media", None, "Image variant not found")
-        return spec
+        for asset in assets:
+            view = image_view(asset)
+            if view and allows_variant(view, spec):
+                return spec
+        if not assets:
+            bundled = await self._bundled(key)
+            if bundled is None:
+                raise NotFound("media", None, "Image not found")
+            view = image_view_of(key, bundled.width, bundled.height, bundled.focus, bundled.stage_frame)
+            if allows_variant(view, spec):
+                return spec
+        raise NotFound("media", None, "Image variant not found")
 
     async def render(self, key: str, spec: VariantSpec) -> bytes:
         """Return the rendition bytes, encoding them at most once per process."""

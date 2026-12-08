@@ -303,8 +303,8 @@ test("Character select aligns avatars and frames across crest variants, portrait
 
       expect(imageMetrics.visual).not.toBeNull();
       expect(imageMetrics.portrait).not.toBeNull();
-      expect(imageMetrics.fit).toBe("cover");
-      expect(imageMetrics.position).toBe("50% 18%");
+      expect(imageMetrics.fit).toBe("contain");
+      expect(imageMetrics.position).toBe("50% 0%");
       expect(imageMetrics.loaded).not.toBeNull();
 
       if (imageMetrics.visual && imageMetrics.portrait && imageMetrics.loaded) {

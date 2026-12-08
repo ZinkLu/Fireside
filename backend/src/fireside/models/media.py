@@ -26,7 +26,7 @@ IMAGE_ROLES: frozenset[str] = frozenset({"portrait", "scene", "cover", "referenc
 AUDIO_ROLES: frozenset[str] = frozenset({"bgm", "ambience", "sfx", "voice", "other"})
 
 # Fields editable through PATCH.
-MUTABLE_FIELDS: frozenset[str] = frozenset({"title", "caption", "tags", "role", "license_note", "focus"})
+MUTABLE_FIELDS: frozenset[str] = frozenset({"title", "caption", "tags", "role", "license_note", "focus", "stage_frame"})
 
 
 class MediaProvenance(FrozenModel):
@@ -44,6 +44,15 @@ class FaceFocus(FrozenModel):
     s: int = Field(ge=1, description="Side length")
 
 
+class StageFrame(FrozenModel):
+    """A rectangular stage composition in pixels of the stored original."""
+
+    x: int = Field(ge=0)
+    y: int = Field(ge=0)
+    width: int = Field(ge=1)
+    height: int = Field(ge=1)
+
+
 class ImageView(FrozenModel):
     """An image as payloads carry it: the content digest, the original size and the face variant name.
 
@@ -54,6 +63,16 @@ class ImageView(FrozenModel):
     width: int
     height: int
     face: str = Field(description="Variant name of the face crop, such as face-384-122-768")
+    stage_frame: StageFrame | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Author's stage frame for any use of this asset",
+    )
+    portrait_frame: StageFrame | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Automatic frame for use as a character portrait",
+    )
 
 
 class MediaAsset(FrozenModel):
@@ -73,6 +92,7 @@ class MediaAsset(FrozenModel):
     license_note: str | None = None  # Editable license statement, initially copied from provenance.
     #: The face box chosen by the author; images without one use the default box.
     focus: FaceFocus | None = None
+    stage_frame: StageFrame | None = None
     provenance: MediaProvenance
     status: MediaStatus = "active"
     created_at: datetime
@@ -128,6 +148,7 @@ class AvatarFile(FrozenModel):
     name: str = ""
     role: MediaRole | None = None
     focus: FaceFocus | None = None
+    stage_frame: StageFrame | None = None
     license_note: str | None = None
 
 
@@ -172,6 +193,7 @@ __all__ = [
     "MEDIA_ROLES",
     "MUTABLE_FIELDS",
     "FaceFocus",
+    "StageFrame",
     "ImageView",
     "MediaAsset",
     "MediaKind",

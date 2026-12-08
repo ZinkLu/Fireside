@@ -8,7 +8,11 @@ async function loaded(image: Locator) {
 }
 
 async function switchView(page: Page, immersive: boolean) {
-  await page.getByRole("button", { name: immersive ? "沉浸视图" : "事件流", exact: true }).click();
+  const region = page.getByRole("region", { name: immersive ? "这一局的记录" : "此刻的故事" });
+  await region.evaluate((el, end) => { el.scrollTop = end ? el.scrollHeight : 0; }, immersive);
+  await region.press(immersive ? "PageDown" : "PageUp");
+  await expect(page.getByRole("region", { name: immersive ? "此刻的故事" : "这一局的记录" })).toBeVisible();
+  await expect(page.locator("html[data-story-transition]")).toHaveCount(0);
 }
 
 async function drainPlayback(page: Page) {
@@ -46,7 +50,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       await expect(input).toHaveAttribute("data-draft-node", "preserved");
       const stage = page.getByRole("region", { name: "此刻的场景" });
       const story = page.getByRole("region", { name: "此刻的故事" });
-      const art = stage.locator(".fs-table-backdrop__img:not(.is-leaving)");
+      const art = page.locator(".fs-table-backdrop__img:not(.is-leaving)");
       await loaded(art);
       await loaded(stage.getByRole("img", { name: "杜知礼", exact: true }));
       await expect(story).toContainText("风雪封路，先喝一盏热茶。");
@@ -62,8 +66,11 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       await expect(art).not.toHaveAttribute("src", oldArt!);
       await loaded(stage.getByRole("img", { name: "沈平", exact: true }));
       await expect(story).toContainText("请进，屋里暖和。");
-      await expect(art).toHaveCSS("opacity", "0.42");
-      await expect(stage.locator(".fs-table-backdrop")).toHaveCSS("opacity", "0.78");
+      await expect(art).toHaveCSS("opacity", "1");
+      await expect.poll(() => art.evaluate((el) => el instanceof HTMLImageElement && el.currentSrc.endsWith("/wide.webp"))).toBe(true);
+      const background = await art.boundingBox();
+      const panel = await story.boundingBox();
+      expect(background && panel && background.y < panel.y && background.y + background.height >= panel.y + panel.height).toBe(true);
       const stageBox = await stage.boundingBox();
       const inputBox = await input.boundingBox();
       expect(stageBox && inputBox && stageBox.y + stageBox.height <= inputBox.y).toBe(true);
@@ -79,8 +86,23 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       const response: { events: GameEvent[] } = await (await request.get(`${endpoint}/events`)).json();
       expect(response.events.filter((event) => event.text === "门外响起了急促的叩门声。")).toHaveLength(1);
 
-      // Missing portrait and scene art leave text and controls available.
+      // A failed portrait leaves the actual location visible behind the speaker's line.
+      let failed = false;
+      await page.route("**/stage-*.webp", async (route) => {
+        failed = true;
+        await route.abort("failed");
+      });
+      expect((await request.post(`${endpoint}/npc-lines`, { data: { name: "杜知礼", speech: "他指了指门外。" } })).ok()).toBe(true);
+      await page.reload();
+      await readToLatest(page, game.id);
       await switchView(page, true);
+      await expect(story).toContainText("他指了指门外。");
+      await expect.poll(() => failed).toBe(true);
+      await expect(stage.locator("img,.fs-immersive-stage__seal")).toHaveCount(0);
+      await loaded(art);
+      await page.screenshot({ path: testInfo.outputPath(`failed-portrait-${viewport.width}.png`) });
+      await page.unroute("**/stage-*.webp");
+
       expect((await request.post(`${endpoint}/scene`, { data: { title: "没有配图的街巷", place: "铁匠铺" } })).ok()).toBe(true);
       expect((await request.post(`${endpoint}/npc-lines`, { data: { name: "赵四", speech: "向前走。" } })).ok()).toBe(true);
       await drainPlayback(page);
@@ -127,11 +149,14 @@ test("Guest playback and player speech/action drafts survive switching without d
     await action.fill("握紧刀鞘。");
     await switchView(page, true);
     const stage = page.getByRole("region", { name: "此刻的场景" });
-    const art = stage.locator(".fs-table-backdrop__img:not(.is-leaving)");
+    const art = page.locator(".fs-table-backdrop__img:not(.is-leaving)");
     await loaded(art);
+    const dock = page.locator(".fs-story--immersive > .fs-dock");
+    const composing = await dock.boundingBox();
     const before = await art.getAttribute("src");
     await request.post(`${endpoint}/npc-lines`, { data: { name: "杜知礼", speech: "先听我把事情说清楚。".repeat(100) } });
     await expect(page.locator(".fs-dock-notice, .fs-dock-advance").first()).toBeVisible();
+    expect(await dock.boundingBox()).toEqual(composing);
     await request.post(`${endpoint}/scene`, { data: { title: "沈宅", place: "沈宅", members: [seat.id] } });
     await request.post(`${endpoint}/npc-lines`, { data: { name: "沈平", speech: "请进，屋里暖和。" } });
     await expect(art).toHaveAttribute("src", before!);
@@ -149,7 +174,24 @@ test("Guest playback and player speech/action drafts survive switching without d
     await page.screenshot({ path: testInfo.outputPath("immersive-player.png"), fullPage: true });
     // The GM gives the guest the floor; the drafts survived until now.
     expect((await request.post(`${endpoint}/call`, { data: { seat_ids: [seat.id] } })).ok()).toBe(true);
-    await page.getByRole("form", { name: "发言", exact: true }).getByRole("button", { name: "发送", exact: true }).click();
+    const submit = page.getByRole("form", { name: "发言", exact: true }).getByRole("button", { name: "发送", exact: true });
+    await expect(submit).toBeEnabled();
+    const pending: GameDetail = await (await request.get(endpoint)).json();
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.evaluate(() => {
+      const root = document.documentElement;
+      new MutationObserver(() => { root.dataset.sawSlide = "yes"; }).observe(root, { attributes: true, attributeFilter: ["data-story-transition"] });
+    });
+    await switchView(page, false);
+    await switchView(page, true);
+    await expect(page.locator("html")).not.toHaveAttribute("data-saw-slide", "yes");
+    await expect(input).toHaveValue("我去门口看看。");
+    await expect(action).toHaveValue("握紧刀鞘。");
+    const restored: GameDetail = await (await request.get(endpoint)).json();
+    expect(restored.pending_speakers).toEqual([seat.id]);
+    expect(restored.last_seq).toBe(pending.last_seq);
+    await page.screenshot({ path: testInfo.outputPath("pending-player-turn.png") });
+    await submit.click();
     await expect(input).toHaveValue("");
     await switchView(page, false);
     await expect(page.getByRole("region", { name: "这一局的记录" })).toContainText("我去门口看看。");

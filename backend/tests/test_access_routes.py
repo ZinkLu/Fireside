@@ -172,7 +172,8 @@ def test_invite_preview_repeated_readonly_then_claim_and_post_claim_states(clien
         assert body["expires_at"]
         portrait = body["seat_portrait"]
         assert portrait is not None
-        assert set(portrait) == {"key", "width", "height", "face"}
+        assert portrait == lobby_seat["avatar"]
+        assert set(portrait) == {"key", "width", "height", "face", "portrait_frame"}
         img_resp = client.get(f"{API}/media/img/{portrait['key']}/{portrait['face']}.webp")
         assert img_resp.status_code == 200
 

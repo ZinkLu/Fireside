@@ -9,7 +9,7 @@ import { test } from "node:test";
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, "..", "..", "..", "..");
 const glossaryPath = join(here, "shared", "i18n", "glossary.json");
-const { forbidden: terms, retired: replacements } = JSON.parse(readFileSync(glossaryPath, "utf8"));
+const { forbidden: terms, retired: replacements, allowedCompounds } = JSON.parse(readFileSync(glossaryPath, "utf8"));
 
 const retired = Object.entries(replacements).map(([term, replacement]) => ({
   term,
@@ -118,7 +118,9 @@ test("User-facing text uses no retired glossary terms", () => {
 
   for (const { where, visible } of visibleChunks()) {
     for (const { term, replacement, re } of retired) {
-      if (re ? re.test(visible) : visible.includes(term)) violations.push(`${where} "${term}" -> "${replacement}" ${visible.trim().slice(0, 60)}`);
+      const text = (allowedCompounds[term] ?? []).reduce((rest, phrase) => rest.replaceAll(phrase, ""), visible);
+
+      if (re ? re.test(text) : text.includes(term)) violations.push(`${where} "${term}" -> "${replacement}" ${visible.trim().slice(0, 60)}`);
     }
   }
 

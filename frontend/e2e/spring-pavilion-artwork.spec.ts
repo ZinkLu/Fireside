@@ -49,13 +49,13 @@ test("Spring Pavilion renders bundled portraits, location scenes, GM book art, f
   await expect(page.getByRole("button", { name: "开始这一局" })).toBeVisible();
 
   await page.getByRole("button", { name: "查看 马长顺", exact: true }).click();
-  const spotlightImg = page.locator(`img[src*="/api/v1/media/img/${maLobby.avatar.key}/medium.webp"]`);
+  const spotlightImg = page.locator(`img.fs-spotlight__portrait[src*="/api/v1/media/img/${maLobby.avatar.key}/stage-"]`);
   await expectImageLoaded(spotlightImg);
   const maPipImg = page.locator(`img[src*="/api/v1/media/img/${maLobby.avatar.key}/${maLobby.avatar.face}.webp"]`);
   await expectImageLoaded(maPipImg);
 
   await page.getByRole("button", { name: "查看 方小满", exact: true }).click();
-  const fangSpotlightImg = page.locator(`img[src*="/api/v1/media/img/${fangLobby.avatar.key}/medium.webp"]`);
+  const fangSpotlightImg = page.locator(`img.fs-spotlight__portrait[src*="/api/v1/media/img/${fangLobby.avatar.key}/stage-"]`);
   await expectImageLoaded(fangSpotlightImg);
   const fangPipImg = page.locator(`img[src*="/api/v1/media/img/${fangLobby.avatar.key}/${fangLobby.avatar.face}.webp"]`);
   await expectImageLoaded(fangPipImg);
@@ -160,7 +160,7 @@ test("Spring Pavilion renders bundled portraits, location scenes, GM book art, f
 
     const standing = page.locator(".fs-table-portrait__img");
     await expectImageLoaded(standing);
-    await expect(standing).toHaveAttribute("src", new RegExp(`/api/v1/media/img/${maLobby.avatar.key}/medium\\.webp$`));
+    await expect(standing).toHaveAttribute("src", new RegExp(`/api/v1/media/img/${maLobby.avatar.key}/stage-`));
 
     // Character card modal in GM desk renders full portrait and face avatar.
     await openPanel(page, "GM");
@@ -212,11 +212,11 @@ test("Spring Pavilion renders bundled portraits, location scenes, GM book art, f
     await expect(backdrop).toHaveAttribute("src", new RegExp(`/api/v1/media/img/${pavilionAltKey}/medium\\.webp$`));
     await expectImageLoaded(backdrop);
 
-    // 5. Mobile banner renders the active scene/body image and omits standing portrait.
+    // 5. Mobile backdrop renders the active scene/body image and omits standing portrait.
     await page.setViewportSize({ width: 390, height: 844 });
-    const mobileBanner = page.locator(".fs-phone-banner > img");
-    await expectImageLoaded(mobileBanner);
-    await expect(mobileBanner).toHaveAttribute("src", new RegExp(`/api/v1/media/img/${pavilionAltKey}/medium\\.webp$`));
+    const mobileBackdrop = page.locator(".fs-phone__stage .fs-table-backdrop__img:not(.is-leaving)");
+    await expectImageLoaded(mobileBackdrop);
+    await expect(mobileBackdrop).toHaveAttribute("src", new RegExp(`/api/v1/media/img/${pavilionAltKey}/medium\\.webp$`));
     await expect(page.locator(".fs-table-portrait")).toHaveCount(0);
 
     // 6. Away guest viewer (方小满) never receives scene backdrop, alternate images, or on-scene cast images.
@@ -229,7 +229,6 @@ test("Spring Pavilion renders bundled portraits, location scenes, GM book art, f
     await guestPage.waitForURL(new RegExp(`/play/${gameId}$`));
 
     await expect(guestPage.locator(".fs-table-backdrop__img")).toHaveCount(0);
-    await expect(guestPage.locator(".fs-phone-banner")).toHaveCount(0);
     await expect(guestPage.locator(`img[src*="${pavilionAltKey}"]`)).toHaveCount(0);
     await expect(guestPage.locator(`img[src*="${shenAltKey}"]`)).toHaveCount(0);
     await expect(guestPage.locator(`img[src*="${springAltKey}"]`)).toHaveCount(0);

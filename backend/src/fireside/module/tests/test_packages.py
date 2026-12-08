@@ -279,11 +279,11 @@ async def test_zip_round_trip_with_body_images_manifest_validation_and_single_do
         await dst_pkg.prepare_import(raw_asset_buf.getvalue())
 
 
-async def test_zip_round_trip_preserves_asset_role_and_face_focus(tmp_path):
-    """Exported module packages carry each image's role and custom face focus into a fresh workspace."""
+async def test_zip_round_trip_preserves_independent_frames_on_shared_art(tmp_path):
+    """Exported module packages carry each reference's role, face and stage frame into a fresh workspace."""
     from fireside.media.service.avatars import MediaAvatarFiles
     from fireside.media.tests.media_helpers import make_world, png_bytes
-    from fireside.models.media import FaceFocus
+    from fireside.models.media import FaceFocus, StageFrame
     from fireside.module.avatars import AvatarFiles
     from fireside.module.service.modules import ModuleService
     from fireside.module.service.packages import ModulePackageService
@@ -293,20 +293,23 @@ async def test_zip_round_trip_preserves_asset_role_and_face_focus(tmp_path):
     modules = await src.env.load(ModuleService)
     src_pkg = await src.env.load(ModulePackageService)
 
+    pixels = png_bytes((120, 60, 40), size=(600, 800))
+    frame = StageFrame(x=40, y=10, width=480, height=600)
     async with src.env.write():
         portrait = (
             await src.assets.upload_asset(
                 world_id=src.s.world_id,
-                data=png_bytes((120, 60, 40), size=(600, 800)),
+                data=pixels,
                 filename="mara.png",
                 role="portrait",
+                stage_frame=frame,
                 focus=FaceFocus(x=150, y=20, s=260),
             )
         ).asset
         scene = (
             await src.assets.upload_asset(
-                world_id=src.s.world_id,
-                data=png_bytes((40, 80, 120), size=(800, 450)),
+                world_id=None,
+                data=pixels,
                 filename="tavern.png",
                 role="scene",
             )
@@ -333,10 +336,12 @@ async def test_zip_round_trip_preserves_asset_role_and_face_focus(tmp_path):
     assert dst_portrait is not None
     assert dst_portrait.role == "portrait"
     assert dst_portrait.focus == FaceFocus(x=150, y=20, s=260)
+    assert dst_portrait.stage_frame == frame
     assert dst_portrait.provenance.kind == "imported"
     assert dst_scene is not None
     assert dst_scene.role == "scene"
-    assert dst_scene.focus is None
+    assert dst_scene.id != dst_portrait.id and dst_scene.blob_ref == dst_portrait.blob_ref
+    assert dst_scene.stage_frame is None and dst_scene.focus is None
     assert dst_scene.provenance.kind == "imported"
 
 

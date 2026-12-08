@@ -40,6 +40,7 @@ class MediaAvatarFiles(BaseService):
             name=asset.title,
             role=asset.role,
             focus=asset.focus,
+            stage_frame=asset.stage_frame,
             license_note=asset.license_note,
         )
 
@@ -52,6 +53,7 @@ class MediaAvatarFiles(BaseService):
             role=file.role or "portrait",
             license_note=file.license_note,
             focus=file.focus,
+            stage_frame=file.stage_frame,
             provenance_kind=provenance,
         )
         return result.asset.id

@@ -12,7 +12,7 @@ from fireside_kernel.paging import Page, decode_cursor, paginate
 from sqlalchemy import ColumnElement, Select, func, literal_column, or_, select, text, update
 
 from fireside.models.ids import EntityId, MediaAssetId, ModuleVersionId, WorldId
-from fireside.models.media import FaceFocus, MediaAsset, MediaRole, MediaStatus, References
+from fireside.models.media import FaceFocus, MediaAsset, MediaRole, MediaStatus, References, StageFrame
 from fireside.store.entities.access import PrincipalEntity
 from fireside.store.entities.media import MediaAssetData, MediaAssetEntity
 from fireside.store.entities.modules import ModuleEntity
@@ -28,7 +28,7 @@ def _asset_id(a: MediaAsset) -> str:
 
 
 _E = MediaAssetEntity
-_CLEARABLE = frozenset({"caption", "license_note", "focus"})
+_CLEARABLE = frozenset({"caption", "license_note", "focus", "stage_frame"})
 
 
 def _contains_ci(expr: ColumnElement[str], q: str) -> ColumnElement[bool]:
@@ -87,6 +87,7 @@ class MediaAssetRepository(BaseEntityRepository[MediaAssetEntity]):
         status: str | None = None,
         license_note: str | None = None,
         focus: FaceFocus | None = None,
+        stage_frame: StageFrame | None = None,
         clear: Sequence[str] = (),
     ) -> MediaAsset:
         cur = await self.get(asset_id)
@@ -103,6 +104,8 @@ class MediaAssetRepository(BaseEntityRepository[MediaAssetEntity]):
             changes["license_note"] = license_note
         if focus is not None:
             changes["focus"] = focus
+        if stage_frame is not None:
+            changes["stage_frame"] = stage_frame
         for key in clear:
             if key in _CLEARABLE:
                 changes[key] = None

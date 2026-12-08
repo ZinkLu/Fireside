@@ -13,8 +13,8 @@ from PIL import Image
 from fireside_files.probes import PillowImageProbe
 from fireside_kernel.errors import DomainError, ErrorCode
 from fireside.media.service.images import MediaImageService
-from fireside.media.variants import default_focus, image_view, parse_variant
-from fireside.models.media import FaceFocus
+from fireside.media.variants import default_focus, image_view, parse_variant, portrait_frame
+from fireside.models.media import FaceFocus, StageFrame
 
 from media_helpers import make_world, png_bytes, wav_bytes
 
@@ -130,6 +130,37 @@ async def test_every_asset_sharing_the_content_contributes_its_box(tmp_path):
     await _focus(w, global_copy.id, {"x": 50, "y": 60, "s": 70})
     for variant in ("face-10-10-100", "face-50-60-70", "face-100-24-200"):
         assert (await _resolve(w, world_copy.blob_ref, variant)).name == variant
+
+
+async def test_stage_rendition_uses_the_original_and_checks_every_reference(tmp_path):
+    w = await make_world(tmp_path)
+    data = png_bytes(size=(600, 800))
+    portrait = await _upload(w, data, role="portrait", focus=FaceFocus(x=250, y=40, s=100))
+    scene = await _upload(w, data, world_id=None, role="scene", focus=FaceFocus(x=450, y=500, s=60))
+    auto = StageFrame(x=175, y=15, width=250, height=300)
+    assert image_view(portrait).portrait_frame == auto
+    for detail in (None, FaceFocus(x=10, y=10, s=5), FaceFocus(x=110, y=650, s=100)):
+        assert portrait_frame(600, 800, detail) is None
+    assert image_view(scene).stage_frame is None and image_view(scene).portrait_frame is None
+    manual = StageFrame(x=200, y=300, width=320, height=170)
+    async with w.env.write():
+        edited = await w.assets.update_asset_meta(scene.id, {"stage_frame": manual.model_dump()})
+    assert edited.focus == scene.focus and image_view(edited).stage_frame == manual
+    for name, box in (("stage-175-15-250-300", auto), ("stage-200-300-320-170", manual)):
+        spec = await _resolve(w, portrait.blob_ref, name)
+        assert spec.box == box
+        with Image.open(io.BytesIO(await w.images.render(scene.blob_ref, spec))) as rendered:
+            assert rendered.size == (box.width, box.height)
+    assert await _refused(w, scene.blob_ref, "stage-0-0-20-30") == ErrorCode.E_NOT_FOUND
+    for value in ({"x": 0, "y": 0, "width": 999, "height": 20}, {"x": -1}, {"s": 12}):
+        async with w.env.write():
+            with pytest.raises(DomainError):
+                await w.assets.update_asset_meta(scene.id, {"stage_frame": value})
+    async with w.env.write():
+        restored = await w.assets.update_asset_meta(scene.id, {"stage_frame": None})
+    assert restored.stage_frame is None and restored.focus == scene.focus
+    assert await _refused(w, scene.blob_ref, "stage-200-300-320-170") == ErrorCode.E_NOT_FOUND
+    assert (await _resolve(w, portrait.blob_ref, "stage-175-15-250-300")).box == auto
 
 
 class CountingProbe(PillowImageProbe):

@@ -26,11 +26,13 @@ interface FollowLatestOptions {
   /** Discrete records used for the unread count, separate from streamed character growth. */
   itemPulse?: number;
   enabled?: boolean;
+  /** Temporarily lend the scroller to another presentation without resetting its history. */
+  suspended?: boolean;
   /** A new viewport or passage starts a fresh reading position. */
   viewKey?: string;
 }
 
-export function useFollowLatest({ container, active, pulse, itemPulse, enabled = true, viewKey }: FollowLatestOptions) {
+export function useFollowLatest({ container, active, pulse, itemPulse, enabled = true, suspended = false, viewKey }: FollowLatestOptions) {
   const following = useRef(true);
   const running = useRef(active);
   const until = useRef(0);
@@ -126,6 +128,18 @@ export function useFollowLatest({ container, active, pulse, itemPulse, enabled =
     if (enabled && container.current) snapToBottom(container.current);
   }, [container, enabled, viewKey]); // eslint-disable-line react-hooks/exhaustive-deps -- A view change resets its reading cursor.
 
+  const wasSuspended = useRef(suspended);
+  useLayoutEffect(() => {
+    // The caller has restored its bookmark. New arrivals during suspension may now be below it.
+    if (wasSuspended.current && !suspended && container.current) {
+      const position = positionOf(container.current);
+      following.current = position.gap <= 2;
+      lastPosition.current = position;
+    }
+
+    wasSuspended.current = suspended;
+  }, [container, suspended]);
+
   useLayoutEffect(() => {
     lastItemPulse.current = itemPulse;
   }, [itemPulse]);
@@ -143,7 +157,7 @@ export function useFollowLatest({ container, active, pulse, itemPulse, enabled =
   useEffect(() => {
     const el = container.current;
 
-    if (!el || !enabled) return;
+    if (!el || !enabled || suspended) return;
 
     const update = (next: boolean) => {
       following.current = next;
@@ -153,6 +167,8 @@ export function useFollowLatest({ container, active, pulse, itemPulse, enabled =
           : { enabled, viewKey, value: !next }
       ));
     };
+
+    if (!following.current) update(false);
 
     const interruptUpward = () => {
       const current = positionOf(el);
@@ -233,10 +249,10 @@ export function useFollowLatest({ container, active, pulse, itemPulse, enabled =
       jumpFrame.current = 0;
       jumpExpectedTop.current = null;
     };
-  }, [container, enabled, viewKey]);
+  }, [container, enabled, suspended, viewKey]);
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || suspended) return;
     running.current = active;
     const grew = pulse !== lastPulse.current;
     lastPulse.current = pulse;
@@ -275,7 +291,7 @@ export function useFollowLatest({ container, active, pulse, itemPulse, enabled =
     };
 
     frame.current = requestAnimationFrame(tick);
-  }, [container, active, pulse, enabled, viewKey]);
+  }, [container, active, pulse, enabled, suspended, viewKey]);
 
   const unread = unreadState.enabled === enabled && unreadState.viewKey === viewKey ? unreadState.value : 0;
 
