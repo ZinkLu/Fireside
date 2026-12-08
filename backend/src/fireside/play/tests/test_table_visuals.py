@@ -177,6 +177,7 @@ async def test_runtime_doc_pointers_on_posts_rolls_scene_changes_and_agent_tools
             await tables.call_on(game.id, [mara.id])
             post_events = await tables.post(game.id, mara.id, speech="Anyone home?", action="Knocks twice.")
             await tables.request_roll(game.id, mara.id, "Listen", formula="1d20")
+            await tables.roll(game.id, mara.id)
             # Improvised non-character NPC still works with detail.doc=None.
             (stranger,) = await tables.speak_as(game.id, "Passing Sailor", speech="Storm's coming.")
             # Case-insensitive alias match on npc_speak and gm_roll.

@@ -64,8 +64,7 @@ class GameRepository(BaseEntityRepository[GameEntity]):
                 director_brief=game.director_brief,
                 gm_persona=game.gm_persona,
                 channel=game.channel,
-                pending_roll=game.pending_roll,
-                pending_speakers=game.pending_speakers,
+                floor_queue=game.floor_queue,
                 updated_at=game.updated_at,
             )
             .execution_options(synchronize_session=False)

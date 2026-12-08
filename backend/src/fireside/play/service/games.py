@@ -36,13 +36,16 @@ from fireside.models.play import (
     GameRecap,
     GameSummary,
     GameView,
+    GmAction,
     GmDesk,
     ReadingProgress,
+    RollAction,
     Scene,
     Seat,
     SeatDetail,
     SeatPlan,
     SeatPublic,
+    SpeakAction,
     StateItem,
     Step,
     WhisperThread,
@@ -76,7 +79,7 @@ STORY_EVENT_KINDS: tuple[EventKind, ...] = (
     "calculation",
     "reveal",
 )
-#: Seat contributions that hand the floor back to the GM.
+#: What a seat publishes when it speaks at the head of the floor queue.
 CONTRIBUTION_KINDS: tuple[EventKind, ...] = ("speech", "action")
 
 
@@ -94,6 +97,14 @@ def _progress(last_read_seq: int, visible: Sequence[GameEvent]) -> ReadingProgre
 
 def gm_seat(seats: Sequence[Seat]) -> Seat:
     return next(seat for seat in seats if seat.role == "gm")
+
+
+def judgment_due(game: Game, gm: Seat) -> bool:
+    """Whether the channel judge must rule on the last spoken turn before the next queued action proceeds.
+
+    Only an AI GM's table is judged, and only while seat actions still wait behind the turn.
+    """
+    return gm.is_ai and game.channel.unjudged_seq > 0 and not isinstance(game.floor_head, GmAction)
 
 
 class GameService(BaseService):
@@ -337,7 +348,10 @@ class GameService(BaseService):
                 notes=gm.note,
                 director_brief=game.director_brief,
             )
-        waiting = game.pending_roll
+        # The dock shows one floor: the roll at the head of the queue, and the speakers queued in order. While the
+        # channel judge still owes its ruling nobody holds the floor yet, so no speaker is shown as waiting.
+        head = game.floor_head
+        judging = judgment_due(game, gm)
         rule = await self.rule_snapshots.get(game.rule_snapshot_id) if game.rule_snapshot_id else None
         cursor = await self.game_reading_cursors.get(game_id, principal_id) if principal_id else None
         progress = _progress(cursor.last_read_seq if cursor else 0, visible)
@@ -354,8 +368,12 @@ class GameService(BaseService):
             scene_place=scene.place,
             scene_image=scene.image,
             images=images,
-            pending_roll=waiting if waiting and waiting.seat_id in known_ids else None,
-            pending_speakers=tuple(i for i in game.pending_speakers if i in known_ids),
+            pending_roll=head.pending if isinstance(head, RollAction) and head.seat_id in known_ids else None,
+            pending_speakers=tuple(
+                action.seat_id
+                for action in game.floor_queue
+                if isinstance(action, SpeakAction) and action.seat_id in known_ids and not judging
+            ),
             seats=tuple(_public(s) for s in known),
             my_seat_id=viewer,
             me=_detail(game, seat, content, rows, seat_images.get(seat.id)) if seat else None,
@@ -466,64 +484,28 @@ class GameService(BaseService):
         recap = build_game_recap(game, seats, visible, privileged=privileged)
         return game.title, render_transcript_markdown(game, seats, visible, recap)
 
-    async def next_step(self, game_id: GameId, *, force: bool = False) -> Step:
-        """The next deterministic main-stage step.
+    async def next_step(self, game_id: GameId) -> Step:
+        """The next deterministic main-stage step, read off the head of the floor queue.
 
-        Nothing is due while the game is over or paused, or while a human holds the roll or the floor. An AI roll
-        resolves first and returns the floor to the GM. When a seat has just spoken and others still wait, the
-        channel judge decides whether the GM must intervene before the queue continues.
+        Nothing is due while the game is over or paused, or while a human holds the head: a human seat owes the
+        action, or a human GM holds the floor. With the GM sentinel at the head an AI GM takes its beat. After a
+        seat spoke while others still wait, the channel judge rules before the next action, whoever owes it. An AI
+        seat then rolls or speaks.
         """
         game = await self.game(game_id)
-        if game.status != "active" or game.pace == "paused":
+        head = game.floor_head
+        if head is None or game.pace == "paused":
             return Step()
         seats = await self.seats.for_game(game_id)
         gm = gm_seat(seats)
-        by_id = {s.id: s for s in seats}
-        if game.pending_roll:
-            roller = by_id[game.pending_roll.seat_id]
-            return Step(kind="roll", seat_id=roller.id) if roller.is_ai else Step()
-        head = by_id.get(game.pending_speakers[0]) if game.pending_speakers else None
-        if head is not None and not head.is_ai:
-            return Step()
-        session = await self.seat_agent_sessions.get(gm.id) if gm.is_ai else None
-        fresh = (
-            await self.game_events.visible(game_id, gm.id, after_seq=session.last_synced_seq if session else 0)
-            if gm.is_ai
-            else ()
-        )
-        if head is not None and gm.is_ai and unjudged_turn(game, gm, fresh):
+        if isinstance(head, GmAction):
+            return Step(kind="gm", seat_id=gm.id) if gm.is_ai else Step()
+        if judgment_due(game, gm):
             return Step(kind="judge", seat_id=gm.id)
-        if any(e.kind == "roll" and e.author_seat_id != gm.id for e in fresh):
-            return Step(kind="gm", seat_id=gm.id)
-        if head is not None:
-            return Step(kind="seat", seat_id=head.id)
-        if not gm.is_ai:
+        seat = next((s for s in seats if s.id == head.seat_id), None)
+        if seat is None or not seat.is_ai:
             return Step()
-        if (
-            force
-            or session is None
-            or any(e.author_seat_id != gm.id and e.kind in (*CONTRIBUTION_KINDS, "roll") for e in fresh)
-        ):
-            return Step(kind="gm", seat_id=gm.id)
-        return Step()
-
-
-def unjudged_turn(game: Game, gm: Seat, fresh: Sequence[GameEvent]) -> tuple[GameEvent, ...]:
-    """The latest seat turn the GM has not seen and the channel judge has not evaluated, if any."""
-    turn: list[GameEvent] = []
-    for event in reversed(fresh):
-        if event.seq <= game.channel.judged_seq:
-            break
-        contribution = (
-            event.kind in CONTRIBUTION_KINDS
-            and event.author_seat_id not in (None, gm.id)
-            and event.visibility.kind == "scene"
-        )
-        if contribution and (not turn or event.author_seat_id == turn[0].author_seat_id):
-            turn.insert(0, event)
-        elif turn or contribution:
-            break
-    return tuple(turn)
+        return Step(kind="roll" if isinstance(head, RollAction) else "seat", seat_id=seat.id)
 
 
 def _private_channel(event: GameEvent) -> bool:

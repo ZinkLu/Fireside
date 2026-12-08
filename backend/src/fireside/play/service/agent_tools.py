@@ -5,29 +5,81 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import Counter
-from collections.abc import AsyncGenerator, Sequence
+from collections.abc import AsyncGenerator, Collection, Sequence
 from contextlib import asynccontextmanager
+from dataclasses import dataclass, replace
 from typing import Annotated, Literal
 
 from fireside_docs.body_images import extract_body_images, project_images_for_play
 from fireside_kernel.errors import DomainError, ErrorCode, ValidationError
 from fireside_kernel.repositories import TransactionScope
-from pydantic import Field
+from pydantic import BaseModel, ConfigDict, Field, WithJsonSchema
 
 from fireside.agents.loop import LoopTool
 from fireside.agents.tools import TurnDeps, define_tool
 from fireside.models.ids import SeatId
 from fireside.models.module import ModuleContent
-from fireside.models.play import EventVisibility, Game, RollComparator, Seat
+from fireside.models.play import EventVisibility, Game, RollAction, RollComparator, Seat
 from fireside.models.world import Entity, document_paths
 from fireside.play.live import live_attributes, state_overlay
 from fireside.play.service.rule_tools import RuleToolService
-from fireside.play.service.table import TableService
+from fireside.play.service.table import TableService, prose
 
 ToolRole = Literal["gm", "director", "seat"]
 SearchScope = Literal["all", "module", "rule", "world"]
+HandoffKind = Literal["speak", "roll", "end"]
 
 _SEARCH_LIMIT = 30
+
+
+class RollSpec(BaseModel):
+    """One check of a roll handoff, for an on-scene seated character whoever controls it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    seat: str = Field(description="The on-scene seated character who rolls.")
+    formula: str = Field(description="The complete dice formula, for example 1d20+3; use kh/kl for keep-high/low.")
+    reason: str = Field(description="What the check decides and what success or failure means.")
+    basis: str = Field(description="How the modifier was derived from the roller's live attributes and the rules.")
+    target: int | None = Field(default=None, description="The number to compare the total with, if any.")
+    comparator: RollComparator = Field(default=">=", description="How the total is compared with the target.")
+
+
+def _rolls_schema() -> dict[str, object]:
+    """An inline schema for the checks of a roll handoff, so no provider has to resolve nested definitions."""
+    item = RollSpec.model_json_schema()
+    item.pop("title", None)
+    for prop in item["properties"].values():
+        prop.pop("title", None)
+    return {
+        "anyOf": [{"type": "array", "items": item}, {"type": "null"}],
+        "default": None,
+        "description": "For roll: every check this beat needs, in the order the seats roll.",
+    }
+
+
+_ROLLS_SCHEMA = _rolls_schema()
+
+
+@dataclass(frozen=True)
+class Handoff:
+    """Who holds the floor after a GM beat; it takes effect together with the beat's narration."""
+
+    kind: HandoffKind
+    seats: tuple[SeatId, ...] = ()
+    rolls: tuple[RollAction, ...] = ()
+    outcome: str = ""
+
+    def without(self, gone: Collection[SeatId]) -> Handoff | None:
+        """The handoff once these seats left the scene; None when nobody it named remains."""
+        if self.kind == "end":
+            return self
+        kept = replace(
+            self,
+            seats=tuple(i for i in self.seats if i not in gone),
+            rolls=tuple(r for r in self.rolls if r.seat_id not in gone),
+        )
+        return kept if kept.seats or kept.rolls else None
 
 
 def document_index(content: ModuleContent) -> dict[str, Entity]:
@@ -75,7 +127,8 @@ class TurnTools:
         self.occurrences: Counter[str] = Counter()
         self.contributed = False
         self.passed = False
-        self.responders: tuple[SeatId, ...] = ()
+        #: The GM beat's one handoff, declared by the tool and applied when the narration is published.
+        self.handoff_plan: Handoff | None = None
         self.visibility = visibility
 
     def key(self, action: str, arguments: object) -> str:
@@ -207,39 +260,6 @@ class TurnTools:
             )
         return json.dumps(e.detail.roll.model_dump(), ensure_ascii=False) if e.detail.roll else e.text
 
-    async def request_player_roll(
-        self,
-        deps: TurnDeps,
-        seat: str,
-        formula: str,
-        reason: str,
-        basis: str = "",
-        target: int | None = None,
-        comparator: RollComparator = ">=",
-    ) -> str:
-        """Ask an on-scene seated character for a check; for a saving throw, select the defending seat.
-        Read the roller's live attributes first and state the derivation in basis. A recorded skill total
-        already includes proficiency. AI controllers roll at once; a human rolls on their own click.
-        """
-        key = self.key("request_player_roll", [seat, formula, reason, basis, target, comparator])
-        async with self.write():
-            s = await self.resolve_seat(seat)
-            e = await self.tables.request_roll(
-                self.game.id,
-                s.id,
-                reason,
-                formula=formula,
-                target=target,
-                comparator=comparator,
-                basis=basis,
-                client_key=key,
-            )
-        return (
-            json.dumps(e.detail.roll.model_dump(), ensure_ascii=False)
-            if e.detail.roll
-            else "Waiting for the human to roll."
-        )
-
     async def calculate(self, deps: TurnDeps, code: str, reason: str, secret: bool = True) -> str:
         """Run deterministic top-level Python without imports over read-only inputs: docs[ref] (live attributes of
         module documents by path or unique name), state (shared game state) and rolls (totals of past rolls,
@@ -338,11 +358,17 @@ class TurnTools:
                 **kwargs,  # pyrefly: ignore[bad-argument-type]
             )
             self.visibility = await self.tables.scene_visibility(game)
-        return self._scene_feedback(game, [s.name for s in added], [s.name for s in removed])
+        feedback = self._scene_feedback(game, [s.name for s in added], [s.name for s in removed])
+        if self.handoff_plan is not None and removed:
+            # A seat that left cannot hold the floor this beat's handoff gave it.
+            self.handoff_plan = self.handoff_plan.without({s.id for s in removed})
+            if self.handoff_plan is None:
+                return f"{feedback} Everyone your handoff named has left the scene; call handoff again."
+        return feedback
 
     async def npc_speak(self, deps: TurnDeps, name: str, speech: str = "", action: str = "") -> str:
-        """Voice an unseated extra's speech or action. Seated characters speak for themselves through call_on.
-        Use narration for scenery and objects.
+        """Voice an unseated extra's speech or action. Seated characters speak for themselves when a handoff
+        gives them the floor. Use narration for scenery and objects.
         """
         async with self.write():
             await self.tables.speak_as(
@@ -399,28 +425,94 @@ class TurnTools:
             ensure_ascii=False,
         )
 
-    async def call_on(self, deps: TurnDeps, seats: list[str]) -> str:
-        """Give the floor to on-scene seated characters in order once your narration is published.
-        One seat means an immediate decision you adjudicate next; two or three seats hold a short discussion
-        in turn before your next ruling.
+    async def handoff(
+        self,
+        deps: TurnDeps,
+        kind: Annotated[HandoffKind, Field(description="Who acts after this beat: speak, roll or end.")],
+        seats: Annotated[
+            list[str] | None,
+            Field(description="For speak: the on-scene seated characters who speak next, in order."),
+        ] = None,
+        rolls: Annotated[list[RollSpec] | None, WithJsonSchema(_ROLLS_SCHEMA)] = None,
+        outcome: Annotated[
+            str | None,
+            Field(description="For end: the closing lines of the story, published after your final narration."),
+        ] = None,
+    ) -> str:
+        """Hand the floor over. Call it exactly once per beat, before your final narration; it takes effect
+        together with that narration, and a second call is rejected.
+        speak: seats take the floor in order; one seat for an immediate decision you adjudicate next, two or
+        three for a short discussion before your next ruling.
+        roll: every check this beat needs, in order. Each roller's controller, human or AI, rolls in turn, and
+        you adjudicate all the results together in your next beat. Read each roller's live attributes first.
+        end: play has reached its agreed conclusion. Your narration is the final scene and outcome its closing
+        lines; split beats with ///.
         """
-        async with self.write():
-            ids = [(await self.resolve_seat(s)).id for s in seats]
-            self.responders = await self.tables.validate_speakers(
-                await self.tables.game_service.game(self.game.id), ids
+        if self.handoff_plan is not None:
+            raise ValidationError(
+                f"This beat already hands the floor over ({self.handoff_plan.kind}). A beat has exactly one "
+                "handoff, so it stands: finish with your narration."
             )
-        return "These seats will be called when the narration is published."
+        given = {"seats": bool(seats), "rolls": bool(rolls), "outcome": bool(outcome and outcome.strip())}
+        wanted = {"speak": "seats", "roll": "rolls", "end": "outcome"}[kind]
+        if extra := sorted(name for name, present in given.items() if present and name != wanted):
+            raise ValidationError(
+                f"A handoff of kind {kind} takes only {wanted}, not {', '.join(extra)}. "
+                "Choose one of speak, roll or end for this beat."
+            )
+        if not given[wanted]:
+            raise ValidationError(f"A handoff of kind {kind} needs {wanted}.")
+        async with self.write():
+            game = await self.tables.game_service.game(self.game.id)
+            if kind == "speak":
+                called = [await self.resolve_seat(s) for s in seats or ()]
+                plan = Handoff(kind="speak", seats=await self.tables.validate_speakers(game, [s.id for s in called]))
+                names = list(dict.fromkeys(s.name for s in called))
+            elif kind == "roll":
+                # Tool arguments arrive as plain data, so each check is read back into its specification.
+                specs = [RollSpec.model_validate(r) for r in rolls or ()]
+                rollers = [await self.resolve_seat(spec.seat) for spec in specs]
+                checks = [
+                    await self.tables.roll_action(
+                        game,
+                        roller.id,
+                        spec.reason,
+                        formula=spec.formula,
+                        comparator=spec.comparator,
+                        target=spec.target,
+                        basis=spec.basis,
+                    )
+                    for spec, roller in zip(specs, rollers, strict=True)
+                ]
+                plan = Handoff(kind="roll", rolls=tuple(checks))
+                names = [s.name for s in rollers]
+            else:
+                closing = (outcome or "").strip()
+                prose(closing)
+                plan = Handoff(kind="end", outcome=closing)
+                names = list[str]()
+        self.handoff_plan = plan
+        if kind == "speak":
+            return f"{', '.join(names)} will take the floor in this order once your narration is published."
+        if kind == "roll":
+            return (
+                f"These checks are requested in this order once your narration is published: {', '.join(names)}. "
+                "Narrate up to the moment of uncertainty only; you adjudicate all the results in your next beat."
+            )
+        return "The game ends once your closing narration is published; the outcome follows it as the last lines."
 
     async def check_handoff(self) -> str | None:
+        """Ask for the beat's handoff when the GM is about to finish without one while seats could act."""
         game = await self.tables.game_service.game(self.game.id)
-        if self.responders or game.status != "active" or game.pending_roll or game.pending_speakers:
+        if self.handoff_plan is not None or game.status != "active" or game.waiting:
             return None
         seats = await self.tables.seats.for_game(self.game.id)
         if any(s.role != "gm" and s.on_scene for s in seats):
             return (
-                "Call call_on with exactly the seats whose decisions are due, in the established order. "
-                "For an individual turn, select only that seat. Then deliver your narration. "
-                "If play has reached its agreed conclusion, call end_game with your closing narration instead. "
+                "Call handoff once before you finish. Use kind speak with exactly the seats whose decisions are due, "
+                "in the established order; for an individual turn, select only that seat. Use kind roll when the "
+                "beat needs seated characters' checks. If play has reached its agreed conclusion, use kind end with "
+                "the story's closing lines as outcome. Then deliver your narration. "
                 "Your earlier tool actions have already taken effect."
             )
         return None
@@ -440,24 +532,6 @@ class TurnTools:
                 self.game.id, instruction, client_key=self.key("notify_director", instruction)
             )
         return "The Director will refresh the brief in the background. Continue the scene."
-
-    async def end_game(
-        self,
-        deps: TurnDeps,
-        outcome: Annotated[
-            str,
-            Field(description="Your closing narration, the epilogue everyone on scene reads; split beats with ///."),
-        ],
-    ) -> str:
-        """End play once it reaches its agreed conclusion. The outcome is published as your closing narration in the
-        story and the transcript, so write the epilogue there: text outside this call is not shown, and nobody is
-        called on afterwards.
-        """
-        if not outcome.strip():
-            raise ValidationError("Write the closing narration as the outcome.")
-        async with self.write():
-            await self.tables.end(self.game.id, outcome=outcome)
-        return "Game ended with your closing narration."
 
     # ---------------------------------------------------------------- seats
 
@@ -489,20 +563,27 @@ class TurnTools:
                 self.search_docs,
                 self.read_doc,
                 self.roll_dice,
-                self.request_player_roll,
                 self.calculate,
                 self.update_scene,
                 self.npc_speak,
                 self.give_clue,
-                self.call_on,
+                self.handoff,
                 self.write_note,
                 self.notify_director,
-                self.end_game,
             )
         else:
             functions = (self.act, self.pass_turn, self.write_note)
-        terminal = (self.act, self.pass_turn, self.end_game)
+        terminal = (self.act, self.pass_turn)
         return tuple(define_tool(f, terminal=f in terminal) for f in functions)
 
 
-__all__ = ["SearchScope", "ToolRole", "TurnTools", "available_sources", "document_index"]
+__all__ = [
+    "Handoff",
+    "HandoffKind",
+    "RollSpec",
+    "SearchScope",
+    "ToolRole",
+    "TurnTools",
+    "available_sources",
+    "document_index",
+]

@@ -1,9 +1,13 @@
-"""The channel judge: after a seat speaks while others wait, decide whether the GM must step in first."""
+"""The channel judge: after a seat speaks while others wait, decide whether the GM must step in first.
+
+The judge is a gate between two queued floor actions, not an entry of the floor queue.
+"""
 
 from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Literal
 
 from fireside_ioc import BaseService
@@ -14,9 +18,9 @@ from pydantic import BaseModel, Field
 from fireside.agents.host import AgentHost
 from fireside.models.ids import GameId
 from fireside.models.llm import CallContext, Purpose
+from fireside.models.play import GameEvent
 from fireside.play.prompts import CHANNEL_JUDGE_BASE
-from fireside.play.service.games import gm_seat, unjudged_turn
-from fireside.store.repos.games import SeatAgentSessionRepository
+from fireside.play.service.games import CONTRIBUTION_KINDS, gm_seat, judgment_due
 
 if TYPE_CHECKING:
     from fireside.play.service.games import GameService
@@ -34,28 +38,34 @@ class JudgeDecision(BaseModel):
 FALLBACK = JudgeDecision(decision="continue_queue", reason="The channel judge was unavailable.")
 
 
+def _spoken_turn(events: Sequence[GameEvent]) -> tuple[GameEvent, ...]:
+    """The speech and action one seat published together, from the first event on."""
+    turn: list[GameEvent] = []
+    for event in events:
+        if event.kind not in CONTRIBUTION_KINDS or (turn and event.author_seat_id != turn[0].author_seat_id):
+            break
+        turn.append(event)
+    return tuple(turn)
+
+
 class ChannelService(BaseService):
     agent_host: AgentHost
     transaction: TransactionScope
     game_service: GameService
     table_service: TableService
-    seat_agent_sessions: SeatAgentSessionRepository
 
     async def judge(self, game_id: GameId) -> JudgeDecision | None:
-        """Judge the latest unjudged seat turn while the queue still waits; None when nothing is due."""
+        """Rule on the seat turn spoken while others still wait; None when no judgment is due."""
         game = await self.game_service.game(game_id)
         seats = await self.table_service.seats.for_game(game_id)
         gm = gm_seat(seats)
-        by_id = {s.id: s for s in seats}
-        session = await self.seat_agent_sessions.get(gm.id)
-        fresh = await self.table_service.game_events.visible(
-            game_id, gm.id, after_seq=session.last_synced_seq if session else 0
-        )
-        turn = unjudged_turn(game, gm, fresh)
-        if not turn or not game.pending_speakers or not gm.is_ai:
+        if game.status != "active" or not judgment_due(game, gm):
             return None
-        speaker = by_id[turn[0].author_seat_id] if turn[0].author_seat_id in by_id else None
-        upcoming = by_id.get(game.pending_speakers[0])
+        by_id = {s.id: s for s in seats}
+        turn_seq = game.channel.unjudged_seq
+        turn = _spoken_turn(await self.table_service.game_events.visible(game_id, gm.id, after_seq=turn_seq - 1))
+        speaker = by_id.get(turn[0].author_seat_id) if turn and turn[0].author_seat_id else None
+        upcoming = by_id.get(game.waiting[0].seat_id)
         prompt = json.dumps(
             {
                 "scene": ", ".join(x for x in (game.scene.title, game.scene.time) if x) or "the current scene",
@@ -85,8 +95,7 @@ class ChannelService(BaseService):
         async with self.transaction():
             await self.table_service.apply_judgment(
                 game_id,
-                through_seq=turn[-1].seq,
-                queue=game.pending_speakers,
+                turn_seq=turn_seq,
                 intervene=decision.decision == "gm_intervene",
                 reason=decision.reason,
             )
