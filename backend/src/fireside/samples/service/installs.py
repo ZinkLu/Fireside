@@ -29,7 +29,9 @@ from fireside.world.service.worlds import WorldService
 
 logger = logging.getLogger(__name__)
 
-SAMPLE_VERSION = "10"
+SAMPLE_VERSION = "11"
+# Only Spring Pavilion changed after the last shared catalog edition.
+_SHARED_VERSION = "10"
 # Only replace an editable rule that still matches a distributed edition.
 _PREVIOUS_DND_RULES = {
     "9f991b82dc00bad596d2f9e8674f2ac42a9e70803a8295fc7098bc9f633a402d",  # v2
@@ -43,7 +45,11 @@ _PREVIOUS_DND_WORLDS = {
 }
 #: Bundled adventures whose installations from these earlier sample versions upgrade on service start.
 _UPGRADABLE = ("sunken-belfry", "spring-pavilion")
-_UPGRADE_FROM = frozenset({"2", "3", "4", "5", "6", "7", "8", "9"})
+_UPGRADE_FROM = frozenset({"2", "3", "4", "5", "6", "7", "8", "9", "10"})
+
+
+def _sample_version(name: str) -> str:
+    return SAMPLE_VERSION if name == "spring-pavilion" else _SHARED_VERSION
 
 
 class SampleService(BaseService):
@@ -60,7 +66,7 @@ class SampleService(BaseService):
     async def current(self, name: str) -> SampleInstall | None:
         """Return the installation of the current sample version, or None when absent or outdated."""
         installed = await self.sample_installs.find(name)
-        return installed if installed and installed.version == SAMPLE_VERSION else None
+        return installed if installed and installed.version == _sample_version(name) else None
 
     async def _prepare_content(
         self, content: ModuleContent, asset_files: dict[str, AvatarFile], spec: PlaySampleSpec
@@ -83,8 +89,9 @@ class SampleService(BaseService):
 
     async def install(self, name: str) -> SampleInstall:
         """Install or upgrade a bundled adventure with its rules and public library in one transaction."""
+        edition = _sample_version(name)
         existing = await self.sample_installs.find(name)
-        if existing and existing.version == SAMPLE_VERSION:
+        if existing and existing.version == edition:
             return existing
         sample = await asyncio.to_thread(load_play_sample, name)
         raw = await asyncio.to_thread(load_rule_folder, sample.spec)
@@ -107,7 +114,7 @@ class SampleService(BaseService):
         content = module.content
         async with self.transaction():
             existing = await self.sample_installs.find(name)
-            if existing and existing.version == SAMPLE_VERSION:
+            if existing and existing.version == edition:
                 return existing
             content = await self._prepare_content(content, asset_files, sample.spec)
             if folder:
@@ -133,19 +140,19 @@ class SampleService(BaseService):
                 else await self.module_service.install(content, origin=origin)
             )
             await self.sample_installs.add(
-                name=name, version=SAMPLE_VERSION, module_id=version.module_id, module_version_id=version.id
+                name=name, version=edition, module_id=version.module_id, module_version_id=version.id
             )
             installed = await self.sample_installs.find(name)
             if installed is None:
                 raise RuntimeError("Sample installation record missing")
-        logger.info("sample %s installed version=%s module=%s", name, SAMPLE_VERSION, installed.module_id)
+        logger.info("sample %s installed version=%s module=%s", name, edition, installed.module_id)
         return installed
 
     async def upgrade_installed(self) -> None:
         """Upgrade factory installations of earlier sample versions to the current one."""
         for name in _UPGRADABLE:
             installed = await self.sample_installs.find(name)
-            if installed and installed.version in _UPGRADE_FROM:
+            if installed and installed.version != _sample_version(name) and installed.version in _UPGRADE_FROM:
                 await self.install(name)
 
 

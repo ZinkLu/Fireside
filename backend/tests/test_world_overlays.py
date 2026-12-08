@@ -158,7 +158,7 @@ def test_v3_upgrade_refreshes_factory_entries_and_keeps_edited_entries_and_pinne
     ids = {doc.name: doc.id for doc in previous.documents}
 
     with monkeypatch.context() as old:
-        old.setattr(samples, "SAMPLE_VERSION", "3")
+        old.setattr(samples, "_SHARED_VERSION", "3")
         old.setattr(samples, "load_world_folder", lambda spec: old_world)
         old.setattr(samples, "load_rule_folder", lambda spec: old_rules)
         old.setattr(samples, "load_play_sample", lambda name: old_sample)

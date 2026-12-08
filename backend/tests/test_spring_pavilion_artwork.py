@@ -20,6 +20,7 @@ from tests.test_rules_restart import client_for
 
 API = "/api/v1"
 
+PATIENT_PORTRAIT = "assets/C07-shen-ping.png"
 PORTRAIT_PATHS = (
     "assets/C01-ma-changshun.png",
     "assets/C02-fang-xiaoman.png",
@@ -27,7 +28,7 @@ PORTRAIT_PATHS = (
     "assets/C04-he-qi.png",
     "assets/C05-jin-degui.png",
     "assets/C06-jiang-wenxiu.png",
-    "assets/C07-shen-ping.png",
+    PATIENT_PORTRAIT,
     "assets/C08-ya-huoji.png",
     "assets/C09-du-zhili.png",
     "assets/C10-zhao-si.png",
@@ -79,7 +80,7 @@ def _legacy_sample(sample):
     added = {sample.spec.cover_ref, *PORTRAIT_PATHS[-2:]}
     for path in added:
         del manifest["assets"][path]
-    patient = manifest["assets"]["assets/C07-shen-ping.png"]
+    patient = manifest["assets"][PATIENT_PORTRAIT]
     patient.pop("stage_frame")
     patient["focus"] = {"x": 335, "y": 175, "s": 360}
     sources["module.md"] = file_text(manifest, premise)
@@ -127,10 +128,11 @@ def test_spring_pavilion_install_renditions_zip_round_trip_and_strict_validation
             media = src.get(f"{API}/media/{avatar_id}").json()
             assert media["role"] == "portrait"
             assert media["provenance"]["kind"] == "sample"
-            assert (media["width"], media["height"]) == (1086, 1448)
+            width, height = media["width"], media["height"]
+            assert (width, height) == ((1774, 887) if path == PATIENT_PORTRAIT else (1086, 1448))
             assert media["focus"] is not None
             box = media["focus"]
-            assert 0 <= box["x"] and 0 <= box["y"] and box["x"] + box["s"] <= 1086 and box["y"] + box["s"] <= 1448
+            assert 0 <= box["x"] and 0 <= box["y"] and box["x"] + box["s"] <= width and box["y"] + box["s"] <= height
             face_variant = media["image"]["face"]
             assert face_variant == f"face-{box['x']}-{box['y']}-{box['s']}"
             res = src.get(f"{API}/media/img/{media['key']}/{face_variant}.webp")
@@ -148,14 +150,14 @@ def test_spring_pavilion_install_renditions_zip_round_trip_and_strict_validation
                     "thumb",
                     "medium",
                     "wide",
-                    *(f"face-{f.x}-{f.y}-{f.s}" for f in face_boxes_of(1086, 1448, FaceFocus(**box))),
+                    *(f"face-{f.x}-{f.y}-{f.s}" for f in face_boxes_of(width, height, FaceFocus(**box))),
                 ]
                 if path.startswith(("assets/C07", "assets/C10", "assets/C11")):
                     frame = media["stage_frame"]
                     assert frame is not None
                     variants.append("stage-{x}-{y}-{width}-{height}".format(**frame))
-                    if path.startswith("assets/C07"):
-                        # The full ink silhouette, from hair to quilt hem and bed feet, fits inside the stage frame.
+                    if path == PATIENT_PORTRAIT:
+                        # The seated figure and both ends of his mattress fit inside the speaker frame.
                         left, top, right, bottom = (
                             master.getchannel("A").point(lambda a: 255 if a > 127 else 0).getbbox()
                         )
@@ -444,7 +446,7 @@ def test_spring_pavilion_story_table_visuals_and_viewer_isolation(tmp_path):
 
         # The GM can use a public alias for an unseated NPC without leaking the shared document's name.
         merchant = char_names["assets/C09-du-zhili.png"]
-        patient = char_names["assets/C07-shen-ping.png"]
+        patient = char_names[PATIENT_PORTRAIT]
         guard = char_names["assets/C10-zhao-si.png"]
         carter = char_names["assets/C11-fur-carter.png"]
         occupation = book_by_name[carter]["aliases"][-1]
@@ -612,3 +614,51 @@ def test_v9_title_page_upgrade_preserves_drafts_and_played_editions(tmp_path, mo
             )
         else:
             assert host.get(f"{API}/entities/{page_id}").json()["body_markdown"] == new_lobby["seed"]
+
+
+def test_v10_game_keeps_its_speaker_art_after_the_factory_upgrade(tmp_path, monkeypatch):
+    from fireside.samples.service import installs as samples
+    from tests.test_game_routes import open_game
+
+    sample, characters, _ = _sample_catalog()
+    sources = dict(sample.files)
+    front, body = split_front_matter("module.md", sources["module.md"])
+    front["assets"][PATIENT_PORTRAIT].update(
+        focus={"x": 392, "y": 112, "s": 302}, stage_frame={"x": 0, "y": 74, "width": 1086, "height": 1342}
+    )
+    sources["module.md"] = file_text(front, body)
+    # A distinct blob at the retired master's dimensions exercises the old frame without bundling old art.
+    old_png = io.BytesIO()
+    Image.new("RGBA", (1086, 1448), "gray").save(old_png, format="PNG")
+    assets = {**sample.asset_files, PATIENT_PORTRAIT: old_png.getvalue()}
+    previous = sample.model_copy(update={"files": list(sources.items()), "asset_files": assets})
+
+    def speak(host, version):
+        game = open_game(host, version, human_gm=True, key=version)
+        reply = host.post(
+            f"{API}/games/{game['id']}/npc-lines", json={"name": characters[PATIENT_PORTRAIT], "speech": "Sit down."}
+        )
+        reply.raise_for_status()
+        book = host.get(f"{API}/games/{game['id']}/book").json()
+        patient = next(doc["id"] for doc in book["entries"] if doc["name"] == characters[PATIENT_PORTRAIT])
+        return game["id"], patient, reply.json()["images"][patient]
+
+    with monkeypatch.context() as old:
+        old.setattr(samples, "SAMPLE_VERSION", "10")
+        old.setattr(samples, "load_play_sample", lambda name: previous)
+        with client_for(tmp_path) as host:
+            installed = host.post(f"{API}/play/samples/spring-pavilion").json()
+            old_game, old_patient, old_view = speak(host, installed["module_version_id"])
+            assert old_view["face"] == "face-392-112-302"
+
+    with client_for(tmp_path) as host:
+        current = next(s for s in host.get(f"{API}/play/library").json()["samples"] if s["name"] == "spring-pavilion")
+        assert current["module_id"] == installed["module_id"]
+        assert current["module_version_id"] != installed["module_version_id"]
+        _, patient, new_view = speak(host, current["module_version_id"])
+        assert patient == old_patient
+        assert new_view["key"] != old_view["key"]
+        assert new_view["face"] != old_view["face"] and new_view["stage_frame"] != old_view["stage_frame"]
+        frozen = host.get(f"{API}/games/{old_game}").json()
+        assert frozen["module_version_id"] == installed["module_version_id"]
+        assert frozen["images"][old_patient] == old_view
