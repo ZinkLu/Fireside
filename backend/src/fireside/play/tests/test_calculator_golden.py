@@ -14,9 +14,11 @@ from fireside.models.play import CalcResult
 
 LENGTH = "Supply a calculation of at most 16384 characters."
 REJECTED = "The calculator accepts deterministic expressions and local variables."
+#: The hint shows the final expression that persists changes; a top-level return is not Python (#135).
 READ_ONLY = (
-    "docs, state and rolls are read-only inputs. To persist a change, return "
-    "{'result': value, 'apply': [{'doc': ref, 'key': key, 'value': value}]}. Omit 'doc' for shared game state."
+    "docs, state and rolls are read-only inputs. To persist a change, end the code with "
+    "{'result': value, 'apply': [{'doc': ref, 'key': key, 'value': value}]} as its final expression. "
+    "Omit 'doc' for shared game state; a value of None clears the runtime value."
 )
 #: Unknown names, file access and printing need the host, and a calculation may not call it.
 NO_HOST = "RuntimeError: suspension limit 0 exceeded"

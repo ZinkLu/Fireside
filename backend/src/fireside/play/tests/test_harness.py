@@ -17,9 +17,9 @@ from fireside.agents.tools import TurnDeps
 from fireside.llm.purposes import slot_for
 from fireside.llm.testing import TestProviderControl
 from fireside.models.agents import HarnessSettings
-from fireside.models.ids import RuleSnapshotId
+from fireside.models.ids import EntityId, RuleSnapshotId
 from fireside.models.llm import CHEAP_PURPOSES, CallContext, ModelSlot, Purpose
-from fireside.models.play import EventVisibility, Step
+from fireside.models.play import EventVisibility, StateItem, Step
 from fireside.models.rule import DocumentTypeSchema, PropertySchema, RuleSnapshot
 from fireside.play.beats import draft_beats, split_beats
 from fireside.play.config import PlayConfig
@@ -564,6 +564,219 @@ async def test_runtime_attributes_follow_the_rule_schema(bench):
     async with bench.env.read():
         view = await bench.games.view(game.id, None)
     assert [(d.name, [(i.key, i.value) for i in d.state]) for d in view.gm.documents] == [("Tavern", [("open", True)])]
+
+
+async def test_calculate_reports_each_committed_edit_so_the_gm_can_verify_it(bench):
+    game = await bench.open(bench.me())
+    seats = await bench.seats(game.id)
+    tools = await _tools(bench, game.id)
+    deps = _deps(game.id, seats["GM"].id)
+    wound = json.loads(
+        await tools.calculate(
+            deps,
+            "hp = docs['Mara']['hp'] - 3\n"
+            "{'result': hp, 'apply': [{'doc': 'Mara', 'key': 'HP', 'value': hp}, {'key': 'alarm', 'value': 'ringing'}]}",
+            "Wound",
+        )
+    )
+    # The stored key, the live value before and the committed value, per document; shared state has no doc.
+    assert wound["committed_edits"] == [
+        {"doc": "Mara", "key": "hp", "previous": 10, "value": 7},
+        {"key": "alarm", "previous": None, "value": "ringing"},
+    ]
+    assert json.loads(await tools.read_doc(deps, "Mara"))["attributes"]["hp"] == 7
+    healed = json.loads(
+        await tools.calculate(
+            deps,
+            "{'result': 'healed', 'apply': [{'doc': 'Mara', 'key': 'hp', 'value': None}, {'key': 'alarm', 'value': None}]}",
+            "Rest",
+        )
+    )
+    # None clears the runtime value: the frozen attribute is the committed value again.
+    assert healed == {
+        "result": {
+            "result": "healed",
+            "apply": [{"doc": "Mara", "key": "hp", "value": None}, {"key": "alarm", "value": None}],
+        },
+        "committed_edits": [
+            {"doc": "Mara", "key": "hp", "previous": 7, "value": 10, "cleared": True},
+            {"key": "alarm", "previous": "ringing", "value": None, "cleared": True},
+        ],
+    }
+    assert await bench.env.repos.game_state.for_game(game.id) == ()
+    assert json.loads(await tools.read_doc(deps, "Mara"))["attributes"]["hp"] == 10
+    assert json.loads(await tools.calculate(deps, "1 + 1", "Sum"))["committed_edits"] == []
+    calculations = [
+        e for e in await bench.visible(game.id, None) if e.kind == "calculation" and "code" in e.detail.mechanics
+    ]
+    assert [e.detail.mechanics["committed_edits"] for e in calculations] == [
+        wound["committed_edits"],
+        healed["committed_edits"],
+        [],
+    ]
+
+
+async def _world_bound_game(bench):
+    """A game whose module binds a world, rewrites one of its documents and plays with a rule document."""
+    from fireside.module.service.modules import ModuleService
+    from fireside.models.rule import RuleDocument
+    from fireside.world.service.entities import EntityService
+    from fireside.world.service.references import WorldReferenceService
+    from fireside.world.service.worlds import WorldService
+
+    modules = await bench.env.load(ModuleService)
+    entities = await bench.env.load(EntityService)
+    module_id = bench.seeded.module_id
+    async with bench.env.write() as repos:
+        lore = await (await bench.env.load(WorldService)).create_world(name="Harbor Lore")
+        serpent = await entities.create_entity(lore.id, name="Sea Serpent", attributes={"hp": 30})
+        beacon = await entities.create_entity(lore.id, name="Beacon", attributes={"lit": False})
+        workspace = await modules.get(module_id)
+        bound = await modules.update(
+            module_id, expected_revision=workspace.module.revision, library_world_ids=(lore.id,)
+        )
+        (source,) = bound.module.sources
+        await (await bench.env.load(WorldReferenceService)).bind(workspace.world.id, source.snapshot_id, beacon.id)
+        version = await modules.save_version(module_id)
+        game = await bench.games.open(version.id, plans=(bench.me(),))
+        combat = RuleDocument(
+            id=EntityId("ent_rule_combat"),
+            container_id=lore.id,
+            name="Combat",
+            attributes={"round": 1},
+            path="Combat",
+        )
+        snapshot = RuleSnapshot(
+            id=RuleSnapshotId("rsn_harness_combat"),
+            system="harness",
+            title="Harness Rules",
+            fingerprint="harness-combat",
+            doc_types=(),
+            file_tree=(),
+            documents=(combat,),
+        )
+        await repos.rule_snapshots.archive(snapshot)
+        # The rule snapshot is bound at open and immutable afterwards; bind it directly for this test.
+        await get_current_session().execute(
+            text("UPDATE games SET rule_snapshot_id = :sid WHERE id = :gid"), {"sid": snapshot.id, "gid": game.id}
+        )
+    return game, source, serpent
+
+
+async def test_runtime_state_belongs_to_module_documents_for_writes_reads_and_the_gm_desk(bench):
+    game, source, serpent = await _world_bound_game(bench)
+    seats = await bench.seats(game.id)
+    tools = await _tools(bench, game.id)
+    deps = _deps(game.id, seats["GM"].id)
+    assert json.loads(await tools.read_doc(deps, "world:Sea Serpent"))["attributes"] == {"hp": 30}
+    assert json.loads(await tools.read_doc(deps, "rule:Combat"))["attributes"] == {"round": 1}
+    # Bound rule and world documents are read-only: set_state and calculate refuse them before writing anything.
+    for ref in ("world:Sea Serpent", f"world:{source.name}/Sea Serpent", "Sea Serpent", "rule:Combat", serpent.id):
+        with pytest.raises(ValidationError, match="bound rule or world material") as refused:
+            async with bench.env.write():
+                await bench.table.set_state(game.id, ref, "hp", 25)
+        assert "omit doc" in refused.value.message
+        with pytest.raises(ValidationError, match="bound rule or world material"):
+            await tools.calculate(
+                deps,
+                f"{{'apply': [{{'doc': 'Mara', 'key': 'hp', 'value': 5}}, {{'doc': {ref!r}, 'key': 'hp', 'value': 25}}]}}",
+                "Strike",
+            )
+    assert await bench.env.repos.game_state.for_game(game.id) == ()
+    # A module rewrite of a world document is a module document, under its world reference or its own name.
+    lit = json.loads(
+        await tools.calculate(
+            deps, f"{{'apply': [{{'doc': 'world:{source.name}/Beacon', 'key': 'lit', 'value': True}}]}}", "Light"
+        )
+    )
+    assert lit["committed_edits"] == [{"doc": "Beacon", "key": "lit", "previous": False, "value": True}]
+    async with bench.env.write():
+        await bench.table.set_state(game.id, "Tavern", "open", True)
+    readable = json.loads(
+        await tools.calculate(deps, "[sorted(docs), docs['Beacon']['lit'], docs['Tavern']['open']]", "Read")
+    )
+    assert readable["result"] == [["Beacon", "Mara", "Oren", "Quinn", "Tavern", "Title Page"], True, True]
+    assert json.loads(await tools.read_doc(deps, "world:Beacon"))["attributes"] == {"lit": True}
+    # A value an earlier build stored under a world document stays out of every view, as no write can reach it.
+    async with bench.env.write() as repos:
+        await repos.game_state.put(
+            StateItem(game_id=game.id, doc_key=serpent.id, key="hp", value=12, updated_at=bench.env.clock.now())
+        )
+    async with bench.env.read():
+        desk = (await bench.games.view(game.id, None)).gm
+    assert sorted((d.name, [(i.key, i.value) for i in d.state]) for d in desk.documents) == [
+        ("Beacon", [("lit", True)]),
+        ("Tavern", [("open", True)]),
+    ]
+    assert not any(d.name.startswith("ent_") for d in desk.documents)
+    assert json.loads(await tools.read_doc(deps, "world:Sea Serpent"))["attributes"] == {"hp": 30}
+    assert "Sea Serpent" not in json.loads(await tools.calculate(deps, "sorted(docs)", "List"))["result"]
+
+
+async def test_end_game_publishes_the_epilogue_as_closing_narration_in_one_request(bench):
+    game = await bench.open(bench.me())
+    seats = await bench.seats(game.id)
+    mara = seats["Mara"]
+    epilogue = "The fourth bell never rings.\n///\nAt dawn Mara folds the letter away, and the harbor sleeps."
+    requests = []
+
+    def respond(messages, seed):
+        requests.append(messages[-1].content)
+        return json.dumps({"tool_name": "end_game", "arguments": {"outcome": epilogue}})
+
+    TestProviderControl.register_responder(Purpose.gm_turn, respond)
+    await bench.turns.run(game.id, seats["GM"].id)
+    # The game ends inside the terminal call, so the completion check never asks for call_on.
+    assert len(requests) == 1
+    ended = await bench.games.game(game.id)
+    assert (ended.status, ended.pending_speakers, ended.pending_roll) == ("ended", (), None)
+    story = (await bench.games.events(game.id, mara)).events
+    closing = story[-1]
+    assert (closing.kind, closing.author_seat_id) == ("narration", seats["GM"].id)
+    assert closing.detail.beats == (
+        "The fourth bell never rings.",
+        "At dawn Mara folds the letter away, and the harbor sleeps.",
+    )
+    assert closing.text == "\n\n".join(closing.detail.beats) and closing.visibility.visible_to(mara.id)
+    assert not [e for e in story if e.kind == "system"]
+    _, transcript = await bench.games.transcript(game.id, mara)
+    assert transcript.rstrip().endswith(closing.text)
+    session = await bench.env.repos.seat_agent_sessions.get(seats["GM"].id)
+    assert session.last_synced_seq == closing.seq
+    # A human GM's plain end keeps the hidden system notice.
+    human = await bench.open(bench.human_gm())
+    async with bench.env.write():
+        await bench.table.end(human.id)
+    assert [(e.kind, e.text) for e in await bench.visible(human.id, None)] == [("system", "The game has ended.")]
+
+
+async def test_an_unannounced_ending_is_steered_to_end_game_instead_of_call_on(bench):
+    game = await bench.open(bench.me())
+    seats = await bench.seats(game.id)
+    tools = await _tools(bench, game.id)
+    requests = []
+    replies = iter(
+        [
+            "The bell falls silent, and the tale of Gray Harbor ends here.",
+            {"tool_name": "end_game", "arguments": {"outcome": "The bell falls silent, and the tale ends here."}},
+        ]
+    )
+
+    def respond(messages, seed):
+        requests.append(messages[-1].content)
+        reply = next(replies)
+        return reply if isinstance(reply, str) else json.dumps(reply)
+
+    feedback = await tools.check_handoff()
+    assert "call_on" in feedback and "end_game with your closing narration" in feedback
+    with pytest.raises(ValidationError, match="closing narration"):
+        await tools.end_game(_deps(game.id, seats["GM"].id), "  ")
+    TestProviderControl.register_responder(Purpose.gm_turn, respond)
+    await bench.turns.run(game.id, seats["GM"].id)
+    assert len(requests) == 2 and "end_game with your closing narration" in requests[1]
+    assert (await bench.games.game(game.id)).status == "ended"
+    narration = [e.text for e in await bench.visible(game.id, seats["Mara"].id) if e.kind == "narration"]
+    assert narration == ["The bell falls silent, and the tale ends here."]
 
 
 # ---------------------------------------------------------------- background compaction

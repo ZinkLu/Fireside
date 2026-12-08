@@ -7,11 +7,13 @@ from fireside_calc import CalculationError, ReadOnlyInputError, evaluate
 
 from fireside.models.play import CalcResult
 
-#: Game state changes are returned as edits, which the table applies after the calculation.
+#: The value that persists game state changes, which the table applies after the calculation. The code is
+#: top-level Python, so this is its final expression (or the value assigned to result), never a return statement.
+APPLY_PATTERN = "{'result': value, 'apply': [{'doc': ref, 'key': key, 'value': value}]}"
+
 _READ_ONLY = (
-    "docs, state and rolls are read-only inputs. To persist a change, return "
-    "{'result': value, 'apply': [{'doc': ref, 'key': key, 'value': value}]}. "
-    "Omit 'doc' for shared game state."
+    f"docs, state and rolls are read-only inputs. To persist a change, end the code with {APPLY_PATTERN} "
+    "as its final expression. Omit 'doc' for shared game state; a value of None clears the runtime value."
 )
 
 
@@ -30,3 +32,6 @@ def run_calculation(
     except CalculationError as exc:
         return CalcResult(code=code, reason=reason, error=str(exc)[:500])
     return CalcResult(code=code, reason=reason, result=result)
+
+
+__all__ = ["APPLY_PATTERN", "run_calculation"]

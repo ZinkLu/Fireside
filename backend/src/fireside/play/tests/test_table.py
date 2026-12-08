@@ -1,12 +1,13 @@
+import inspect
 import json
 from dataclasses import replace
 
 import pytest
 from fireside_kernel.errors import ValidationError
-from fireside.models.play import EventVisibility, Scene, Step
+from fireside.models.play import CalcResult, EventVisibility, Scene, Step
 from fireside.play.service.agent_tools import TurnTools
 from fireside.play.service.replays import ReplayService
-from fireside.play.calculator import run_calculation
+from fireside.play.calculator import APPLY_PATTERN, run_calculation
 from fireside.play.dice import parse_formula, roll_check
 from tests.support.env import SECRET
 from pydantic_ai.messages import ModelMessagesTypeAdapter
@@ -38,6 +39,26 @@ def test_calculator_has_only_deterministic_inputs():
     assert run_calculation("rolls[-1] + int(docs['Mara']['hp'])", rolls=[7], docs={"Mara": {"hp": 10}}).result == 17
     for code in ("roll(6)", "dice('2d6')", "import random\nrandom.random()"):
         assert run_calculation(code).error
+
+
+def test_the_documented_calculation_pattern_is_top_level_python_that_runs():
+    tool = inspect.getdoc(TurnTools.calculate)
+    hint = run_calculation("rolls.append(1)", rolls=[3]).error
+    assert APPLY_PATTERN in tool and APPLY_PATTERN in hint
+    # Neither text asks for a return statement: the value is the final expression, or the variable result.
+    assert "return" not in tool and "return" not in hint
+    assert "final expression" in tool and "final expression" in hint
+    assert "without imports" in tool and "None clears the runtime value" in tool and "None clears" in hint
+    assert "totals of past rolls" in tool
+    docs, applied = {"Mara": {"hp": 10}}, {"result": 7, "apply": [{"doc": "Mara", "key": "hp", "value": 7}]}
+    for code in (
+        f"ref, key = 'Mara', 'hp'\nvalue = docs[ref][key] - rolls[-1]\n{APPLY_PATTERN}",
+        f"ref, key = 'Mara', 'hp'\nvalue = docs[ref][key] - rolls[-1]\nresult = {APPLY_PATTERN}",
+    ):
+        compile(code, "<calculation>", "exec")  # Valid module-level Python, unlike a top-level return.
+        assert run_calculation(code, docs=docs, rolls=[3]) == CalcResult(code=code, result=applied)
+    with pytest.raises(SyntaxError, match="'return' outside function"):
+        compile(f"value = 1\nreturn {APPLY_PATTERN}", "<calculation>", "exec")
 
 
 async def test_scene_visibility_preserves_seen_history_and_hides_private_dice(bench):
@@ -411,13 +432,16 @@ async def test_calculator_accepts_local_mutations_and_reports_committed_edits(be
         await bench.table.prepare_calculation(game.id, "state['sentinel_hp'] = -2; -2", "Apply damage")
     assert await bench.env.repos.game_events.last_seq(game.id) == seq
     for code, expected in (
-        ("temp = docs['Mara'].copy(); temp['hp'] = 8; temp['hp']", 0),
+        ("temp = docs['Mara'].copy(); temp['hp'] = 8; temp['hp']", []),
         (
             """hp = 7 - 9
 edits = [{'doc':'Mara','key':'spell_slots','value':'2/4'}]
 edits.append({'key':'sentinel_hp','value':hp})
 {'result':hp, 'apply':edits}""",
-            2,
+            [
+                {"doc": "Mara", "key": "spell_slots", "previous": None, "value": "2/4"},
+                {"key": "sentinel_hp", "previous": None, "value": -2},
+            ],
         ),
     ):
         calc, seq = await bench.table.prepare_calculation(game.id, code, "Check accounting")

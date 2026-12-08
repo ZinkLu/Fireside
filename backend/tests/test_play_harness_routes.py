@@ -207,6 +207,45 @@ def test_the_gm_desk_steers_the_director_and_persona_but_never_writes_the_brief(
     assert client.put(base + "/gm-persona", json={"persona": "Mine now."}, headers=guest).status_code == 403
 
 
+def test_an_ai_gm_ending_reaches_the_players_story_feed_and_transcript(client):
+    epilogue = "The fourth bell never rings.\n///\nDawn finds the chapel quiet, and the harbor sleeps."
+    requests: list[str] = []
+
+    def gm(messages, seed) -> str:
+        """Give the floor to the human seat, then end the game once that player has spoken."""
+        requests.append(messages[-1].content)
+        try:
+            beat = json.loads(messages[-1].content)
+        except ValueError:
+            return "The bell tolls once. What do you do?"
+        if any(event["kind"] == "speech" for event in beat["events"]):
+            return json.dumps({"tool_name": "end_game", "arguments": {"outcome": epilogue}})
+        human = [s["name"] for s in beat["scene"]["on_scene"] if s["controller"] == "human"]
+        return json.dumps({"tool_name": "call_on", "arguments": {"seats": human}})
+
+    TestProviderControl.register_responder(Purpose.gm_turn, gm)
+    game = _open(client, guest=0)
+    gid = game["id"]
+    assert settle(client, gid)["status"] == "active"
+    _, guest = _guest(client, game)
+    before = len(requests)
+    spoke = client.post(f"{API}/games/{gid}/posts", json={"speech": "We ring it ourselves."}, headers=guest)
+    assert spoke.is_success, spoke.text
+    detail = settle(client, gid)
+    # The closing turn ends the game in a single request: no completion-check retry asks for call_on.
+    assert (detail["status"], detail["error"], len(requests) - before) == ("ended", None, 1)
+    story = client.get(f"{API}/games/{gid}/events", headers=guest).json()["events"]
+    # The epilogue is a narration event, which the story feed renders, rather than a hidden system notice.
+    closing = story[-1]
+    assert closing["kind"] == "narration" and closing["detail"]["beats"] == [
+        "The fourth bell never rings.",
+        "Dawn finds the chapel quiet, and the harbor sleeps.",
+    ]
+    assert not [e for e in story if e["kind"] == "system" and "bell" in e["text"]]
+    transcript = client.get(f"{API}/games/{gid}/transcript", headers=guest)
+    assert transcript.status_code == 200 and transcript.text.rstrip().endswith(closing["text"])
+
+
 def test_reveals_state_and_scene_presence_from_the_gm_desk(client):
     game = _open(client, gm=True, guest=0)
     gid = game["id"]
