@@ -107,6 +107,7 @@ test("An editor's stage frame reaches character selection and the Story Table", 
     const version: { id: string } = await saved.json();
     await page.getByRole("link", { name: "开一局", exact: true }).and(page.locator(`a[href="/play/new/${version.id}"]`)).click();
     await page.waitForURL(/\/play\/new\//);
+    await page.getByRole("link", { name: "选择角色", exact: true }).click();
     await expect(page.getByRole("button", { name: "关闭提示" })).toHaveCount(0);
     const selectionUrl = page.url();
     const variants = new Map<string, string>();

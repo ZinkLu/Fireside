@@ -91,7 +91,7 @@ test("Reduced motion keeps hearth and GM waiting static and skips the launch cur
 
 test("Normal motion expands one themed fire ring before entering the table", async ({ page, request }) => {
   const versionId = await sampleVersion(request);
-  await page.goto(`/play/new/${versionId}`);
+  await page.goto(`/play/new/${versionId}#seats`);
   await page.getByRole("button", { name: "开始这一局" }).click();
 
   const fire = page.locator(".fs-launch-curtain__fire");

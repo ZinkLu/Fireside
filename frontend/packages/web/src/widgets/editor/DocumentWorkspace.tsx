@@ -15,7 +15,7 @@ import { useWorldStream } from "../../shared/api/realtime";
 import { useWikiDraftIds, wikiDraftKey, wikiUpdates, writeWikiDraft } from "../../shared/drafts";
 import { readLastDocument, rememberDocument } from "./workspacePosition";
 import { firstReadableDocument, resolveRuleDefaultDocumentId, resolveRuleInitialDocument, ruleVersionPositionKey } from "./workspaceCover";
-import { WorkspaceCover, type WorkspaceCoverMedia } from "./WorkspaceCover";
+import { WorkspaceCover } from "./WorkspaceCover";
 import { QueryState } from "../../shared/ui/QueryState";
 import { errorText } from "../../shared/i18n/errors";
 import { APP_MODULES } from "../../shared/modules";
@@ -30,7 +30,6 @@ type Props = {
   containerId: string;
   title: string;
   description?: string;
-  cover?: WorkspaceCoverMedia;
   schema: RuleDocumentSchema;
   storedTree: TreeNode[];
   menu: MenuItem[];
@@ -41,7 +40,7 @@ type Props = {
 } & (
   | { scope: "world"; rule?: never; module?: never }
   | { scope: "rule"; rule?: Pick<RuleSystem, "system" | "world_id" | "active_snapshot_id">; module?: never }
-  | { scope: "module"; rule?: never; module: Pick<Module, "id" | "sources"> }
+  | { scope: "module"; rule?: never; module: Pick<Module, "id" | "sources" | "front_page_id"> }
 );
 
 const catalogs = { world: APP_MODULES.worlds, module: APP_MODULES.modules, rule: APP_MODULES.rules };
@@ -57,7 +56,7 @@ const emptyDirectory: DocumentDirectoryEntry[] = [];
 const resourceKey = (entry: {snapshot_id: string; document_id: string}) => entry.snapshot_id + "/" + entry.document_id;
 
 export function DocumentWorkspace({
-  containerId, title, description, cover, scope, schema, storedTree, menu, primaryAction, footer, notice, defaultReadOnly = false, rule, module,
+  containerId, title, description, scope, schema, storedTree, menu, primaryAction, footer, notice, defaultReadOnly = false, rule, module,
 }: Props) {
   const { label, to: backTo } = catalogs[scope];
   const moduleId = module?.id;
@@ -104,15 +103,13 @@ export function DocumentWorkspace({
     return firstReadableDocument(tree, docs);
   }, [scope, lastReadId, defaultDocumentId, tree, docs, byId]);
 
+  const frontPage = module ? byId.get(module.front_page_id) : undefined;
+
   const activeDocument = coverRequested
-    ? undefined
+    ? frontPage
     : scope === "rule"
       ? (ruleSelection ? byId.get(ruleSelection.id) : undefined)
-      : (() => {
-          const selected = requested ?? lastReadId;
-
-          return selected ? byId.get(selected) : undefined;
-        })();
+      : requested ? byId.get(requested) : lastValidDoc ?? frontPage;
 
   const activeId = activeDocument?.id ?? null;
   const entity = useEntity(activeId);
@@ -257,11 +254,11 @@ export function DocumentWorkspace({
 
   return <>
     <WorkspaceShell containerId={containerId} title={title} backTo={backTo} backLabel={`返回${label}`} menuLabel={`${label}操作`}
-      menuItems={[{ key: "cover", label: "工作区扉页", onSelect: openCover }, ...menu, ...(sources?.length ? [{key: "resources", label: "引用世界资料…", onSelect: () => { setDialog("resources"); }}] : []), {key:"import",label:"导入 Markdown…",onSelect:() => { setDialog("import"); }},
+      menuItems={[{ key: "cover", label: module ? "模组扉页" : "工作区扉页", onSelect: openCover }, ...menu, ...(sources?.length ? [{key: "resources", label: "引用世界资料…", onSelect: () => { setDialog("resources"); }}] : []), {key:"import",label:"导入 Markdown…",onSelect:() => { setDialog("import"); }},
         {key:"export",label:"导出为 Markdown",onSelect:exportZip},
         {key:"media",label:"素材库…",onSelect:() => { setDialog("media"); }}]}
       primaryAction={primaryAction} footer={footer} treeLabel={`${label}文件`} schema={schema} tree={tree} docs={docs}
-      dirtyIds={dirtyIds} openDocId={activeId} onOpenDoc={open} deleting={edit.isPending || !directory.data} onDeleteNode={remove} onCreateFile={create}
+      protectedDocId={module?.front_page_id} dirtyIds={dirtyIds} openDocId={activeId} onOpenDoc={open} deleting={edit.isPending || !directory.data} onDeleteNode={remove} onCreateFile={create}
       assistantContext={assistantContext}
       searchOpen={searchOpen}
       onSearchOpenChange={setSearchOpen}
@@ -288,7 +285,7 @@ export function DocumentWorkspace({
 
             return doc ? { id: doc.id, label: doc.name, target: targets.get(doc.id) ?? doc.name } : null;
           } : undefined}
-          scope={scope} moduleId={moduleId} onOpenDoc={id => { if (external.has(id)) void resolve(id).then(doc => { if (doc) open(doc.id); }); else open(id); }}
+          scope={scope} moduleId={moduleId} frontPageTitle={current.id === module?.front_page_id ? title : undefined} onOpenDoc={id => { if (external.has(id)) void resolve(id).then(doc => { if (doc) open(doc.id); }); else open(id); }}
           onDelete={() => { remove(current.id, []); }} />
         : !directory.data ? <QueryState q={directory} loading="正在加载文件树…">{() => null}</QueryState>
         : activeId ? <QueryState q={entity} loading="正在打开文档…">{() => null}</QueryState>
@@ -296,7 +293,6 @@ export function DocumentWorkspace({
             scope={scope}
             title={title}
             description={description}
-            cover={cover}
             docs={docs}
             tree={tree}
             schema={schema}

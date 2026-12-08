@@ -27,7 +27,7 @@ const gmChoiceLabels = { me: "由我担任", ai: "AI 主持", open: "留给朋�
 export type Seating = Record<string, keyof typeof playerChoiceLabels>;
 
 export async function openGame(page: Page, versionId: string, seating: Seating = {}): Promise<string> {
-  await page.goto(`/play/new/${versionId}`);
+  await page.goto(`/play/new/${versionId}#seats`);
   await expect(page.getByRole("button", { name: "开始这一局" })).toBeVisible();
 
   for (const [seat, choice] of Object.entries(seating)) {

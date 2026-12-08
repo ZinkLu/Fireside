@@ -569,10 +569,13 @@ def test_module_assistant_applies_opening_as_a_text_document(client):
     assert response.status_code in (200, 201), response.text
     proposal = response.json()
     assert proposal["operations"][0]["action"] == "create_entity"
-    assert entities(client, workspace["world"]["id"]) == []
+    assert [doc["id"] for doc in entities(client, workspace["world"]["id"])] == [workspace["module"]["front_page_id"]]
     assert apply(client, proposal["id"]).status_code == 200
     opened = client.get(f"{API}/modules/{module_id}").json()
-    assert [(e["name"], e["doc_type"]) for e in entities(client, opened["world"]["id"])] == [("First Meeting", "text")]
+    assert [(e["name"], e["doc_type"]) for e in entities(client, opened["world"]["id"])] == [
+        ("First Meeting", "text"),
+        ("Title Page", "text"),
+    ]
 
 
 @pytest.mark.parametrize("authoring_strategy", ["static"], indirect=True)

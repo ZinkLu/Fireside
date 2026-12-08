@@ -14,9 +14,10 @@ from fireside_kernel.errors import ErrorCode, NotFound, PreconditionFailed, Vali
 from fireside_kernel.text import normalize_name
 from pydantic import JsonValue
 
-from fireside.models.ids import EntityId, WorldId, new_entity_id
+from fireside.models.ids import EntityId, MediaAssetId, WorldId, new_entity_id
 from fireside.models.rule import DocumentTypeSchema, RuleDocumentSchema, base_world_schema
 from fireside.models.world import SPECIAL_DOC_TYPES, DocumentMeta, Entity, TreeNode, document_paths
+from fireside.store.repos.media import MediaAssetRepository
 from fireside.store.repos.modules import ModuleRepository
 from fireside.store.repos.rules import RuleRepository
 from fireside.store.repos.world import EntityRepository, WorldRepository
@@ -51,6 +52,7 @@ class EntityService(BaseService):
     worlds: WorldRepository
     entities: EntityRepository
     modules: ModuleRepository
+    media_assets: MediaAssetRepository
     rule_snapshots: RuleRepository
     bodies: WorldBodyService
     references: WorldReferenceService
@@ -166,6 +168,15 @@ class EntityService(BaseService):
         await self.entities.save(restored)
         return restored
 
+    async def _validate_title_page_edit(self, entity: Entity, doc_type: str | None, avatar_ref: str | None) -> None:
+        module = await self.modules.by_world(entity.container_id)
+        if not module or module.front_page_id != entity.id:
+            return
+        if doc_type and doc_type != "text":
+            raise ValidationError("The module title page must be a text document")
+        if avatar_ref is not None:
+            await self.media_assets.require_image(MediaAssetId(avatar_ref), field="avatar_ref")
+
     async def update_entity(
         self,
         entity_id: EntityId,
@@ -187,6 +198,8 @@ class EntityService(BaseService):
         entity = await self.get_entity(entity_id)
         if expected_fingerprint and entity_fingerprint(entity) != expected_fingerprint:
             raise PreconditionFailed(ErrorCode.E_AUTHORING_CONFLICT, "Document changed since review")
+        if (doc_type and doc_type != entity.doc_type) or avatar_ref is not None:
+            await self._validate_title_page_edit(entity, doc_type, None if clear_avatar else avatar_ref)
         world = await self.worlds.get(entity.container_id)
         tree = world.file_tree if world else ()
         before_entities = await self.entities.list(entity.container_id)
@@ -284,6 +297,9 @@ class EntityService(BaseService):
 
     async def delete_entity(self, entity_id: EntityId) -> None:
         entity = await self.get_entity(entity_id)
+        module = await self.modules.by_world(entity.container_id)
+        if module and module.front_page_id == entity_id:
+            raise ValidationError("The module title page belongs to its module and cannot be deleted")
         world = await self.worlds.get(entity.container_id)
         if world is None:
             raise NotFound("world", entity.container_id)

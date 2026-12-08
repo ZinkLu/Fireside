@@ -23,7 +23,7 @@ from fireside.media.variants import (
     parse_variant,
 )
 from fireside.models.ids import MediaAssetId
-from fireside.models.media import FaceFocus, ImageView
+from fireside.models.media import FaceFocus, ImageView, StageFrame
 from fireside.store.repos.media import MediaAssetRepository
 
 logger = logging.getLogger(__name__)
@@ -86,6 +86,12 @@ class MediaImageService(BaseService):
             view = image_view(asset)
             if view and allows_variant(view, spec):
                 return spec
+        if (
+            assets
+            and isinstance(spec.box, StageFrame)
+            and await self.media_assets.published_cover_frame([asset.id for asset in assets], spec.box)
+        ):
+            return spec
         if not assets:
             bundled = await self._bundled(key)
             if bundled is None:

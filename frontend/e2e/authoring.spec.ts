@@ -32,7 +32,7 @@ interface WorldSummary {
 }
 
 interface RulesModuleRef {
-  module: { id: string; world_id: string; rules: string };
+  module: { id: string; world_id: string; rules: string; front_page_id: string };
 }
 
 interface EquipmentEntity {
@@ -40,6 +40,7 @@ interface EquipmentEntity {
 }
 
 interface ModuleDocSummary {
+  id: string;
   name: string;
   source?: { overridden: boolean };
 }
@@ -143,6 +144,7 @@ test("Create a world, link a character, freeze a module and start a game", async
   await page.getByRole("button", { name: "保存新版本" }).click();
   await page.getByRole("link", { name: "开一局" }).first().click();
   await page.waitForURL(/\/play\/new\//);
+  await page.getByRole("link", { name: "选择角色", exact: true }).click();
   await expect(page.getByRole("heading", { name: `${worldName}的夜` })).toBeVisible();
   await page.getByRole("button", { name: "开始这一局" }).click();
   await page.waitForURL(/\/play\/gam_/);
@@ -192,6 +194,7 @@ test("Export and import a playable module", async ({ page, request }) => {
   await openModuleMenu(page, "版本与开局…");
   await page.getByRole("link", { name: "开一局" }).first().click();
   await page.waitForURL(/\/play\/new\//);
+  await page.getByRole("link", { name: "选择角色", exact: true }).click();
   expect(page.url()).not.toContain(versionId);
   await page.getByRole("button", { name: "开始这一局" }).click();
   await page.waitForURL(/\/play\/gam_/);
@@ -322,7 +325,7 @@ test("Reference a public spell from Markdown and equipment from a character shee
     return current.attributes.inventory;
   }).toEqual(["[[Potion of Healing]]"]);
   const docs: ModuleDocSummary[] = await (await request.get(path)).json();
-  expect(docs.map(d => d.name).sort()).toEqual(["Ada","Potion of Healing","Shield"]);
+  expect(docs.flatMap(doc => doc.id === module.module.front_page_id ? [] : [doc.name]).sort()).toEqual(["Ada", "Potion of Healing", "Shield"]);
   expect(docs.find(d => d.name === "Shield")?.source?.overridden).toBe(false);
   expect(errors).toEqual([]);
 });

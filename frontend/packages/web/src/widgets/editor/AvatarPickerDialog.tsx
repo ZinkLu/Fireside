@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useMediaAsset } from "../../entities/media";
 import { useClient } from "../../shared/api/client";
-import { coverImageSrcSet, mediaImageUrl } from "../../shared/api/mediaImage";
+import { mediaImageUrl } from "../../shared/api/mediaImage";
 import { useAction } from "../../shared/api/useAction";
 import { errorText } from "../../shared/i18n/errors";
 import { ImageFrameEditor } from "./ImageFrameEditor";
@@ -54,13 +54,11 @@ export function AvatarPickerDialog({
   onClose,
 }: AvatarPickerDialogProps) {
   const client = useClient();
-  const [frameMode, setFrameMode] = useState<"face" | "stage">("face");
+  const [frameMode, setFrameMode] = useState<"face" | "stage">(mode === "cover" ? "stage" : "face");
   const isBody = mode === "body";
   const isCover = mode === "cover";
-  const isAvatar = mode === "avatar";
   const currentAsset = useMediaAsset(isBody ? null : current);
   const currentImage = currentAsset.data?.image;
-  const [failedPreviewKey, setFailedPreviewKey] = useState<string | null>(null);
 
   const media = useQuery({
     queryKey: ["media", worldId, "document-avatars"],
@@ -119,25 +117,11 @@ export function AvatarPickerDialog({
       ) : undefined}
     >
       <div className="ed-dialog-grid">
-        {isAvatar && currentAsset.data && currentImage ? (
+        {!isBody && currentAsset.data && currentImage ? (
           <div className="ed-avatar-section">
             <Segmented aria-label="图片取景" value={frameMode} onChange={setFrameMode}
               options={[{ value: "face", label: "头像取景" }, { value: "stage", label: "舞台取景" }]} />
             <ImageFrameEditor key={[currentAsset.data.id, frameMode, currentImage.face, JSON.stringify(currentImage.stage_frame), String(character)].join("/")} mode={frameMode} character={character} asset={currentAsset.data} image={currentImage} worldId={worldId} />
-          </div>
-        ) : null}
-        {isCover && currentImage && failedPreviewKey !== currentImage.key ? (
-          <div className="ed-avatar-section">
-            <span className="ed-avatar-section-label">当前封面</span>
-            <div className="ed-cover-picker-preview">
-              <img
-                src={mediaImageUrl(currentImage.key, "medium")}
-                srcSet={coverImageSrcSet(currentImage)}
-                sizes="(max-width: 640px) 100vw, 480px"
-                alt={`${documentName || "模组"} 封面`}
-                onError={() => { setFailedPreviewKey(currentImage.key); }}
-              />
-            </div>
           </div>
         ) : null}
         <FilePicker

@@ -64,7 +64,8 @@ test("World, module and rule catalogs open the same document layout", async ({ p
     if (label === "规则") {
       await expect(page.getByRole("textbox", { name: "标题" })).toHaveValue("Opening");
     } else {
-      await expect(page.getByRole("region", { name: "工作区扉页" })).toBeVisible();
+      if (label === "模组") await expect(page.getByRole("button", { name: "预览发布效果" })).toBeVisible();
+      else await expect(page.getByRole("region", { name: "工作区扉页" })).toBeVisible();
       await page.getByRole("tree", { name: `${label}文件` }).getByRole("treeitem", { name: /Opening/ }).click();
     }
 

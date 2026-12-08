@@ -15,7 +15,14 @@ export function SampleAction({ sample, primary = false }: { sample: Sample; prim
     onSuccess: (installed) => { if (installed.module_version_id) void navigate(`/play/new/${installed.module_version_id}`); },
   });
 
-  if (sample.module_version_id) return <Link className={`fs-btn fs-btn--sm${primary ? " fs-btn--primary" : ""}`} to={`/play/new/${sample.module_version_id}`}>开一局</Link>;
+  if (sample.module_version_id) {
+    const opening = `/play/new/${sample.module_version_id}`;
+
+    return <>
+      <Link className="fs-btn fs-btn--ghost fs-btn--sm" to={`${opening}#seats`}>直接选角</Link>
+      <Link className={`fs-btn fs-btn--sm${primary ? " fs-btn--primary" : ""}`} to={opening}>开一局</Link>
+    </>;
+  }
 
   return <Button variant={primary ? "primary" : undefined} size="sm" loading={install.isPending} onClick={() => { install.mutate(); }}>安装并开一局</Button>;
 }

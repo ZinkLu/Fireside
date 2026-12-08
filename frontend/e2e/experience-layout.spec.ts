@@ -109,7 +109,7 @@ test("Character select aligns avatars and frames across crest variants, portrait
 
     await route.fulfill({ response, json: payload });
   });
-  await page.goto(`/play/new/${versionId}`);
+  await page.goto(`/play/new/${versionId}#seats`);
   await expect(page.getByRole("button", { name: "开始这一局" })).toBeVisible();
 
   const crestCases = [
@@ -247,7 +247,7 @@ test("Character select aligns avatars and frames across crest variants, portrait
     await route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ error: { code: "E_NOT_FOUND", message: "missing" } }) });
   });
 
-  await page.goto(`/play/new/${versionId}`);
+  await page.goto(`/play/new/${versionId}#seats`);
   await expect(page.getByRole("button", { name: "开始这一局" })).toBeVisible();
 
   for (const viewport of [

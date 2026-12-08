@@ -6,6 +6,7 @@ import json
 import sqlite3
 from contextlib import closing
 
+import pytest
 from alembic import command
 
 from fireside.bootstrap.config import FiresideConfig, StorageConfig
@@ -115,7 +116,7 @@ async def test_module_cover_migration_preserves_existing_modules_and_frozen_vers
     with closing(sqlite3.connect(path)) as conn:
         after_cols = {row[1] for row in conn.execute("PRAGMA table_info(modules)")}
         integrity = conn.execute("PRAGMA integrity_check").fetchone()[0]
-    assert "cover_ref" in after_cols
+    assert "front_page_id" in after_cols
     assert integrity == "ok"
 
     container = Container(FiresideConfig(home=str(tmp_path), storage=StorageConfig(db_path=str(path))))
@@ -124,8 +125,12 @@ async def test_module_cover_migration_preserves_existing_modules_and_frozen_vers
         modules = await container.load(ModuleService)
         async with transaction_scope():
             ws = await modules.get(MODULE)
+            page = await modules.entity_service.get_entity(ws.module.front_page_id)
+            assert page.body_markdown == "Fog rolls in."
             assert ws.module.cover_ref is None
             frozen_v1 = await modules.version(VERSION)
+            assert frozen_v1.content.introduction == "Fog rolls in."
+            assert frozen_v1.content.front_page_id is None
             assert frozen_v1.content.cover_ref is None
             updated = await modules.update(MODULE, expected_revision=ws.module.revision, cover_ref=COVER)
             assert updated.module.cover_ref == COVER
@@ -134,3 +139,52 @@ async def test_module_cover_migration_preserves_existing_modules_and_frozen_vers
             assert (await modules.version(VERSION)).content.cover_ref is None
     finally:
         await container.shutdown()
+
+
+@pytest.mark.parametrize("customized", [False, True])
+def test_migrated_factory_page_upgrades_in_place_while_an_authored_draft_keeps_its_own_opening(
+    tmp_path, monkeypatch, customized
+):
+    from tests.test_authoring import edit_body
+    from tests.test_rules_restart import API, client_for
+
+    path = tmp_path / "fireside.db"
+    command.upgrade(alembic_config(path), "0008_drop_seat_avatar_ref")
+    _seed_v8(path)
+    command.upgrade(alembic_config(path), "0011_play_harness")
+    with closing(sqlite3.connect(path)) as conn:
+        conn.execute(
+            "INSERT INTO sample_installs (name,version,module_id,module_version_id,installed_at) VALUES (?,?,?,?,?)",
+            ("harbor", "8", MODULE, VERSION, NOW),
+        )
+        conn.commit()
+    sample = tmp_path / "samples" / "play" / "harbor"
+    sample.mkdir(parents=True)
+    (sample / "module.md").write_text(
+        "---\ntitle: Harbor Night\nfront_page: Prologue.md\n---\n\nGM premise in the new edition.", encoding="utf-8"
+    )
+    (sample / "Prologue.md").write_text("Under the tide clock.\n\nMeet the skipper at dawn.", encoding="utf-8")
+    (sample / "Mara.md").write_text(
+        "---\ntype: character\nmeta: {seat: player}\n---\nThe skipper's secret.", encoding="utf-8"
+    )
+    (sample / "Title Page.md").write_text("Private GM dispatch.", encoding="utf-8")
+    monkeypatch.setenv("FIRESIDE_PRIVATE_SAMPLES", str(tmp_path / "samples"))
+
+    with client_for(tmp_path) as host:
+        old_page = host.get(f"{API}/modules/{MODULE}").json()["module"]["front_page_id"]
+        if customized:
+            edit_body(host, old_page, "My handwritten invitation.")
+        before = host.get(f"{API}/play/library").json()["samples"]
+        assert next(s for s in before if s["name"] == "harbor")["description"] == "Under the tide clock."
+        installed = host.post(f"{API}/play/samples/harbor")
+        installed.raise_for_status()
+        current = installed.json()
+        assert (current["module_id"] != MODULE) == customized
+        assert current["description"] == "Under the tide clock."
+        lobby = host.get(f"{API}/module-versions/{current['module_version_id']}/lobby")
+        assert "Meet the skipper at dawn." in lobby.json()["seed"]
+        assert all(secret not in lobby.text for secret in ("Private GM dispatch", "skipper's secret", "GM premise"))
+        old = host.get(f"{API}/modules/{MODULE}/front-page").json()
+        assert old["seed"] == ("My handwritten invitation." if customized else lobby.json()["seed"])
+        assert host.get(f"{API}/modules/{MODULE}").json()["module"]["front_page_id"] == old_page
+        assert host.get(f"{API}/module-versions/{VERSION}/lobby").json()["seed"] == "Fog rolls in."

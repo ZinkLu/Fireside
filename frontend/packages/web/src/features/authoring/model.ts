@@ -22,7 +22,7 @@ export const authoringStarters = {
 
 const FIELD_LABELS = {
   name: "名称", doc_type: "文档类型", aliases: "别名", description: "世界简介", body_markdown: "正文", attributes: "属性",
-  summary: "公开简介", title: "标题", seed: "模组简介", file_tree: "文档树",
+  summary: "公开简介", title: "标题", seed: "GM 开场构思", file_tree: "文档树",
 } satisfies Record<string, string>;
 
 const CONFLICT_REASON_LABELS = {

@@ -448,6 +448,9 @@ class ModulePackageService(BaseService):
             file = await self.avatars.read(ref)
             if file is None:
                 raise ValidationError("A referenced media asset is unavailable", {"asset_id": ref})
+            card = version.content.front_page_card
+            if card and ref == card.cover_ref:
+                file = file.model_copy(update={"stage_frame": card.stage_frame})
             files[ref] = file
         data = await asyncio.to_thread(_pack, version.content, files, tuple(worlds), rule)
         logger.info("module package exported version=%s bytes=%d", version_id, len(data))

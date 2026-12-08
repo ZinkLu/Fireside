@@ -61,7 +61,11 @@ def test_workspace_and_directory_do_not_select_body_columns(client):
     event.listen(engine, "before_cursor_execute", capture)
     try:
         assert client.get(f"{API}/modules/{workspace['module']['id']}").json()["missing"] == ["Seat a character"]
-        assert [doc["id"] for doc in client.get(directory).json()] == [first["id"], sample["id"]]
+        assert [doc["id"] for doc in client.get(directory).json()] == [
+            first["id"],
+            workspace["module"]["front_page_id"],
+            sample["id"],
+        ]
     finally:
         event.remove(engine, "before_cursor_execute", capture)
     sql = " ".join(statements)
@@ -98,7 +102,7 @@ def test_saved_version_is_frozen_while_the_module_keeps_changing(client):
     )
     assert patched.status_code == 200 and patched.json()["module"]["seed"] == "New premise"
     lobby = client.get(f"{API}/module-versions/{version_id}/lobby").json()
-    assert lobby["seed"] == "The beacon is dark.", "A frozen version retains its premise"
+    assert lobby["seed"] == "", "A new title page starts empty even if the GM supplied a premise"
     assert [v["id"] for v in client.get(f"{API}/modules/{module_id}/versions").json()] == [version_id]
 
 
@@ -145,7 +149,7 @@ def test_package_round_trip_carries_content_and_remaps_local_ids(client):
     new_docs = client.get(f"{API}/worlds/{new['world']['id']}/entities").json()
     assert [d["name"] for d in new_docs] == [d["name"] for d in old_docs]
     assert {d["id"] for d in new_docs}.isdisjoint({d["id"] for d in old_docs})
-    assert [d["meta"] for d in new_docs] == [{"seat": "player"}]
+    assert [d["meta"] for d in new_docs] == [{"seat": "player"}, None]
 
 
 def test_markdown_zip_accepts_tree_and_rejects_invalid_source(client):
@@ -176,7 +180,8 @@ def test_rules_schema_applies_to_bound_worlds_and_modules(client):
     module = client.post(f"{API}/modules", json={"title": "Straits", "source_world_id": wid}).json()
     assert {dt["key"] for dt in module["rule_schema"]["doc_types"]} == {"text", "character", "ship"}
     path = f"{API}/modules/{module['module']['id']}"
-    assert client.get(f"{API}/worlds/{module['world']['id']}/entities").json() == []
+    (page,) = client.get(f"{API}/worlds/{module['world']['id']}/entities").json()
+    assert page["id"] == module["module"]["front_page_id"]
     (resource,) = client.get(path + "/resources").json()
     pin = {"snapshot_id": resource["snapshot_id"], "document_id": resource["document_id"]}
     copied = client.post(path + "/references", json=pin).json()
@@ -184,7 +189,8 @@ def test_rules_schema_applies_to_bound_worlds_and_modules(client):
     assert not copied["source"]["overridden"]
     container = f"{API}/worlds/{module['world']['id']}"
     assert client.get(container + "/document-directory").json() == [
-        {key: copied[key] for key in ("id", "name", "doc_type", "aliases", "source", "meta", "avatar_ref")}
+        {key: doc[key] for key in ("id", "name", "doc_type", "aliases", "source", "meta", "avatar_ref")}
+        for doc in (page, copied)
     ]
     search = container + "/document-search"
     assert client.get(search, params={"q": "crew 30"}).json() == [{"id": copied["id"], "excerpt": "crew 30"}]
@@ -241,7 +247,11 @@ def test_directory_shows_the_pinned_avatar_of_a_reference(client):
     client.post(f"{API}/worlds/{module['world']['id']}/entities", json={"name": "Dock", "avatar_ref": "med_local"})
     directory = client.get(f"{API}/worlds/{module['world']['id']}/document-directory").json()
 
-    assert {doc["name"]: doc["avatar_ref"] for doc in directory} == {"Mara": "med_source", "Dock": "med_local"}
+    assert {doc["name"]: doc["avatar_ref"] for doc in directory} == {
+        "Mara": "med_source",
+        "Dock": "med_local",
+        "Title Page": None,
+    }
 
 
 def test_document_creation_applies_typed_defaults_and_seeds_collaborative_body(client):

@@ -99,6 +99,9 @@ Event permissions, in-game state, version immutability, gateway accounting, idem
 - Public-domain worlds upgrade factory entries attribute by attribute; author-edited entries are preserved.
 - Existing tables keep the version they opened with.
 - A game binds a frozen module version and a rule snapshot.
+- A module designates one local text document as its public title page. In a module folder or ZIP, set `front_page` in `module.md` to its exact relative Markdown path. The first prose paragraph supplies the card excerpt (up to 140 characters). The body of `module.md` remains the GM premise.
+- Set the title document's `avatar_ref` to a declared asset such as `assets/cover.webp`. Its asset manifest entry accepts `stage_frame: {x, y, width, height}` in original pixels. The independent square avatar uses `focus: {x, y, s}`. A standalone `![Caption](assets/pier.webp)` paragraph embeds an illustration. Import maps it to a workspace `asset:med_…` link. Publishing pins the text, image references and cover composition.
+- Older drafts and packages receive a separate document containing the previously public introduction and cover. Older frozen versions retain their original opening. When shipping new bundled material, bump `SAMPLE_VERSION` and include the previous version in `_UPGRADE_FROM` in `samples/service/installs.py` so factory installs upgrade and adapted drafts remain available.
 - Documents are unique by name within a container. Body text is exchanged as Loro updates over WebSocket; assistant applies, Markdown import and rename-relinking go through the same body service. Links are `[[Name]]` or `[[Name|display text]]`.
 - Module references record the source version and document ID; rewrites live inside the module and can be compared with and restored to the original.
 - An exported module ZIP carries the module Markdown, references, rewrites, avatars and the pinned rule and world material, and can be imported into an empty workspace.

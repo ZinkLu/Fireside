@@ -9,6 +9,7 @@ from importlib import resources
 from importlib.resources.abc import Traversable
 from pathlib import Path, PurePosixPath
 
+from fireside_docs.document import markdown_excerpt
 from fireside_kernel.errors import NotFound
 from fireside_kernel.errors import ValidationError as DomainValidationError
 from fireside_kernel.front_matter import normalize_newlines, split_front_matter
@@ -16,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from fireside.models.media import AvatarFile
 from fireside.module.service.packages import parse_asset_manifest
+from fireside.world.markdown.entry import parse_entry_file
 
 logger = logging.getLogger(__name__)
 
@@ -92,7 +94,8 @@ def _sample_folder(name: str) -> Traversable | None:
     return None
 
 
-def _spec(name: str, manifest: str) -> PlaySampleSpec:
+def _spec(folder: Traversable, manifest: str) -> PlaySampleSpec:
+    name = folder.name
     front, _seed = split_front_matter(f"{name}/{MANIFEST}", normalize_newlines(manifest))
 
     def value(key: str) -> str:
@@ -103,12 +106,25 @@ def _spec(name: str, manifest: str) -> PlaySampleSpec:
     if raw_cover is not None and not isinstance(raw_cover, str):
         raise DomainValidationError("Invalid sample cover reference", {"sample": name})
     cover_ref = raw_cover.strip() or None if isinstance(raw_cover, str) else None
-
-    # Listing metadata may override the module description and license.
+    description = value("sample_description") or value("description")
+    if "front_page" in front:
+        path = front["front_page"]
+        if not isinstance(path, str) or not path.endswith(".md") or "\\" in path:
+            raise DomainValidationError("Invalid sample title page path")
+        relative = PurePosixPath(path)
+        if relative.is_absolute() or ".." in relative.parts or relative.as_posix() != path or path == MANIFEST:
+            raise DomainValidationError("Invalid sample title page path")
+        source = folder.joinpath(*relative.parts)
+        if not source.is_file():
+            raise DomainValidationError("Missing sample title page")
+        page = parse_entry_file(path, source.read_text(encoding="utf-8"))
+        if page.doc_type != "text" or page.source:
+            raise DomainValidationError("The sample title page must be a local text document")
+        description, cover_ref = markdown_excerpt(page.body), page.avatar_ref
     return PlaySampleSpec(
         name=name,
         title=value("title") or name,
-        description=value("sample_description") or value("description"),
+        description=description,
         license_note=value("sample_license") or value("license"),
         rules=value("rules"),
         rule_folder=value("rule_folder"),
@@ -155,7 +171,7 @@ def _read(folder: Traversable) -> PlaySample:
     files = _markdown_files(folder)
     if len(files) > MAX_FILES:
         raise DomainValidationError(f"Sample {name} exceeds {MAX_FILES} files", {"sample": name})
-    return PlaySample(spec=_spec(name, dict(files)[MANIFEST]), files=files, asset_files=_asset_files(folder))
+    return PlaySample(spec=_spec(folder, dict(files)[MANIFEST]), files=files, asset_files=_asset_files(folder))
 
 
 def list_play_samples() -> list[PlaySampleSpec]:
@@ -166,7 +182,11 @@ def list_play_samples() -> list[PlaySampleSpec]:
         for folder in sorted(root.iterdir(), key=lambda item: item.name):
             manifest = folder / MANIFEST
             if folder.is_dir() and manifest.is_file() and folder.name not in by_name:
-                by_name[folder.name] = _spec(folder.name, manifest.read_text(encoding="utf-8"))
+                try:
+                    by_name[folder.name] = _spec(folder, manifest.read_text(encoding="utf-8"))
+                except DomainValidationError as exc:
+                    logger.warning("Invalid sample catalog entry %s: %s", folder.name, exc)
+                    by_name[folder.name] = PlaySampleSpec(name=folder.name, title=folder.name)
     return [by_name[name] for name in sorted(by_name)]
 
 
@@ -188,12 +208,7 @@ def load_sample_cover(name: str) -> AvatarFile | None:
         return None
     manifest = (folder / MANIFEST).read_text(encoding="utf-8")
     front, _ = split_front_matter(f"{name}/{MANIFEST}", normalize_newlines(manifest))
-    raw_cover = front.get("cover_ref")
-    if raw_cover is None:
-        return None
-    if not isinstance(raw_cover, str):
-        raise DomainValidationError("Invalid sample cover reference", {"sample": name})
-    cover_path = raw_cover.strip()
+    cover_path = _spec(folder, manifest).cover_ref
     if not cover_path:
         return None
     path = PurePosixPath(cover_path)

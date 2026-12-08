@@ -38,6 +38,7 @@ NOW = datetime.now(UTC)
 WORLD = World(id="wld_val", name="Harbor", description="Foggy port.", updated_at=NOW, created_at=NOW)
 ENTITY = Entity(id="ent_1", name="Sage", doc_type="text", body_markdown="Base text.", container_id=WORLD.id)
 MODULE = Module(
+    front_page_id="ent_title",
     id="mod_1",
     world_id=WORLD.id,
     title="Foggy Night",

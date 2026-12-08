@@ -8,7 +8,6 @@ import { ruleOptions, useRules } from "../entities/rules/api";
 import { moduleError, useModule } from "../entities/modules/api";
 import { formatModuleVersionTitle } from "../entities/modules/versionLabel";
 import { useClient } from "../shared/api/client";
-import { mediaImageUrl } from "../shared/api/mediaImage";
 import { qk } from "../shared/api/qk";
 import { useAction } from "../shared/api/useAction";
 import { useWikiDraftIds } from "../shared/drafts";
@@ -17,7 +16,6 @@ import { useAppTheme } from "../shared/appTheme";
 import { QueryState } from "../shared/ui/QueryState";
 import { WorldBindings } from "../features/modules/WorldBindings";
 import { useWorlds } from "../entities/world";
-import { AvatarPickerDialog } from "../widgets/editor/AvatarPickerDialog";
 import { DocumentWorkspace } from "../widgets/editor/DocumentWorkspace";
 
 type ActiveDialog = "info" | "versions" | "delete" | null;
@@ -154,8 +152,6 @@ function ModuleEditorContent({ workspace }: { workspace: ModuleWorkspace }) {
   const [params] = useSearchParams();
   const rulesQuery = useRules();
   const [dialog, setDialog] = useState<ActiveDialog>(() => params.has("versions") ? "versions" : null);
-  const [coverPickerOpen, setCoverPickerOpen] = useState(false);
-  const [failedInfoCoverKey, setFailedInfoCoverKey] = useState<string | null>(null);
   const [infoTitle, setInfoTitle] = useState(module.title);
   const [infoSeed, setInfoSeed] = useState(module.seed);
   const [infoRules, setInfoRules] = useState(module.rules);
@@ -204,12 +200,6 @@ function ModuleEditorContent({ workspace }: { workspace: ModuleWorkspace }) {
       return updated;
     });
 
-  const handleSelectCover = (nextCoverRef: string | null) => {
-    if (nextCoverRef === (module.cover_ref ?? null)) return;
-
-    void patchModule(() => (nextCoverRef ? { cover_ref: nextCoverRef } : { clear_cover: true })).catch(() => undefined);
-  };
-
   const removeModule = useAction(() => client.DELETE(`/modules/${module.id}`), {
     invalidate: [qk.modules(), qk.playLibrary()],
     successText: "模组已删除",
@@ -229,11 +219,6 @@ function ModuleEditorContent({ workspace }: { workspace: ModuleWorkspace }) {
         setDialog("info");
       },
     },
-    {
-      key: "cover",
-      label: module.cover_ref ? "更换封面…" : "设置封面…",
-      onSelect: () => { setCoverPickerOpen(true); },
-    },
     { key: "versions", label: "版本与开局…", onSelect: () => { setDialog("versions"); } },
     { key: "delete", label: "删除模组…", danger: true, onSelect: () => { removeModule.reset(); setDialog("delete"); } },
   ];
@@ -242,14 +227,6 @@ function ModuleEditorContent({ workspace }: { workspace: ModuleWorkspace }) {
     <>
       <DocumentWorkspace scope="module" containerId={module.world_id} module={module}
         title={module.title}
-        description={module.seed}
-        cover={{
-          image: workspace.cover,
-          hasCover: Boolean(module.cover_ref),
-          busy: moduleSaving,
-          onPick: () => { setCoverPickerOpen(true); },
-          onClear: () => { handleSelectCover(null); },
-        }}
         menu={menuItems}
         notice={moduleSaveError && dialog !== "info" && <Banner tone="danger">{moduleSaveError}</Banner>}
         primaryAction={
@@ -319,33 +296,8 @@ function ModuleEditorContent({ workspace }: { workspace: ModuleWorkspace }) {
             />
           </Field>
           <WorldBindings base={module.source_world_id ?? ""} selected={libraries} pins={module.sources} onChange={setLibraries} />
-          <Field label="简介">
+          <Field label="GM 开场构思">
             <TextArea rows={3} value={infoSeed} onChange={setInfoSeed} />
-          </Field>
-          <Field label="模组封面">
-            <div className="ed-info-cover-row">
-              {workspace.cover && failedInfoCoverKey !== workspace.cover.key ? (
-                <span className="ed-info-cover-thumb">
-                  <img
-                    src={mediaImageUrl(workspace.cover.key, "thumb")}
-                    alt={`${module.title} 封面`}
-                    onError={() => { setFailedInfoCoverKey(workspace.cover?.key ?? null); }}
-                  />
-                </span>
-              ) : (
-                <span className="ed-info-cover-empty muted">默认封面</span>
-              )}
-              <div className="ed-info-cover-actions">
-                <Button size="sm" disabled={moduleSaving} onClick={() => { setCoverPickerOpen(true); }}>
-                  {module.cover_ref ? "更换封面" : "设置封面"}
-                </Button>
-                {module.cover_ref ? (
-                  <Button size="sm" variant="ghost" disabled={moduleSaving} onClick={() => { handleSelectCover(null); }}>
-                    移除封面
-                  </Button>
-                ) : null}
-              </div>
-            </div>
           </Field>
           <Field label="全局主题色">
             <div className="ed-swatches">
@@ -380,17 +332,6 @@ function ModuleEditorContent({ workspace }: { workspace: ModuleWorkspace }) {
           ) : null}
         </div>
       </Dialog>
-
-      {coverPickerOpen ? (
-        <AvatarPickerDialog
-          mode="cover"
-          worldId={module.world_id}
-          current={module.cover_ref ?? null}
-          documentName={module.title}
-          onSelect={handleSelectCover}
-          onClose={() => { setCoverPickerOpen(false); }}
-        />
-      ) : null}
 
       <ModuleVersionsDialog open={dialog === "versions"} workspace={workspace} saving={moduleSaving} onClose={() => { setDialog(null); }} />
 

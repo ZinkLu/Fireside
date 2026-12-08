@@ -96,7 +96,7 @@ def test_typed_wiki_links_resolve_unique_sources_and_keep_module_local_names(cli
     entry = client.post(path, json={"name": "Boat", "attributes": {"inventory": ["[[Oar]]"]}}).json()
     edit_body(client, entry["id"], "[[Flood|water]]\n\n[[Light]]\n\n`[[ignored]]`")
     docs = {e["name"]: e for e in client.get(path).json()}
-    assert set(docs) == {"Boat", "Tide", "Oar"}
+    assert set(docs) == {"Boat", "Tide", "Oar", "Title Page"}
     assert docs["Tide"]["source"]["document_id"] == tide["id"]
     client.patch(f"{API}/entities/{docs['Oar']['id']}", json={"name": "Paddle"})
     assert client.get(f"{API}/entities/{entry['id']}").json()["attributes"]["inventory"] == ["[[Paddle]]"]

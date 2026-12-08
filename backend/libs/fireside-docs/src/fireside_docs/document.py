@@ -596,6 +596,32 @@ def document_from_markdown(markdown: str) -> DocumentNode:
     return _split_source_blocks(text)
 
 
+def markdown_excerpt(markdown: str, limit: int = 140) -> str:
+    """Plain text from the first prose paragraph, or the first heading of a heading-only document."""
+
+    def paragraphs(node: DocumentNode) -> Iterable[DocumentNode]:
+        if node.type in ("paragraph", "heading"):
+            yield node
+        else:
+            for child in node.content:
+                yield from paragraphs(child)
+
+    def label(node: DocumentNode) -> str:
+        if node.type == "hardBreak":
+            return " "
+        return node.text or "".join(label(child) for child in node.content)
+
+    first_heading = ""
+    for block in paragraphs(document_from_markdown(markdown)):
+        line = " ".join(label(block).split())
+        if line:
+            excerpt = line if len(line) <= limit else line[: limit - 1].rstrip() + "…"
+            if block.type == "paragraph":
+                return excerpt
+            first_heading = first_heading or excerpt
+    return first_heading
+
+
 # ---------------------------------------------------------------------------
 # DocumentNode -> Markdown serializer
 # ---------------------------------------------------------------------------
@@ -917,6 +943,7 @@ __all__ = [
     "document_markdown",
     "document_needs_source",
     "empty_document",
+    "markdown_excerpt",
     "remap_document_entity_ids",
     "rename_document_links",
     "validate_document",

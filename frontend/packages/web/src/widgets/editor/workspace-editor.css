@@ -428,6 +428,15 @@
   white-space: nowrap;
   font: var(--type-caption);
 }
+.ed-front-cover.fs-btn {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  height: auto;
+  border: 1px solid var(--line);
+}
+.ed-front-cover img { width: 5rem; height: 3rem; object-fit: contain; }
 .ed-face-editor {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 168px;
@@ -655,92 +664,6 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: var(--space-2);
-}
-.ed-cover-eyebrow-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-}
-.ed-cover-art {
-  display: grid;
-  gap: var(--space-2);
-}
-.ed-cover-art-frame {
-  position: relative;
-  width: 100%;
-  aspect-ratio: 16 / 9;
-  max-height: 220px;
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  background: var(--bg-sunken);
-}
-.ed-cover-art-frame > img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.ed-cover-art-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-1);
-}
-.ed-cover-picker-preview {
-  width: 100%;
-  aspect-ratio: 16 / 9;
-  max-height: 180px;
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--bg-panel);
-}
-.ed-cover-picker-preview > img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.ed-info-cover-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  flex-wrap: wrap;
-}
-.ed-info-cover-thumb {
-  display: block;
-  width: 96px;
-  height: 54px;
-  flex: none;
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-xs);
-  background: var(--bg-panel);
-}
-.ed-info-cover-thumb > img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.ed-info-cover-empty {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 96px;
-  height: 54px;
-  flex: none;
-  border: 1px dashed var(--line-strong);
-  border-radius: var(--radius-xs);
-  background: var(--bg-sunken);
-  font: var(--type-caption);
-}
-.ed-info-cover-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  flex-wrap: wrap;
 }
 .ed-cover-eyebrow {
   display: inline-flex;

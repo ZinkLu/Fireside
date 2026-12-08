@@ -40,7 +40,7 @@ export function ImageFrameEditor({ asset, image, worldId, mode, character }: {
 
     return client.PATCH<MediaAsset>(`/media/${asset.id}`, { body });
   }, {
-    invalidate: [qk.media(worldId), ["lobby"], ["game"]],
+    invalidate: [qk.media(worldId), qk.playLibrary(), ["modulePreview"], ["lobby"], ["game"]],
     successText: square ? "头像取景已更新" : "舞台取景已更新",
     onSuccess: (next) => { qc.setQueryData(qk.mediaAsset(next.id), next); },
   });
@@ -104,7 +104,7 @@ export function ImageFrameEditor({ asset, image, worldId, mode, character }: {
           <img src={medium} alt="" draggable={false} style={previewStyle(box, width)} />
         </span>
         {!square && <strong>{override ? "手动取景" : "自动取景"}</strong>}
-        <p className="ed-face-hint">{square ? "拖动方框框住脸，拖右下角的圆点调整大小。小头像只显示框里的部分。" : "拖动取景框选择画面，拖右下角调整宽高。选角和牌桌会使用这个画面。"}</p>
+        <p className="ed-face-hint">{square ? "拖动方框框住脸，拖右下角的圆点调整大小。小头像只显示框里的部分。" : "拖动取景框选择画面，拖右下角调整宽高。大图会使用框内的画面。"}</p>
         <div className="toolbar">
           <Button size="sm" disabled={save.isPending || (!override && !changed)} loading={save.isPending && save.variables === null} onClick={reset}>{square ? "恢复默认" : "恢复自动"}</Button>
           <Button size="sm" variant="primary" disabled={save.isPending || !changed} loading={save.isPending && save.variables !== null} onClick={() => { save.mutate(box); }}>保存取景</Button>

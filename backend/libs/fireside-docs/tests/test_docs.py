@@ -19,6 +19,7 @@ from fireside_docs.document import (
     document_from_markdown,
     document_markdown,
     document_needs_source,
+    markdown_excerpt,
     remap_document_entity_ids,
     rename_document_links,
 )
@@ -164,3 +165,13 @@ def test_entity_id_links_disambiguate_same_named_folders_rename_and_remap() -> N
 
     write_document(doc, remapped)
     assert read_document(doc) == remapped
+
+
+def test_card_excerpt_uses_readable_prose_and_limits_its_length():
+    body = (
+        "# The harbor\n\n![Map](asset:med_pier)\n\nTake the **last** boat to [[Quay|the old quay]].\n\nLater details."
+    )
+    assert markdown_excerpt(body) == "Take the last boat to the old quay."
+    assert markdown_excerpt("# One heading") == "One heading"
+    assert markdown_excerpt("![Map](asset:med_pier)") == ""
+    assert markdown_excerpt("a" * 141) == "a" * 139 + "…"

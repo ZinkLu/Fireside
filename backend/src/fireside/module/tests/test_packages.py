@@ -423,7 +423,7 @@ async def test_zip_round_trip_with_module_cover_strict_manifest_and_legacy_archi
                 mf["cover_ref"] = "assets/missing-cover.png"
                 raw = file_text(mf, body).encode("utf-8")
             z_out.writestr(info, raw)
-    with pytest.raises(ValidationError, match="Media files must match"):
+    with pytest.raises(ValidationError, match="cover_ref must match"):
         await dst_pkg.prepare_import(dangling_buf.getvalue())
 
     # 2. Raw non-archive cover_ref (med_...) fails strict validation.
@@ -436,10 +436,10 @@ async def test_zip_round_trip_with_module_cover_strict_manifest_and_legacy_archi
                 mf["cover_ref"] = "med_raw_cover"
                 raw = file_text(mf, body).encode("utf-8")
             z_out.writestr(info, raw)
-    with pytest.raises(ValidationError, match="Media files must match"):
+    with pytest.raises(ValidationError, match="cover_ref must match"):
         await dst_pkg.prepare_import(raw_id_buf.getvalue())
 
-    # 3. Unreferenced cover asset remaining in assets/ + manifest after dropping cover_ref fails strict validation.
+    # 3. The document is sufficient when an author omits the legacy cover mirror.
     unreferenced_buf = io.BytesIO()
     with zipfile.ZipFile(io.BytesIO(archive_bytes)) as z_in, zipfile.ZipFile(unreferenced_buf, "w") as z_out:
         for info in z_in.infolist():
@@ -449,8 +449,8 @@ async def test_zip_round_trip_with_module_cover_strict_manifest_and_legacy_archi
                 mf.pop("cover_ref", None)
                 raw = file_text(mf, body).encode("utf-8")
             z_out.writestr(info, raw)
-    with pytest.raises(ValidationError, match="Media files must match"):
-        await dst_pkg.prepare_import(unreferenced_buf.getvalue())
+    document_cover = await dst_pkg.prepare_import(unreferenced_buf.getvalue())
+    assert document_cover.content.cover_ref == f"assets/{cover.id}"
 
     # 4. Legacy archive without cover_ref or assets imports cleanly with cover_ref=None.
     legacy_buf = io.BytesIO()

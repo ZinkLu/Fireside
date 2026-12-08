@@ -21,7 +21,7 @@ interface MarkdownImport {
 }
 
 interface CreatedModule {
-  module: { id: string; world_id: string; revision: number };
+  module: { id: string; world_id: string; front_page_id: string; revision: number };
 }
 
 interface ModuleResource {
@@ -131,7 +131,8 @@ test("A referenced character can be overridden and restored in the module", asyn
   expect(character.ok()).toBe(true);
   const created: CreatedModule = await (await request.post(`${API}/modules`, { data: { title: `Snowfall ${stamp()}`, source_world_id: world.id } })).json();
   const rows: ModuleResource[] = await (await request.get(`${API}/modules/${created.module.id}/resources`)).json();
-  expect(await (await request.get(`${API}/worlds/${created.module.world_id}/entities`)).json()).toEqual([]);
+  const initial: Entity[] = await (await request.get(`${API}/worlds/${created.module.world_id}/entities`)).json();
+  expect(initial.map(doc => doc.id)).toEqual([created.module.front_page_id]);
   const response = await request.post(`${API}/modules/${created.module.id}/references`, {data: rows[0]});
   expect(response.ok()).toBe(true);
   const reference: Entity = await response.json();

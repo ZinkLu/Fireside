@@ -3,9 +3,6 @@
 .table-page { height: 100dvh; }
 .table-layout { height: 100%; }
 
-/* Pre-game lobby premise modal copy */
-.lobby-premise-copy { margin: 0; color: var(--text); font: var(--type-read-sm); white-space: pre-wrap; }
-
 /* GM scene transition form & book panel */
 .gm-scene-members { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
 .gm-scene-form { display: grid; gap: var(--space-3); padding-top: var(--space-2); }
