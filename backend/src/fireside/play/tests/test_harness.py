@@ -612,6 +612,49 @@ async def test_a_brief_landing_mid_beat_reaches_the_next_beat_without_holding_th
     assert not [e for e in await bench.visible(game.id, mara.id) if e.kind == "note"]
 
 
+async def test_a_beat_stopped_midway_leaves_the_brief_to_its_retry(bench):
+    game = await bench.open(bench.me())
+    seats = await bench.seats(game.id)
+    gm, mara = seats["GM"], seats["Mara"]
+    TestProviderControl.register_responder(Purpose.gm_prep, lambda messages, seed: "## Now\nOpen at the harbor.")
+    roll = {"tool_name": "roll_dice", "arguments": {"formula": "1d20", "actor": "Ferryman", "reason": "Spot the tail"}}
+    stop = DomainError(ErrorCode.E_INTERRUPTED, "The server stopped mid-beat.")
+    steps: list[object] = [_handoff("speak", seats=["Mara"]), "The harbor bell rings.", roll, stop, roll]
+    steps += [_handoff("speak", seats=["Mara"]), "The ferryman squints into the fog."]
+    beats: list[dict] = []
+
+    def gm_turn(messages, seed):
+        if messages[-1].content.startswith('{"beat"'):
+            beats.append(json.loads(messages[-1].content))
+        step = steps.pop(0) if steps else "The scene settles."
+        if isinstance(step, DomainError):
+            raise step
+        return step if isinstance(step, str) else json.dumps(step)
+
+    TestProviderControl.register_responder(Purpose.gm_turn, gm_turn)
+    assert await bench.step(game.id) == "gm"
+    async with bench.env.write():
+        await bench.table.pass_turn(game.id, mara.id)
+        through = await bench.env.repos.game_events.last_seq(game.id)
+        brief = await bench.table.write_director_brief(game.id, "## Now\nThe mill burns.", through_seq=through)
+    assert brief is not None
+    opened = await bench.env.repos.seat_agent_sessions.get(gm.id)
+    with pytest.raises(DomainError) as stopped:
+        await bench.step(game.id)
+    assert stopped.value.code == ErrorCode.E_INTERRUPTED
+    # The stopped beat had read the brief and committed its roll, but its session was never saved. The retry receives
+    # the brief again and reads the roll as input, since its conversation never recorded it; repeating the roll
+    # resolves to the one already on the table.
+    assert await bench.env.repos.seat_agent_sessions.get(gm.id) == opened
+    assert await bench.step(game.id) == "gm"
+    events = [e for e in await bench.visible(game.id, None) if e.seq > brief.seq]
+    assert [e.kind for e in events] == ["roll", "narration"]
+    assert [beat.get("director_brief_update") for beat in beats[1:]] == ["## Now\nThe mill burns."] * 2
+    assert beats[1]["events"] == [] and [(e["seq"], e["kind"]) for e in beats[2]["events"]] == [(events[0].seq, "roll")]
+    session = await bench.env.repos.seat_agent_sessions.get(gm.id)
+    assert (session.last_synced_seq, session.brief_seq) == (events[-1].seq, brief.seq)
+
+
 # ---------------------------------------------------------------- the converged tools
 
 
