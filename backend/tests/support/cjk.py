@@ -15,6 +15,10 @@ SILVER_NOTE = han(0x94F6, 0x7968)
 LONGSWORD = han(0x957F, 0x5251)
 BELFRY = han(0x949F, 0x697C)
 COUNTER = han(0x67DC, 0x53F0)
+#: Where a weather rule applies: heavy snow, out of doors and indoors.
+HEAVY_SNOW = han(0x5927, 0x96EA)
+OUTDOORS = han(0x5BA4, 0x5916)
+INDOORS = han(0x5C4B, 0x91CC)
 #: Single characters that join the terms into sentences without spaces.
 AT, UNDER, HIDDEN, OF, WHEN, ROLL = (han(code) for code in (0x5728, 0x4E0B, 0x85CF, 0x7684, 0x65F6, 0x9AB0))
 #: What a model writes when it translates a reference qualifier, with the full-width colon Chinese text uses.
@@ -28,9 +32,12 @@ __all__ = [
     "CHECK",
     "COUNTER",
     "DISADVANTAGE",
+    "HEAVY_SNOW",
     "HIDDEN",
+    "INDOORS",
     "LONGSWORD",
     "OF",
+    "OUTDOORS",
     "PERCEPTION",
     "ROLL",
     "RULE_LABEL",

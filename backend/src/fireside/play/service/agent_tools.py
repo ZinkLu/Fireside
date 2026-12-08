@@ -57,8 +57,19 @@ class RollSpec(BaseModel):
     seat: str = Field(description="The on-scene seated character who rolls.")
     formula: str = Field(description="The complete dice formula, for example 2d6+1; use kh/kl for keep-high/low.")
     reason: str = Field(description="What the check decides and what success or failure means.")
-    basis: str = Field(description="How the modifier was derived from the roller's live attributes and the rules.")
-    target: int | None = Field(default=None, description="The number to compare the total with, if any.")
+    basis: str = Field(
+        description=(
+            "How the modifier was derived from the roller's live attributes and the rules, naming each situational "
+            "modifier applied and the scene fact that triggers it."
+        )
+    )
+    target: int | None = Field(
+        default=None,
+        description=(
+            "The number to compare the total with: the module's own target when one of its checks matches this "
+            "situation, otherwise one set from the rules. Omit it only when no fixed number decides the check."
+        ),
+    )
     comparator: RollComparator = Field(default=">=", description="How the total is compared with the target.")
 
 
@@ -546,8 +557,9 @@ class TurnTools:
             str,
             Field(
                 description=(
-                    "What the recipients read. A clue never shows a document's own text, so write out here "
-                    "whatever they should learn."
+                    "What the recipients read: only what this discovery reveals. A clue never shows a document's "
+                    "own text, so write out here whatever they should learn, and add no named figure, secret or key "
+                    "item that no document you have read places here."
                 )
             ),
         ] = "",
@@ -555,8 +567,9 @@ class TurnTools:
             str | None,
             Field(
                 description=(
-                    "The frozen document the clue comes from, by ref, path or name. It attributes the clue and "
-                    "supplies its image; the document's own text is never shown to players."
+                    "The frozen document a module clue comes from, by ref, path or name, after you have read it "
+                    "with read_doc; leave it out only for flavor you improvised. It attributes the clue and supplies "
+                    "its image; the document's own text is never shown to players."
                 )
             ),
         ] = None,
@@ -571,11 +584,19 @@ class TurnTools:
         ] = None,
         seats: Annotated[
             list[str] | None,
-            Field(description="The seated characters who alone receive the clue; omit it to show the whole scene."),
+            Field(
+                description=(
+                    "The seated characters who alone receive the clue, such as the only one who could have found "
+                    "it; omit it to show the whole scene."
+                )
+            ),
         ] = None,
     ) -> str:
-        """Reveal a clue, handout or illustration. Without seats it is shown to the whole scene in the story.
-        With seats, only those characters receive it and each decides whether to share it.
+        """Reveal a clue, handout or illustration. A module clue comes from the document that holds it: read that
+        document with read_doc, check that the fiction meets its discovery condition, then pass it as doc and
+        write only what this discovery reveals. Flavor you improvise, such as a mood, a smell or an ordinary
+        object, needs no doc. Without seats it is shown to the whole scene in the story. With seats, only those
+        characters receive it and each decides whether to share it.
         """
         async with self.write():
             ids = [(await self.resolve_seat(s, "clue")).id for s in seats or ()]
@@ -631,8 +652,10 @@ class TurnTools:
         together with that narration, and a second call is rejected.
         speak: seats take the floor in order; one seat for an immediate decision you adjudicate next, two or
         three for a short discussion before your next ruling.
-        roll: every check this beat needs, in order. Each roller's controller, human or AI, rolls in turn, and
-        you adjudicate all the results together in your next beat. Read each roller's live attributes first.
+        roll: every check this beat needs, in order. When the fiction matches a check the module sets, use its
+        check and target as written; set them from the rules only when the module is silent. Read each roller's
+        live attributes first. Each roller's controller, human or AI, rolls in turn, and you adjudicate all the
+        results together in your next beat.
         end: play has reached its agreed conclusion. Your narration is the final scene and outcome its closing
         lines, both Markdown with a blank line between beats.
         """
