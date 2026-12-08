@@ -5,9 +5,10 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+from contextlib import asynccontextmanager
 
 import pytest
-from fireside_kernel.errors import ErrorCode, PreconditionFailed, ValidationError
+from fireside_kernel.errors import DomainError, ErrorCode, PreconditionFailed, ValidationError
 from pydantic_ai.messages import CompactionPart, ModelMessagesTypeAdapter, ModelRequest, ModelResponse, TextPart
 from pydantic_ai.messages import UserPromptPart
 
@@ -28,7 +29,7 @@ from fireside.play.beats import draft_beats, split_beats
 from fireside.play.config import PlayConfig
 from fireside.play.prompts import DIRECTOR_BASE, GM_BASE
 from fireside.play.service.agent_tools import TurnTools, document_index
-from fireside.play.service.director import DirectorService
+from fireside.play.service.director import DirectorService, DirectorTrigger
 from fireside.store.orm.session import close_current_session, get_current_session
 from fireside.world.service.entities import EntityService
 from fireside.world.service.worlds import WorldService
@@ -193,7 +194,52 @@ async def test_channel_judge_runs_only_after_a_seat_spoke_while_others_wait(benc
     (prompt,) = judged
     assert prompt["speaker"] == "Mara" and prompt["next"] == "Quinn"
     assert prompt["turn"] == ["speech: I examine the passage before moving forward."]
-    assert set(prompt) == {"scene", "speaker", "turn", "next"}
+    assert prompt["on_scene"] == [{"name": "Mara", "role": "player"}, {"name": "Quinn", "role": "player"}]
+    assert prompt["queue"] == [{"kind": "speak", "seat": "Quinn"}]
+    assert set(prompt) == {"scene", "on_scene", "speaker", "turn", "next", "queue"}
+
+
+async def test_the_judge_tells_the_seated_cast_on_scene_from_extras_and_reads_the_typed_queue(bench):
+    game = await _table_with_extras(bench)
+    seats = await bench.seats(game.id)
+    mara, quinn, asha = seats["Mara"], seats["Quinn"], seats["Asha"]
+    async with bench.env.write():
+        await bench.table.set_scene(game.id, add_members=[asha.id])
+        await bench.table.call_on(game.id, [mara.id, asha.id, quinn.id])
+    TestProviderControl.register_responder(
+        Purpose.seat_turn, lambda messages, seed: "Sister, who rented the room above the bell?"
+    )
+    assert await bench.step(game.id) == "seat"
+    judged = []
+
+    def interrupted_then_ruled(messages, seed):
+        judged.append(json.loads(messages[-1].content))
+        if len(judged) == 1:
+            raise DomainError(ErrorCode.E_INTERRUPTED, "The server stopped mid-ruling.")
+        return json.dumps({"decision": "continue_queue", "reason": "Mara asks a seated character."})
+
+    TestProviderControl.register_responder(Purpose.channel_judge, interrupted_then_ruled)
+    with pytest.raises(DomainError) as stopped:
+        await bench.step(game.id)
+    assert stopped.value.code == ErrorCode.E_INTERRUPTED
+    # An interrupted ruling changes nothing: the turn is still owed its judgment and is ruled on again in full.
+    held = await bench.games.game(game.id)
+    assert held.floor_queue == (*_speak(asha, quinn), GM) and held.channel.unjudged_seq > 0
+    assert await bench.step(game.id) == "judge"
+    first, ruled = judged
+    assert ruled == first
+    # Only seated characters on scene are cast: the extra and the seats still off scene are not, and the shared
+    # alias the turn uses belongs to the seated NPC listed with it.
+    assert ruled["on_scene"] == [
+        {"name": "Mara", "role": "player"},
+        {"name": "Quinn", "role": "player"},
+        {"name": "Asha", "role": "npc", "aliases": ["Sister"]},
+    ]
+    assert (ruled["speaker"], ruled["turn"]) == ("Mara", ["speech: Sister, who rented the room above the bell?"])
+    assert ruled["next"] == "Asha"
+    assert ruled["queue"] == [{"kind": "speak", "seat": "Asha"}, {"kind": "speak", "seat": "Quinn"}]
+    assert (await bench.games.game(game.id)).floor_queue == (*_speak(asha, quinn), GM)
+    assert await bench.games.next_step(game.id) == Step(kind="seat", seat_id=asha.id)
 
 
 async def test_gm_intervention_suspends_the_queue_until_the_gm_answers(bench):
@@ -484,6 +530,129 @@ async def test_director_refreshes_after_scene_changes_and_periodically(bench, mo
     async with bench.env.read():
         trigger = await director.due(game.id)
     assert trigger is not None and trigger.reason == "periodic"
+
+
+async def test_a_brief_landing_mid_beat_reaches_the_next_beat_without_holding_the_gm_back(bench, monkeypatch):
+    game = await bench.open(bench.me())
+    seats = await bench.seats(game.id)
+    gm, mara = seats["GM"], seats["Mara"]
+    director = await bench.env.load(DirectorService)
+    briefs = iter(["## Now\nOpen at the harbor.", "## Now\nThe mill burns."])
+    TestProviderControl.register_responder(Purpose.gm_prep, lambda messages, seed: next(briefs))
+    beats: list[dict] = []
+    script = _reply(
+        _handoff("speak", seats=["Mara"]),
+        "The harbor bell rings.",
+        {"tool_name": "roll_dice", "arguments": {"formula": "1d20", "actor": "Ferryman", "reason": "Spot the tail"}},
+        _handoff("speak", seats=["Mara"]),
+        "The ferryman squints into the fog.",
+        _handoff("speak", seats=["Mara"]),
+        "A gull cries over the quay.",
+        _handoff("speak", seats=["Mara"]),
+        "The tide turns.",
+    )
+
+    def gm_turn(messages, seed):
+        if messages[-1].content.startswith('{"beat"'):
+            beats.append(json.loads(messages[-1].content))
+        return script(messages, seed)
+
+    TestProviderControl.register_responder(Purpose.gm_turn, gm_turn)
+    assert await bench.step(game.id) == "gm"
+    assert beats[0]["director_brief_update"] == "## Now\nOpen at the harbor."
+    opening = next(e for e in await bench.visible(game.id, None) if e.kind == "note")
+    async with bench.env.write():
+        await bench.table.pass_turn(game.id, mara.id)
+    # The next beat has nothing new to read. After its prompt is built and before its first own event, the
+    # backstage Director replaces the brief in its own lane and the player whispers and talks at the table.
+    write = TurnTools.write
+    meanwhile = [True]
+
+    @asynccontextmanager
+    async def out_of_band_first(self):
+        if meanwhile:
+            meanwhile.clear()
+            through = await bench.env.repos.game_events.last_seq(game.id)
+            await director.run(game.id, DirectorTrigger("request", through, ("They head for the mill.",)))
+            async with bench.env.write():
+                await bench.table.whisper(game.id, mara.id, "Is the ferryman lying?", sender=mara.id)
+                await bench.table.table_talk(game.id, "Back in five.", sender=mara.id)
+        async with write(self):
+            yield
+
+    monkeypatch.setattr(TurnTools, "write", out_of_band_first)
+    before = (await bench.visible(game.id, None))[-1].seq
+    assert await bench.step(game.id) == "gm"
+    beat = [e for e in await bench.visible(game.id, None) if e.seq > before]
+    assert [e.kind for e in beat] == ["note", "whisper", "ooc", "roll", "narration"]
+    brief = beat[0]
+    assert (brief.detail.mechanics, brief.visibility.kind) == ({"document": "director_brief"}, "gm_only")
+    assert "director_brief_update" not in beats[1]
+    # None of that is stage input, so the GM's horizon still covers its own roll and narration, while the brief
+    # it has not read waits behind its own watermark. The floor goes to the player as the beat handed it over.
+    session = await bench.env.repos.seat_agent_sessions.get(gm.id)
+    assert (session.last_synced_seq, session.brief_seq) == (beat[-1].seq, opening.seq)
+    assert (await bench.games.game(game.id)).floor_queue == (*_speak(mara), GM)
+    assert await bench.games.next_step(game.id) == Step()
+    async with bench.env.write():
+        (said,) = await bench.table.post(game.id, mara.id, speech="I follow the ferryman.")
+    assert await bench.step(game.id) == "gm"
+    # The next beat receives the brief once and reads only the player's new line, not its own roll and narration;
+    # its narration is published as a beat of its own.
+    assert beats[2]["director_brief_update"] == "## Now\nThe mill burns."
+    assert [(e["seq"], e["kind"]) for e in beats[2]["events"]] == [(said.seq, "speech")]
+    narrations = [e.text for e in await bench.visible(game.id, mara.id) if e.kind == "narration"]
+    assert narrations == ["The harbor bell rings.", "The ferryman squints into the fog.", "A gull cries over the quay."]
+    assert (await bench.env.repos.seat_agent_sessions.get(gm.id)).brief_seq == brief.seq
+    async with bench.env.write():
+        await bench.table.pass_turn(game.id, mara.id)
+    assert await bench.step(game.id) == "gm"
+    assert "director_brief_update" not in beats[3] and beats[3]["events"] == []
+    # The briefs stay behind the screen.
+    assert not [e for e in await bench.visible(game.id, mara.id) if e.kind == "note"]
+
+
+async def test_a_beat_stopped_midway_leaves_the_brief_to_its_retry(bench):
+    game = await bench.open(bench.me())
+    seats = await bench.seats(game.id)
+    gm, mara = seats["GM"], seats["Mara"]
+    TestProviderControl.register_responder(Purpose.gm_prep, lambda messages, seed: "## Now\nOpen at the harbor.")
+    roll = {"tool_name": "roll_dice", "arguments": {"formula": "1d20", "actor": "Ferryman", "reason": "Spot the tail"}}
+    stop = DomainError(ErrorCode.E_INTERRUPTED, "The server stopped mid-beat.")
+    steps: list[object] = [_handoff("speak", seats=["Mara"]), "The harbor bell rings.", roll, stop, roll]
+    steps += [_handoff("speak", seats=["Mara"]), "The ferryman squints into the fog."]
+    beats: list[dict] = []
+
+    def gm_turn(messages, seed):
+        if messages[-1].content.startswith('{"beat"'):
+            beats.append(json.loads(messages[-1].content))
+        step = steps.pop(0) if steps else "The scene settles."
+        if isinstance(step, DomainError):
+            raise step
+        return step if isinstance(step, str) else json.dumps(step)
+
+    TestProviderControl.register_responder(Purpose.gm_turn, gm_turn)
+    assert await bench.step(game.id) == "gm"
+    async with bench.env.write():
+        await bench.table.pass_turn(game.id, mara.id)
+        through = await bench.env.repos.game_events.last_seq(game.id)
+        brief = await bench.table.write_director_brief(game.id, "## Now\nThe mill burns.", through_seq=through)
+    assert brief is not None
+    opened = await bench.env.repos.seat_agent_sessions.get(gm.id)
+    with pytest.raises(DomainError) as stopped:
+        await bench.step(game.id)
+    assert stopped.value.code == ErrorCode.E_INTERRUPTED
+    # The stopped beat had read the brief and committed its roll, but its session was never saved. The retry receives
+    # the brief again and reads the roll as input, since its conversation never recorded it; repeating the roll
+    # resolves to the one already on the table.
+    assert await bench.env.repos.seat_agent_sessions.get(gm.id) == opened
+    assert await bench.step(game.id) == "gm"
+    events = [e for e in await bench.visible(game.id, None) if e.seq > brief.seq]
+    assert [e.kind for e in events] == ["roll", "narration"]
+    assert [beat.get("director_brief_update") for beat in beats[1:]] == ["## Now\nThe mill burns."] * 2
+    assert beats[1]["events"] == [] and [(e["seq"], e["kind"]) for e in beats[2]["events"]] == [(events[0].seq, "roll")]
+    session = await bench.env.repos.seat_agent_sessions.get(gm.id)
+    assert (session.last_synced_seq, session.brief_seq) == (events[-1].seq, brief.seq)
 
 
 # ---------------------------------------------------------------- the converged tools
