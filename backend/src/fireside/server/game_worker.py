@@ -1,7 +1,8 @@
 """Advance the main stage deterministically, one bounded round per explicit trigger.
 
-A kick runs at most one GM beat and a hard number of consecutive AI turns. The backstage Director and session
-compaction run in their own background lanes, and pausing the table cancels all of them at once.
+A kick follows the head of the floor queue. It runs a hard number of AI turns and one GM beat, plus the GM beat
+that adjudicates rolls the worker resolved for AI seats. The backstage Director and session compaction run in
+their own background lanes, and pausing the table cancels all of them at once.
 """
 
 from __future__ import annotations
@@ -69,7 +70,12 @@ def _running(handle: TaskHandle | None) -> bool:
 
 
 class _Budget:
-    """The per-kick guardrail: at most one GM beat and a hard number of consecutive AI turns."""
+    """The per-kick guardrail: a hard number of consecutive AI turns and one GM beat.
+
+    Rolls the worker resolves for AI seats and channel judgments are not turns: they only move the floor queue
+    forward and cannot repeat without one. A resolved roll also earns the GM beat that adjudicates it, so an AI
+    seat's check does not stall until someone asks the table to continue; the turn cap still bounds the chain.
+    """
 
     def __init__(self, cap: int) -> None:
         self.cap = cap
@@ -79,9 +85,13 @@ class _Budget:
         self.turns = self.gm_beats = 0
 
     def allows(self, kind: StepKind) -> bool:
+        if kind in ("roll", "judge"):
+            return True
         return self.turns < self.cap and not (kind == "gm" and self.gm_beats >= 1)
 
     def spend(self, kind: StepKind) -> None:
+        if kind == "roll":
+            self.gm_beats = 0
         if kind in ("gm", "seat"):
             self.turns += 1
             self.gm_beats += kind == "gm"
@@ -126,7 +136,7 @@ class GameWorker:
         """The actor whose turn failed, used to decide whether players may see a sanitized error."""
         return self._failed.get(game_id)
 
-    def kick(self, game_id: GameId, *, force: bool = False) -> None:
+    def kick(self, game_id: GameId) -> None:
         self._errors.pop(game_id, None)
         self._failed.pop(game_id, None)
         if game_id in self._active:
@@ -134,7 +144,7 @@ class GameWorker:
             return
         self._active.add(game_id)
         self._handles[game_id] = self._runner.submit(
-            "game", partial(self._run, game_id, force), ref_type="game", ref_id=game_id
+            "game", partial(self._run, game_id), ref_type="game", ref_id=game_id
         )
 
     def prepare(self, game_id: GameId) -> None:
@@ -207,7 +217,7 @@ class GameWorker:
             )
         self._drafts.update(game_id, seat_id, text, vis)
 
-    async def _run(self, game_id: GameId, force: bool) -> int:
+    async def _run(self, game_id: GameId) -> int:
         steps = 0
         gm_id: SeatId | None = None
         worker = None
@@ -221,14 +231,13 @@ class GameWorker:
                     # A new trigger arrived during the last step; it starts a fresh round.
                     self._requested.discard(game_id)
                     budget.reset()
-                step = await games.next_step(game_id, force=force)
+                step = await games.next_step(game_id)
                 if not step.seat_id or not budget.allows(step.kind):
                     break
                 worker = self._current[game_id] = step.seat_id
                 await self._step(game_id, gm_id, step.kind, worker)
                 budget.spend(step.kind)
                 steps += 1
-                force = True
             return steps
         except DomainError as exc:
             self._errors[game_id] = exc.message

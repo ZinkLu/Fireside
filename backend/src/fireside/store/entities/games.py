@@ -22,6 +22,7 @@ from fireside.models.play import (
     EventDetail,
     EventKind,
     EventVisibility,
+    FloorAction,
     Game,
     GameEvent,
     GamePace,
@@ -29,7 +30,6 @@ from fireside.models.play import (
     GameStatus,
     Occupant,
     OccupantKind,
-    PendingRoll,
     Scene,
     Seat,
     SeatAgentSession,
@@ -39,15 +39,22 @@ from fireside.models.play import (
 from fireside.store.orm.base import Base
 from fireside.store.orm.types import JsonOf
 
+#: An active game's floor queue is never empty and ends with the GM sentinel; an ended game's queue is empty.
+FLOOR_QUEUE_TAIL = (
+    "CASE json_array_length(floor_queue_json) WHEN 0 THEN status = 'ended' "
+    "ELSE status = 'active' AND json_extract(floor_queue_json, "
+    "'$[' || (json_array_length(floor_queue_json) - 1) || '].kind') = 'gm' END"
+)
+
 
 class GameEntity(Base):
     __tablename__ = "games"
     __table_args__ = (
         CheckConstraint("status IN ('active','ended')", name="status"),
         CheckConstraint("pace IN ('active','paused')", name="pace"),
-        CheckConstraint("json_valid(pending_speakers_json)", name="pending_speakers_json"),
+        CheckConstraint("json_valid(floor_queue_json)", name="floor_queue_json"),
+        CheckConstraint(FLOOR_QUEUE_TAIL, name="floor_queue_tail"),
         CheckConstraint("json_valid(channel_json)", name="channel_json"),
-        CheckConstraint("pending_roll_json IS NULL OR json_valid(pending_roll_json)", name="pending_roll_json"),
         Index("idx_games_module", "module_id"),
         Index("idx_games_recent", "updated_at", "id"),
         Index("idx_games_status_recent", "status", "updated_at", "id"),
@@ -65,10 +72,9 @@ class GameEntity(Base):
     director_brief: Mapped[str] = mapped_column(server_default=text("''"))
     gm_persona: Mapped[str] = mapped_column(server_default=text("''"))
     channel: Mapped[ChannelState] = mapped_column("channel_json", JsonOf(ChannelState), server_default=text("'{}'"))
-    pending_speakers: Mapped[tuple[SeatId, ...]] = mapped_column("pending_speakers_json", JsonOf(tuple[str, ...]))
+    floor_queue: Mapped[tuple[FloorAction, ...]] = mapped_column("floor_queue_json", JsonOf(tuple[FloorAction, ...]))
     created_at: Mapped[datetime]
     updated_at: Mapped[datetime]
-    pending_roll: Mapped[PendingRoll | None] = mapped_column("pending_roll_json", JsonOf(PendingRoll), default=None)
     rule_snapshot_id: Mapped[RuleSnapshotId | None] = mapped_column(Text, ForeignKey("rule_snapshots.id"), default=None)
     client_key: Mapped[str | None] = mapped_column(default=None)
 
@@ -86,8 +92,7 @@ class GameEntity(Base):
             director_brief=self.director_brief,
             gm_persona=self.gm_persona,
             channel=self.channel,
-            pending_roll=self.pending_roll,
-            pending_speakers=tuple(self.pending_speakers),
+            floor_queue=tuple(self.floor_queue),
             client_key=self.client_key,
             created_at=self.created_at,
             updated_at=self.updated_at,
@@ -107,10 +112,9 @@ class GameEntity(Base):
             director_brief=value.director_brief,
             gm_persona=value.gm_persona,
             channel=value.channel,
-            pending_speakers=value.pending_speakers,
+            floor_queue=value.floor_queue,
             created_at=value.created_at,
             updated_at=value.updated_at,
-            pending_roll=value.pending_roll,
             rule_snapshot_id=value.rule_snapshot_id,
             client_key=value.client_key,
         )

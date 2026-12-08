@@ -149,10 +149,8 @@ class TurnService(BaseService):
             "beat": "Open the adventure." if opening else "Continue play.",
             "scene": scene_view(game, seats, content),
         }
-        if game.pending_speakers:
-            delta["pending_speakers"] = [names[i] for i in game.pending_speakers if i in names]
         if game.channel.paused_queue:
-            delta["paused_queue"] = [names[i] for i in game.channel.paused_queue if i in names]
+            delta["paused_queue"] = [names[a.seat_id] for a in game.channel.paused_queue if a.seat_id in names]
             delta["judge_reason"] = game.channel.judge_reason
         if briefs and game.director_brief:
             delta["director_brief_update"] = project_images_for_play(game.director_brief)
@@ -286,16 +284,23 @@ class TurnService(BaseService):
         return json.dumps(records, ensure_ascii=False) if records else ""
 
     async def _publish(self, tools: TurnTools, output: str) -> None:
+        """Publish the turn's text. A GM beat's handoff takes effect in the same write, after its narration."""
         game_id, seat_id = tools.game.id, tools.seat.id
         game = await self.game_service.game(game_id)
         if game.status != "active":
             return
         if tools.seat.role == "gm":
             await self.table_service.narrate(game_id, output, client_key=tools.key("narration", None))
-            if tools.responders:
-                await self.table_service.call_on(game_id, tools.responders)
+            handoff = tools.handoff_plan
+            if handoff is None:
+                return
+            if handoff.kind == "speak":
+                await self.table_service.call_on(game_id, handoff.seats)
+            elif handoff.kind == "roll":
+                await self.table_service.request_rolls(game_id, handoff.rolls, client_key=tools.key("handoff", None))
             else:
-                await self.table_service.close_paused_queue(game_id)
+                # The closing narration is already on the scene; the outcome follows it and the game closes.
+                await self.table_service.end(game_id, outcome=handoff.outcome)
         elif not tools.contributed and not tools.passed:
             await self.table_service.post(game_id, seat_id, speech=output, client_key=tools.key("text", None))
 

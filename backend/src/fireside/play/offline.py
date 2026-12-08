@@ -12,11 +12,11 @@ def _gm(messages: Sequence[Message], seed: int) -> str:
         beat = json.loads(messages[-1].content)
     except ValueError:
         beat = None
-    if isinstance(beat, dict) and "beat" in beat and not beat.get("pending_speakers"):
+    if isinstance(beat, dict) and "beat" in beat:
         scene = beat.get("scene") if isinstance(beat.get("scene"), dict) else {}
         seats = [s["name"] for s in scene.get("on_scene", ()) if isinstance(s, dict) and "name" in s]
         if seats:
-            return json.dumps({"tool_name": "call_on", "arguments": {"seats": seats}})
+            return json.dumps({"tool_name": "handoff", "arguments": {"kind": "speak", "seats": seats}})
     return "The passage opens ahead.\n///\nCold air drifts up from below. What do you examine first?"
 
 
