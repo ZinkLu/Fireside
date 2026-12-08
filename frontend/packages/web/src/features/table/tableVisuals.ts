@@ -69,6 +69,21 @@ export function eventDocId(
   return seats.find((seat) => seat.id === event.author_seat_id)?.entity_id ?? null;
 }
 
+/** A clue's picture wherever it is read: the image chosen from its document, else that document's own art. */
+export function clueImageOf(
+  images: Readonly<Record<string, ImageView>> | undefined,
+  detail: Pick<GameEvent["detail"], "image" | "doc">,
+): ImageView | null {
+  return lookupImage(images, detail.image) ?? lookupImage(images, detail.doc);
+}
+
+/** Alternative text for a clue's picture. */
+export function clueImageAlt(detail: Pick<GameEvent["detail"], "knowledge_title">): string {
+  const title = detail.knowledge_title?.trim() ?? "";
+
+  return title || "线索附图";
+}
+
 /**
  * Resolve the scene background image for the current view or a playback cursor sequence.
  *

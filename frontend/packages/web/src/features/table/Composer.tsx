@@ -137,7 +137,7 @@ export function RollPrompt({
   onBeginGrab?: (preview: RollGrabPreview) => void;
   onAbortGrab?: () => void;
 }) {
-  const { reason, target, formula, comparator } = request;
+  const { reason, target, formula, comparator, basis } = request;
   const key = useClientKey();
   const roll = useGameAction<undefined>(game.id, "rolls", () => ({ seat_id: seatId, client_key: key.current() }), { onDone: key.next });
   const mine = seatId === game.my_seat_id;
@@ -167,6 +167,7 @@ export function RollPrompt({
       who={who}
       formula={formula}
       reason={reason}
+      basis={basis}
       target={target}
       comparator={comparator}
       mode={waiting ? "waiting" : mine ? "mine" : "gm"}

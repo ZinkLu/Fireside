@@ -4,6 +4,7 @@ import { createElement, useState, type ReactNode } from "react";
 import { useSeatReveals } from "../../entities/play";
 import { bodyImageSrcSet, mediaImageUrl } from "../../shared/api/mediaImage";
 import { readingBlocks, readingSpans } from "../../shared/ui/readingMarkdown";
+import { ClueAttachment } from "./ClueAttachment";
 
 function inline(text: string): ReactNode[] {
   return readingSpans(text).map((span, index) => span.kind === "text" ? span.text : createElement(span.kind === "strong" ? "strong" : span.kind === "em" ? "em" : "code", { key: index }, span.text));
@@ -110,6 +111,7 @@ export function KnowledgePanel({
             {seen && !seen.has(event.id) ? <Tag tone="new">新</Tag> : null}
           </div>
           <MarkdownText text={event.text} images={game.images} />
+          <ClueAttachment detail={event.detail} images={game.images} />
         </li>
       ))}
     </ul>

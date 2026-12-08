@@ -19,6 +19,15 @@ export interface RollData {
   readonly comparator?: RollComparator;
   readonly success?: boolean | null;
   readonly secret?: boolean;
+  /** How the formula and threshold were derived from the roller's attributes and the rules. */
+  readonly basis?: string;
+}
+
+/** The recorded derivation of a check as one quiet line, or nothing when none was recorded. */
+export function rollBasisText(basis?: string | null): string | undefined {
+  const text = basis?.replace(/\s+/g, " ").trim() ?? "";
+
+  return text.length > 0 ? text : undefined;
 }
 
 export interface ParsedDiceFaces {

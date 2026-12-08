@@ -12,32 +12,12 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
 import { useGamePrivate } from "../../entities/play";
 import { useClient } from "../../shared/api/client";
-import { mediaImageUrl, tableImageOf } from "../../shared/api/mediaImage";
 import { gameViewKey, qk } from "../../shared/api/qk";
 import { useAction } from "../../shared/api/useAction";
 import { errorText } from "../../shared/i18n/errors";
 import { QueryState } from "../../shared/ui/QueryState";
+import { ClueAttachment } from "./ClueAttachment";
 import { seatColorOf } from "./seatColor";
-
-function ClueAttachment({ image, alt }: { image: ImageView; alt: string }) {
-  const [failedKey, setFailedKey] = useState<string | null>(null);
-
-  if (failedKey === image.key) return null;
-
-  return (
-    <figure className="fs-clue-attachment">
-      <img
-        src={mediaImageUrl(image.key, "medium")}
-        alt={alt}
-        width={image.width}
-        height={image.height}
-        loading="lazy"
-        decoding="async"
-        onError={() => { setFailedKey(image.key); }}
-      />
-    </figure>
-  );
-}
 
 function toChatMessages(
   events: readonly GameEvent[],
@@ -48,15 +28,12 @@ function toChatMessages(
 ): ChatMessageItem[] {
   return events.map((event, index) => {
     if (event.kind === "reveal") {
-      const attachment = tableImageOf(images, event.detail.image) ?? tableImageOf(images, event.detail.doc);
-      const clueTitle = event.detail.knowledge_title?.trim() ?? "";
-
       return {
         kind: "reveal",
         id: event.id,
         title: event.detail.knowledge_title ?? undefined,
         text: event.text,
-        attachment: attachment ? <ClueAttachment image={attachment} alt={clueTitle.length > 0 ? clueTitle : "线索附图"} /> : undefined,
+        attachment: <ClueAttachment detail={event.detail} images={images} />,
       };
     }
 

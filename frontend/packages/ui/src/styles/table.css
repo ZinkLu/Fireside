@@ -379,6 +379,20 @@
 .fs-roll__math { color: var(--text-3); font: 400 12px/18px var(--font-mono); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .fs-roll__need { color: var(--text-3); font: var(--type-caption); font-weight: 400; }
 .fs-roll__need::before { content: "·"; margin-right: var(--space-1); color: var(--text-disabled); }
+/* The check's recorded derivation: a quiet caption clamped to two lines; the title carries the full text. */
+:is(.fs-roll__basis, .fs-roll-prompt__basis) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  margin: 0;
+  min-width: 0;
+  color: var(--text-3);
+  font: 400 12px/17px var(--font-sans);
+  overflow-wrap: anywhere;
+}
+.fs-roll-basis__label { margin-right: var(--space-1); font-weight: 600; }
 .fs-roll__outcome {
   align-self: stretch;
   display: flex;

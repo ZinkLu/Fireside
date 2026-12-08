@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { resolveTableDock } from "./tableDock.ts";
+import { resolveTableDock, workingLabel } from "./tableDock.ts";
 
 const AI_GM_SEATS = [
   { id: "gm", role: "gm", name: "GM", occupant_kind: "ai" },
@@ -160,7 +160,7 @@ test("spectator receives clickable advance when AI is idle and quiet status whil
   assert.equal(spectatorBusy.spectatorCanAdvance, false);
   assert.equal(spectatorBusy.statusMessage, "GM 正在铺陈…");
 
-  // The working phase tells the opening preparation and thinking apart from arriving text.
+  // The working phase tells backstage preparation and thinking apart from arriving text.
   const phaseCopy = (working_seat_id, working_phase) => resolveTableDock({
     game: { ...baseGame, my_seat_id: null, me_role: null, busy: true, working_seat_id, working_phase },
     hasLocalWork: false,
@@ -168,7 +168,7 @@ test("spectator receives clickable advance when AI is idle and quiet status whil
     hasComposerDraft: false,
   }).statusMessage;
 
-  assert.equal(phaseCopy("gm", "preparing"), "GM 正在准备开场…");
+  assert.equal(phaseCopy("gm", "preparing"), "GM 正在幕后准备…");
   assert.equal(phaseCopy("gm", "thinking"), "GM 正在构思…");
   assert.equal(phaseCopy("gm", "narrating"), "GM 正在铺陈…");
   assert.equal(phaseCopy("p2", "thinking"), "冯二娘正在斟酌…");
@@ -235,4 +235,22 @@ test("paused and queued waiting states surface quiet status copy and error retry
   });
 
   assert.equal(turnsOther.statusMessage, "等冯二娘开口");
+});
+
+test("backstage preparation reads the same before the opening and when the Director refreshes mid-game", () => {
+  const gm = AI_GM_SEATS[0];
+  const player = AI_GM_SEATS[2];
+
+  // The AI GM's opening waits for the brief; a later refresh reports the same phase, possibly without a worker.
+  for (const worker of [gm, undefined]) {
+    assert.equal(workingLabel(worker, "preparing"), "GM 正在幕后准备");
+    assert.doesNotMatch(workingLabel(worker, "preparing"), /开场/);
+  }
+
+  // The feed's thinking cue and the dock share these labels; only the dock adds an ellipsis.
+  assert.equal(workingLabel(gm, "thinking"), "GM 正在构思");
+  assert.equal(workingLabel(gm, "narrating"), "GM 正在铺陈");
+  assert.equal(workingLabel(player, "thinking"), "冯二娘正在斟酌");
+  assert.equal(workingLabel(player, "narrating"), "冯二娘正在落笔");
+  assert.equal(workingLabel(undefined, "thinking"), "正在推进这一局");
 });

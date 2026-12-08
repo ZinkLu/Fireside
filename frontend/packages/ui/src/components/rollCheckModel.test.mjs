@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { expandTrayDice, parseDiceFaces, rollConditionText, rollVerdictOf } from "./rollCheckModel.ts";
+import { expandTrayDice, parseDiceFaces, rollBasisText, rollConditionText, rollVerdictOf } from "./rollCheckModel.ts";
 
 test("parseDiceFaces detects uniform die sides and falls back on mixed formulas", () => {
   assert.deepEqual(parseDiceFaces("1d20+4", [14]), { sides: 20, faces: [14] });
@@ -46,4 +46,13 @@ test("expandTrayDice expands standard polyhedra, d100 percentile pairs, mixed po
     { kind: "D6", sides: 6, value: null },
     { kind: "D6", sides: 6, value: null },
   ]);
+});
+
+test("rollBasisText keeps a recorded derivation on one quiet line and drops empty ones", () => {
+  assert.equal(rollBasisText("WIS 13 (+1) + proficiency 2, Perception trained"), "WIS 13 (+1) + proficiency 2, Perception trained");
+  assert.equal(rollBasisText("  敏捷 16（+3）\n+ 熟练 2  "), "敏捷 16（+3） + 熟练 2");
+  // Rows stored before the derivation was recorded omit it entirely.
+  assert.equal(rollBasisText(undefined), undefined);
+  assert.equal(rollBasisText(null), undefined);
+  assert.equal(rollBasisText(" \n "), undefined);
 });

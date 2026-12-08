@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chooseOccupant, continuesAuthor, defaultSeatChoices, humanOccupantLabel, isPrivateEvent, mergeEvents, ownerDisplayNameOf, presentSeatCount, revealsFor, seatInitial, seatNameOf, seatPlans, speakerOf } from "./table.ts";
+import { chooseOccupant, continuesAuthor, defaultSeatChoices, humanOccupantLabel, isPrivateEvent, mergeEvents, ownerDisplayNameOf, presentSeatCount, revealsFor, seatInitial, seatNameOf, seatPlans, speakerOf, stateAudienceHint, stateOwnerOf } from "./table.ts";
 
 const event = (seq, extra = {}) => ({ id: `evt_${String(seq)}`, seq, kind: "speech", text: String(seq), detail: { voice: "" }, ...extra });
 
@@ -108,4 +108,31 @@ test("taking a seat frees the one I held; other choices stay", () => {
   assert.deepEqual(next.map(({ occupant }) => occupant), ["me", "ai", "open"]);
   assert.deepEqual(chooseOccupant(next, "ent_b", "ai").map(({ occupant }) => occupant), ["me", "ai", "ai"]);
   assert.deepEqual(seatPlans(next)[0], { entity_id: null, occupant: "me" });
+});
+
+test("a runtime change names its document before the seat holding it, and shared state names no one", () => {
+  // An unseated NPC, monster, item or place carries only its document name.
+  assert.equal(stateOwnerOf({ doc_name: "守门石像", seat_name: "" }), "守门石像");
+  // Older events and rows serialized without an empty document name still name the seat.
+  assert.equal(stateOwnerOf({ seat_name: "方小满" }), "方小满");
+  assert.equal(stateOwnerOf({ doc_name: "方小满的人物卡", seat_name: "方小满" }), "方小满的人物卡");
+  assert.equal(stateOwnerOf({ doc_name: "", seat_name: "" }), undefined);
+});
+
+test("the GM side sees who else can read each private state change", () => {
+  const seats = [
+    { id: "gm", name: "GM", role: "gm" },
+    { id: "p1", name: "方小满", role: "player" },
+    { id: "p2", name: "冯二娘", role: "player" },
+  ];
+
+  const change = (visibility, state = { key: "体力", seat_name: "" }) => ({ visibility, detail: { state } });
+
+  // State on an unseated document stays with the GM.
+  assert.equal(stateAudienceHint(change({ kind: "gm_only", seat_ids: ["gm"] }, { key: "裂痕", doc_name: "守门石像", seat_name: "" }), seats), "仅 GM 可见");
+  assert.equal(stateAudienceHint(change({ kind: "seats", seat_ids: ["gm", "p1"] }, { key: "体力", seat_name: "方小满" }), seats), "仅 方小满 与 GM 可见");
+  assert.equal(stateAudienceHint(change({ kind: "seats", seat_ids: ["gm", "p1", "p2"] }), seats), "仅 方小满、冯二娘 与 GM 可见");
+  assert.equal(stateAudienceHint(change({ kind: "seats", seat_ids: ["gm"] }), seats), "仅 GM 可见");
+  // Shared state in the scene is public and carries no hint.
+  assert.equal(stateAudienceHint(change({ kind: "scene", seat_ids: ["gm", "p1", "p2"] }), seats), undefined);
 });

@@ -1,5 +1,5 @@
 import type { GameDetail, GameDraft, GameEvent, SeatDetail } from "@fireside/api-client";
-import { paceLabels, presentSeatCount, seatNameOf } from "@fireside/domain";
+import { paceLabels, presentSeatCount, seatNameOf, workingLabel } from "@fireside/domain";
 import type { ModuleThemeSpec } from "@fireside/theme";
 import {
   Button,
@@ -34,7 +34,7 @@ import { QueryState } from "../../shared/ui/QueryState";
 import { CastList } from "./CastList";
 import { EndedDockBar, EndedSummary } from "./EndedSummary";
 import { ImmersiveStage } from "./ImmersiveStage";
-import { immersiveFocus } from "./immersiveStory";
+import { immersiveFocus, isFocus, offStage, type ImmersiveFocus } from "./immersiveStory";
 import type { MessageSubTab } from "./MessagesPanel";
 import {
   PANEL_ICONS,
@@ -134,15 +134,11 @@ export interface TableCtx {
 
 const statusText = (game: GameDetail) => game.status === "active" ? paceLabels[game.pace] : "已结束";
 
-/** The feed cue for the AI step in flight; arriving text replaces it with the draft itself. */
-function thinkingLabel(game: GameDetail, seatId: string): string | undefined {
-  const gm = game.seats.find((seat) => seat.id === seatId)?.role === "gm";
+/** The feed cue for the AI step in flight, worded like the dock; arriving text replaces it with the draft itself. */
+function thinkingLabel(game: GameDetail, seatId: string): string {
+  const role = game.seats.find((seat) => seat.id === seatId)?.role ?? "player";
 
-  if (game.working_phase === "preparing") return "GM 正在准备开场";
-
-  if (game.working_phase === "thinking") return gm ? "GM 正在构思" : `${seatNameOf(game.seats, seatId)}正在斟酌`;
-
-  return undefined;
+  return workingLabel({ role, name: seatNameOf(game.seats, seatId) }, game.working_phase);
 }
 
 function tabContent(ctx: TableCtx, key: PanelKey): ReactNode {
@@ -178,7 +174,7 @@ function phoneTabKeys(ctx: TableCtx): PanelKey[] {
 // Transcript
 
 /** Show existing history immediately and play live arrivals serially beat-by-beat. */
-function FeedLines({ ctx, focus }: { ctx: TableCtx; focus: ReturnType<typeof immersiveFocus> }) {
+function FeedLines({ ctx, focus }: { ctx: TableCtx; focus: ImmersiveFocus }) {
   const { game, historicalEvents, playback, drafts, thinking, highlightedEventId, onDraftProgress } = ctx;
   const canInspectPrivate = Boolean(game.gm);
   const immersive = ctx.storyView === "immersive";
@@ -233,7 +229,8 @@ function FeedLines({ ctx, focus }: { ctx: TableCtx; focus: ReturnType<typeof imm
             images={game.images}
             canInspectPrivate={canInspectPrivate}
             highlighted={highlightedEventId === event.id}
-            hidden={immersive && event.id !== focus.event?.id && event.seq < (focus.event?.seq ?? 0)}
+            hidden={immersive && offStage(focus, event)}
+            current={immersive && isFocus(focus, event)}
           />
         );
       })}
@@ -275,7 +272,8 @@ function FeedLines({ ctx, focus }: { ctx: TableCtx; focus: ReturnType<typeof imm
             landedRoll={event.kind === "roll" && ctx.landedRollId === event.id}
             canInspectPrivate={canInspectPrivate}
             highlighted={beat.partIndex === 0 && highlightedEventId === event.id}
-            hidden={immersive && beat.beatId !== focus.beatId && event.seq <= (focus.event?.seq ?? 0)}
+            hidden={immersive && offStage(focus, event, beat.beatId)}
+            current={immersive && isFocus(focus, event, beat.beatId)}
           />
         );
       })}
@@ -306,7 +304,7 @@ function FeedLines({ ctx, focus }: { ctx: TableCtx; focus: ReturnType<typeof imm
   );
 }
 
-function tableVisualFrame(ctx: TableCtx, focus: ReturnType<typeof immersiveFocus>, historySeq?: number) {
+function tableVisualFrame(ctx: TableCtx, focus: ImmersiveFocus, historySeq?: number) {
   const events = ctx.events.data ?? [];
   const cursor = historySeq ?? (ctx.playback.hasLocalWork ? focus.cursorSeq : undefined);
   const sceneEvent = cursor === undefined ? undefined : [...events].reverse().find((event) => event.kind === "scene" && event.seq <= cursor);

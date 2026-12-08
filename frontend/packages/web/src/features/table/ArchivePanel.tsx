@@ -3,8 +3,8 @@ import { seatRoleLabels } from "@fireside/domain";
 import { Disclosure, EmptyState, PanelSection, Select } from "@fireside/ui";
 import { useState } from "react";
 import { tableImageOf } from "../../shared/api/mediaImage";
-import { SeatCardView, StateList } from "./CardPanel";
-import { DirectorBriefSection, GmPersonaSection } from "./GmPanel";
+import { SeatCardView } from "./CardPanel";
+import { DirectorBriefSection, GmPersonaSection, TableStates } from "./GmPanel";
 import { KnowledgePanel, MarkdownText } from "./KnowledgePanel";
 import { seatColorOf } from "./seatColor";
 
@@ -16,7 +16,7 @@ export function ArchivePanel({ game, seats }: { game: GameDetail; seats: readonl
   const threadSeatId = chosenThread || (threads.at(0)?.seat_id ?? others.at(0)?.seat_id ?? "");
   const activeThread = threads.find((item) => item.seat_id === threadSeatId);
   const gmNotes = game.gm?.notes.trim() ?? "";
-  const gameState = game.gm?.game_state ?? [];
+  const stateCount = (game.gm?.game_state.length ?? 0) + (game.gm?.documents ?? []).reduce((count, doc) => count + doc.state.length, 0);
 
   return (
     <div className="fs-panel-stack fs-archive-panel">
@@ -34,8 +34,8 @@ export function ArchivePanel({ game, seats }: { game: GameDetail; seats: readonl
         </PanelSection>
       ) : null}
 
-      <PanelSection title="本局状态" meta={gameState.length || undefined}>
-        <StateList items={gameState} />
+      <PanelSection title="本局状态" meta={stateCount || undefined}>
+        <TableStates game={game} />
       </PanelSection>
 
       <PanelSection title="人物档案" meta={others.length}>

@@ -12,7 +12,7 @@ export interface DockGameSnapshot {
   readonly pace: string;
   readonly busy: boolean;
   readonly working_seat_id?: string | null;
-  /** What the AI is doing: preparing the opening, thinking, or narrating. */
+  /** What the AI is doing: preparing backstage (before the opening or mid-game), thinking, or narrating. */
   readonly working_phase?: string | null;
   readonly error?: string | null;
   readonly my_seat_id: string | null;
@@ -58,15 +58,18 @@ function seatById(seats: readonly DockSeatInfo[], id: string | null | undefined)
   return seats.find((seat) => seat.id === id);
 }
 
-/** Quiet copy for the AI step in flight. */
-function workingCopy(worker: DockSeatInfo | undefined, phase: string | null | undefined): string {
-  if (phase === "preparing") return "GM 正在准备开场…";
+/**
+ * What the AI step in flight is doing, without trailing punctuation: the dock adds an ellipsis and the story
+ * feed animated dots. Backstage preparation runs before the opening and again whenever the brief is refreshed.
+ */
+export function workingLabel(worker: Pick<DockSeatInfo, "role" | "name"> | undefined, phase: string | null | undefined): string {
+  if (phase === "preparing") return "GM 正在幕后准备";
 
-  if (!worker) return "正在推进这一局…";
+  if (!worker) return "正在推进这一局";
 
-  if (worker.role === "gm") return phase === "thinking" ? "GM 正在构思…" : "GM 正在铺陈…";
+  if (worker.role === "gm") return phase === "thinking" ? "GM 正在构思" : "GM 正在铺陈";
 
-  return phase === "thinking" ? `${worker.name}正在斟酌…` : `${worker.name}正在落笔…`;
+  return phase === "thinking" ? `${worker.name}正在斟酌` : `${worker.name}正在落笔`;
 }
 
 function pendingSpeakerNames(
@@ -154,7 +157,7 @@ export function resolveTableDock({
 
     if (!statusMessage && !canCompose && !spectatorCanAdvance && !game.pending_roll_seat_id) {
       if (game.busy) {
-        statusMessage = workingCopy(seatById(game.seats, game.working_seat_id), game.working_phase);
+        statusMessage = `${workingLabel(seatById(game.seats, game.working_seat_id), game.working_phase)}…`;
       } else if (blockedByHumanSpeaker && headSpeaker) {
         statusMessage = `等${headSpeaker.name}开口`;
       } else if (!gmIsAi) {
