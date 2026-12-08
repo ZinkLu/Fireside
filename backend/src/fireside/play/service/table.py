@@ -41,10 +41,10 @@ from fireside.models.play import (
 )
 from fireside.models.rule import RuleSnapshot
 from fireside.models.world import Entity, document_paths
-from fireside.play.beats import split_beats
 from fireside.play.calculator import run_calculation
 from fireside.play.dice import parse_formula, roll_check
 from fireside.play.live import calculation_docs, checked_attribute, module_doc_refs, shared_state, state_overlay
+from fireside.play.seat_output import Segment
 from fireside.play.service.games import gm_seat, judgment_due
 from fireside.store.repos.games import (
     GameEventRepository,
@@ -74,12 +74,13 @@ def _text(value: str, limit: int = 32000) -> str:
     return value
 
 
-def prose(value: str, limit: int = 32000) -> tuple[str, tuple[str, ...]]:
-    """Validate prose and split it at `///` beat boundaries into clean Markdown and its beats."""
-    clean, beats = split_beats(_text(value, limit))
-    if not clean:
-        raise ValidationError(f"Supply text between 1 and {limit} characters.")
-    return clean, beats
+def prose(value: str, limit: int = 32000) -> str:
+    """Validate prose and return it as the Markdown an event stores.
+
+    Readers take prose one beat at a time, split at its blank lines when the story plays it back; the text itself
+    carries no beat markup and the event stores no beats.
+    """
+    return _text(value, limit)
 
 
 class _Unset:
@@ -434,39 +435,62 @@ class TableService(BaseService):
     async def post(
         self, game_id: GameId, seat_id: SeatId, *, speech: str = "", action: str = "", client_key: str | None = None
     ) -> tuple[GameEvent, ...]:
+        """Publish a human controller's turn: its speech, then its action, then the floor moves on."""
         game = await self._active(game_id)
         seat = await self.game_service.seat(game_id, seat_id)
         if client_key and (done := await self.game_events.by_client_key(game_id, client_key)):
             return (done,)
+        segments: list[Segment] = [("speech", speech), ("action", action)]
+        # The submission's key marks its first event, which is how a retried submission finds it.
+        return await self._speak(game, seat, [(kind, text) for kind, text in segments if text.strip()], [client_key])
+
+    async def post_segments(
+        self, game_id: GameId, seat_id: SeatId, segments: Sequence[Segment], *, client_key: str | None = None
+    ) -> tuple[GameEvent, ...]:
+        """Publish a turn as ordered speech and action events, then move the floor on once.
+
+        Each segment becomes one event, in the order the seat wrote them, so an action, a line and another action read
+        as they happened. With a client key, segment i is stored under `{client_key}:{i}`: a retried submission
+        returns the events it already published instead of adding or dropping any.
+        """
+        game = await self._active(game_id)
+        seat = await self.game_service.seat(game_id, seat_id)
+        keys = [f"{client_key}:{index}" for index in range(len(segments))] if client_key else []
+        if keys and (await self.game_events.by_client_key(game_id, keys[0])) is not None:
+            found = [await self.game_events.by_client_key(game_id, key) for key in keys]
+            return tuple(event for event in found if event is not None)
+        return await self._speak(game, seat, segments, keys)
+
+    async def _speak(
+        self, game: Game, seat: Seat, segments: Sequence[Segment], keys: Sequence[str | None]
+    ) -> tuple[GameEvent, ...]:
+        """Append a seat's turn on the main stage and pass the floor to whoever waits next."""
         if seat.role == "gm" or not seat.on_scene:
             raise ValidationError("Only an on-scene character can speak on the main stage.")
         if game.pace == "paused":
             raise ValidationError("The GM paused the table.")
         head = game.floor_head
-        if not isinstance(head, SpeakAction) or head.seat_id != seat_id:
+        if not isinstance(head, SpeakAction) or head.seat_id != seat.id:
             raise ValidationError("Wait until the GM gives this seat the floor.")
         gm = gm_seat(await self.seats.for_game(game.id))
         if judgment_due(game, gm):
             raise PreconditionFailed(ErrorCode.E_NOT_YOUR_TURN, JUDGING)
-        pairs: list[tuple[EventKind, str]] = [("speech", speech), ("action", action)]
-        vis = await self.scene_visibility(game)
-        events = []
-        for kind, text in pairs:
-            if text.strip():
-                body, beats = prose(text)
-                events.append(
-                    await self._append(
-                        game,
-                        kind,
-                        body,
-                        vis,
-                        author=seat_id,
-                        detail=EventDetail(doc=seat.entity_id, beats=beats),
-                        key=client_key if not events else None,
-                    )
-                )
-        if not events:
+        if not segments:
             raise ValidationError("Supply speech or an action.")
+        bodies = [(kind, prose(text)) for kind, text in segments]
+        vis = await self.scene_visibility(game)
+        events = [
+            await self._append(
+                game,
+                kind,
+                body,
+                vis,
+                author=seat.id,
+                detail=EventDetail(doc=seat.entity_id),
+                key=keys[index] if index < len(keys) else None,
+            )
+            for index, (kind, body) in enumerate(bodies)
+        ]
         rest = game.waiting[1:]
         # Others still wait: an AI GM's channel judge rules on this turn before the next action, whoever owes it.
         unjudged = events[0].seq if rest and gm.is_ai else 0
@@ -515,11 +539,11 @@ class TableService(BaseService):
                 source_snapshot_id=source_snapshot_id,
                 require_image=True,
             )
-            body, beats = prose(text.strip() or resolved.label)
-            detail = EventDetail(doc=resolved.doc_id, image=resolved.image_id, beats=beats)
+            body = prose(text.strip() or resolved.label)
+            detail = EventDetail(doc=resolved.doc_id, image=resolved.image_id)
         else:
-            body, beats = prose(text)
-            detail = EventDetail(beats=beats)
+            body = prose(text)
+            detail = EventDetail()
         return await self._append(
             game, "narration", body, await self.scene_visibility(game), author=gm.id, detail=detail, key=client_key
         )
@@ -544,15 +568,14 @@ class TableService(BaseService):
         pairs: list[tuple[EventKind, str]] = [("speech", speech), ("action", action)]
         for kind, text in pairs:
             if text.strip():
-                body, beats = prose(text)
                 out.append(
                     await self._append(
                         game,
                         kind,
-                        body,
+                        prose(text),
                         vis,
                         author=gm_seat(seats).id,
-                        detail=EventDetail(voice=name, doc=doc, beats=beats),
+                        detail=EventDetail(voice=name, doc=doc),
                         key=f"{client_key}:{kind}" if client_key else None,
                     )
                 )
@@ -1206,8 +1229,7 @@ class TableService(BaseService):
         gm = gm_seat(await self.seats.for_game(game_id))
         vis = await self.scene_visibility(game)
         if outcome.strip():
-            body, beats = prose(outcome)
-            await self._append(game, "narration", body, vis, author=gm.id, detail=EventDetail(beats=beats))
+            await self._append(game, "narration", prose(outcome), vis, author=gm.id)
         else:
             await self._append(game, "system", "The game has ended.", vis, author=gm.id)
         channel = game.channel.model_copy(update={"unjudged_seq": 0, "paused_queue": (), "judge_reason": ""})

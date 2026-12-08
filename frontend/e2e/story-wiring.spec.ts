@@ -133,6 +133,48 @@ test("GM desk labels document state, shows roll basis, keeps scene presence in s
   }
 });
 
+test("An AI seat's reply reads as its own action and speech lines without protocol tags, live and after reload", async ({ page, request }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const errors = watchErrors(page);
+  const { endpoint, gameId, maSeat, fangSeat } = await openTable(request);
+  const action = "Raises the lantern toward the passage.";
+  const speech = "I examine the passage before moving forward.";
+
+  try {
+    expect((await request.post(`${endpoint}/scene`, {
+      data: { title: "春风亭大堂", time: "一更", place: "春风亭", members: [maSeat.id, fangSeat.id] },
+    })).ok()).toBe(true);
+    await page.goto(`/play/${gameId}`);
+    await readToLatest(page, gameId);
+
+    // The offline model answers 马长顺's turn with a tagged action followed by a tagged line.
+    expect((await request.post(`${endpoint}/call`, { data: { seat_ids: [maSeat.id] } })).ok()).toBe(true);
+    await expect.poll(async () => {
+      const { events }: { events: { kind: string; author_seat_id: string | null; text: string; detail: { beats?: string[] } }[] } =
+        await (await request.get(`${endpoint}/events`)).json();
+
+      // New events store clean Markdown and no beats.
+      return events
+        .filter((event) => event.author_seat_id === maSeat.id)
+        .map((event) => [event.kind, event.text, event.detail.beats === undefined]);
+    }, { timeout: 20_000 }).toEqual([["action", action, true], ["speech", speech, true]]);
+
+    const story = page.getByRole("region", { name: "这一局的记录" });
+    const tags = /<\/?\s*(?:speech|action)/i;
+
+    await readToLatest(page, gameId);
+    await expect(story.locator(".fs-line__text")).toContainText([action, speech]);
+    await expect(story).not.toContainText(tags);
+
+    await page.reload();
+    await expect(story.locator(".fs-line__text")).toContainText([action, speech]);
+    await expect(story).not.toContainText(tags);
+    expect(errors).toEqual([]);
+  } finally {
+    await request.delete(endpoint);
+  }
+});
+
 test("Clue illustrations stay on the immersive stage and render in every clue panel", async ({ baseURL, browser, page, request }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const errors = watchErrors(page);

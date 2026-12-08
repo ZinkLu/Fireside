@@ -1,4 +1,4 @@
-"""The play harness: beats, the channel judge, the backstage Director, compaction and the converged tools."""
+"""The play harness: reading beats, AI seat replies, the channel judge, the Director, compaction and the tools."""
 
 from __future__ import annotations
 
@@ -25,13 +25,13 @@ from fireside.llm.testing import TestProviderControl
 from fireside.models.agents import AgentTrace, HarnessSettings
 from fireside.models.ids import EntityId, RuleSnapshotId
 from fireside.models.llm import CHEAP_PURPOSES, CallContext, ModelSlot, Purpose, UsageQuery
-from fireside.models.play import EventVisibility, GmAction, RollAction, SpeakAction, StateItem, Step
+from fireside.models.play import EventDetail, EventVisibility, GmAction, RollAction, SpeakAction, StateItem, Step
 from fireside.models.rule import DocumentTypeSchema, PropertySchema, RuleSnapshot
 from fireside.models.world import CharacterMeta, TreeNode
 from fireside.module.service.modules import ModuleService
-from fireside.play.beats import draft_beats, split_beats
 from fireside.play.config import PlayConfig
 from fireside.play.prompts import DIRECTOR_BASE, GM_BASE
+from fireside.play.reading import reading_beats
 from fireside.play.service.agent_tools import TurnTools, document_index
 from fireside.play.service.director import DirectorService, DirectorTrigger
 from fireside.store.orm.session import close_current_session, get_current_session
@@ -111,56 +111,127 @@ async def _inflate(bench, seat_id, beats: int = 12) -> str:
     return inflated
 
 
-# ---------------------------------------------------------------- beats
+# ---------------------------------------------------------------- reading beats and AI seat replies
 
 
-def test_standalone_delimiter_lines_split_beats_and_leave_clean_markdown():
-    text = "The bell tolls.\n///\nSnow falls.\n\nA letter reads:\n---\nCome alone.\n  ///  \n\nWhat do you do?\n///"
-    clean, beats = split_beats(text)
-    assert beats == ("The bell tolls.", "Snow falls.\n\nA letter reads:\n---\nCome alone.", "What do you do?")
-    assert clean == "The bell tolls.\n\nSnow falls.\n\nA letter reads:\n---\nCome alone.\n\nWhat do you do?"
-    # Inline slashes, paths and Markdown rules are prose, not boundaries.
-    assert split_beats("a /// b\n---\n//c") == ("a /// b\n---\n//c", ("a /// b\n---\n//c",))
-    assert split_beats("///\n\n///") == ("", ())
-
-
-def test_drafts_hold_back_a_trailing_line_that_may_become_a_delimiter():
-    for partial in ("/", "//", "///", "  //"):
-        assert draft_beats(f"One.\n{partial}") == ("One.", ("One.",))
-    assert draft_beats("One.\n///\nTw") == ("One.\n\nTw", ("One.", "Tw"))
-    assert draft_beats("One.\n/ndex") == ("One.\n/ndex", ("One.\n/ndex",))
-    assert draft_beats("//") == ("", ())
-
-
-async def test_committed_prose_carries_beats_and_clean_markdown(bench):
+async def test_committed_prose_is_clean_markdown_without_stored_beats(bench):
     game = await bench.open(bench.human_gm())
     mara = (await bench.seats(game.id))["Mara"]
     async with bench.env.write():
-        narration = await bench.table.narrate(game.id, "The bell tolls.\n///\nSnow falls on the square.")
+        narration = await bench.table.narrate(game.id, "The bell tolls.\n\nSnow falls on the square.")
         await bench.table.call_on(game.id, [mara.id])
-        (speech,) = await bench.table.post(game.id, mara.id, speech="Wait.\n///\nListen.")
+        (speech,) = await bench.table.post(game.id, mara.id, speech="Wait.\n\nListen.")
         (extra,) = await bench.table.speak_as(game.id, "Ferryman", speech="Hurry.")
-    assert (narration.text, narration.detail.beats) == (
+        # The retired delimiter is ordinary text.
+        plain = await bench.table.narrate(game.id, "One.\n///\nTwo.")
+    assert (narration.text, speech.text, plain.text) == (
         "The bell tolls.\n\nSnow falls on the square.",
-        ("The bell tolls.", "Snow falls on the square."),
+        "Wait.\n\nListen.",
+        "One.\n///\nTwo.",
     )
-    assert (speech.text, speech.detail.beats) == ("Wait.\n\nListen.", ("Wait.", "Listen."))
-    assert extra.detail.beats == ("Hurry.",)
+    for event in (narration, speech, extra, plain):
+        assert event.detail.beats == () and "beats" not in event.detail.model_dump()
     with pytest.raises(ValidationError):
         async with bench.env.write():
-            await bench.table.narrate(game.id, "\n///\n")
+            await bench.table.narrate(game.id, " \n\n ")
 
 
-async def test_ai_gm_narration_commits_clean_text_with_beats(bench):
+def test_events_stored_with_beats_keep_them_for_replay():
+    stored = EventDetail.model_validate({"beats": ["The bell tolls.", "Snow falls."]})
+    assert stored.model_dump()["beats"] == ("The bell tolls.", "Snow falls.")
+
+
+async def test_ai_gm_narration_commits_clean_markdown_and_drafts_only_its_first_beat(bench):
     game = await bench.open(bench.me())
     gm = (await bench.seats(game.id))["GM"]
-    await bench.turns.run(game.id, gm.id)
+    drafts = []
+    await bench.turns.run(game.id, gm.id, on_draft=lambda *draft: drafts.append(draft))
     (narration,) = [e for e in await bench.visible(game.id, None) if e.kind == "narration"]
-    assert narration.detail.beats == (
-        "The passage opens ahead.",
-        "Cold air drifts up from below. What do you examine first?",
+    assert narration.detail.beats == ()
+    first, second = reading_beats(narration.text)
+    assert (first, second) == ("The passage opens ahead.", "Cold air drifts up from below. What do you examine first?")
+    assert drafts and {(seat, field, vis.kind) for seat, field, _, vis in drafts} == {(gm.id, "narration", "scene")}
+    assert all(first.startswith(text) for _, _, text, _ in drafts) and drafts[-1][2] == first
+
+
+async def _mara_replies(bench, reply: str):
+    """Open an AI table where Mara holds the floor ahead of Quinn and run her turn with this reply."""
+    game = await bench.open()
+    seats = await bench.seats(game.id)
+    assert await bench.step(game.id) == "gm"
+    async with bench.env.read():
+        assert (await bench.games.game(game.id)).floor_queue == (*_speak(seats["Mara"], seats["Quinn"]), GM)
+    TestProviderControl.register_responder(Purpose.seat_turn, lambda messages, seed: reply)
+    drafts = []
+    await bench.turns.run(game.id, seats["Mara"].id, on_draft=lambda *draft: drafts.append(draft))
+    events = [e for e in await bench.visible(game.id, None) if e.author_seat_id == seats["Mara"].id]
+    return game, seats, events, drafts
+
+
+async def test_an_ai_seat_reply_becomes_ordered_speech_and_action_events_without_tags(bench):
+    reply = (
+        "<action>Mara sets the lantern down.</action>\n"
+        "<speech>Someone was here.\n\nThe dust is fresh.</speech>\n"
+        "<action>She kneels by the tracks.</action>"
     )
-    assert "///" not in narration.text
+    game, seats, events, drafts = await _mara_replies(bench, reply)
+    mara, quinn = seats["Mara"], seats["Quinn"]
+    assert [(e.kind, e.text) for e in events] == [
+        ("action", "Mara sets the lantern down."),
+        ("speech", "Someone was here.\n\nThe dust is fresh."),
+        ("action", "She kneels by the tracks."),
+    ]
+    assert all(e.detail.beats == () and e.detail.doc == mara.entity_id for e in events)
+    # One idempotency key per block, in order, under the turn's own prefix.
+    key = events[0].client_key or ""
+    assert key.startswith(f"turn:{mara.id}:") and key.endswith(":0")
+    assert [e.client_key for e in events] == [f"{key[:-2]}:{index}" for index in range(3)]
+    # The floor moves on once, and the judge reads the whole turn from its first block.
+    async with bench.env.read() as repos:
+        after = await bench.games.game(game.id)
+        session = await repos.seat_agent_sessions.get(mara.id)
+    assert (after.floor_queue, after.channel.unjudged_seq) == ((*_speak(quinn), GM), events[0].seq)
+    assert session.last_synced_seq == events[-1].seq
+    # The live draft showed only the first beat of the first block, to the scene, and never a tag.
+    assert {(seat, field, vis.kind) for seat, field, _, vis in drafts} == {(mara.id, "action", "scene")}
+    assert all("Mara sets the lantern down.".startswith(text) for _, _, text, _ in drafts)
+    assert drafts[-1][2] == "Mara sets the lantern down."
+    # A retried submission finds the events it already published.
+    async with bench.env.write():
+        again = await bench.table.post_segments(
+            game.id, mara.id, [(e.kind, e.text) for e in events], client_key=key[:-2]
+        )
+    assert [e.id for e in again] == [e.id for e in events]
+    async with bench.env.read():
+        assert (await bench.games.game(game.id)).floor_queue == (*_speak(quinn), GM)
+
+
+async def test_an_untagged_ai_seat_reply_is_speech(bench):
+    _, _, events, drafts = await _mara_replies(bench, "I take the stairs.\n\nQuietly.")
+    assert [(e.kind, e.text) for e in events] == [("speech", "I take the stairs.\n\nQuietly.")]
+    assert drafts[-1][1:3] == ("speech", "I take the stairs.")
+
+
+async def test_an_ai_seat_reply_with_nothing_to_say_passes(bench):
+    game, seats, events, _ = await _mara_replies(bench, "<speech> </speech>\n<action></action>")
+    assert events == []
+    async with bench.env.read():
+        assert (await bench.games.game(game.id)).floor_queue == (*_speak(seats["Quinn"]), GM)
+
+
+async def test_an_off_scene_seat_drafts_only_to_the_gm_and_itself(bench):
+    game = await bench.open(bench.me())
+    seats = await bench.seats(game.id)
+    gm, oren = seats["GM"], seats["Oren"]
+    assert not oren.on_scene
+    drafts = []
+    # Off scene the seat may not speak on the main stage, yet the draft it streamed reached nobody else.
+    with pytest.raises(ValidationError, match="on-scene"):
+        await bench.turns.run(game.id, oren.id, on_draft=lambda *draft: drafts.append(draft))
+    assert drafts
+    for seat, field, text, vis in drafts:
+        assert (seat, field, vis.kind, set(vis.seat_ids)) == (oren.id, "action", "seats", {gm.id, oren.id})
+        assert "<" not in text
 
 
 # ---------------------------------------------------------------- the channel judge
@@ -198,7 +269,10 @@ async def test_channel_judge_runs_only_after_a_seat_spoke_while_others_wait(benc
     assert await bench.games.next_step(game.id) == Step(kind="gm", seat_id=seats["GM"].id)
     (prompt,) = judged
     assert prompt["speaker"] == "Mara" and prompt["next"] == "Quinn"
-    assert prompt["turn"] == ["speech: I examine the passage before moving forward."]
+    assert prompt["turn"] == [
+        "action: Raises the lantern toward the passage.",
+        "speech: I examine the passage before moving forward.",
+    ]
     assert prompt["on_scene"] == [{"name": "Mara", "role": "player"}, {"name": "Quinn", "role": "player"}]
     assert prompt["queue"] == [{"kind": "speak", "seat": "Quinn"}]
     assert set(prompt) == {"scene", "on_scene", "speaker", "turn", "next", "queue"}
@@ -770,14 +844,42 @@ async def test_catalogues_match_the_settled_tool_surface(bench):
     assert set(checks["items"]["properties"]) == {"seat", "formula", "reason", "basis", "target", "comparator"}
     # Providers resolve no nested schema definitions.
     assert "$ref" not in json.dumps(handoff.parameters) and "$defs" not in json.dumps(handoff.parameters)
+    # An AI seat speaks and acts in its reply text; its tools only keep its notebook or yield the floor.
     assert [(t.name, t.terminal) for t in seat_tools.catalogue()] == [
-        ("act", True),
-        ("pass_turn", True),
+        ("read_note", False),
         ("write_note", False),
+        ("pass_turn", True),
     ]
     give_clue = next(t for t in gm_tools.catalogue() if t.name == "give_clue")
     assert set(give_clue.parameters["properties"]) == {"title", "text", "doc", "image", "seats"}
     assert give_clue.parameters.get("required", []) == []
+
+
+async def test_read_note_shows_a_seat_only_its_own_notebook_and_the_clues_it_can_see(bench):
+    game = await bench.open()
+    seats = await bench.seats(game.id)
+    gm, mara, quinn = seats["GM"], seats["Mara"], seats["Quinn"]
+    async with bench.env.write():
+        await bench.table.write_note(game.id, mara.id, "Mara suspects the ferryman.")
+        await bench.table.write_note(game.id, quinn.id, "Quinn plans to run.")
+        await bench.table.write_note(game.id, gm.id, "The ferryman is the thief.")
+        await bench.table.reveal(game.id, title="Harbor chart", text="The coves.")
+        await bench.table.reveal(game.id, seats=[mara.id], title="Letter", text="Meet at midnight.")
+        await bench.table.reveal(game.id, seats=[quinn.id], title="Ledger", text="Debts unpaid.")
+        await bench.table.write_director_brief(game.id, "## Now\nThe mill burns.", through_seq=0)
+    tools = await _tools(bench, game.id, "Mara")
+    fresh = await _tools(bench, (await bench.open()).id, "Quinn")
+    async with bench.env.read():
+        seen = json.loads(await tools.read_note(_deps(game.id, mara.id)))
+        empty = json.loads(await fresh.read_note(_deps(fresh.game.id, fresh.seat.id)))
+    assert seen == {
+        "notebook": "Mara suspects the ferryman.",
+        "clues": [
+            {"to": "scene", "title": "Harbor chart", "text": "The coves."},
+            {"to": ["Mara"], "title": "Letter", "text": "Meet at midnight."},
+        ],
+    }
+    assert empty == {"notebook": "", "clues": []}
 
 
 async def test_search_docs_gates_unbound_sources_and_the_reference_lists_only_bound_ones(bench):
@@ -1245,7 +1347,7 @@ async def test_an_end_handoff_publishes_the_closing_narration_before_the_game_cl
     game = await bench.open(bench.me())
     seats = await bench.seats(game.id)
     mara = seats["Mara"]
-    epilogue = "The fourth bell never rings.\n///\nAt dawn Mara folds the letter away, and the harbor sleeps."
+    epilogue = "The fourth bell never rings.\n\nAt dawn Mara folds the letter away, and the harbor sleeps."
     outcome = "Gray Harbor keeps its secret, and the letter is never read again."
     requests = []
 
@@ -1265,12 +1367,8 @@ async def test_an_end_handoff_publishes_the_closing_narration_before_the_game_cl
         assert (event.kind, event.author_seat_id) == ("narration", seats["GM"].id)
         assert event.visibility.visible_to(mara.id)
     # The closing narration is on the scene before the game closes; the outcome follows it as the last lines.
-    assert closing.detail.beats == (
-        "The fourth bell never rings.",
-        "At dawn Mara folds the letter away, and the harbor sleeps.",
-    )
-    assert closing.text == "\n\n".join(closing.detail.beats)
-    assert (last.text, last.detail.beats) == (outcome, (outcome,))
+    assert (closing.text, last.text) == (epilogue, outcome)
+    assert closing.detail.beats == last.detail.beats == ()
     assert not [e for e in story if e.kind == "system"]
     _, transcript = await bench.games.transcript(game.id, mara)
     assert transcript.rstrip().endswith(f"{closing.text}\n\n{outcome}")
@@ -1584,7 +1682,7 @@ async def test_a_beat_has_one_mutually_exclusive_handoff(bench):
         ("speak", {"seats": []}, "kind speak needs seats"),
         ("roll", {"rolls": []}, "kind roll needs rolls"),
         ("end", {}, "kind end needs outcome"),
-        ("end", {"outcome": "\n///\n"}, "Supply text"),
+        ("end", {"outcome": "x" * 32001}, "Supply text"),
         ("speak", {"seats": ["Oren"]}, "Oren is a seated character currently off scene"),
         ("speak", {"seats": ["Nobody"]}, "No seated character is named 'Nobody'"),
         ("roll", {"rolls": [check | {"formula": "a pile of dice"}]}, "formula"),

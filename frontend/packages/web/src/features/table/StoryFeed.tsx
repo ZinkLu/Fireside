@@ -11,7 +11,6 @@ import {
   StateChangeCluster,
   StoryFeedItem,
   StoryProseLine,
-  type DraftField,
 } from "@fireside/ui";
 import { memo, useState, type ReactNode } from "react";
 import { bodyImageSrcSet, mediaImageUrl, tableImageOf } from "../../shared/api/mediaImage";
@@ -312,12 +311,6 @@ export const StateRunLine = memo(function StateRunLine({
   );
 });
 
-function draftFieldOf(raw: string): DraftField {
-  if (raw === "narration" || raw === "action") return raw;
-
-  return "speech";
-}
-
 export function GameDraftLine({
   draft,
   seats,
@@ -337,7 +330,7 @@ export function GameDraftLine({
 
   return (
     <DraftLine
-      field={draftFieldOf(draft.field)}
+      field={draft.field}
       text={draft.text}
       speaker={speaker}
       seatColor={seatColor}

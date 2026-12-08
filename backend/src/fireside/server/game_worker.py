@@ -20,7 +20,7 @@ from fireside_kernel.errors import DomainError
 
 from fireside.models.ids import GameId, SeatId
 from fireside.models.play import EventVisibility, Seat, StepKind
-from fireside.play.beats import draft_beats
+from fireside.play.drafts import DraftField
 from fireside.play.service.channel import ChannelService
 from fireside.play.service.director import DirectorService, DirectorTrigger
 from fireside.play.service.games import GameService, gm_seat
@@ -44,28 +44,39 @@ WorkingPhase = Literal["preparing", "thinking", "narrating"]
 
 
 class GameDrafts:
+    """Broadcast the live draft of the AI turn in flight, at most once per interval and only when it changed.
+
+    The turn reports its current draft with every streamed chunk, also when it did not change, so a draft the
+    interval held back still goes out with a later chunk: the settled first beat reaches the table even though the
+    draft stops changing once the next beat begins.
+    """
+
     def __init__(self, broadcaster: Broadcaster, *, interval_s: float) -> None:
         self.broadcaster = broadcaster
         self.interval_s = interval_s
         self._last: dict[GameId, float] = {}
+        self._sent: dict[GameId, tuple[SeatId, DraftField, str]] = {}
 
-    def update(self, game_id: GameId, seat_id: SeatId, text: str, vis: EventVisibility) -> None:
+    def update(self, game_id: GameId, seat_id: SeatId, field: DraftField, text: str, vis: EventVisibility) -> None:
+        draft = (seat_id, field, text)
+        if self._sent.get(game_id) == draft:
+            return
         now = time.monotonic()
         if now - self._last.get(game_id, 0) < self.interval_s:
             return
-        self._last[game_id] = now
+        self._last[game_id], self._sent[game_id] = now, draft
         topic = game_topic(game_id)
-        clean, beats = draft_beats(text)
         self.broadcaster.emit(
             topic,
             "game.draft",
-            envelope(topic, {"seat_id": seat_id, "field": "narration", "text": clean, "beats": list(beats)}),
+            envelope(topic, {"seat_id": seat_id, "field": field, "text": text}),
             Visibility("event", event=vis),
             durable=False,
         )
 
     def end(self, game_id: GameId) -> None:
         self._last.pop(game_id, None)
+        self._sent.pop(game_id, None)
 
 
 def _running(handle: TaskHandle | None) -> bool:
@@ -307,7 +318,9 @@ class GameWorker:
         phase = "preparing" if self.preparing(game_id) else None
         self._frame(topic, {"busy": False, "seat_id": worker, "error": error, "phase": phase}, {gm_id, *privileged})
 
-    def _draft(self, game_id: GameId, gm_id: SeatId, seat_id: SeatId, text: str, vis: EventVisibility) -> None:
+    def _draft(
+        self, game_id: GameId, gm_id: SeatId, seat_id: SeatId, field: DraftField, text: str, vis: EventVisibility
+    ) -> None:
         if self._phase.get(game_id) != "narrating":
             self._phase[game_id] = "narrating"
             # Every seat that saw this turn start learns that its text is now arriving.
@@ -315,7 +328,7 @@ class GameWorker:
             self._frame(
                 game_topic(game_id), {"busy": True, "seat_id": seat_id, "error": None, "phase": "narrating"}, audience
             )
-        self._drafts.update(game_id, seat_id, text, vis)
+        self._drafts.update(game_id, seat_id, field, text, vis)
 
     async def _run(self, game_id: GameId) -> int:
         steps = 0

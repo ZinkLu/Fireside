@@ -12,6 +12,7 @@
     "./motion": "./src/motion/index.tsx",
     "./primitives": "./src/primitives.ts",
     "./roll-model": "./src/components/rollCheckModel.ts",
+    "./story-playback": "./src/components/storyPlayback.ts",
     "./table-wings": "./src/components/tableWings.ts",
     "./styles.css": "./src/styles/system.css",
     "./src/styles/*": "./src/styles/*"
