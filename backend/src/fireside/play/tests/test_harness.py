@@ -32,7 +32,7 @@ from fireside.module.service.modules import ModuleService
 from fireside.play.config import PlayConfig
 from fireside.play.prompts import DIRECTOR_BASE, GM_BASE
 from fireside.play.reading import reading_beats
-from fireside.play.service.agent_tools import TurnTools, document_index
+from fireside.play.service.agent_tools import TurnTools, documents_by_path
 from fireside.play.service.director import DirectorService, DirectorTrigger
 from fireside.store.orm.session import close_current_session, get_current_session
 from fireside.store.orm.transaction import transaction_scope
@@ -882,26 +882,43 @@ async def test_read_note_shows_a_seat_only_its_own_notebook_and_the_clues_it_can
     assert empty == {"notebook": "", "clues": []}
 
 
-async def test_search_docs_gates_unbound_sources_and_the_reference_lists_only_bound_ones(bench):
+async def test_search_docs_covers_only_bound_material_and_the_reference_lists_only_what_is_bound(bench):
     game = await bench.open()
     seats = await bench.seats(game.id)
     tools = await _tools(bench, game.id)
     deps = _deps(game.id, seats["GM"].id)
     content = (await bench.games.version(game)).content
-    index = document_index(content)
+    index = documents_by_path(content)
     found = json.loads(await tools.search_docs(deps, "harbor"))
-    assert found["searched"] == ["module"]
-    names = {index[row["ref"]].name for row in found["results"]}
-    assert {"Mara", "Quinn", "Tavern"} <= names
-    with pytest.raises(ValidationError, match="No rule source"):
-        await tools.search_docs(deps, "harbor", "rule")
-    with pytest.raises(ValidationError, match="No world source"):
-        await tools.search_docs(deps, "harbor", "world")
+    # One search over everything the game binds: no scope to choose and none reported.
+    assert set(found) == {"results"}
+    assert all(set(row) == {"ref", "name", "doc_type", "excerpt"} for row in found["results"])
+    assert {index[row["ref"]].name for row in found["results"]} == {"Mara", "Quinn", "Tavern"}
+    assert {row["name"]: row["doc_type"] for row in found["results"]} == {
+        "Mara": "character",
+        "Quinn": "character",
+        "Tavern": "text",
+    }
+    # A game without rules or worlds has no such documents, and the retired scopes are not document types.
+    for retired in ("rule", "world", "module"):
+        with pytest.raises(ValidationError, match="available_doc_types are: character, text") as refused:
+            await tools.search_docs(deps, "harbor", retired)
+        assert refused.value.details == {"available_doc_types": ["character", "text"]}
     instructions = await bench.turns.gm_instructions(game, content, list(seats.values()), GM_BASE)
     reference = json.loads(instructions.split("Frozen adventure reference\n", 1)[1])
     assert reference["available_sources"] == {"module": "The Midnight Letter"}
-    tags = {index[row["path"]].name: row.get("seat") for row in reference["directory"]}
-    assert tags == {"Mara": "player", "Quinn": "player", "Oren": "npc", "Tavern": None, "Title Page": None}
+    assert reference["available_doc_types"] == [
+        {"doc_type": "character", "label": "Character"},
+        {"doc_type": "text", "label": "Text"},
+    ]
+    tags = {index[row["path"]].name: (row["doc_type"], row.get("seat")) for row in reference["directory"]}
+    assert tags == {
+        "Mara": ("character", "player"),
+        "Quinn": ("character", "player"),
+        "Oren": ("character", "npc"),
+        "Tavern": ("text", None),
+        "Title Page": ("text", None),
+    }
 
 
 async def test_read_doc_returns_live_attributes_and_seat_presence(bench):
@@ -916,8 +933,11 @@ async def test_read_doc_returns_live_attributes_and_seat_presence(bench):
     assert mara["seat"] == {"on_scene": True, "controller": "human"}
     assert json.loads(await tools.read_doc(deps, "Oren"))["seat"] == {"on_scene": False, "controller": "ai"}
     assert "seat" not in json.loads(await tools.read_doc(deps, "Tavern"))
-    with pytest.raises(ValidationError, match="Unknown frozen document"):
-        await tools.read_doc(deps, "rule:Combat")
+    assert (mara["doc_type"], mara["has_avatar"]) == ("character", False)
+    # A reference no bound document answers to is refused as unknown, with or without an old qualifier.
+    for ref in ("rule:Combat", "Combat"):
+        with pytest.raises(ValidationError, match="No document of this game matches 'Combat'"):
+            await tools.read_doc(deps, ref)
 
 
 async def test_act_as_voices_extras_and_redirects_seated_cast_to_their_own_floor(bench):
@@ -1593,7 +1613,7 @@ async def test_a_refused_scene_entry_recovers_in_one_step_by_voicing_the_extra(b
     assert game.floor_queue == (*_speak(seats["Mara"]), GM)
     (line,) = [e for e in await bench.visible(game.id, seats["Mara"].id) if e.kind == "speech"]
     content = (await bench.games.version(game)).content
-    keeper = document_index(content)["Cast/Bell Keeper"]
+    keeper = documents_by_path(content)["Cast/Bell Keeper"]
     assert (line.detail.voice, line.detail.doc, line.author_seat_id) == ("Bell Keeper", keeper.id, seats["GM"].id)
 
 

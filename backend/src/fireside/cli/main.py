@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from fireside.bootstrap.config import FiresideConfig
     from fireside.bootstrap.container import Container
     from fireside.bootstrap.doctor import DoctorCheck
+    from fireside.models.document_index import IndexRebuild
     from fireside.models.media import GcReport, IntegrityCheck
     from fireside.models.module import ModuleVersion
     from fireside.models.samples import SampleInstall
@@ -38,6 +39,7 @@ config_app = typer.Typer(help="Configuration")
 agents_app = typer.Typer(help="Agent traces")
 rules_app = typer.Typer(help="Import rules")
 game_app = typer.Typer(help="Export a game replay")
+index_app = typer.Typer(help="Maintain the document index")
 for sub, name in (
     (db_app, "db"),
     (module_app, "module"),
@@ -47,6 +49,7 @@ for sub, name in (
     (agents_app, "agents"),
     (rules_app, "rules"),
     (game_app, "game"),
+    (index_app, "index"),
 ):
     app.add_typer(sub, name=name)
 
@@ -476,6 +479,25 @@ def media_check() -> None:
             return await (await c.load(MediaGcService)).integrity_check()
 
     _out([x.model_dump() for x in _run(body())])
+
+
+@index_app.command("rebuild")
+def index_rebuild(
+    full: bool = typer.Option(False, "--full", help="Empty the index and index every stored snapshot again"),
+) -> None:
+    """Bring the document index level with the stored snapshots."""
+    from fireside.play.service.document_index import DocumentIndexService
+    from fireside.store.orm.transaction import transaction_scope
+
+    async def body() -> IndexRebuild:
+        async with _started() as c:
+            index = await c.load(DocumentIndexService)
+            async with transaction_scope():
+                return await index.rebuild(full=full)
+
+    r = _run(body())
+    unreadable = [f"{snapshot.kind}:{snapshot.id}" for snapshot in r.unreadable]
+    _out({"indexed": r.indexed, "removed": r.removed, "kept": r.kept, "unreadable": unreadable, "full": full})
 
 
 @openapi_app.command("export")

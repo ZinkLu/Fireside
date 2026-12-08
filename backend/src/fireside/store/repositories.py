@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     )
     from fireside.store.repos.blob_references import BlobReferenceRepository
     from fireside.store.repos.docs import DocumentBodyRepository
+    from fireside.store.repos.document_index import DocumentIndexRepository
     from fireside.store.repos.games import (
         GameEventRepository,
         GameReadingCursorRepository,
@@ -57,7 +58,7 @@ class Repositories:
     def worlds(self) -> WorldRepository:
         from fireside.store.repos.world import WorldRepository
 
-        return WorldRepository()
+        return WorldRepository(self.document_index)
 
     @cached_property
     def entities(self) -> EntityRepository:
@@ -71,18 +72,24 @@ class Repositories:
 
         return DocumentBodyRepository(self.entities)
 
+    @cached_property
+    def document_index(self) -> DocumentIndexRepository:
+        from fireside.store.repos.document_index import DocumentIndexRepository
+
+        return DocumentIndexRepository()
+
     # ---- modules
     @cached_property
     def modules(self) -> ModuleRepository:
         from fireside.store.repos.modules import ModuleRepository
 
-        return ModuleRepository()
+        return ModuleRepository(self.document_index)
 
     @cached_property
     def module_versions(self) -> ModuleVersionRepository:
         from fireside.store.repos.modules import ModuleVersionRepository
 
-        return ModuleVersionRepository()
+        return ModuleVersionRepository(self.document_index)
 
     # ---- play
     @cached_property

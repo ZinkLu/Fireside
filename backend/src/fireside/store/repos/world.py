@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from fireside_docs.collaboration import initial_body_state
 from sqlalchemy import Select, and_, delete, func, insert, select, update
 
+from fireside.models.document_index import SnapshotRef
 from fireside.models.ids import EntityId, WorldId
 from fireside.models.world import (
     DocumentDirectoryEntry,
@@ -21,6 +22,7 @@ from fireside.models.world import (
     WorldSnapshot,
     WorldStats,
 )
+from fireside.store import document_fts
 from fireside.store.entities.world import (
     DocumentBodyUpdateEntity,
     EntityEntity,
@@ -29,11 +31,18 @@ from fireside.store.entities.world import (
     WorldSnapshotEntity,
 )
 from fireside.store.orm.repository import BaseEntityRepository
+from fireside.store.repos.document_index import DocumentIndexRepository
 
 logger = logging.getLogger(__name__)
 
+#: Above this many hits a search loads every document row of its snapshots instead of naming each one.
+_NAMED_ROWS = 500
+
 
 class WorldRepository(BaseEntityRepository[WorldEntity]):
+    def __init__(self, index: DocumentIndexRepository) -> None:
+        self._index = index
+
     async def get(self, world_id: WorldId) -> World | None:
         row = (
             await self._execute(
@@ -79,6 +88,7 @@ class WorldRepository(BaseEntityRepository[WorldEntity]):
         return WorldStats(characters=row[0], entities=row[1])
 
     async def save_snapshot(self, snapshot: WorldSnapshot) -> None:
+        """Store a snapshot once under its content key and index its documents in the same write."""
         key = snapshot.binding.snapshot_id
         if await self._session.get(WorldSnapshotEntity, key) is not None:
             return
@@ -88,6 +98,10 @@ class WorldRepository(BaseEntityRepository[WorldEntity]):
                 insert(SourceDocumentEntity),
                 [{"snapshot_id": key, "document_id": doc.id, "document": doc} for doc in snapshot.documents],
             )
+        await self._index.index_snapshot(
+            SnapshotRef(kind="world", id=key),
+            document_fts.world_documents(key, snapshot.edition, snapshot.documents),
+        )
 
     async def snapshot(self, snapshot_id: str) -> WorldSnapshot | None:
         row = await self._session.get(WorldSnapshotEntity, snapshot_id)
@@ -104,36 +118,49 @@ class WorldRepository(BaseEntityRepository[WorldEntity]):
         row = await self._session.get(SourceDocumentEntity, (snapshot_id, document_id))
         return row.document if row else None
 
+    async def source_doc_types(self, ids: Sequence[str]) -> builtins.list[str]:
+        """The document types that occur in these world snapshots, in alphabetical order."""
+        if not ids:
+            return []
+        doc_type = func.json_extract(SourceDocumentEntity.document, "$.doc_type")
+        rows = await self._execute(
+            select(doc_type).where(SourceDocumentEntity.snapshot_id.in_(ids)).distinct().order_by(doc_type)
+        )
+        return list(rows.scalars())
+
     async def search_sources(
         self, ids: Sequence[str], query: str, limit: int | None = None
     ) -> builtins.list[LibraryEntry]:
+        """The documents of these world snapshots: all of them by name, or those a query finds, best first."""
         if not ids:
             return []
         doc = SourceDocumentEntity.document
         name = func.json_extract(doc, "$.name")
-        aliases = func.json_extract(doc, "$.aliases")
         statement = (
             select(
                 SourceDocumentEntity.snapshot_id,
                 SourceDocumentEntity.document_id,
                 name,
                 func.json_extract(doc, "$.doc_type"),
-                aliases,
+                func.json_extract(doc, "$.aliases"),
                 func.json_extract(WorldSnapshotEntity.edition, "$.name"),
             )
             .join(WorldSnapshotEntity, WorldSnapshotEntity.id == SourceDocumentEntity.snapshot_id)
             .where(SourceDocumentEntity.snapshot_id.in_(ids))
         )
-        for term in query.lower().split():
-            statement = statement.where(func.instr(func.lower(doc), term) > 0)
-        statement = statement.order_by(
-            (func.lower(name) == query.lower()).desc(),
-            (func.instr(func.lower(aliases), json.dumps(query.strip().lower(), ensure_ascii=False)) > 0).desc(),
-            name,
-            SourceDocumentEntity.snapshot_id,
-        )
-        if limit is not None:
-            statement = statement.limit(limit)
+        if query.strip():
+            found = await self._index.search(
+                [SnapshotRef(kind="world", id=snapshot_id) for snapshot_id in ids], query, limit=limit
+            )
+            rank = {(hit.snapshot.id, hit.key): place for place, hit in enumerate(found.hits)}
+            if not rank:
+                return []
+            if len(rank) <= _NAMED_ROWS:
+                statement = statement.where(SourceDocumentEntity.document_id.in_({key for _, key in rank}))
+            rows = [row for row in (await self._execute(statement)).all() if (row[0], row[1]) in rank]
+            rows.sort(key=lambda row: rank[row[0], row[1]])
+        else:
+            rows = (await self._execute(statement.order_by(name, SourceDocumentEntity.snapshot_id).limit(limit))).all()
         return [
             LibraryEntry(
                 snapshot_id=sid,
@@ -143,7 +170,7 @@ class WorldRepository(BaseEntityRepository[WorldEntity]):
                 aliases=tuple(json.loads(a)),
                 world_name=world_name,
             )
-            for sid, eid, n, t, a, world_name in (await self._execute(statement)).all()
+            for sid, eid, n, t, a, world_name in rows
         ]
 
     async def delete(self, world_id: WorldId) -> None:

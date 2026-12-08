@@ -34,10 +34,9 @@ def test_active_snapshot_reverts_by_content_and_survives_restart(tmp_path):
     with client_for(tmp_path) as c:
         assert c.get(API + "/rules/house-v2").json()["active_snapshot_id"] == a
     with sqlite3.connect(tmp_path / "fireside.db") as conn:
-        found = conn.execute(
-            "select snapshot_id,path from rule_document_fts where rule_document_fts match 'perception'"
-        ).fetchall()
-        assert found == [(a, "Checks")]
+        # Editing a rule workspace derives snapshots but writes nothing to the document index: a rule snapshot is
+        # indexed when a module version pins it.
+        assert conn.execute("select count(*) from snapshot_document_fts").fetchone() == (0,)
         assert conn.execute(
             "select json_extract(content_json,'$.documents[0].body_markdown') from rule_snapshots where id=?", (b,)
         ).fetchone() == ("Roll for insight.",)

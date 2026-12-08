@@ -15,7 +15,7 @@ from fireside.models.media import FaceFocus, MediaAsset, MediaProvenance
 from fireside.models.play import EventVisibility, Scene
 from fireside.models.world import CharacterMeta, TreeNode
 from fireside.module.service.modules import ModuleService
-from fireside.play.service.agent_tools import TurnTools, document_index
+from fireside.play.service.agent_tools import TurnTools, documents_by_path
 from fireside.play.service.games import GameService
 from fireside.play.service.rule_tools import RuleToolService
 from fireside.play.service.table import TableService
@@ -202,7 +202,7 @@ async def test_runtime_doc_pointers_on_posts_rolls_scene_changes_and_agent_tools
         assert mara_roll.detail.doc == docs["mara"]
 
         # Exercise AI GM tools: update_scene(place=...) by path, name, clear; give_clue(doc=...).
-        index = document_index(version.content)
+        index = documents_by_path(version.content)
         assert "Places/Harbor Tavern" in index
         tools = TurnTools(
             await games.game(game.id),

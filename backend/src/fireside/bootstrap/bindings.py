@@ -1,4 +1,4 @@
-"""Bind the repositories, kernel services and play defaults that business services depend on."""
+"""Bind the repositories, kernel services, document index and play defaults that business services depend on."""
 
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ from fireside_kernel.repositories import TransactionScope
 
 import fireside.store.repos
 from fireside.play.config import PlayConfig
+from fireside.play.document_index import DocumentIndex
 from fireside.store.orm.transaction import transaction_scope
 from fireside.store.repositories import Repositories
 
@@ -96,6 +97,8 @@ def install(container: ApplicationContainer, repos: Repositories) -> None:
     container.bind_instance(fireside_kernel.blobs.BlobReferenceRepository, repos.blob_references)
     container.bind_instance(fireside_kernel.repositories.Repositories, repos)
     container.bind_instance(Repositories, repos)
+    # The store keeps the document index beside the snapshots it indexes; play finds documents through the seam.
+    container.bind_instance(DocumentIndex, repos.document_index)
     container.bind_instance(EventCollector, repos)
     container.bind_instance(Clock, _ContextClock(repos))
     container.bind_instance(TransactionScope, transaction_scope)

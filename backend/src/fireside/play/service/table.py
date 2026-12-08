@@ -39,11 +39,11 @@ from fireside.models.play import (
     StateChange,
     StateItem,
 )
-from fireside.models.rule import RuleSnapshot
-from fireside.models.world import Entity, document_paths
+from fireside.models.world import Entity
 from fireside.play.calculator import run_calculation
 from fireside.play.dice import parse_formula, roll_check
 from fireside.play.live import calculation_docs, checked_attribute, module_doc_refs, shared_state, state_overlay
+from fireside.play.overlay import Library, LibraryDoc, library, module_docs
 from fireside.play.seat_output import Segment
 from fireside.play.service.games import gm_seat, judgment_due
 from fireside.store.repos.games import (
@@ -154,60 +154,6 @@ def _reject_asset_ref(value: str | None, field_name: str) -> None:
         )
 
 
-def _match_unique[T](items: Sequence[T], label: str, ref: str) -> T | None:
-    if len(items) == 1:
-        return items[0]
-    if len(items) > 1:
-        raise ValidationError(f"Ambiguous {label} {ref!r}; use its full path.")
-    return None
-
-
-def _match_named_entries(
-    entries: Sequence[tuple[str, Entity, EntityId | None]],
-    query: str,
-    doc_ref: str,
-    label: str,
-) -> tuple[Entity, EntityId | None] | None:
-    lower = query.casefold()
-    buckets = (
-        [(e, mid) for path, e, mid in entries if path == query],
-        [(e, mid) for path, e, mid in entries if path.casefold() == lower],
-        [(e, mid) for _, e, mid in entries if e.id == query],
-        [(e, mid) for _, e, mid in entries if e.name.casefold() == lower],
-        [(e, mid) for _, e, mid in entries if any(a.casefold() == lower for a in e.aliases)],
-    )
-    for found in buckets:
-        if hit := _match_unique(found, label, doc_ref):
-            return hit
-    return None
-
-
-def _parse_doc_scope(doc_ref: str) -> tuple[str, str]:
-    raw = doc_ref.strip().strip("/")
-    for prefix in ("rule", "world"):
-        if raw.startswith(f"{prefix}:"):
-            query = raw.removeprefix(f"{prefix}:").strip().strip("/")
-            if not query:
-                raise ValidationError("Supply a frozen document path or name.")
-            return prefix, query
-    if not raw:
-        raise ValidationError("Supply a frozen document path or name.")
-    return "", raw
-
-
-def _match_module_doc(content: ModuleContent, query: str, doc_ref: str) -> tuple[Entity, EntityId | None] | None:
-    dirs = document_paths(content.file_tree)
-    entries = [("/".join((*dirs.get(e.id, ()), e.name)), e, e.id) for e in content.entities]
-    return _match_named_entries(entries, query, doc_ref, "document")
-
-
-def _match_rule_doc(snapshot: RuleSnapshot, query: str, doc_ref: str) -> tuple[Entity, EntityId | None] | None:
-    if (direct := snapshot.document(query)) is not None:
-        return direct, None
-    entries = [(doc.path, doc, None) for doc in snapshot.documents]
-    return _match_named_entries(entries, query, doc_ref, "rule document")
-
-
 def _select_by_label(doc: Entity, module_doc_id: EntityId | None, selector: str) -> ResolvedDocumentImage:
     body_imgs = extract_body_images(doc.body_markdown)
     lower = selector.casefold()
@@ -293,28 +239,30 @@ class TableService(BaseService):
             raise ValidationError("Unknown world document.")
         return world_doc, None
 
-    async def _match_world_doc(
-        self, content: ModuleContent, query: str, doc_ref: str
-    ) -> tuple[Entity, EntityId | None] | None:
-        overrides = {(e.source.snapshot_id, e.source.document_id): e for e in content.entities if e.source}
-        candidates: list[tuple[str, Entity, EntityId | None]] = []
-        for source in content.sources:
-            if "/" in query and query.partition("/")[0] == source.snapshot_id:
-                _, _, wanted_id = query.partition("/")
-                override = overrides.get((source.snapshot_id, EntityId(wanted_id)))
-                if override is not None:
-                    return override, override.id
-                direct = await self.worlds.source_document(source.snapshot_id, EntityId(wanted_id))
-                if direct is not None:
-                    return direct, None
-            wsnap = await self.worlds.snapshot(source.snapshot_id)
-            if wsnap is None:
-                continue
-            for doc in wsnap.documents:
-                override = overrides.get((source.snapshot_id, doc.id))
-                eff = override if override is not None else doc
-                candidates.append((f"{source.name}/{eff.name}", eff, override.id if override else None))
-        return _match_named_entries(candidates, query, doc_ref, "world document")
+    async def _library(self, game: Game, content: ModuleContent) -> Library:
+        """Every document the game can read: its module version over its bound worlds over its rule snapshot."""
+        world = await self.worlds.search_sources([source.snapshot_id for source in content.sources], "")
+        rule = await self.rule_snapshots.get(game.rule_snapshot_id) if game.rule_snapshot_id else None
+        return library(game.module_version_id, content, world, rule)
+
+    async def _load(self, chosen: LibraryDoc) -> Entity:
+        entity = chosen.entity or await self.worlds.source_document(chosen.snapshot_id, EntityId(chosen.doc_id))
+        if entity is None:
+            raise ValidationError("Unknown world document.")
+        return entity
+
+    async def resolve_doc(self, game: Game, ref: str) -> tuple[LibraryDoc, Entity]:
+        """The frozen document a reference reads across the game's module version, bound worlds and rule snapshot.
+
+        A path, a document ID, a unique name or a unique alias reads it, with no qualifier. A world document the
+        module version refers to or rewrites reads as that module document. Nothing is changed by a refusal.
+        """
+        content = (await self.game_service.version(game)).content
+        # A module path needs no other layer: it is read before the worlds and rules are loaded.
+        chosen = Library(module_docs(game.module_version_id, content)).at(ref)
+        if chosen is None:
+            chosen = (await self._library(game, content)).resolve(ref)
+        return chosen, await self._load(chosen)
 
     async def resolve_frozen_doc(
         self,
@@ -324,27 +272,19 @@ class TableService(BaseService):
         default_doc_id: EntityId | None = None,
         source_snapshot_id: str | None = None,
     ) -> tuple[Entity, EntityId | None]:
-        content = (await self.game_service.version(game)).content
+        """A frozen document and, when it is a module document, the ID that holds its runtime attributes."""
         if source_snapshot_id:
+            content = (await self.game_service.version(game)).content
             return await self._resolve_source_doc(content, source_snapshot_id, doc_ref)
         if doc_ref is None or not doc_ref.strip():
             if default_doc_id is None:
                 raise ValidationError("Specify a frozen document when selecting an image.")
-            current = content.entity(default_doc_id)
+            current = (await self.game_service.version(game)).content.entity(default_doc_id)
             if current is None:
                 raise ValidationError("Unknown scene document.")
             return current, current.id
-        scope, query = _parse_doc_scope(doc_ref)
-        if scope == "" and (hit := _match_module_doc(content, query, doc_ref)) is not None:
-            return hit
-        if scope in ("", "rule") and game.rule_snapshot_id:
-            snapshot = await self.rule_snapshots.get(game.rule_snapshot_id)
-            if snapshot is not None and (hit := _match_rule_doc(snapshot, query, doc_ref)) is not None:
-                return hit
-        if scope in ("", "world") and content.sources:
-            if (hit := await self._match_world_doc(content, query, doc_ref)) is not None:
-                return hit
-        raise ValidationError(f"Unknown frozen document {doc_ref!r}.")
+        chosen, entity = await self.resolve_doc(game, doc_ref)
+        return entity, EntityId(chosen.doc_id) if chosen.layer == "module" else None
 
     async def resolve_document_image(
         self,
@@ -1122,14 +1062,18 @@ class TableService(BaseService):
         if doc is None or not doc.strip():
             return None
         _reject_asset_ref(doc, "doc")
-        entity, module_doc_id = await self.resolve_frozen_doc(game, doc)
-        if module_doc_id is None:
+        content = (await self.game_service.version(game)).content
+        # A name the module shares with bound material means the module document here: only it can hold a value.
+        chosen = Library(module_docs(game.module_version_id, content)).find(doc)
+        if chosen is None:
+            chosen, _ = await self.resolve_doc(game, doc)
+        if chosen.layer != "module" or chosen.entity is None:
             raise ValidationError(
-                f"{entity.name} is bound rule or world material and stays read-only during play. Record runtime "
+                f"{chosen.name} is bound rule or world material and stays read-only during play. Record runtime "
                 "values on a module document, or omit doc to keep the value in shared game state, which the whole "
                 "table sees."
             )
-        return entity
+        return chosen.entity
 
     async def prepare_calculation(self, game_id: GameId, code: str, reason: str) -> tuple[CalcResult, int]:
         """Run a calculation over the live table, outside any write, and return it with the last sequence it read.

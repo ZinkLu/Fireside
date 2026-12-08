@@ -410,6 +410,40 @@
           }
         }
       },
+      "index": {
+        "help": "Maintain the document index",
+        "short_help": null,
+        "hidden": false,
+        "no_args_is_help": false,
+        "params": [],
+        "commands": {
+          "rebuild": {
+            "help": "Bring the document index level with the stored snapshots.",
+            "short_help": null,
+            "hidden": false,
+            "no_args_is_help": false,
+            "params": [
+              {
+                "name": "full",
+                "kind": "TyperOption",
+                "opts": [
+                  "--full"
+                ],
+                "secondary_opts": [],
+                "type": "boolean",
+                "required": false,
+                "default": false,
+                "multiple": false,
+                "nargs": 1,
+                "envvar": null,
+                "help": "Empty the index and index every stored snapshot again",
+                "is_flag": true,
+                "hidden": false
+              }
+            ]
+          }
+        }
+      },
       "media": {
         "help": "Manage media assets",
         "short_help": null,

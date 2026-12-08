@@ -6,11 +6,14 @@ from fireside_docs.document import markdown_excerpt
 from sqlalchemy import case, func, select, update
 from sqlalchemy.orm import load_only
 
+from fireside.models.document_index import SnapshotRef
 from fireside.models.ids import ModuleId, ModuleVersionId, WorldId
 from fireside.models.module import FrontPageCard, Module, ModuleVersion, ModuleVersionSummary
+from fireside.store import document_fts
 from fireside.store.entities.modules import ModuleEntity, ModuleVersionEntity
 from fireside.store.entities.world import EntityEntity
 from fireside.store.orm.repository import BaseEntityRepository
+from fireside.store.repos.document_index import DocumentIndexRepository
 
 
 class ModuleRepository(BaseEntityRepository[ModuleEntity]):
@@ -19,6 +22,9 @@ class ModuleRepository(BaseEntityRepository[ModuleEntity]):
         .join(EntityEntity, EntityEntity.id == ModuleEntity.front_page_id)
         .execution_options(populate_existing=True)
     )
+
+    def __init__(self, index: DocumentIndexRepository) -> None:
+        self._index = index
 
     async def get(self, module_id: ModuleId) -> Module | None:
         row = (await self._execute(self._with_cover.where(ModuleEntity.id == module_id))).one_or_none()
@@ -54,9 +60,15 @@ class ModuleRepository(BaseEntityRepository[ModuleEntity]):
 
     async def delete(self, module_id: ModuleId) -> None:
         await self._delete_by_id(module_id)
+        # The versions go with the module, so their documents leave the index, as does a rule snapshot that only
+        # they pinned.
+        await self._index.remove_stale()
 
 
 class ModuleVersionRepository(BaseEntityRepository[ModuleVersionEntity]):
+    def __init__(self, index: DocumentIndexRepository) -> None:
+        self._index = index
+
     async def card(self, version_id: ModuleVersionId, *, legacy_catalog: str = "") -> tuple[str, FrontPageCard]:
         """Read only the frozen public card, including the previous format's public description."""
         content = ModuleVersionEntity.content
@@ -77,7 +89,14 @@ class ModuleVersionRepository(BaseEntityRepository[ModuleVersionEntity]):
         )
 
     async def add(self, version: ModuleVersion) -> None:
+        """Store a frozen version and index its documents, together with the rule snapshot it pins."""
         await self._add_entity(ModuleVersionEntity.from_domain(version))
+        await self._index.index_snapshot(
+            SnapshotRef(kind="module", id=version.id), document_fts.module_documents(version.content)
+        )
+        # A rule workspace derives a snapshot on every edit; only the one a version pins is worth finding.
+        if version.content.rule_snapshot_id:
+            await self._index.index_stored(SnapshotRef(kind="rule", id=version.content.rule_snapshot_id))
 
     async def get(self, version_id: ModuleVersionId) -> ModuleVersion | None:
         entity = await self._get_entity(version_id)
