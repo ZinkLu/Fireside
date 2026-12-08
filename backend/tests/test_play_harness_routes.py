@@ -872,3 +872,46 @@ def test_a_human_gm_runs_calls_and_rolls_on_the_same_queue(client):
     ended = client.post(base + "/end")
     assert ended.is_success and ended.json()["status"] == "ended"
     assert (ended.json()["pending_roll"], ended.json()["pending_speakers"]) == (None, [])
+
+
+def test_the_gm_calculator_commits_what_the_code_changed_in_place(client):
+    """The human GM's calculator runs outside the write and then commits its edits together, or none of them."""
+    TestProviderControl.register_responder(Purpose.gm_prep, _echo_instruction)
+    game = _open(client, gm=True)
+    gid = game["id"]
+    base = f"{API}/games/{gid}"
+    # The opening brief is written in the background; a calculation prepared before it lands would be refused.
+    _wait(lambda: client.get(base).json()["gm"]["director_brief"], "the advisory brief")
+    settle(client, gid)
+
+    def calculate(code: str, key: str):
+        return client.post(base + "/calculate", json={"code": code, "reason": "Probe", "client_key": key})
+
+    def audits() -> list[dict]:
+        return [e for e in _events(client, gid, "calculation") if "code" in e["detail"]["mechanics"]]
+
+    def states() -> list[tuple[str, Any]]:
+        return [(e["detail"]["state"]["key"], e["detail"]["state"]["value"]) for e in _events(client, gid, "state")]
+
+    wound = "doc = docs[sorted(docs)[0]]\ndoc['calc_probe'] = 7\nstate['bells'] = 3"
+    first = calculate(wound, "wound")
+    assert first.is_success, first.text
+    assert calculate(wound, "wound").is_success
+    (audit,) = audits()
+    edits = audit["detail"]["mechanics"]["committed_edits"]
+    assert (audit["visibility"]["kind"], audit["detail"]["mechanics"]["result"]) == ("gm_only", None)
+    assert edits == [
+        {"doc": edits[0]["doc"], "key": "calc_probe", "previous": None, "value": 7},
+        {"key": "bells", "previous": None, "value": 3},
+    ]
+    assert edits[0]["doc"] and states() == [("calc_probe", 7), ("bells", 3)]
+    rejected = calculate("state['bells'] = 4\ndocs['No such document'] = {}", "rejected")
+    assert rejected.status_code == 400 and "docs has no document 'No such document'" in rejected.text
+    assert len(audits()) == 1 and states() == [("calc_probe", 7), ("bells", 3)]
+    healed = calculate("del docs[sorted(docs)[0]]['calc_probe']\ndel state['bells']", "healed")
+    assert healed.is_success
+    assert audits()[-1]["detail"]["mechanics"]["committed_edits"] == [
+        {"doc": edits[0]["doc"], "key": "calc_probe", "previous": 7, "value": None, "cleared": True},
+        {"key": "bells", "previous": 3, "value": None, "cleared": True},
+    ]
+    assert states()[-2:] == [("calc_probe", None), ("bells", None)]

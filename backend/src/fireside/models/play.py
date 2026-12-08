@@ -469,11 +469,23 @@ class GameRecap(FrozenModel):
     last_lines: tuple[RecapLine, ...] = ()
 
 
+class CalcEdit(FrozenModel):
+    """A runtime value a calculation changed: an attribute of the module document that doc names, or shared game
+    state when doc is None. A value of None clears the runtime value, so the frozen attribute shows again."""
+
+    doc: str | None = None
+    key: str
+    value: JsonValue = None
+
+
 class CalcResult(FrozenModel):
+    """A calculation's value, or the error that stopped it, and the runtime values it changed."""
+
     code: str
     reason: str = ""
     result: JsonValue = None
     error: str = ""
+    edits: tuple[CalcEdit, ...] = ()
 
 
 ReplayView = Literal["owner", "public", "seat"]

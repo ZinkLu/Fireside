@@ -4,10 +4,11 @@ from dataclasses import replace
 
 import pytest
 from fireside_kernel.errors import ValidationError
-from fireside.models.play import CalcResult, EventVisibility, GmAction, RollAction, Scene, SpeakAction, Step
+from fireside.models.play import CalcEdit, EventVisibility, GmAction, RollAction, Scene, SpeakAction, Step
 from fireside.play.service.agent_tools import TurnTools
 from fireside.play.service.replays import ReplayService
-from fireside.play.calculator import APPLY_PATTERN, run_calculation
+from fireside.play.calculator import run_calculation
+from fireside.play.prompts import GM_BASE
 from fireside.play.dice import parse_formula, roll_check
 from tests.support.env import SECRET
 from pydantic_ai.messages import ModelMessagesTypeAdapter
@@ -35,30 +36,35 @@ def test_dice_notation_validated_before_consuming_randomness():
             parse_formula(bad)
 
 
-def test_calculator_has_only_deterministic_inputs():
+def test_calculator_reads_live_inputs_and_has_no_dice():
     assert run_calculation("rolls[-1] + int(docs['Mara']['hp'])", rolls=[7], docs={"Mara": {"hp": 10}}).result == 17
-    for code in ("roll(6)", "dice('2d6')", "import random\nrandom.random()"):
-        assert run_calculation(code).error
+    for code in ("roll(6)", "dice('2d6')"):
+        assert run_calculation(code).error == "RuntimeError: suspension limit 0 exceeded"
 
 
-def test_the_documented_calculation_pattern_is_top_level_python_that_runs():
+def test_the_documented_calculation_examples_run_as_written():
     tool = inspect.getdoc(TurnTools.calculate)
-    hint = run_calculation("rolls.append(1)", rolls=[3]).error
-    assert APPLY_PATTERN in tool and APPLY_PATTERN in hint
-    # Neither text asks for a return statement: the value is the final expression, or the variable result.
-    assert "return" not in tool and "return" not in hint
-    assert "final expression" in tool and "final expression" in hint
-    assert "without imports" in tool and "None clears the runtime value" in tool and "None clears" in hint
-    assert "totals of past rolls" in tool
-    docs, applied = {"Mara": {"hp": 10}}, {"result": 7, "apply": [{"doc": "Mara", "key": "hp", "value": 7}]}
-    for code in (
-        f"ref, key = 'Mara', 'hp'\nvalue = docs[ref][key] - rolls[-1]\n{APPLY_PATTERN}",
-        f"ref, key = 'Mara', 'hp'\nvalue = docs[ref][key] - rolls[-1]\nresult = {APPLY_PATTERN}",
+    # The contract is plain Python that changes docs and state in place; the apply protocol is retired.
+    assert "apply" not in tool and "apply list" not in GM_BASE
+    for phrase in (
+        "in place",
+        "Deleting a key with del, or setting it to None, clears",
+        "frozen attribute",
+        "either all of them are committed or none is",
+        "totals of past rolls, oldest first, read-only",
+        "never random",
+        "final expression or the variable result",
+        "doc, key, previous and value",
     ):
-        compile(code, "<calculation>", "exec")  # Valid module-level Python, unlike a top-level return.
-        assert run_calculation(code, docs=docs, rolls=[3]) == CalcResult(code=code, result=applied)
-    with pytest.raises(SyntaxError, match="'return' outside function"):
-        compile(f"value = 1\nreturn {APPLY_PATTERN}", "<calculation>", "exec")
+        assert phrase in tool, phrase
+    docs = {"Mara": {"hp": 10}}
+    for text, example, edit in (
+        (tool, "docs['Mara']['hp'] -= 5", CalcEdit(doc="Mara", key="hp", value=5)),
+        (tool, "state['alarm'] = True", CalcEdit(key="alarm", value=True)),
+        (GM_BASE, 'docs["Mara"]["hp"] -= 5', CalcEdit(doc="Mara", key="hp", value=5)),
+    ):
+        assert example in text
+        assert run_calculation(example, docs=docs).edits == (edit,), example
 
 
 async def test_scene_visibility_preserves_seen_history_and_hides_private_dice(bench):
@@ -199,9 +205,7 @@ async def test_frozen_state_calculation_and_queued_rolls(bench):
     async with bench.env.write():
         await bench.table.roll(game.id, a.id)
     assert (await bench.games.next_step(game.id)).kind == "gm"
-    calc, seq = await bench.table.prepare_calculation(
-        game.id, "{'apply':[{'doc':'Mara','key':'hp','value':docs['Mara']['hp']-3}]}", "Wound"
-    )
+    calc, seq = await bench.table.prepare_calculation(game.id, "docs['Mara']['hp'] -= 3", "Wound")
     async with bench.env.write():
         event = await bench.table.record_calculation(game.id, calc, expected_seq=seq, client_key="hit")
         again = await bench.table.record_calculation(game.id, calc, expected_seq=seq, client_key="hit")
@@ -425,38 +429,40 @@ async def test_gm_retries_missing_handoff_and_only_selected_initiative_seat_acts
 
 
 @pytest.mark.parametrize(
-    "code",
+    ("code", "result", "edits"),
     [
-        "state['seats']['Mara']['spell_slots'] = '2/4'; state['seats']['Mara']['spell_slots']",
-        "state['game']['sentinel_hp'] = 7 - rolls[-1]; state['game']['sentinel_hp']",
-        "doc = docs['Mara']; doc.update({'hp': 1}); doc['hp']",
-        "turns = rolls; turns.append(42); turns[-1]",
+        (
+            "state['seats']['Mara']['spell_slots'] = '2/4'; state['seats']['Mara']['spell_slots']",
+            "2/4",
+            (CalcEdit(key="seats", value={"Mara": {"spell_slots": "2/4"}}),),
+        ),
+        (
+            "state['game']['sentinel_hp'] = 7 - rolls[-1]; state['game']['sentinel_hp']",
+            -2,
+            (CalcEdit(key="game", value={"sentinel_hp": -2}),),
+        ),
+        ("doc = docs['Mara']; doc.update({'hp': 1}); doc['hp']", 1, (CalcEdit(doc="Mara", key="hp", value=1),)),
+        ("turns = rolls; turns.append(42); turns[-1]", 42, ()),
     ],
 )
-def test_calculator_reports_attempted_input_writes_and_how_to_commit(code):
+def test_calculator_reports_what_the_code_changed_in_place(code, result, edits):
     documents, shared, past = {"Mara": {"hp": 7}}, {"seats": {"Mara": {"spell_slots": "3/4"}}, "game": {}}, [9]
     answer = run_calculation(code, docs=documents, state=shared, rolls=past)
-    assert answer.result is None and "read-only inputs" in answer.error and "'apply'" in answer.error
+    assert (answer.result, answer.edits, answer.error) == (result, edits, "")
+    # The caller's live values stay as they were: only the table commits edits.
     assert documents["Mara"]["hp"] == 7 and shared == {"seats": {"Mara": {"spell_slots": "3/4"}}, "game": {}}
     assert past == [9]
     assert run_calculation("docs['Mara'].setdefault('hp', 0)", docs=documents).result == 7
 
 
-async def test_calculator_accepts_local_mutations_and_reports_committed_edits(bench):
+async def test_calculator_commits_changes_made_in_place_and_reports_them(bench):
     game = await bench.open()
     seats = await bench.seats(game.id)
     mara = seats["Mara"]
-    seq = await bench.env.repos.game_events.last_seq(game.id)
-    with pytest.raises(ValidationError, match="read-only inputs"):
-        await bench.table.prepare_calculation(game.id, "state['sentinel_hp'] = -2; -2", "Apply damage")
-    assert await bench.env.repos.game_events.last_seq(game.id) == seq
     for code, expected in (
         ("temp = docs['Mara'].copy(); temp['hp'] = 8; temp['hp']", []),
         (
-            """hp = 7 - 9
-edits = [{'doc':'Mara','key':'spell_slots','value':'2/4'}]
-edits.append({'key':'sentinel_hp','value':hp})
-{'result':hp, 'apply':edits}""",
+            "hp = 7 - 9\ndocs['Mara']['spell_slots'] = '2/4'\nstate['sentinel_hp'] = hp\nhp",
             [
                 {"doc": "Mara", "key": "spell_slots", "previous": None, "value": "2/4"},
                 {"key": "sentinel_hp", "previous": None, "value": -2},

@@ -320,13 +320,15 @@ class TurnTools:
         return json.dumps(e.detail.roll.model_dump(), ensure_ascii=False) if e.detail.roll else e.text
 
     async def calculate(self, deps: TurnDeps, code: str, reason: str, secret: bool = True) -> str:
-        """Run deterministic top-level Python without imports over read-only inputs: docs[ref] (live attributes of
-        module documents by path or unique name), state (shared game state) and rolls (totals of past rolls,
-        oldest first). The value is the final expression, or the variable result if you assign one.
-        To persist changes, end the code with {'result': value, 'apply': [{'doc': ref, 'key': key, 'value': value}]}
-        as its final expression; omit doc for shared state, and a value of None clears the runtime value back to
-        the frozen attribute. Values are checked against the rule's attribute types. committed_edits lists each
-        committed edit with its doc, key, previous and value. Keep secret true for private inputs.
+        """Run Python over the live table and keep what it changes in place. docs[ref] holds the live attributes of
+        a module document; its path, unique name and aliases all name one dict. state holds the shared game state,
+        and rolls the totals of past rolls, oldest first, read-only. Change values in place, for example
+        docs['Mara']['hp'] -= 5 or state['alarm'] = True. Deleting a key with del, or setting it to None, clears
+        its runtime value back to the frozen attribute. Every change is checked against the rule's attribute
+        types, and either all of them are committed or none is. Pure modules such as math import normally, but
+        dice are rolled with roll_dice, never random. The result is the final expression or the variable result,
+        and may be None. committed_edits lists each committed change with its doc, key, previous and value. Keep
+        secret true for private inputs.
         """
         key = self.key("calculate", [code, reason, secret])
         calc, seq = await self.tables.prepare_calculation(self.game.id, code, reason)
