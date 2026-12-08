@@ -505,6 +505,48 @@ def test_a_player_next_in_line_waits_for_the_judgment_the_previous_speaker_owes(
     assert len(beats) == 3
 
 
+def test_a_players_turn_is_judged_before_the_next_player_holds_the_floor(client):
+    beats: list[dict[str, Any]] = []
+    rulings = iter(
+        [
+            {"decision": "gm_intervene", "reason": "The lever changes the room."},
+            {"decision": "continue_queue", "reason": "They are only talking."},
+        ]
+    )
+
+    def handoff(beat: dict[str, Any]) -> dict[str, Any]:
+        return {"kind": "speak", "seats": [s["name"] for s in beat["scene"]["on_scene"] if s["controller"] == "human"]}
+
+    TestProviderControl.register_responder(Purpose.gm_turn, _scripted_gm(handoff, beats))
+    TestProviderControl.register_responder(Purpose.channel_judge, lambda messages, seed: json.dumps(next(rulings)))
+    game = _open_as_player(client, guest=True)
+    gid = game["id"]
+    base = f"{API}/games/{gid}"
+    opened = settle(client, gid)
+    theirs, guest = _guest(client, game)
+    headers = {opened["my_seat_id"]: {}, theirs["id"]: guest}
+    first, second = opened["pending_speakers"]
+    assert {first, second} == set(headers)
+    names = {s["id"]: s["name"] for s in opened["seats"]}
+    # Both speakers are human, so no AI turn runs between them: the first player's post itself sets off the judgment.
+    assert client.post(base + "/posts", json={"speech": "I pull the lever."}, headers=headers[first]).is_success
+    held = settle(client, gid)
+    # The judge stepped in: in the same kick the GM read who was suspended, answered and dealt the floor again.
+    assert (len(beats), _purposes(gid).count(Purpose.channel_judge)) == (2, 1)
+    assert (beats[1]["paused_queue"], beats[1]["judge_reason"]) == ([names[second]], "The lever changes the room.")
+    assert held["pending_speakers"] == [first, second]
+    assert client.post(base + "/posts", json={"speech": "I wait."}, headers=headers[first]).is_success
+    passed_on = settle(client, gid, headers[second])
+    # This time the judge let the queue continue: the second player holds the floor and the GM was not woken.
+    assert (len(beats), _purposes(gid).count(Purpose.channel_judge)) == (2, 2)
+    assert passed_on["pending_speakers"] == [second]
+    assert client.post(base + "/posts", json={"speech": "Then I follow."}, headers=headers[second]).is_success
+    done = settle(client, gid)
+    # Nobody waited behind the last speaker, so the GM answers without another judgment.
+    assert (len(beats), _purposes(gid).count(Purpose.channel_judge)) == (3, 2)
+    assert (done["error"], done["pending_speakers"]) == (None, [first, second])
+
+
 def test_a_human_gm_runs_calls_and_rolls_on_the_same_queue(client):
     game = _open(client, gm=True, guest=0)
     gid = game["id"]
