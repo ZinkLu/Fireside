@@ -4,6 +4,7 @@ import { isJsonObject, isJsonValue, messageTimeline, terms, thinkingSegments, ty
 import { Tag, Button, Collapsible, List, Select } from "@fireside/ui";
 import { useState } from "react";
 import { useAgentLoops, useAgentTrace, useAgentTraces } from "../../entities/agents";
+import { purposeLabel } from "../../shared/i18n/purposes";
 import { QueryState } from "../../shared/ui/QueryState";
 import "./agentTraces.css";
 
@@ -122,7 +123,7 @@ export function TraceList({ gameId, seatName, seatId }: { gameId: string; seatNa
 
       return <>
         {visible.length ? <div className="stack">{visible.map((t) => <article key={t.id} className="review-item">
-          <div className="section-heading"><div><strong>{t.seat_id ? seatName(t.seat_id) : terms.agentRole[t.role]}</strong><p className="muted">{new Date(t.started_at).toLocaleString("zh-CN")}{t.seat_id ? ` · ${terms.agentRole[t.role]}` : ""}</p></div><div className="toolbar"><Tag>{{ ok: "已完成", failed: "未完成", cancelled: "已取消" }[t.outcome]}</Tag><Button aria-expanded={open === t.id} onClick={() => { setOpen(open === t.id ? null : t.id); }}>{open === t.id ? "收起过程" : "查看过程"}</Button></div></div>
+          <div className="section-heading"><div><strong>{t.seat_id ? seatName(t.seat_id) : terms.agentRole[t.role]}</strong> <Tag tone="outline">{purposeLabel(t.purpose)}</Tag><p className="muted">{new Date(t.started_at).toLocaleString("zh-CN")}{t.seat_id ? ` · ${terms.agentRole[t.role]}` : ""}</p></div><div className="toolbar"><Tag>{{ ok: "已完成", failed: "未完成", cancelled: "已取消" }[t.outcome]}</Tag><Button aria-expanded={open === t.id} onClick={() => { setOpen(open === t.id ? null : t.id); }}>{open === t.id ? "收起过程" : "查看过程"}</Button></div></div>
           <small className="muted">工具调用 {t.tool_calls?.length ?? 0} 次</small>
           {open === t.id ? <TraceDetail id={t.id} /> : null}
         </article>)}</div> : <p className="muted">{role && items.length ? "已加载的记录中，没有该角色的调用。" : "这一局还没有记录下 AI 的调用过程。"}</p>}

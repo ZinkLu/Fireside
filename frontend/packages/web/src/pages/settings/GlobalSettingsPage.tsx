@@ -11,6 +11,7 @@ import { useClient } from "../../shared/api/client";
 import { mediaImageUrl } from "../../shared/api/mediaImage";
 import { qk } from "../../shared/api/qk";
 import { useAction } from "../../shared/api/useAction";
+import { purposeLabel } from "../../shared/i18n/purposes";
 import { APP_MODULES, GLOBAL_SETTINGS_SECTIONS, sectionItems, type GlobalSettingsKey } from "../../shared/modules";
 import { useReadingPrefs, type ReadingFontSize } from "../../shared/readingPrefs";
 import { QueryState } from "../../shared/ui/QueryState";
@@ -139,22 +140,6 @@ function AppearanceSection() {
   return <QueryState q={q}>{(prefs) => <PreferencesForm prefs={prefs} />}</QueryState>;
 }
 
-// Usage labels keyed by the server's open purpose identifiers.
-const USAGE_PURPOSE_LABELS = new Map(Object.entries({
-  authoring_chat: "创作对话",
-  authoring_generate: "生成创作提案",
-  gm_turn: "GM 回应",
-  gm_plan: "GM 本局计划（旧）",
-  gm_prep: "幕后准备",
-  channel_judge: "发言队列判断",
-  gm_check: "GM 发出前核对（已停用）",
-  seat_turn: "AI 座位发言",
-  wiki_rewrite: "改写词条文字",
-  summary_draft: "起草词条简介",
-  compact: "上下文压缩",
-  rule_ai_test: "规则试跑询问",
-} satisfies Record<string, string>));
-
 function UsageSection() {
   const [period, setPeriod] = useState("month");
   const q = useGlobalUsage(period);
@@ -236,7 +221,7 @@ function UsageSection() {
               rowKey={(row) => row.purpose}
               empty="这段时间还没有发出过调用。"
               columns={[
-                { key: "purpose", header: "用途", render: (row) => USAGE_PURPOSE_LABELS.get(row.purpose) ?? "其他调用" },
+                { key: "purpose", header: "用途", render: (row) => purposeLabel(row.purpose) },
                 { key: "calls", header: "调用次数", render: (row) => row.calls },
                 { key: "cost", header: usage.cost_unknown ? "已知费用" : "花费", render: (row) => row.cost_usd_micros === 0 ? "无费用" : money(row.cost_usd_micros) },
               ]}

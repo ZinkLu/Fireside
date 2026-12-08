@@ -163,8 +163,8 @@ def test_view_stays_busy_for_visible_work_finishing_during_the_read(client, monk
     running = {"actor": first}
     original = GameService.view
 
-    async def finish_during_view(service, *args):
-        snapshot = await original(service, *args)
+    async def finish_during_view(service, *args, **kwargs):
+        snapshot = await original(service, *args, **kwargs)
         running["actor"] = None
         return snapshot
 

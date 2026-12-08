@@ -8211,6 +8211,17 @@
               }
             ]
           },
+          "gm_persona": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gm Persona"
+          },
           "last_seq": {
             "type": "integer",
             "title": "Last Seq"
@@ -8299,6 +8310,7 @@
           "my_seat_id",
           "me",
           "gm",
+          "gm_persona",
           "last_seq",
           "last_read_seq",
           "unread_count",
@@ -8707,11 +8719,6 @@
           "director_brief": {
             "type": "string",
             "title": "Director Brief",
-            "default": ""
-          },
-          "gm_persona": {
-            "type": "string",
-            "title": "Gm Persona",
             "default": ""
           }
         },

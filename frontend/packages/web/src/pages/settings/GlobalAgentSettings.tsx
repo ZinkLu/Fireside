@@ -1,5 +1,5 @@
 // glossary-exception: Agent templates include a model selector.
-import type { AgentLoop, AgentLoopName, AgentTemplate, AgentTemplateInput, HarnessSettings } from "@fireside/api-client";
+import type { AgentLoop, AgentLoopName, AgentTemplate } from "@fireside/api-client";
 import { terms } from "@fireside/domain";
 import { Tag, Banner, Button, Collapsible, Field, MotionReveal, RadioGroup, Segmented, Select, TextArea, TextInput, Toggle } from "@fireside/ui";
 import { useMemo, useState } from "react";
@@ -14,6 +14,7 @@ import { EmptyState } from "../../shared/ui/EmptyState";
 import { QueryState } from "../../shared/ui/QueryState";
 import { SaveStatus } from "../../shared/ui/SaveStatus";
 import { useAutoSave } from "../../shared/ui/useAutoSave";
+import { HARNESS_NUMS, numError, templateBody, templateDraft, templateValid, type TemplateDraft } from "./agentTemplateDraft";
 
 const BUILTIN: AgentLoopName = "pydantic_ai";
 const isBuiltin = (name: string | undefined): boolean => name === BUILTIN;
@@ -63,56 +64,6 @@ function EnginesPanel() {
 }
 
 // Agent templates
-type HarnessNumKey = "spill_over_chars" | "spill_preview_chars" | "compact_target_fraction" | "compact_keep_tool_pairs" | "compact_keep_messages";
-
-const HARNESS_NUMS: { key: HarnessNumKey; label: string; hint: string; step?: string; on: "spill" | "compact"; ok: (n: number) => boolean }[] = [
-  { key: "spill_over_chars", label: "工具结果单独保存的字符阈值", hint: "500–200000 个字符", on: "spill", ok: (n) => Number.isInteger(n) && n >= 500 && n <= 200000 },
-  { key: "spill_preview_chars", label: "工具结果预览长度", hint: "100–20000 个字符", on: "spill", ok: (n) => Number.isInteger(n) && n >= 100 && n <= 20000 },
-  { key: "compact_target_fraction", label: "压缩后的上下文占比", hint: "大于 0.1、小于 1，例如 0.5 表示一半。", step: "0.05", on: "compact", ok: (n) => n > 0.1 && n < 1 },
-  { key: "compact_keep_tool_pairs", label: "保留最近的工具调用组数", hint: "0–50 组", on: "compact", ok: (n) => Number.isInteger(n) && n >= 0 && n <= 50 },
-  { key: "compact_keep_messages", label: "摘要时保留原文的最近消息数", hint: "2–100 条", on: "compact", ok: (n) => Number.isInteger(n) && n >= 2 && n <= 100 },
-];
-
-interface TemplateDraft {
-  loop: AgentLoopName | "";
-  model: string;
-  systemPrompt: string;
-  spill: boolean;
-  compact: boolean;
-  nums: Record<HarnessNumKey, string>;
-}
-
-// SAFETY: Object.fromEntries is fed exactly the HARNESS_NUMS keys with String() values, so the record covers every HarnessNumKey.
-const templateDraft = (t: AgentTemplate): TemplateDraft => ({
-  loop: t.loop ?? "",
-  model: t.model ?? "",
-  systemPrompt: t.system_prompt,
-  spill: t.harness.spill,
-  compact: t.harness.compact,
-  nums: Object.fromEntries(HARNESS_NUMS.map(({ key }) => [key, String(t.harness[key])])) as Record<HarnessNumKey, string>,
-});
-
-const numError = (d: TemplateDraft, key: HarnessNumKey) => {
-  const spec = HARNESS_NUMS.find((x) => x.key === key);
-  const raw = d.nums[key].trim();
-
-  return spec && raw && spec.ok(Number(raw)) ? undefined : `请填写 ${spec?.hint ?? "有效数值"}。`;
-};
-
-const templateValid = (d: TemplateDraft) => HARNESS_NUMS.every(({ key }) => !numError(d, key));
-
-// SAFETY: Object.fromEntries is fed exactly the HARNESS_NUMS keys with Number() values, matching Pick<HarnessSettings, HarnessNumKey>'s numeric fields.
-const templateBody = (d: TemplateDraft): AgentTemplateInput => ({
-  loop: d.loop,
-  model: d.model.trim(),
-  system_prompt: d.systemPrompt,
-  harness: {
-    spill: d.spill,
-    compact: d.compact,
-    ...Object.fromEntries(HARNESS_NUMS.map(({ key }) => [key, Number(d.nums[key])])) as Pick<HarnessSettings, HarnessNumKey>,
-  },
-});
-
 function TemplateEditor({ t, loops }: { t: AgentTemplate; loops: AgentLoop[] }) {
   const c = useClient();
   const { reset } = useAgentTemplateMutations(t.role);
@@ -144,7 +95,7 @@ function TemplateEditor({ t, loops }: { t: AgentTemplate; loops: AgentLoop[] }) 
       <div className="stack">
         <Toggle checked={d.spill} onChange={(spill) => { auto.commit({ ...d, spill }); }} label={terms.harness.spill} />
         <Toggle checked={d.compact} onChange={(compact) => { auto.commit({ ...d, compact }); }} label={terms.harness.compact} />
-        <div className="form-grid">{HARNESS_NUMS.flatMap((x) => flags[x.on] ? [<Field key={x.key} label={x.label} hint={x.hint} error={numError(d, x.key)}>
+        <div className="form-grid">{HARNESS_NUMS.flatMap((x) => flags[x.on] ? [<Field key={x.key} label={x.label} hint={x.hint} error={numError(d, x)}>
           <TextInput type="number" step={x.step} value={d.nums[x.key]} onChange={(v) => { auto.edit({ ...d, nums: { ...d.nums, [x.key]: v } }); }} />
         </Field>] : [])}</div>
       </div>

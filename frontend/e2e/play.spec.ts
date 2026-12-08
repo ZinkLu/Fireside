@@ -461,6 +461,104 @@ test("Seat changes clear previous private messages and limit trace access @consu
   await hostContext.close();
 });
 
+test("A GM persona chosen in the lobby reaches the table, where only the seated owner tunes it", async ({ page: friend, browser, request }) => {
+  const versionId = await sampleVersion(request);
+  const hostContext = await browser.newContext(DESKTOP);
+  const host = await hostContext.newPage();
+  const errors = watchErrors(host);
+  await host.goto(`/play/new/${versionId}#seats`);
+  await host.getByRole("button", { name: "查看 GM", exact: true }).click();
+  await expect(host.getByText("沿用默认的 GM 风格")).toBeVisible();
+  await host.getByRole("button", { name: "调整风格" }).click();
+  const lobbyPersona = host.getByRole("dialog", { name: "GM 风格" });
+  await lobbyPersona.getByLabel("风格说明").fill("冷峻简洁，多写风雪声。");
+  await lobbyPersona.getByRole("button", { name: "确定" }).click();
+  await expect(lobbyPersona).toHaveCount(0);
+  await expect(host.getByText("这一局用你写的 GM 风格")).toBeVisible();
+  await expect(host.getByText(/自定 GM 风格/)).toBeVisible();
+
+  for (const [seat, choice] of [["马长顺", "由我扮演"], ["方小满", "留给朋友"]] as const) {
+    await host.getByRole("button", { name: `查看 ${seat}`, exact: true }).click();
+    await host.getByRole("radiogroup", { name: `${seat}由谁来` }).getByRole("radio", { name: choice, exact: true }).click();
+  }
+
+  await host.getByRole("button", { name: "开始这一局" }).click();
+  await host.waitForURL(/\/play\/gam_/);
+  const gameId = host.url().split("/").at(-1)!;
+
+  const ownerView = async () => {
+    const view: { gm: object | null; gm_persona: string | null } = await (await request.get(`${API}/games/${gameId}`)).json();
+
+    return view;
+  };
+
+  expect(await ownerView()).toMatchObject({ gm: null, gm_persona: "冷峻简洁，多写风雪声。" });
+  // The seated owner gets the persona, never the GM desk.
+  await expect(host.getByRole("tab", { name: "GM", exact: true })).toHaveCount(0);
+  await expect(host.getByText("幕后简报")).toHaveCount(0);
+
+  await openPanel(host, "座位");
+  const seats = host.getByRole("dialog", { name: "座位与邀请" });
+  await expect(seats.getByRole("heading", { name: "GM 风格", exact: true })).toBeVisible();
+  await expect(seats.getByText("冷峻简洁，多写风雪声。")).toBeVisible();
+  await seats.getByRole("button", { name: "调整风格" }).click();
+  await seats.getByRole("textbox", { name: "GM 风格" }).fill("温和耐心，多给提示。");
+  await seats.getByRole("button", { name: "保存风格" }).click();
+  await expect(seats.getByText("温和耐心，多给提示。")).toBeVisible();
+  await expect.poll(async () => (await ownerView()).gm_persona).toBe("温和耐心，多给提示。");
+  expect((await ownerView()).gm).toBeNull();
+
+  await seatRow(host, "方小满").getByRole("radio", { name: "留给朋友", exact: true }).click();
+  await friend.goto(await host.getByLabel("邀请链接").inputValue());
+  await friend.getByLabel("你的名字").fill("小林");
+  await friend.getByRole("button", { name: "加入对局" }).click();
+  await friend.waitForURL(/\/play\/gam_/);
+  await expect(friend.getByRole("textbox", { name: "方小满说" })).toBeVisible();
+  await expect(friend.getByRole("button", { name: "座位与邀请" })).toHaveCount(0);
+  await expect(friend.getByText("温和耐心，多给提示。")).toHaveCount(0);
+
+  const guestView = await friend.evaluate(async (id) => {
+    const session = Object.values({ ...sessionStorage }).find((value) => value.includes("token"));
+    const stored: SessionPayload | null = session ? JSON.parse(session) : null;
+    const response = await fetch(`/api/v1/games/${id}`, { headers: { Authorization: `Bearer ${stored ? stored.token : ""}` } });
+    const view: { gm: object | null; gm_persona: string | null } = await response.json();
+
+    return view;
+  }, gameId);
+
+  expect(guestView).toMatchObject({ gm: null, gm_persona: null });
+  expect(errors).toEqual([]);
+  await hostContext.close();
+});
+
+test("The trace list names the purpose of every AI call", async ({ page, request }) => {
+  const errors = watchErrors(page);
+  const versionId = await sampleVersion(request);
+  const lobby: { seats: { name: string; role: string }[] } = await (await request.get(`${API}/module-versions/${versionId}/lobby`)).json();
+  const firstPlayer = lobby.seats.find((seat) => seat.role === "player")!.name;
+  // Leave the default seat to AI so the owner observes and may open the traces.
+  const url = await openGame(page, versionId, { [firstPlayer]: "ai" });
+  const gameId = new URL(url).pathname.split("/").at(-1)!;
+
+  await expect.poll(async () => {
+    const traces: { purpose: string }[] = await (await request.get(`${API}/games/${gameId}/agent-traces`)).json();
+    const purposes = new Set(traces.map((trace) => trace.purpose));
+
+    return purposes.has("gm_turn") && purposes.has("gm_prep") && purposes.has("seat_turn");
+  }, { timeout: 20_000 }).toBe(true);
+
+  await page.getByRole("button", { name: "牌桌选项" }).click();
+  await page.getByRole("button", { name: "调用记录" }).click();
+  const traces = page.getByRole("dialog", { name: "调用记录" });
+
+  // GM turns, Director runs and AI seats all run as agents, but each call says what it was for.
+  for (const label of ["GM 回应", "幕后准备", "AI 座位发言"]) {
+    await expect(traces.getByText(label, { exact: true }).first()).toBeVisible();
+  }
+
+  expect(errors).toEqual([]);
+});
+
 test("An invited player joins, rolls and receives clues from the human GM @consumer", async ({ page: friend, browser, request }) => {
   const versionId = await sampleVersion(request);
   const hostContext = await browser.newContext(DESKTOP);

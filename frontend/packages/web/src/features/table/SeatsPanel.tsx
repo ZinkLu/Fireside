@@ -20,6 +20,7 @@ import { useAction } from "../../shared/api/useAction";
 import { errorText } from "../../shared/i18n/errors";
 import { useNotify } from "../../shared/ui/notice";
 import { SeatAvatar } from "./CastList";
+import { GmPersonaSection } from "./GmPanel";
 import { seatColorOf } from "./seatColor";
 
 const INVITE_STORAGE_PREFIX = "fireside:seat-invite:";
@@ -306,7 +307,10 @@ function SeatRow({
   );
 }
 
-/** Clean grouped seating roster where choosing "留给朋友" automatically opens the invite link popup. */
+/**
+ * Clean grouped seating roster where choosing "留给朋友" automatically opens the invite link popup.
+ * An owner seated as a character has no GM desk, so the GM persona is tuned here, below the GM seat.
+ */
 export function SeatsPanel({ game }: { game: GameDetail }) {
   const live = game.status === "active";
   const invites = useGameInvites(game.id, live);
@@ -331,6 +335,7 @@ export function SeatsPanel({ game }: { game: GameDetail }) {
   );
 
   const inviteSeat = inviteSeatId ? game.seats.find((seat) => seat.id === inviteSeatId) ?? null : null;
+  const tunesPersona = game.gm === null && game.gm_persona !== null;
 
   return (
     <SeatsRosterLayout
@@ -342,6 +347,7 @@ export function SeatsPanel({ game }: { game: GameDetail }) {
           onOpenInvite={(target) => { setInviteSeatId(target.id); }}
         />
       ) : undefined}
+      gmDetail={tunesPersona ? <GmPersonaSection game={game} editable={live} /> : undefined}
       playerCount={playerSeats.length}
       playerRows={playerSeats.map((seat) => (
         <SeatRow
