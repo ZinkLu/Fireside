@@ -108,7 +108,7 @@ def documents_by_path(content: ModuleContent) -> dict[str, Entity]:
 def _search_note(found: Search, doc_type: str | None) -> str:
     """What to do with a search that came back empty, loose or cut short."""
     if not found.results:
-        filtered = " or drop the doc_type filter" if doc_type else ""
+        filtered = ", or drop the doc_type filter" if doc_type else ""
         return f"Nothing matches. Try a name, an alias or fewer words{filtered}."
     notes = []
     if found.partial:

@@ -321,7 +321,7 @@ async def test_a_search_says_when_it_found_nothing_only_part_of_the_query_or_too
         "note": "Nothing matches. Try a name, an alias or fewer words.",
     }
     assert (await table.found("kraken", "creature"))["note"] == (
-        "Nothing matches. Try a name, an alias or fewer words or drop the doc_type filter."
+        "Nothing matches. Try a name, an alias or fewer words, or drop the doc_type filter."
     )
     partial = await table.found("serpent kraken")
     assert [row["ref"] for row in partial["results"]] == ["Harbor Lore/Sea Serpent"]
