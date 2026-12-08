@@ -248,6 +248,8 @@ def test_seated_player_never_sees_hidden_seat_working(client, realtime, monkeypa
         rt.until(lambda m: m["type"] == "event" and m["event"] == "game.working" and not m["data"]["payload"]["busy"])
         assert all(m["data"]["payload"]["seat_id"] != hidden for m in rt.events("game.working"))
         assert not any(m["data"]["payload"]["busy"] for m in rt.events("game.working"))
+        # Its live draft reaches only the GM and itself.
+        assert all(m["data"]["payload"]["seat_id"] != hidden for m in rt.events("game.draft"))
         # A present character's turn is visible to the same guest.
         step["seat"] = present
         assert client.post(base + "/continue").is_success
@@ -259,6 +261,11 @@ def test_seated_player_never_sees_hidden_seat_working(client, realtime, monkeypa
                 and m["data"]["payload"]["seat_id"] == present
             )
         )
+        # So is its live draft: the first beat of its first block, without a tag.
+        draft = rt.until(
+            lambda m: m["type"] == "event" and m["event"] == "game.draft" and m["data"]["payload"]["seat_id"] == present
+        )["data"]["payload"]
+        assert draft["field"] == "action" and "Raises the lantern toward the passage.".startswith(draft["text"])
 
 
 def test_public_turn_failure_broadcasts_sanitized_error_to_players(client, realtime, monkeypatch):

@@ -1,4 +1,4 @@
-"""Server contracts of the play harness: the per-kick step guards, pause cancellation, beats, phases and GM controls."""
+"""Server contracts of the play harness: per-kick step guards, pause cancellation, drafts, phases and GM controls."""
 
 from __future__ import annotations
 
@@ -289,8 +289,8 @@ def test_a_played_table_runs_gm_then_seated_npc_then_gm_in_one_kick_until_the_pl
     ]
     # The NPC spoke as itself: no line was published under a speaker label by the GM.
     assert not [e for e in _events(client, gid, "speech") if e["detail"].get("voice")]
-    # The beat after the NPC read its answer and saw it on scene.
-    assert [e["kind"] for e in beats[2]["events"]] == ["speech"]
+    # The beat after the NPC read its answer, an action and a line, and saw it on scene.
+    assert [e["kind"] for e in beats[2]["events"]] == ["action", "speech"]
     assert npc["name"] in [s["name"] for s in beats[2]["scene"]["on_scene"]]
 
 
@@ -539,7 +539,7 @@ async def test_a_kick_cancelled_while_it_waits_for_a_runner_slot_leaves_the_tabl
     await runner.wait_idle()
 
 
-def test_drafts_and_working_frames_stream_clean_beats_and_phases(tmp_path, monkeypatch):
+def test_drafts_stream_only_the_first_beat_of_each_ai_turn_and_working_frames_follow_phases(tmp_path, monkeypatch):
     with _server(tmp_path, monkeypatch) as client:
         game = _open(client)
         gid = game["id"]
@@ -556,17 +556,20 @@ def test_drafts_and_working_frames_stream_clean_beats_and_phases(tmp_path, monke
             rt.until(
                 lambda m: m["type"] == "event" and m["event"] == "game.working" and not m["data"]["payload"]["busy"]
             )
-    committed = narration["detail"]["beats"]
-    assert len(committed) == 2 and "///" not in narration["text"]
-    assert narration["text"] == "\n\n".join(committed)
-    drafts = [m["data"]["payload"] for m in rt.events("game.draft") if m["data"]["payload"]["seat_id"] == gm]
-    assert len(drafts) > 2
-    for draft in drafts:
-        # A draft never shows a delimiter, and its beats only grow into the committed ones.
-        assert "///" not in draft["text"] and draft["text"] == "\n\n".join(draft["beats"])
-        *settled, current = draft["beats"] or [""]
-        assert settled == committed[: len(settled)] and committed[len(settled)].startswith(current)
-    assert drafts[-1]["beats"] == committed
+    # The event stores clean Markdown and no beats; readers split it at blank lines.
+    assert "beats" not in narration["detail"]
+    first, _ = narration["text"].split("\n\n")
+    drafts = [m["data"]["payload"] for m in rt.events("game.draft")]
+    assert all(set(draft) == {"seat_id", "field", "text"} for draft in drafts)
+    narrated = [draft for draft in drafts if draft["seat_id"] == gm]
+    # The GM's draft grows through its first beat and stops there; the second beat arrives only as the event.
+    assert len(narrated) >= 2 and {draft["field"] for draft in narrated} == {"narration"}
+    assert all(first.startswith(draft["text"]) for draft in narrated) and narrated[-1]["text"] == first
+    # An AI seat's draft is the first beat of its first block, without a tag.
+    acted = [draft for draft in drafts if draft["seat_id"] != gm]
+    assert acted and {draft["field"] for draft in acted} == {"action"}
+    assert all("Raises the lantern toward the passage.".startswith(draft["text"]) for draft in acted)
+    assert acted[-1]["text"] == "Raises the lantern toward the passage."
     working = [m["data"]["payload"] for m in rt.events("game.working")]
     # The GM beat thinks, then narrates; judging the queue afterwards shows the GM thinking again.
     phases = [w["phase"] for w in working if w["busy"] and w["seat_id"] == gm]
@@ -663,7 +666,7 @@ def test_a_seated_owner_tunes_the_gm_persona_without_seeing_the_gm_desk(client):
 
 
 def test_an_ai_gm_ending_reaches_the_players_story_feed_and_transcript(client):
-    epilogue = "The fourth bell never rings.\n///\nDawn finds the chapel quiet, and the harbor sleeps."
+    epilogue = "The fourth bell never rings.\n\nDawn finds the chapel quiet, and the harbor sleeps."
     requests: list[str] = []
 
     def gm(messages, seed) -> str:
@@ -697,10 +700,7 @@ def test_an_ai_gm_ending_reaches_the_players_story_feed_and_transcript(client):
     # feed renders, rather than a hidden system notice.
     scene, closing = story[-2:]
     assert (scene["kind"], scene["text"]) == ("narration", "The rope burns through and the bell drops.")
-    assert closing["kind"] == "narration" and closing["detail"]["beats"] == [
-        "The fourth bell never rings.",
-        "Dawn finds the chapel quiet, and the harbor sleeps.",
-    ]
+    assert (closing["kind"], closing["text"]) == ("narration", epilogue) and "beats" not in closing["detail"]
     assert not [e for e in story if e["kind"] == "system" and "bell" in e["text"]]
     transcript = client.get(f"{API}/games/{gid}/transcript", headers=guest)
     assert transcript.status_code == 200 and transcript.text.rstrip().endswith(closing["text"])

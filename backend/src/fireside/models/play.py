@@ -248,7 +248,8 @@ class EventDetail(FrozenModel):
     image: MediaAssetId | None = Field(default=None, exclude_if=lambda v: v is None)
     scene_title: str | None = Field(default=None, exclude_if=lambda v: v is None)
     scene_time: str | None = Field(default=None, exclude_if=lambda v: v is None)
-    #: Playback beats of prose events; `text` keeps the same prose as clean Markdown.
+    #: Legacy playback beats, read only: events stored while prose was split with `///` keep them for replay. New
+    #: events never write them; readers split `text` into reading beats at blank lines instead.
     beats: tuple[str, ...] = Field(default=(), exclude_if=lambda v: not v)
 
 

@@ -22,9 +22,12 @@ from fireside.models.llm import CallContext, Purpose
 from fireside.models.module import ModuleContent
 from fireside.models.play import EventVisibility, Game, GameEvent, Seat, SeatAgentSession
 from fireside.play.config import PlayConfig
+from fireside.play.drafts import DraftField, LiveDraft
 from fireside.play.live import live_attributes, state_overlay
 from fireside.play.prompts import DIRECTOR_BASE, GM_BASE, SEAT_BASE
-from fireside.play.service.agent_tools import TurnTools, available_sources, document_index
+from fireside.play.seat_output import parse_seat_output
+from fireside.play.service.agent_tools import TurnTools, available_sources, document_index, private_records
+from fireside.play.service.games import gm_seat
 from fireside.store.repos.games import SeatAgentSessionRepository
 
 if TYPE_CHECKING:
@@ -32,7 +35,8 @@ if TYPE_CHECKING:
     from fireside.play.service.rule_tools import RuleToolService
     from fireside.play.service.table import TableService
 
-DraftSink = Callable[[SeatId, str, EventVisibility], None]
+#: Receives the live draft of the turn in flight: whose it is, what it shows, its text and who may see it.
+DraftSink = Callable[[SeatId, DraftField, str, EventVisibility], None]
 
 #: The voice used when a game sets no GM persona.
 DEFAULT_GM_PERSONA = (
@@ -241,10 +245,18 @@ class TurnService(BaseService):
         )
         instance = await self.agent_host.instance(seat.role, (Purpose.gm_turn if gm else Purpose.seat_turn).value)
         model = self.agent_host.context_model(instance.template, instance.purpose, ctx)
+        # A seat's draft reaches exactly the audience its events will: the scene while it is present, otherwise only
+        # the GM and itself. The GM's narration follows the scene as its tools change it.
+        seat_audience = (
+            visibility
+            if gm or seat.on_scene
+            else EventVisibility(kind="seats", seat_ids=tuple(dict.fromkeys((gm_seat(seats).id, seat.id))))
+        )
+        draft = LiveDraft(seat=not gm)
 
         def stream(text: str) -> None:
-            if gm and on_draft:
-                on_draft(seat_id, text, tools.visibility)
+            if on_draft is not None and (current := draft.update(text)) is not None:
+                on_draft(seat_id, current.field, current.text, tools.visibility if gm else seat_audience)
 
         result = await instance.run(
             prompt=prompt,
@@ -257,7 +269,7 @@ class TurnService(BaseService):
             previous_model=session.model_id if session else None,
             private_records=lambda: self.private_records(seat),
             completion_check=tools.check_handoff if gm else None,
-            on_output=stream if gm and on_draft else None,
+            on_output=stream if on_draft is not None else None,
         )
         if not result.session_json:
             raise RuntimeError("The agent harness did not return a durable message history.")
@@ -283,31 +295,15 @@ class TurnService(BaseService):
 
     async def private_records(self, seat: Seat) -> str:
         """The seat's exact durable records, merged into a compaction summary."""
-        game = await self.game_service.game(seat.game_id)
-        holder = await self.game_service.seat(game.id, seat.id)
-        seats = await self.table_service.seats.for_game(game.id)
-        names = {s.id: s.name for s in seats}
-        records: dict[str, object] = {}
-        if holder.note:
-            records["notebook"] = project_images_for_play(holder.note)
-        if seat.role == "gm" and game.director_brief:
-            records["director_brief"] = project_images_for_play(game.director_brief)
-        clues = [
-            {
-                "to": "scene"
-                if event.visibility.kind == "scene"
-                else [names[i] for i in event.detail.shared if i in names],
-                "title": event.detail.knowledge_title or "",
-                "text": project_images_for_play(event.text),
-            }
-            for event in await self.table_service.game_events.visible(game.id, holder.id, kinds=("reveal",))
-        ]
-        if clues:
-            records["clues"] = clues
+        records = await private_records(self.table_service, seat.game_id, seat.id)
         return json.dumps(records, ensure_ascii=False) if records else ""
 
     async def _publish(self, tools: TurnTools, output: str) -> None:
-        """Publish the turn's text. A GM beat's handoff takes effect in the same write, after its narration."""
+        """Publish the turn's text. A GM beat's handoff takes effect in the same write, after its narration.
+
+        An AI seat's reply becomes its speech and action events in the order it wrote them, with every tag removed;
+        a reply with nothing to say yields the floor like pass_turn.
+        """
         game_id, seat_id = tools.game.id, tools.seat.id
         game = await self.game_service.game(game_id)
         if game.status != "active":
@@ -324,8 +320,11 @@ class TurnService(BaseService):
             else:
                 # The closing narration is already on the scene; the outcome follows it and the game closes.
                 await self.table_service.end(game_id, outcome=handoff.outcome)
-        elif not tools.contributed and not tools.passed:
-            await self.table_service.post(game_id, seat_id, speech=output, client_key=tools.key("text", None))
+        elif not tools.passed:
+            if segments := parse_seat_output(output):
+                await self.table_service.post_segments(game_id, seat_id, segments, client_key=tools.key("text", None))
+            else:
+                await self.table_service.pass_turn(game_id, seat_id)
 
     # ---------------------------------------------------------------- background compaction
 

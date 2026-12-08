@@ -7,7 +7,7 @@ export interface PlaybackSourceEvent {
   readonly authorSeatId?: string | null;
   readonly speaker?: string;
   readonly isOwn?: boolean;
-  /** Playback beats the server parsed from standalone delimiter lines; older events have none. */
+  /** Legacy playback beats stored while prose was split with `///`; new events have none. */
   readonly beats?: readonly string[];
 }
 
@@ -50,16 +50,84 @@ export const INITIAL_PLAYBACK_STATE: PlaybackState = {
 
 const PROSE_KINDS = new Set(["narration", "speech", "action"]);
 
-/** Split prose into blank-line separated paragraph beats while preserving single line breaks. */
-export function splitProseParagraphs(text: string): string[] {
+type ReadingBlockKind = "prose" | "quote" | "list" | "indented" | "heading" | "rule";
+
+/** One or more blank lines; a line holding only spaces or tabs is blank. */
+const BLANK_LINES = /\n(?:[ \t]*\n)+/;
+const QUOTE_BLOCK = /^[ \t]*>/;
+const LIST_BLOCK = /^[ \t]*(?:[-*+]|[0-9]+[.)]) /;
+const RULE_BLOCK = /^[ \t]*(?:-{3,}|\*{3,}|_{3,})[ \t]*$/;
+const HEADING_BLOCK = /^#{1,6}[ \t]/;
+
+/** The kind of Markdown block a blank-line chunk opens, read from its first line. */
+function readingBlockKind(chunk: string): ReadingBlockKind {
+  const line = chunk.split("\n", 1)[0] ?? "";
+
+  if (QUOTE_BLOCK.test(line)) return "quote";
+
+  if (LIST_BLOCK.test(line)) return "list";
+
+  if (RULE_BLOCK.test(line)) return "rule";
+
+  if (HEADING_BLOCK.test(line)) return "heading";
+
+  return line.startsWith("  ") || line.startsWith("\t") ? "indented" : "prose";
+}
+
+/** Whether a block continues the beat whose blocks so far have these kinds. */
+function joinsReadingBeat(kinds: readonly ReadingBlockKind[], kind: ReadingBlockKind): boolean {
+  const body = kinds.find((item) => item !== "heading" && item !== "rule");
+
+  // A heading or a rule leads into the next block, and a rule closes the block before it.
+  if (body === undefined || kind === "rule") return true;
+
+  if (body === "quote") return kind === "quote";
+
+  if (body === "list") return kind === "list" || kind === "indented";
+
+  return false;
+}
+
+/**
+ * Split prose into reading beats: the blank-line-separated Markdown blocks a reader takes one at a time.
+ *
+ * Mirrors `fireside.play.reading` on the server, which caps live drafts at the first beat: a blockquote or a list stays
+ * one beat across the blank lines inside it, a heading leads into the block after it, a horizontal rule stays with the
+ * block before it, and every other paragraph is a beat of its own. Single line breaks stay inside a beat.
+ */
+export function readingBeats(text: string): string[] {
   const normalized = text.replaceAll("\r\n", "\n").trim();
 
   if (!normalized) return [];
 
-  return normalized
-    .split(/\n[ \t]*\n+/)
-    .map((part) => part.trim())
-    .filter(Boolean);
+  const beats: string[] = [];
+  let group: string[] = [];
+  let kinds: ReadingBlockKind[] = [];
+
+  for (const chunk of normalized.split(BLANK_LINES)) {
+    if (!chunk.trim()) continue;
+
+    const kind = readingBlockKind(chunk);
+
+    if (group.length > 0 && !joinsReadingBeat(kinds, kind)) {
+      beats.push(group.join("\n\n"));
+      group = [];
+      kinds = [];
+    }
+
+    // A beat starts flush; a block joining it keeps its indentation, which nests it in the list it continues.
+    group.push(group.length > 0 ? chunk.trimEnd() : chunk.trim());
+    kinds.push(kind);
+  }
+
+  if (group.length > 0) beats.push(group.join("\n\n"));
+
+  return beats;
+}
+
+/** The first reading beat of prose; a live draft never shows more. */
+export function firstReadingBeat(text: string): string {
+  return readingBeats(text)[0] ?? "";
 }
 
 export type VisibleLengthMeasure = (kind: string, text: string) => number;
@@ -94,26 +162,26 @@ function trimmedNonEmpty(parts: readonly string[]): string[] {
   });
 }
 
-/** The prose segments of one event: server beats when present, otherwise blank-line paragraphs. */
+/** The prose segments of one event: its reading beats, or the beats a legacy event stored when it has several. */
 function proseSegments(event: PlaybackSourceEvent, stripWrapper: OuterWrapperStripper): string[] {
-  const explicit = trimmedNonEmpty(event.beats ?? []);
+  const legacy = trimmedNonEmpty(event.beats ?? []);
 
-  if (explicit.length > 0) {
-    // Blank lines inside a server beat stay inside it; only delimiter lines separate beats.
-    return explicit.length > 1 && (event.kind === "speech" || event.kind === "action")
-      ? stripWrapperAcrossBeats(explicit, event.kind, stripWrapper)
-      : explicit;
+  if (legacy.length > 1) {
+    // Events stored while `///` split prose replay those beats; a blank line inside one stays inside it.
+    return event.kind === "speech" || event.kind === "action"
+      ? stripWrapperAcrossBeats(legacy, event.kind, stripWrapper)
+      : legacy;
   }
 
-  const rawParts = splitProseParagraphs(event.text);
+  const rawParts = readingBeats(event.text);
 
   // Avoid split half-quotes turning into doubled 「「...」 / 「...」」 wrappers across paragraph beats.
   return rawParts.length > 1 && (event.kind === "speech" || event.kind === "action")
-    ? splitProseParagraphs(stripWrapper(event.text, event.kind))
+    ? readingBeats(stripWrapper(event.text, event.kind))
     : rawParts;
 }
 
-/** Expand live events into ordered playback beats: server beats, or paragraphs for events stored before beats. */
+/** Expand live events into ordered playback beats: reading beats, or the beats a legacy event stored. */
 export function buildPlaybackBeats<E extends PlaybackSourceEvent>(
   events: readonly E[],
   measureVisible: VisibleLengthMeasure = defaultMeasure,
@@ -190,45 +258,27 @@ export interface AdvancePlaybackResult {
   readonly consumed: boolean;
 }
 
+/**
+ * Release the next step, resuming its first beat where the seat's live draft had reached.
+ *
+ * A live draft only ever shows the first beat of what a seat is writing, so the hand-off continues that beat from the
+ * draft's visible characters without retyping them, and every later beat still waits for the reader.
+ */
 function releaseWithDraftHandoff<E extends PlaybackSourceEvent>(
   beats: readonly StoryBeat<E>[],
   startCursor: number,
   draftShownBySeat: Readonly<Record<string, number>>,
 ): DraftHandoffResult {
-  const firstStep = nextCursorAfterRelease(beats, startCursor);
-  const head = firstStep > 0 ? beats.at(firstStep - 1) : undefined;
+  const nextCursor = nextCursorAfterRelease(beats, startCursor);
+  const head = nextCursor > 0 ? beats.at(nextCursor - 1) : undefined;
 
-  if (!head) return { nextCursor: firstStep, activeFrom: 0, activeSettled: true };
-
-  if (!head.streamable) {
-    return { nextCursor: firstStep, activeFrom: 0, activeSettled: true };
-  }
+  if (!head?.streamable) return { nextCursor, activeFrom: 0, activeSettled: true };
 
   const seatId = head.event.authorSeatId ?? "";
-  let draftLeft = seatId ? Math.max(0, draftShownBySeat[seatId] ?? 0) : 0;
+  const shown = seatId && head.partIndex === 0 ? Math.max(0, draftShownBySeat[seatId] ?? 0) : 0;
+  const activeFrom = Math.min(shown, head.visibleLength);
 
-  if (draftLeft <= 0) {
-    return {
-      nextCursor: firstStep,
-      activeFrom: 0,
-      activeSettled: head.visibleLength <= 0,
-    };
-  }
-
-  let cursor = firstStep;
-  let currentBeat = head;
-
-  // Preserve paragraphs that were already completely revealed in the live DraftLine.
-  while (draftLeft >= currentBeat.visibleLength && cursor < beats.length && beats[cursor].eventId === head.eventId) {
-    draftLeft -= currentBeat.visibleLength;
-    currentBeat = beats[cursor];
-    cursor += 1;
-  }
-
-  const activeFrom = Math.min(draftLeft, currentBeat.visibleLength);
-  const activeSettled = activeFrom >= currentBeat.visibleLength;
-
-  return { nextCursor: cursor, activeFrom, activeSettled };
+  return { nextCursor, activeFrom, activeSettled: activeFrom >= head.visibleLength };
 }
 
 /** Reconcile playback cursor state when the live beat list changes (arrivals, own posts, or resets). */

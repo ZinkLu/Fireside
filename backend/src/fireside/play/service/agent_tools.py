@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, WithJsonSchema
 
 from fireside.agents.loop import LoopTool
 from fireside.agents.tools import TurnDeps, define_tool
-from fireside.models.ids import SeatId
+from fireside.models.ids import GameId, SeatId
 from fireside.models.module import ModuleContent
 from fireside.models.play import EventVisibility, Game, RollAction, RollComparator, Seat
 from fireside.models.world import Entity, document_paths
@@ -113,6 +113,35 @@ def _searchable(ref: str, doc: Entity) -> str:
     return f"{ref} {doc.doc_type} {' '.join(doc.aliases)} {summary} {body}".casefold()
 
 
+async def private_records(tables: TableService, game_id: GameId, seat_id: SeatId) -> dict[str, object]:
+    """A seat's own durable records: its notebook, the clues it can see and, for the GM, the Director brief.
+
+    Clues are the reveals visible to the seat: those laid on the scene while it was present and those given to it
+    privately, never another seat's private clue.
+    """
+    game = await tables.game_service.game(game_id)
+    holder = await tables.game_service.seat(game_id, seat_id)
+    names = {s.id: s.name for s in await tables.seats.for_game(game_id)}
+    records: dict[str, object] = {}
+    if holder.note:
+        records["notebook"] = project_images_for_play(holder.note)
+    if holder.role == "gm" and game.director_brief:
+        records["director_brief"] = project_images_for_play(game.director_brief)
+    clues = [
+        {
+            "to": "scene"
+            if event.visibility.kind == "scene"
+            else [names[i] for i in event.detail.shared if i in names],
+            "title": event.detail.knowledge_title or "",
+            "text": project_images_for_play(event.text),
+        }
+        for event in await tables.game_events.visible(game_id, holder.id, kinds=("reveal",))
+    ]
+    if clues:
+        records["clues"] = clues
+    return records
+
+
 def available_sources(content: ModuleContent, rules_title: str) -> dict[str, object]:
     """The reference sources bound to this game; an unbound kind is absent rather than empty."""
     sources: dict[str, object] = {"module": content.title}
@@ -144,7 +173,6 @@ class TurnTools:
         self.start_seq = start_seq
         self.cursor = cursor
         self.occurrences: Counter[str] = Counter()
-        self.contributed = False
         self.passed = False
         #: The GM beat's one handoff, declared by the tool and applied when the narration is published.
         self.handoff_plan: Handoff | None = None
@@ -517,7 +545,7 @@ class TurnTools:
         roll: every check this beat needs, in order. Each roller's controller, human or AI, rolls in turn, and
         you adjudicate all the results together in your next beat. Read each roller's live attributes first.
         end: play has reached its agreed conclusion. Your narration is the final scene and outcome its closing
-        lines; split beats with ///.
+        lines, both Markdown with a blank line between beats.
         """
         if self.handoff_plan is not None:
             raise ValidationError(
@@ -590,8 +618,17 @@ class TurnTools:
             )
         return None
 
+    async def read_note(self, deps: TurnDeps) -> str:
+        """Read your private notebook and every clue you have seen, on the scene or given to you alone.
+        Read it before you rewrite the notebook with write_note, which replaces it whole.
+        """
+        records = await private_records(self.tables, self.game.id, self.seat.id)
+        return json.dumps(
+            {"notebook": records.get("notebook", ""), "clues": records.get("clues", [])}, ensure_ascii=False
+        )
+
     async def write_note(self, deps: TurnDeps, markdown: str) -> str:
-        """Replace your own private Markdown scratchpad."""
+        """Replace your whole private Markdown notebook with this text, keeping what you still need from it."""
         async with self.write():
             await self.tables.write_note(self.game.id, self.seat.id, markdown)
         return "Notebook saved."
@@ -608,20 +645,9 @@ class TurnTools:
 
     # ---------------------------------------------------------------- seats
 
-    async def act(self, deps: TurnDeps, speech: str = "", action: str = "") -> str:
-        """Speak, act or both as your character, then yield the floor."""
-        if self.contributed or self.passed:
-            raise ValidationError("Your turn is already over.")
-        async with self.write():
-            await self.tables.post(
-                self.game.id, self.seat.id, speech=speech, action=action, client_key=self.key("act", [speech, action])
-            )
-            self.contributed = True
-        return "Contribution published."
-
     async def pass_turn(self, deps: TurnDeps, reason: str = "") -> str:
         """Yield the floor without speaking when you have nothing meaningful to add. The reason stays private."""
-        if self.contributed or self.passed:
+        if self.passed:
             raise ValidationError("Your turn is already over.")
         async with self.write():
             await self.tables.pass_turn(self.game.id, self.seat.id)
@@ -645,9 +671,9 @@ class TurnTools:
                 self.notify_director,
             )
         else:
-            functions = (self.act, self.pass_turn, self.write_note)
-        terminal = (self.act, self.pass_turn)
-        return tuple(define_tool(f, terminal=f in terminal) for f in functions)
+            # An AI seat speaks and acts in its reply; its tools only keep its notebook or yield the floor.
+            functions = (self.read_note, self.write_note, self.pass_turn)
+        return tuple(define_tool(f, terminal=f == self.pass_turn) for f in functions)
 
 
 __all__ = [
@@ -660,4 +686,5 @@ __all__ = [
     "TurnTools",
     "available_sources",
     "document_index",
+    "private_records",
 ]

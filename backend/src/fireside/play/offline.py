@@ -17,7 +17,7 @@ def _gm(messages: Sequence[Message], seed: int) -> str:
         seats = [s["name"] for s in scene.get("on_scene", ()) if isinstance(s, dict) and "name" in s]
         if seats:
             return json.dumps({"tool_name": "handoff", "arguments": {"kind": "speak", "seats": seats}})
-    return "The passage opens ahead.\n///\nCold air drifts up from below. What do you examine first?"
+    return "The passage opens ahead.\n\nCold air drifts up from below. What do you examine first?"
 
 
 def install() -> None:
@@ -26,7 +26,10 @@ def install() -> None:
             "## Now\nOpen in the first scene.\n\n## Cast and knowledge\nCall on the present characters.\n\n"
             "## Threads\nIntroduce the first obstacle.\n\n## Cues\nOffer the cast a choice."
         ),
-        Purpose.seat_turn: "I examine the passage before moving forward.",
+        Purpose.seat_turn: (
+            "<action>Raises the lantern toward the passage.</action>\n"
+            "<speech>I examine the passage before moving forward.</speech>"
+        ),
         Purpose.channel_judge: json.dumps(
             {"decision": "continue_queue", "reason": "The characters are still talking among themselves."}
         ),
