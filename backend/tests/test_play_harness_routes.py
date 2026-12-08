@@ -1,4 +1,4 @@
-"""Server contracts of the play harness: the per-kick budget, pause cancellation, beats, phases and GM controls."""
+"""Server contracts of the play harness: the per-kick step guards, pause cancellation, beats, phases and GM controls."""
 
 from __future__ import annotations
 
@@ -6,20 +6,28 @@ import json
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 from fireside.bootstrap.config import load_settings
 from fireside.llm.testing import TestProviderControl
+from fireside.models.ids import GameId, SeatId
 from fireside.models.llm import Purpose
+from fireside.models.play import Occupant, OccupantKind, Seat, SeatRole, StepKind
 from fireside.play import offline
+from fireside.samples.play import load_play_sample
 from fireside.server.app import create_app
+from fireside.server.game_worker import GameWorker, MaxAiSteps, MaxGmBeats, StepGuards, step_guards
+from fireside.world.markdown.module import parse_module_files
 
 from tests.conftest import open_realtime, settle
 
 API = "/api/v1"
 SAMPLE = "sunken-belfry"
+#: The bundled adventure whose cast has seated NPCs, which start off scene.
+NPC_SAMPLE = "spring-pavilion"
 
 
 @pytest.fixture(autouse=True)
@@ -101,6 +109,291 @@ def _scripted_gm(
         return json.dumps({"tool_name": "handoff", "arguments": handoff(beat)})
 
     return reply
+
+
+def _acting_gm(
+    plan: Callable[[dict[str, Any], int], list[dict[str, Any]]],
+    beats: list[dict[str, Any]],
+    results: list[str] | None = None,
+    narration: str = "Snow.",
+) -> Callable[[Any, int], str]:
+    """An offline GM that answers beat number N with the tool calls `plan(beat, N)` lists and then narrates.
+
+    `beats` records what it read at the start of each beat and `results` what each tool call answered.
+    """
+    calls: list[dict[str, Any]] = []
+
+    def reply(messages, seed) -> str:
+        try:
+            beat = json.loads(messages[-1].content)
+        except ValueError:
+            beat = None
+        if isinstance(beat, dict):
+            beats.append(beat)
+            calls[:] = plan(beat, len(beats) - 1)
+        elif results is not None:
+            # Anything else is the result of this beat's previous tool call.
+            results.append(messages[-1].content)
+        return json.dumps(calls.pop(0)) if calls else narration
+
+    return reply
+
+
+def _tool(tool: str, /, **arguments: Any) -> dict[str, Any]:
+    return {"tool_name": tool, "arguments": arguments}
+
+
+def _open_with_npcs(client: TestClient, *, played: bool) -> dict[str, Any]:
+    """Open the adventure with seated NPCs under an AI GM: the owner plays the first player character, or nobody."""
+    version = client.post(f"{API}/play/samples/{NPC_SAMPLE}").json()["module_version_id"]
+    lobby = client.get(f"{API}/module-versions/{version}/lobby").json()["seats"]
+    first = next(s["entity_id"] for s in lobby if s["role"] == "player")
+    seats = [
+        {"entity_id": s["entity_id"], "occupant": "me" if played and s["entity_id"] == first else "ai"} for s in lobby
+    ]
+    opened = client.post(f"{API}/module-versions/{version}/games", json={"seats": seats})
+    assert opened.status_code == 201, opened.text
+    return opened.json()
+
+
+def _turns(game_id: str, since: int = 0) -> list[str]:
+    """The AI turns served for this game after the first `since` model calls, in order. A GM beat or a seat turn is
+    one run of model calls by one seat, however many tool calls it took; within one kick the tests alternate the two,
+    so no two beats run together."""
+    turns: list[tuple[str, str]] = []
+    for call in TestProviderControl.history()[since:]:
+        actor = (call["purpose"], call["seat_id"])
+        if call["game_id"] == game_id and actor[0] in (Purpose.gm_turn, Purpose.seat_turn) and turns[-1:] != [actor]:
+            turns.append(actor)
+    return [purpose for purpose, _ in turns]
+
+
+def _npc_round_trip(beat: dict[str, Any], number: int) -> list[dict[str, Any]]:
+    """Open on the player; once they have spoken, bring a seated NPC in to answer and then return to the player."""
+    scene = beat["scene"]
+    player = next(s["name"] for s in scene["on_scene"] if s["controller"] == "human")
+    if number % 2 == 0:
+        return [_tool("handoff", kind="speak", seats=[player])]
+    npc = next(s["name"] for s in scene["on_scene"] + scene["off_scene"] if s["role"] == "npc")
+    return [_tool("update_scene", add_members=[npc]), _tool("handoff", kind="speak", seats=[npc])]
+
+
+def _seat(name: str, role: SeatRole, controller: OccupantKind, *, on_scene: bool = True) -> Seat:
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+    return Seat(
+        id=SeatId(f"seat_{name}"),
+        game_id=GameId("game_guards"),
+        role=role,
+        name=name,
+        occupant=Occupant(kind=controller),
+        on_scene=on_scene,
+        created_at=now,
+        updated_at=now,
+    )
+
+
+def _allowed(guards: StepGuards, kinds: str) -> str:
+    """Feed the steps to the guards the way the worker does and return the ones that ran before a refusal."""
+    names: dict[str, StepKind] = {"g": "gm", "s": "seat", "r": "roll", "j": "judge"}
+    ran = ""
+    for kind in kinds:
+        if not guards.allows(names[kind]):
+            break
+        guards.record(names[kind])
+        ran += kind
+    return ran
+
+
+def test_step_guards_cap_ai_turns_at_every_table_and_gm_beats_only_where_nobody_plays():
+    gm, ai_gm = _seat("gm", "gm", "human"), _seat("gm", "gm", "ai")
+    mara, quinn = _seat("mara", "player", "human"), _seat("quinn", "player", "ai")
+    oren, played_npc = _seat("oren", "npc", "ai", on_scene=False), _seat("oren", "npc", "human", on_scene=False)
+    # A human-controlled character seat, a player or an NPC, claimed or still open, makes it a played table.
+    for table in ([ai_gm, mara, quinn, oren], [ai_gm, quinn, played_npc], [gm, mara, quinn]):
+        (cap,) = step_guards(4, table).guards
+        assert isinstance(cap, MaxAiSteps) and cap.limit == 4
+    # Nobody plays a character: whoever runs the GM seat, the table also stops after one GM beat.
+    for table in ([ai_gm, quinn, oren], [gm, quinn, oren], [ai_gm]):
+        cap, beats = step_guards(4, table).guards
+        assert isinstance(cap, MaxAiSteps) and cap.limit == 4
+        assert isinstance(beats, MaxGmBeats) and beats.limit == 1
+
+    played = step_guards(4, [ai_gm, mara, oren])
+    # GM beats and seat turns alternate freely until the cap; rolls and judgments are neither counted nor held back.
+    assert _allowed(played, "gsjgrgsg") == "gsjgrg"
+    assert _allowed(played, "rjrj") == "rjrj" and not played.allows("gm") and not played.allows("seat")
+    played.reset()
+    assert _allowed(played, "ggggg") == "gggg"
+
+    spectated = step_guards(6, [ai_gm, quinn, oren])
+    # One GM beat, then seats only; a roll resolved for an AI seat earns the beat that adjudicates it, once.
+    assert _allowed(spectated, "gsjsg") == "gsjs"
+    assert _allowed(spectated, "rgg") == "rg"
+    spectated.reset()
+    assert _allowed(spectated, "sgrgsg") == "sgrgs"
+    # The step cap still bounds the chain a roll extends, and a reset clears every guard at once.
+    spectated.reset()
+    assert _allowed(spectated, "grgrgrgrgrgrg") == "grgrgrgrgrgr"
+    assert not spectated.allows("seat")
+    spectated.reset()
+    assert _allowed(spectated, "gs") == "gs"
+
+
+def test_a_working_actor_is_announced_only_to_the_seats_that_know_it():
+    gm, mara = _seat("gm", "gm", "ai"), _seat("mara", "player", "human")
+    quinn, oren = _seat("quinn", "player", "ai", on_scene=False), _seat("oren", "npc", "ai", on_scene=False)
+    seats = [gm, mara, quinn, oren]
+    everyone = {s.id for s in seats}
+    assert GameWorker._public_audience(seats, gm) == everyone
+    assert GameWorker._public_audience(seats, mara) == {gm.id, mara.id}
+    # A seated NPC that has not entered, like an away player, is working in secret: nobody else is told.
+    assert GameWorker._public_audience(seats, oren) == set()
+    assert GameWorker._public_audience(seats, quinn) == set()
+    entered = oren.model_copy(update={"on_scene": True})
+    assert GameWorker._public_audience([gm, mara, quinn, entered], entered) == {gm.id, mara.id, entered.id}
+    assert GameWorker._public_audience(seats, None) == set()
+
+
+def test_a_played_table_runs_gm_then_seated_npc_then_gm_in_one_kick_until_the_player_holds_the_floor(client):
+    beats: list[dict[str, Any]] = []
+    TestProviderControl.register_responder(Purpose.gm_turn, _acting_gm(_npc_round_trip, beats))
+    gid = _open_with_npcs(client, played=True)["id"]
+    base = f"{API}/games/{gid}"
+    opened = settle(client, gid)
+    mine = opened["my_seat_id"]
+    # The opening beat stops at the player, with every seated NPC still off scene and unknown to them.
+    assert (_turns(gid), opened["pending_speakers"]) == ([Purpose.gm_turn], [mine])
+    assert not [s for s in opened["seats"] if s["role"] == "npc"]
+    served = len(TestProviderControl.history())
+    assert client.post(base + "/posts", json={"speech": "Is anyone keeping this inn?"}).is_success
+    detail = settle(client, gid)
+    # One trigger, the player's own line, carried the whole exchange: the GM brought a seated NPC in and gave it
+    # the floor, the NPC's own controller answered, and the GM took the next beat and returned to the player.
+    assert _turns(gid, served) == [Purpose.gm_turn, Purpose.seat_turn, Purpose.gm_turn]
+    assert len(beats) == 3
+    assert (detail["error"], detail["busy"], detail["pending_speakers"]) == (None, False, [mine])
+    (npc,) = [s for s in detail["seats"] if s["role"] == "npc"]
+    assert npc["occupant_kind"] == "ai" and npc["name"] == beats[1]["scene"]["off_scene"][0]["name"]
+    story = [(e["kind"], e["author_seat_id"]) for e in _story(client, gid)]
+    gm = next(s["id"] for s in detail["seats"] if s["role"] == "gm")
+    assert story == [
+        ("narration", gm),
+        ("speech", mine),
+        ("narration", gm),
+        ("speech", npc["id"]),
+        ("narration", gm),
+    ]
+    # The NPC spoke as itself: no line was published under a speaker label by the GM.
+    assert not [e for e in _events(client, gid, "speech") if e["detail"].get("voice")]
+    # The beat after the NPC read its answer and saw it on scene.
+    assert [e["kind"] for e in beats[2]["events"]] == ["speech"]
+    assert npc["name"] in [s["name"] for s in beats[2]["scene"]["on_scene"]]
+
+
+def test_the_ai_step_cap_ends_a_played_tables_kick_cleanly_and_continue_resumes_it(tmp_path, monkeypatch):
+    beats: list[dict[str, Any]] = []
+    with _server(tmp_path, monkeypatch, play={"max_ai_steps": 2}) as client:
+        TestProviderControl.register_responder(Purpose.gm_turn, _acting_gm(_npc_round_trip, beats))
+        gid = _open_with_npcs(client, played=True)["id"]
+        base = f"{API}/games/{gid}"
+        mine = settle(client, gid)["my_seat_id"]
+        served = len(TestProviderControl.history())
+        assert client.post(base + "/posts", json={"speech": "Is anyone keeping this inn?"}).is_success
+        capped = settle(client, gid)
+        # The GM beat and the NPC's turn spend the two AI turns; the kick ends between turns, with the floor back at
+        # the GM, nothing half done and no error. The player cannot speak yet: with no speaker queued ahead of an
+        # AI GM, their table offers to continue.
+        assert (_turns(gid, served), len(beats)) == ([Purpose.gm_turn, Purpose.seat_turn], 2)
+        assert (capped["error"], capped["busy"], capped["pending_speakers"]) == (None, False, [])
+        assert len(_events(client, gid, "speech")) == 2 and len(_events(client, gid, "narration")) == 2
+        refused = client.post(base + "/posts", json={"speech": "Hello?"})
+        assert refused.status_code == 400 and "Wait until the GM gives this seat the floor" in refused.text
+        assert client.post(base + "/continue").is_success
+        resumed = settle(client, gid)
+        assert (_turns(gid, served), len(beats)) == ([Purpose.gm_turn, Purpose.seat_turn, Purpose.gm_turn], 3)
+        assert (resumed["error"], resumed["pending_speakers"]) == (None, [mine])
+
+
+def test_an_unseated_guard_refused_as_a_scene_member_is_voiced_as_an_extra_with_its_portrait(client):
+    # The recorded live call: the GM put the unseated house guard of the bundled adventure into add_members.
+    content = parse_module_files(load_play_sample(NPC_SAMPLE).files).content
+    guard = next(doc.name for doc in content.entities if doc.avatar_ref == "assets/C10-zhao-si.png")
+    beats: list[dict[str, Any]] = []
+    results: list[str] = []
+
+    def plan(beat: dict[str, Any], number: int) -> list[dict[str, Any]]:
+        player = next(s["name"] for s in beat["scene"]["on_scene"] if s["controller"] == "human")
+        return [
+            _tool("update_scene", add_members=[guard]),
+            _tool("act_as", name=guard, speech="The house is taken for the night."),
+            _tool("handoff", kind="speak", seats=[player]),
+        ]
+
+    TestProviderControl.register_responder(Purpose.gm_turn, _acting_gm(plan, beats, results))
+    gid = _open_with_npcs(client, played=True)["id"]
+    detail = settle(client, gid)
+    refusal, published, handed = results
+    # The refusal names the actual category and the tool that fits it, and the very next call recovers.
+    assert f"{guard} is an unseated extra, not a seated character: it has no seat" in refusal
+    assert "voice its speech and actions with act_as" in refusal
+    assert "Published." in published and "will take the floor" in handed
+    assert (detail["error"], detail["pending_speakers"]) == (None, [detail["my_seat_id"]])
+    # Nobody entered the scene; the guard spoke through the GM, under its own name and portrait.
+    assert guard not in [s["name"] for s in detail["seats"]]
+    (line,) = _events(client, gid, "speech")
+    gm = next(s["id"] for s in detail["seats"] if s["role"] == "gm")
+    assert (line["author_seat_id"], line["detail"]["voice"]) == (gm, guard)
+    assert line["detail"]["doc"] in detail["images"]
+
+
+def _one_seat_per_beat(beat: dict[str, Any], number: int) -> list[dict[str, Any]]:
+    return [_tool("handoff", kind="speak", seats=[beat["scene"]["on_scene"][0]["name"]])]
+
+
+def test_an_all_ai_table_stops_after_one_gm_beat_per_kick(client):
+    beats: list[dict[str, Any]] = []
+    TestProviderControl.register_responder(Purpose.gm_turn, _acting_gm(_one_seat_per_beat, beats))
+    gid = _open_with_npcs(client, played=False)["id"]
+    detail = settle(client, gid)
+    # With six AI turns allowed, it is the GM beat limit that ends the kick: one beat, the seat it called on, and
+    # the floor waits at the GM until someone asks the table to continue.
+    assert client.container.config.play.max_ai_steps == 6
+    assert _turns(gid) == [Purpose.gm_turn, Purpose.seat_turn]
+    assert (detail["error"], detail["pending_speakers"], detail["has_pending_work"]) == (None, [], True)
+    assert client.post(f"{API}/games/{gid}/continue").is_success
+    settle(client, gid)
+    assert _turns(gid) == [Purpose.gm_turn, Purpose.seat_turn] * 2
+    assert (len(_events(client, gid, "narration")), len(_events(client, gid, "speech"))) == (2, 2)
+
+
+@pytest.mark.parametrize("rekick", [False, True])
+def test_a_trigger_that_arrives_during_a_kick_resets_every_step_guard(tmp_path, monkeypatch, rekick):
+    beats: list[dict[str, Any]] = []
+    seat_turn = TestProviderControl.responder(Purpose.seat_turn)
+    assert seat_turn is not None
+    # Two AI turns per kick at an all-AI table: after one GM beat and one seat turn both guards refuse the next beat.
+    with _server(tmp_path, monkeypatch, play={"max_ai_steps": 2}) as client:
+        worker = client.app.state.container.games
+        triggered: list[str] = []
+
+        def speak_and_trigger(messages, seed) -> str:
+            if rekick and not triggered:
+                # A new trigger, such as a request to continue, lands while this seat's turn is still in flight.
+                triggered.append(gid)
+                worker.kick(gid)
+            return seat_turn(messages, seed)
+
+        TestProviderControl.register_responder(Purpose.gm_turn, _acting_gm(_one_seat_per_beat, beats))
+        TestProviderControl.register_responder(Purpose.seat_turn, speak_and_trigger)
+        gid = _open_with_npcs(client, played=False)["id"]
+        detail = settle(client, gid)
+        assert detail["error"] is None
+        # The coalesced trigger starts a fresh round inside the running kick: the step cap and the GM beat limit
+        # both start over, so exactly one more GM beat and one more seat turn follow, and then it stops again.
+        rounds = 2 if rekick else 1
+        assert _turns(gid) == [Purpose.gm_turn, Purpose.seat_turn] * rounds
+        assert (len(_events(client, gid, "narration")), len(_events(client, gid, "speech"))) == (rounds, rounds)
+        assert (detail["pending_speakers"], detail["has_pending_work"]) == ([], True)
 
 
 def test_a_kick_stops_at_the_ai_step_cap_and_continue_grants_a_new_budget(tmp_path, monkeypatch):
