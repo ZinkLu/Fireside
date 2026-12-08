@@ -1,5 +1,5 @@
 import type { GameDraft, GameEvent, ImageView, SeatPublic } from "@fireside/api-client";
-import { continuesAuthor, isJsonValue, isString, seatNameOf, speakerOf } from "@fireside/domain";
+import { continuesAuthor, isJsonValue, isString, seatNameOf, speakerOf, stateAudienceHint, stateOwnerOf } from "@fireside/domain";
 import {
   CalcCue,
   ClueCue,
@@ -18,11 +18,13 @@ import { bodyImageSrcSet, mediaImageUrl, tableImageOf } from "../../shared/api/m
 import { SeatAvatar } from "./CastList";
 import { seatColorOf } from "./seatColor";
 import { sceneHeadingOf, storyEventAnchorId } from "./tableIndex";
-import { eventDocId } from "./tableVisuals";
+import { clueImageAlt, clueImageOf, eventDocId } from "./tableVisuals";
 
 interface LineProps {
   event: GameEvent;
   hidden?: boolean;
+  /** The focused line of the immersive view. */
+  current?: boolean;
   previous?: GameEvent;
   seats: readonly SeatPublic[];
   /** Whether this beat is the last paragraph of its event (story attachments render after it). */
@@ -46,19 +48,9 @@ interface LineProps {
   highlighted?: boolean;
 }
 
+/** Only the GM side reads who else can see a private change; seats see only their own. */
 function privateStateHint(event: GameEvent, seats: readonly SeatPublic[], canInspectPrivate: boolean): string | undefined {
-  if (!canInspectPrivate || event.visibility.kind !== "seats") return undefined;
-
-  const ownerName = event.detail.state?.seat_name;
-
-  if (ownerName) return `仅 ${ownerName} 与 GM 可见`;
-
-  const names = event.visibility.seat_ids
-    .map((id) => seats.find((seat) => seat.id === id))
-    .filter((seat): seat is SeatPublic => Boolean(seat && seat.role !== "gm"))
-    .map((seat) => seat.name);
-
-  return names.length > 0 ? `仅 ${names.join("、")} 与 GM 可见` : "仅 GM 可见";
+  return canInspectPrivate ? stateAudienceHint(event, seats) : undefined;
 }
 
 const NO_IMAGES: Readonly<Record<string, ImageView>> = {};
@@ -201,13 +193,13 @@ function renderEventBody(
 
     case "reveal": {
       // Only clues laid on the table reach the story channel; private ones stay in the recipients' notebooks.
-      const clueImage = tableImageOf(images, event.detail.image) ?? tableImageOf(images, event.detail.doc);
+      const clueImage = clueImageOf(images, event.detail);
 
       return (
         <ClueCue
           title={event.detail.knowledge_title ?? undefined}
           text={text}
-          media={clueImage ? <StoryAttachment image={clueImage} alt={event.detail.knowledge_title ?? event.text} /> : undefined}
+          media={clueImage ? <StoryAttachment image={clueImage} alt={clueImageAlt(event.detail)} /> : undefined}
         />
       );
     }
@@ -219,7 +211,7 @@ function renderEventBody(
 
       return (
         <StateChangeChip
-          owner={change.seat_name || undefined}
+          owner={stateOwnerOf(change)}
           label={change.key}
           previous={isJsonValue(change.previous) ? change.previous : null}
           value={isJsonValue(change.value) ? change.value : null}
@@ -236,6 +228,7 @@ function renderEventBody(
 export const EventLine = memo(function EventLine({
   event,
   hidden,
+  current,
   previous,
   seats,
   textOverride,
@@ -274,7 +267,7 @@ export const EventLine = memo(function EventLine({
   const resolvedAnchor = anchorId === undefined ? storyEventAnchorId(event.id) : (anchorId ?? undefined);
 
   return (
-    <StoryFeedItem id={resolvedAnchor} seq={event.seq} hidden={hidden} continuation={continuation} highlighted={highlighted}>
+    <StoryFeedItem id={resolvedAnchor} seq={event.seq} hidden={hidden} continuation={continuation} highlighted={highlighted} current={current}>
       {body}
     </StoryFeedItem>
   );
@@ -305,7 +298,7 @@ export const StateRunLine = memo(function StateRunLine({
             <StateChangeChip
               key={event.id}
               id={storyEventAnchorId(event.id)}
-              owner={change.seat_name || undefined}
+              owner={stateOwnerOf(change)}
               label={change.key}
               previous={isJsonValue(change.previous) ? change.previous : null}
               value={isJsonValue(change.value) ? change.value : null}

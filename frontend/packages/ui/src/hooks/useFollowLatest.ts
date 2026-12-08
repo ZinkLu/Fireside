@@ -43,6 +43,7 @@ export function useFollowLatest({ container, active, pulse, itemPulse, enabled =
   const lastPosition = useRef<FollowScrollPosition | null>(null);
   const lastItemPulse = useRef(itemPulse);
   const readItemPulse = useRef(itemPulse);
+  const snapPending = useRef(false);
   const latest = useRef({ enabled, viewKey });
   const [awayState, setAwayState] = useState({ enabled, viewKey, value: false });
   const [unreadState, setUnreadState] = useState({ enabled, viewKey, value: 0 });
@@ -124,14 +125,18 @@ export function useFollowLatest({ container, active, pulse, itemPulse, enabled =
     lastPulse.current = null;
     lastItemPulse.current = itemPulse;
     readItemPulse.current = itemPulse;
+    // A presentation holding the scroller keeps its own position; the latest waits until it is handed back.
+    snapPending.current = enabled && suspended;
 
-    if (enabled && container.current) snapToBottom(container.current);
+    if (enabled && !suspended && container.current) snapToBottom(container.current);
   }, [container, enabled, viewKey]); // eslint-disable-line react-hooks/exhaustive-deps -- A view change resets its reading cursor.
 
   const wasSuspended = useRef(suspended);
   useLayoutEffect(() => {
     // The caller has restored its bookmark. New arrivals during suspension may now be below it.
     if (wasSuspended.current && !suspended && container.current) {
+      if (snapPending.current) snapToBottom(container.current);
+      snapPending.current = false;
       const position = positionOf(container.current);
       following.current = position.gap <= 2;
       lastPosition.current = position;

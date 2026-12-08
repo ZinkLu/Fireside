@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { activeBodyImageSelector, activeSpeakerAt, documentImageChoices, eventDocId, sceneImageAt } from "./tableVisuals.ts";
+import { activeBodyImageSelector, activeSpeakerAt, clueImageAlt, clueImageOf, documentImageChoices, eventDocId, sceneImageAt } from "./tableVisuals.ts";
 
 const img = (ch) => ({ key: ch.repeat(64), width: 1024, height: 1024, face: "face-256-64-512" });
 
@@ -95,4 +95,17 @@ test("eventDocId prefers detail.doc and falls back to seat entity_id", () => {
   assert.equal(eventDocId(ev(1, "speech", { author_seat_id: "seat_gm", detail: { doc: "ent_npc" } }), seats), "ent_npc");
   assert.equal(eventDocId(ev(2, "speech", { author_seat_id: "seat_mara" }), seats), "ent_mara");
   assert.equal(eventDocId(ev(3, "narration", { author_seat_id: "seat_gm" }), seats), null);
+});
+
+test("a clue shows the image picked from its document, else the document's art, on every surface", () => {
+  const images = { ent_letter: img("l"), med_seal: img("m") };
+
+  assert.deepEqual(clueImageOf(images, { doc: "ent_letter", image: "med_seal" }), images.med_seal);
+  assert.deepEqual(clueImageOf(images, { doc: "ent_letter", image: null }), images.ent_letter);
+  // An image the viewer cannot load falls back to the document's art; without either there is none.
+  assert.deepEqual(clueImageOf(images, { doc: "ent_letter", image: "med_hidden" }), images.ent_letter);
+  assert.equal(clueImageOf(images, { doc: "ent_plain" }), null);
+  assert.equal(clueImageOf(undefined, { doc: "ent_letter", image: "med_seal" }), null);
+  assert.equal(clueImageAlt({ knowledge_title: " 火漆密信 " }), "火漆密信");
+  assert.equal(clueImageAlt({ knowledge_title: null }), "线索附图");
 });

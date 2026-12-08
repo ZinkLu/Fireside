@@ -19,6 +19,7 @@ import { useAction } from "../../shared/api/useAction";
 import { errorText } from "../../shared/i18n/errors";
 import { QueryState } from "../../shared/ui/QueryState";
 import { useAutosave } from "../../shared/useAutosave";
+import { ClueAttachment } from "./ClueAttachment";
 import { MarkdownText } from "./KnowledgePanel";
 import { seatColorOf } from "./seatColor";
 
@@ -175,7 +176,12 @@ function NotebookSurface({
       id: event.id,
       title: event.detail.knowledge_title ?? "线索",
       isNew: Boolean(seen && !seen.has(event.id)),
-      content: <MarkdownText text={event.text} images={images} />,
+      content: (
+        <>
+          <MarkdownText text={event.text} images={images} />
+          <ClueAttachment detail={event.detail} images={images} />
+        </>
+      ),
     })),
     [images, reveals, seen],
   );

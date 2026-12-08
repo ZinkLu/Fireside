@@ -100,6 +100,35 @@ export function speakerOf(seats: readonly Pick<SeatPublic, "id" | "name">[], eve
   return event.detail.voice || seatNameOf(seats, event.author_seat_id);
 }
 
+type StateChange = NonNullable<GameEvent["detail"]["state"]>;
+
+/** The document whose runtime value changed, else the seat holding it; shared table state has no owner. */
+export function stateOwnerOf(change: Pick<StateChange, "doc_name" | "seat_name">): string | undefined {
+  return change.doc_name || change.seat_name || undefined;
+}
+
+/** Who may see a private state change; the GM side reads it beside the change in the story feed. */
+export function stateAudienceHint(
+  event: Pick<GameEvent, "visibility" | "detail">,
+  seats: readonly Pick<SeatPublic, "id" | "name" | "role">[],
+): string | undefined {
+  if (event.visibility.kind === "gm_only") return "仅 GM 可见";
+
+  if (event.visibility.kind !== "seats") return undefined;
+
+  const holder = event.detail.state?.seat_name;
+
+  if (holder) return `仅 ${holder} 与 GM 可见`;
+
+  const names = event.visibility.seat_ids.flatMap((id) => {
+    const seat = seats.find((item) => item.id === id);
+
+    return seat && seat.role !== "gm" ? [seat.name] : [];
+  });
+
+  return names.length > 0 ? `仅 ${names.join("、")} 与 GM 可见` : "仅 GM 可见";
+}
+
 /** Group consecutive lines by speaker. NPC changes and out-of-character remarks start new groups. */
 export function continuesAuthor(previous: GameEvent | undefined, event: GameEvent): boolean {
   if (previous === undefined || previous.author_seat_id !== event.author_seat_id) return false;

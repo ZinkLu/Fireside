@@ -164,7 +164,7 @@
   object-position: 50% 18%;
 }
 
-/* Private clue image attachment (medium, lazy). */
+/* Clue picture in private threads, clue lists and notebooks (thumb/medium srcset, lazy). Handouts stay whole. */
 .fs-clue-attachment {
   margin: var(--space-2) 0 0;
   overflow: hidden;
@@ -176,8 +176,10 @@
 .fs-clue-attachment > img {
   display: block;
   width: 100%;
+  height: auto;
   max-height: 260px;
-  object-fit: cover;
+  object-fit: contain;
+  margin-inline: auto;
 }
 
 /* Illustrated story narration event (dispatched document image, lazy medium/thumb srcset). */

@@ -181,7 +181,16 @@ function GmSeatRow({ game, seat, onOpen }: { game: GameDetail; seat: SeatDetail;
       subtitle={away ? "不在场" : undefined}
       control={
         <>
-          {live ? <Button size="sm" loading={call.isPending} onClick={() => { call.mutate(undefined); }}>点名</Button> : null}
+          {live ? (
+            <Button
+              size="sm"
+              loading={call.isPending}
+              disabledReason={away ? "不在场，先在「场景与在场人物」里加入场景再点名" : undefined}
+              onClick={() => { call.mutate(undefined); }}
+            >
+              点名
+            </Button>
+          ) : null}
           <Menu
             label={`${seat.name}的操作`}
             items={[
@@ -258,6 +267,14 @@ function SceneForm({ game }: { game: GameDetail }) {
     if (imageChanged || (placeChanged && imageSelector)) body.image = imageSelector || null;
 
     return body;
+  }, {
+    // The returned table is the new baseline: unsaved edits are gone and presence follows the seats again.
+    onDone: () => {
+      setMembers(null);
+      setTitle("");
+      setTime("");
+      setImageOverride(null);
+    },
   });
 
   const selected = members ?? game.seats.filter((seat) => seat.role !== "gm" && seat.on_scene).map((seat) => seat.id);
@@ -374,21 +391,25 @@ export function DirectorBriefSection({ game, onAsk }: { game: GameDetail; onAsk?
   );
 }
 
-/** Live attributes of unseated documents that changed at this table. */
-function DocumentStates({ game }: { game: GameDetail }) {
+/** Shared table state, then the live attributes of unseated documents that changed at this table. */
+export function TableStates({ game }: { game: GameDetail }) {
+  const shared = game.gm?.game_state ?? [];
   const documents = game.gm?.documents ?? [];
 
-  if (!documents.length) return null;
-
   return (
-    <div className="fs-panel-stack">
-      {documents.map((doc) => (
-        <div key={doc.doc_key} className="fs-sheet__section">
-          <h4>{doc.name}</h4>
-          <StateList items={doc.state} />
+    <>
+      {shared.length > 0 || documents.length === 0 ? <StateList items={shared} /> : null}
+      {documents.length > 0 ? (
+        <div className="fs-panel-stack">
+          {documents.map((doc) => (
+            <div key={doc.doc_key} className="fs-sheet__section">
+              <h4>{doc.name}</h4>
+              <StateList items={doc.state} />
+            </div>
+          ))}
         </div>
-      ))}
-    </div>
+      ) : null}
+    </>
   );
 }
 
@@ -460,8 +481,7 @@ export function GmPanel({ game, seats }: { game: GameDetail; seats: readonly Sea
         title="本局状态"
         actions={live ? <Button variant="ghost" size="sm" onClick={() => { setGameState(true); }}>添加状态</Button> : undefined}
       >
-        <StateList items={game.gm?.game_state ?? []} />
-        <DocumentStates game={game} />
+        <TableStates game={game} />
       </PanelSection>
 
       {live ? (

@@ -20,22 +20,26 @@ export interface StoryFeedItemProps {
   hidden?: boolean;
   continuation?: boolean;
   highlighted?: boolean;
+  /** The line the reader is on now; the immersive view leads with it. */
+  current?: boolean;
   children?: ReactNode;
 }
 
-/** Feed item wrapper carrying jump anchor, continuation spacing, and highlight state. */
+/** Feed item wrapper carrying jump anchor, continuation spacing, highlight and current-line state. */
 export function StoryFeedItem({
   id,
   seq,
   hidden,
   continuation = false,
   highlighted = false,
+  current = false,
   children,
 }: StoryFeedItemProps) {
   const classes = [
     "fs-feed-item",
     continuation ? "fs-feed-item--cont" : undefined,
     highlighted ? "is-jump-target" : undefined,
+    current ? "is-current" : undefined,
   ].filter(Boolean).join(" ");
 
   return (

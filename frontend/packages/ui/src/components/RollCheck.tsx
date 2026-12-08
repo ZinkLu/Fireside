@@ -6,6 +6,7 @@ import { isDieSides } from "./diceMesh";
 import { DieCanvas } from "./DieCanvas";
 import {
   parseDiceFaces,
+  rollBasisText,
   rollConditionText,
   rollVerdictOf,
   type RollComparator,
@@ -81,6 +82,16 @@ export function DiceTray({
   );
 }
 
+/** The check's recorded derivation: a quiet labelled line, clamped in place with the full text on hover. */
+function RollBasis({ className, text }: { className: string; text: string }) {
+  return (
+    <p className={className} title={text}>
+      <span className="fs-roll-basis__label">依据</span>
+      <span className="fs-roll-basis__text">{text}</span>
+    </p>
+  );
+}
+
 export interface RollCardProps {
   roll: RollData;
   actor?: string;
@@ -109,6 +120,7 @@ export function RollCard({ roll, actor, avatar, live, staging = false, landed = 
   const needText = rollConditionText(roll.target, roll.comparator);
   const name = nonEmpty(actor) ?? nonEmpty(roll.actor) ?? "有人";
   const reason = nonEmpty(roll.reason);
+  const basis = rollBasisText(roll.basis);
   const secret = Boolean(roll.secret);
   const isSuccess = verdict.outcome === "success" || verdict.outcome === "crit-success";
   const isFail = verdict.outcome === "fail" || verdict.outcome === "crit-fail";
@@ -159,6 +171,7 @@ export function RollCard({ roll, actor, avatar, live, staging = false, landed = 
           <span className="fs-roll__math">{formulaLine}</span>
           {needText ? <span className="fs-roll__need">{needText}</span> : null}
         </p>
+        {basis ? <RollBasis className="fs-roll__basis" text={basis} /> : null}
       </div>
 
       <div className="fs-roll__outcome">
@@ -172,6 +185,8 @@ export interface RollPromptCardProps {
   who: string;
   formula: string;
   reason?: string;
+  /** How the formula and threshold were derived; shown beneath the threshold when recorded. */
+  basis?: string;
   target?: number | null;
   comparator?: RollComparator;
   mode: "mine" | "gm" | "waiting";
@@ -191,6 +206,7 @@ export function RollPromptCard({
   who,
   formula,
   reason,
+  basis,
   target,
   comparator,
   mode,
@@ -205,6 +221,7 @@ export function RollPromptCard({
   const mine = mode === "mine";
   const need = rollConditionText(target, comparator);
   const reasonText = nonEmpty(reason);
+  const basisText = rollBasisText(basis);
   const label = waiting ? `等${who}掷骰` : mine ? "轮到你掷骰" : `${who}的检定`;
   const whoBadge = mine ? undefined : who;
   const fallbackTitle = mine ? "检定" : `${who}的检定`;
@@ -302,6 +319,7 @@ export function RollPromptCard({
           ) : null}
         </div>
         {mathLine ? <p className="fs-roll-prompt__math">{mathLine}</p> : null}
+        {basisText ? <RollBasis className="fs-roll-prompt__basis" text={basisText} /> : null}
       </div>
       {waiting ? (
         <span className="fs-thinking" role="status" title={`等${who}掷骰`} aria-label={`等${who}掷骰`}>
