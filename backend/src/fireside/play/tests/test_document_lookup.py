@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 
 import pytest
@@ -12,10 +12,14 @@ from fireside_kernel.errors import ValidationError
 from sqlalchemy import text
 
 from fireside.agents.config import AgentsConfig
+from fireside.agents.tool_host import ToolHost
 from fireside.agents.tools import TurnDeps
+from fireside.llm._pai import _TestModelFunction
+from fireside.llm.testing import TestProviderControl
 from fireside.models.ids import EntityId, MediaAssetId
-from fireside.models.llm import CallContext
+from fireside.models.llm import CallContext, Purpose
 from fireside.models.media import MediaAsset, MediaProvenance
+from fireside.models.module import ModuleContent
 from fireside.models.play import Game, Seat
 from fireside.models.world import TreeNode, WorldSource
 from fireside.module.service.modules import ModuleService
@@ -85,7 +89,7 @@ class Table:
         return error.value
 
 
-async def _tools(bench, game_id, *, role=None) -> TurnTools:
+async def _tools(bench, game_id, *, role=None, doc_types: tuple[str, ...] = ()) -> TurnTools:
     seat = (await bench.seats(game_id))["GM"]
     async with bench.env.read() as repos:
         game = await bench.games.game(game_id)
@@ -94,7 +98,17 @@ async def _tools(bench, game_id, *, role=None) -> TurnTools:
         last = await repos.game_events.last_seq(game_id)
     turns = bench.turns
     return TurnTools(
-        game, seat, content, bench.table, turns.rule_tool_service, turns.transaction, last, vis, last, role=role
+        game,
+        seat,
+        content,
+        bench.table,
+        turns.rule_tool_service,
+        turns.transaction,
+        last,
+        vis,
+        last,
+        role=role,
+        doc_types=doc_types,
     )
 
 
@@ -317,6 +331,127 @@ async def test_doc_type_keeps_one_type_and_an_unknown_one_lists_the_valid_types(
         assert refused.value.details == {"available_doc_types": ["character", "creature", "item", "text", "rule"]}
     with pytest.raises(ValidationError, match="Supply search words"):
         await table.tools.search_docs(table.deps, "   ")
+
+
+@pytest.fixture
+def advertised(monkeypatch) -> list[tuple[Purpose, str]]:
+    """The tool definitions each request to the offline model carried, as JSON, with the request's purpose."""
+    seen: list[tuple[Purpose, str]] = []
+    answer = _TestModelFunction.__call__
+
+    def record(self, messages, info, *, apply_latency=True):
+        seen.append((self.m.purpose, json.dumps([asdict(tool) for tool in info.function_tools], ensure_ascii=False)))
+        return answer(self, messages, info, apply_latency=apply_latency)
+
+    monkeypatch.setattr(_TestModelFunction, "__call__", record)
+    return seen
+
+
+def _search_definition(tools: str) -> dict:
+    (search,) = [tool for tool in json.loads(tools) if tool["name"] == "search_docs"]
+    return search
+
+
+def _speak(*names: str) -> str:
+    return json.dumps({"tool_name": "handoff", "arguments": {"kind": "speak", "speakers": list(names)}})
+
+
+async def _doc_type_keys(bench, game: Game) -> tuple[str, ...]:
+    async with bench.env.read():
+        content = (await bench.games.version(game)).content
+        return await bench.turns.rule_tool_service.doc_type_keys(game, content)
+
+
+async def test_every_gm_beat_voice_fork_and_director_run_offer_the_games_doc_types_as_one_enum(bench, advertised):
+    table = await _library_table(bench)
+    game, mara = table.game, table.seats["Mara"]
+    async with bench.env.read():
+        content = (await bench.games.version(game)).content
+        reference = json.loads(await bench.turns.reference(game, content, list(table.seats.values())))
+    keys = await _doc_type_keys(bench, game)
+    # The rule tools' fixed order: the types of the module and world documents by key, then rule for the rules. The
+    # frozen reference lists the same keys, each with its label.
+    assert keys == ("character", "creature", "item", "text", "rule")
+    assert [listed["doc_type"] for listed in reference["available_doc_types"]] == list(keys)
+    beats = [_speak("the ferryman", "Mara"), "The ferry slides out of the fog.", _speak("Mara")]
+    TestProviderControl.register_responder(
+        Purpose.gm_turn, lambda messages, seed: beats.pop(0) if beats else "The bell tolls once."
+    )
+    # The Director prepares the opening; the GM hands the floor to a figure it voices, then to the player.
+    assert [await bench.step(game.id) for _ in range(2)] == ["gm", "voice"]
+    async with bench.env.write():
+        await bench.table.post(game.id, mara.id, speech="Who rang the bell?")
+    assert await bench.step(game.id) == "gm"
+    sent = {
+        purpose: [tools for asked, tools in advertised if asked == purpose]
+        for purpose in (Purpose.gm_prep, Purpose.gm_turn, Purpose.gm_voice)
+    }
+    assert (len(sent[Purpose.gm_prep]), len(sent[Purpose.gm_turn]), len(sent[Purpose.gm_voice])) == (1, 4, 1)
+    # Both beats and the voice fork send one catalogue, byte for byte, so one cached prefix serves them all.
+    assert len(set(sent[Purpose.gm_turn] + sent[Purpose.gm_voice])) == 1
+    gm = _search_definition(sent[Purpose.gm_turn][0])
+    # doc_type offers exactly the game's keys in their order, or null; only the open string's values change.
+    open_tool = next(t for t in (await _tools(bench, game.id)).catalogue() if t.name == "search_docs")
+    open_doc_type = open_tool.parameters["properties"]["doc_type"]
+    assert open_doc_type["anyOf"] == [{"type": "string"}, {"type": "null"}]
+    assert gm["parameters_json_schema"]["properties"]["doc_type"] == open_doc_type | {
+        "anyOf": [{"enum": list(keys), "type": "string"}, {"type": "null"}]
+    }
+    assert gm["parameters_json_schema"]["required"] == ["query"]
+    # The Director's search offers the same enum.
+    assert _search_definition(sent[Purpose.gm_prep][0]) == gm
+
+
+async def test_the_argument_model_refuses_a_doc_type_outside_the_games_keys_and_the_rule_tools_still_check_it(bench):
+    table = await _library_table(bench)
+    keys = await _doc_type_keys(bench, table.game)
+    deps = TurnDeps(role="gm", ctx=table.deps.ctx, config=AgentsConfig(), max_tool_calls=20)
+    host = ToolHost((await _tools(bench, table.game.id, doc_types=keys)).catalogue(), deps)
+
+    async def refs(host: ToolHost, **doc_type: str | None) -> list[str]:
+        reply = await host.call("search_docs", {"query": "harbor", **doc_type})
+        assert not reply.is_error, reply.text
+        return [row["ref"] for row in json.loads(reply.text)["results"]]
+
+    # A key keeps its type; a null or omitted doc_type searches every type.
+    assert await refs(host, doc_type="creature") == ["Harbor Lore/Sea Serpent"]
+    every = await refs(host)
+    assert await refs(host, doc_type=None) == every and len(every) == 6
+    # Anything else, another spelling of a key or its label included, is refused by the argument model.
+    for given in ("Creature", " creature", "world", "spell", ""):
+        refused = await host.call("search_docs", {"query": "harbor", "doc_type": given})
+        assert refused.is_error and refused.text == (
+            "Tool search_docs failed with invalid arguments (1 error):\n"
+            "- doc_type: Input should be 'character', 'creature', 'item', 'text' or 'rule' "
+            f"[type=literal_error, input={json.dumps(given)}]"
+        )
+    # The rule tools still check the filter: with no keys doc_type stays open, so a label of a type reaches them
+    # and keeps it, and a type no document has is refused with every valid key.
+    unchecked = ToolHost((await _tools(bench, table.game.id)).catalogue(), deps)
+    assert await refs(unchecked, doc_type=" Creature ") == ["Harbor Lore/Sea Serpent"]
+    refused = await unchecked.call("search_docs", {"query": "harbor", "doc_type": "spell"})
+    assert refused.is_error and refused.text.startswith(
+        "Tool search_docs failed with ValidationError E_VALIDATION: No document of this game has doc_type 'spell'. "
+        "Its available_doc_types are: character, creature, item, text, rule."
+    )
+
+
+async def test_material_without_document_types_leaves_doc_type_an_open_string(bench):
+    game = await bench.open()
+    rules = bench.turns.rule_tool_service
+    async with bench.env.read():
+        assert await rules.doc_type_keys(game, ModuleContent(title="Bare")) == ()
+    # No keys never advertise an empty enum: doc_type is the open string a game's types would narrow.
+    schemas = [
+        json.dumps(
+            next(t for t in (await _tools(bench, game.id, **given)).catalogue() if t.name == "search_docs").parameters
+        )
+        for given in ({}, {"doc_types": ()})
+    ]
+    assert schemas[0] == schemas[1] and '"enum"' not in schemas[0]
+    narrowed = await _tools(bench, game.id, doc_types=await _doc_type_keys(bench, game))
+    search = next(t for t in narrowed.catalogue() if t.name == "search_docs")
+    assert search.parameters["properties"]["doc_type"]["anyOf"][0] == {"enum": ["character", "text"], "type": "string"}
 
 
 async def test_a_search_says_when_it_found_nothing_only_part_of_the_query_or_too_much(bench):

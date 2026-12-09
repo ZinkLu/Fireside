@@ -139,6 +139,15 @@ class RuleToolService(BaseService):
         world_types = await self.worlds.source_doc_types([source.snapshot_id for source in content.sources])
         return doc_types(content, world_types, rule)
 
+    async def _rule(self, game: Game) -> RuleSnapshot | None:
+        return await self.rule_snapshots.get(game.rule_snapshot_id) if game.rule_snapshot_id else None
+
+    async def doc_type_keys(self, game: Game, content: ModuleContent) -> tuple[str, ...]:
+        """The keys of a game's document types in their fixed order, as the table's search_docs offers them for
+        doc_type. They are the types `search_docs` checks a filter against, and they follow from immutable snapshots
+        alone, so every tool catalogue of the game offers the same keys."""
+        return tuple(item.key for item in await self.doc_types(content, await self._rule(game)))
+
     async def search_docs(self, game: Game, content: ModuleContent, query: str, doc_type: str | None = None) -> Search:
         """Search a game's module version, bound worlds and rule snapshot as one library, best match first.
 
@@ -146,7 +155,7 @@ class RuleToolService(BaseService):
         `doc_type` keeps one of the game's document types and is refused, with the valid ones, when it is none.
         Each result carries the reference that reads it back, which no other document of the game answers to.
         """
-        rule = await self.rule_snapshots.get(game.rule_snapshot_id) if game.rule_snapshot_id else None
+        rule = await self._rule(game)
         if doc_type is not None:
             doc_type = checked_doc_type(await self.doc_types(content, rule), doc_type)
         found = await self.index.search(

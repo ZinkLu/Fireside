@@ -1,9 +1,10 @@
 """Prepare, play and persist a seat's incremental agent conversation.
 
 Instructions are a frozen prefix that stays byte-identical for the whole game so providers can cache it; everything
-that changes during play travels in the per-turn prompt. An unseated figure the AI GM names in a speak handoff is
-voiced by a single-turn fork of the GM's conversation: the same prefix with a short tail, discarded once its line is
-published.
+that changes during play travels in the per-turn prompt. The GM's tool catalogue is frozen the same way: its only
+game-specific part, the document types search_docs offers, follows from the game's snapshots. An unseated figure the
+AI GM names in a speak handoff is voiced by a single-turn fork of the GM's conversation: the same prefix with a short
+tail, discarded once its line is published.
 """
 
 from __future__ import annotations
@@ -286,6 +287,8 @@ class TurnService(BaseService):
             cursor,
             visibility,
             await self.table_service.game_events.last_seq(game_id),
+            # Only the GM's catalogue searches the frozen material by document type.
+            doc_types=await self.rule_tool_service.doc_type_keys(game, content) if gm else (),
         )
         ctx = CallContext(game_id=game_id, seat_id=seat_id, model_override=seat.model_id)
         instructions = (
@@ -383,6 +386,7 @@ class TurnService(BaseService):
             cursor,
             visibility,
             start_seq,
+            doc_types=await self.rule_tool_service.doc_type_keys(game, content),
         )
         ctx = CallContext(game_id=game_id, seat_id=gm.id, model_override=gm.model_id)
         instructions = await self.gm_instructions(game, content, seats, GM_BASE)

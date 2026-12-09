@@ -152,6 +152,7 @@ class DirectorService(BaseService):
             await self.table_service.scene_visibility(game),
             trigger.through_seq,
             role="director",
+            doc_types=await self.rule_tool_service.doc_type_keys(game, content),
         )
         instance = await self.agent_host.instance("gm", Purpose.gm_prep.value)
         result = await instance.run(
