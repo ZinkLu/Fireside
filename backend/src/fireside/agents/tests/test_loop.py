@@ -321,3 +321,43 @@ async def test_probe_loop_reports_install_and_gateway(monkeypatch):
     assert "test:default" in (await probe_loop("pydantic_ai", gw)).detail  # type: ignore[arg-type]
     with pytest.raises(DomainError):
         await probe_loop("kimi_code", gw)  # type: ignore[arg-type]
+
+
+def test_a_session_keeps_the_run_prompt_without_its_ephemeral_tail():
+    from dataclasses import replace
+
+    from pydantic_ai.messages import CachePoint, ModelRequest, ModelResponse, TextPart, UserPromptPart
+
+    from fireside.agents.loops.pydantic_ai import _durable, _user_prompt
+
+    deps = TurnDeps(role="npc", ctx=CallContext(), config=AgentsConfig(), max_tool_calls=1)
+    bare = LoopRequest(
+        purpose="seat_turn",
+        name="npc.seat_1",
+        prompt="Your turn.",
+        instructions="You are Mara.",
+        output_type=str,
+        tools=(),
+        harness=default_template("npc").harness,
+        ctx=CallContext(game_id="gam_1", seat_id="seat_1"),
+        deps=deps,
+        max_tool_calls=1,
+    )
+    noted = replace(bare, ephemeral_prompt="Pay the ferryman.")
+    # The ephemeral prompt follows the prompt behind a cache point; without one the prompt goes alone.
+    assert _user_prompt(bare) == "Your turn."
+    sent = _user_prompt(noted)
+    assert sent == ["Your turn.", CachePoint(), "Pay the ferryman."]
+    # A prompt that marks its own cache point earlier in the history is not this run's tail and stays as it was.
+    earlier = ModelRequest(parts=[UserPromptPart(content=["Earlier.", CachePoint(), "Kept."])])
+    run = [
+        earlier,
+        ModelResponse(parts=[TextPart("Noted.")]),
+        ModelRequest(parts=[UserPromptPart(content=sent)]),
+        ModelResponse(parts=[TextPart("<speech>Aye.</speech>")]),
+    ]
+    kept = _durable(run, noted)
+    assert [kept[0], kept[1], kept[3]] == [run[0], run[1], run[3]] and kept[0] is earlier
+    assert isinstance(kept[2], ModelRequest) and [p.content for p in kept[2].parts] == ["Your turn."]
+    # Without an ephemeral prompt the run's messages are its session as they stand.
+    assert _durable(run, bare) is run

@@ -909,18 +909,18 @@ async def test_catalogues_match_the_settled_tool_surface(bench):
     # Every check names its roller, formula, stakes and the derivation of its modifier.
     assert spec["required"] == ["seat", "formula", "reason", "basis"]
     assert set(spec["properties"]) == {"seat", "formula", "reason", "basis", "target", "comparator"}
-    # An AI seat speaks and acts in its reply text; its tools only keep its notebook or yield the floor.
-    assert [(t.name, t.terminal) for t in seat_tools.catalogue()] == [
-        ("read_note", False),
-        ("write_note", False),
-        ("pass_turn", True),
-    ]
+    # An AI seat speaks and acts in its reply text; its tools only keep its notebook or yield the floor. Its notebook
+    # comes with each turn, so there is no tool to read it.
+    assert [(t.name, t.terminal) for t in seat_tools.catalogue()] == [("write_note", False), ("pass_turn", True)]
+    # A seated NPC's catalogue is the same.
+    oren = await _tools(bench, game.id, "Oren")
+    assert oren.seat.role == "npc" and [t.name for t in oren.catalogue()] == ["write_note", "pass_turn"]
     give_clue = next(t for t in gm_tools.catalogue() if t.name == "give_clue")
     assert set(give_clue.parameters["properties"]) == {"title", "text", "doc", "image", "seats"}
     assert give_clue.parameters.get("required", []) == []
 
 
-async def test_read_note_shows_a_seat_only_its_own_notebook_and_the_clues_it_can_see(bench):
+async def test_a_seats_private_records_hold_only_its_own_notebook_and_the_clues_it_can_see(bench):
     game = await bench.open()
     seats = await bench.seats(game.id)
     gm, mara, quinn = seats["GM"], seats["Mara"], seats["Quinn"]
@@ -932,11 +932,12 @@ async def test_read_note_shows_a_seat_only_its_own_notebook_and_the_clues_it_can
         await bench.table.reveal(game.id, seats=[mara.id], title="Letter", text="Meet at midnight.")
         await bench.table.reveal(game.id, seats=[quinn.id], title="Ledger", text="Debts unpaid.")
         await bench.table.write_director_brief(game.id, "## Now\nThe mill burns.", through_seq=0)
-    tools = await _tools(bench, game.id, "Mara")
-    fresh = await _tools(bench, (await bench.open()).id, "Quinn")
+    fresh = await bench.open()
+    quinn_fresh = (await bench.seats(fresh.id))["Quinn"]
+    # What compaction restores beside a seat's summary: its notebook and its clues, never another seat's or the GM's.
     async with bench.env.read():
-        seen = json.loads(await tools.read_note(_deps(game.id, mara.id)))
-        empty = json.loads(await fresh.read_note(_deps(fresh.game.id, fresh.seat.id)))
+        seen = json.loads(await bench.turns.private_records(mara))
+        empty = await bench.turns.private_records(quinn_fresh)
     assert seen == {
         "notebook": "Mara suspects the ferryman.",
         "clues": [
@@ -944,7 +945,7 @@ async def test_read_note_shows_a_seat_only_its_own_notebook_and_the_clues_it_can
             {"to": ["Mara"], "title": "Letter", "text": "Meet at midnight."},
         ],
     }
-    assert empty == {"notebook": "", "clues": []}
+    assert empty == ""
 
 
 async def test_search_and_listing_cover_only_bound_material_and_the_reference_counts_only_what_is_bound(bench):

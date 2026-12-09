@@ -962,7 +962,6 @@ async def test_every_tool_parameter_is_described_and_no_tool_speaks_of_one_rule_
         "handoff",
         "write_note",
         "notify_director",
-        "read_note",
         "pass_turn",
     }
     for name, tool in tools.items():

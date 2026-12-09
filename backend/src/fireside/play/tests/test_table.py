@@ -243,6 +243,9 @@ async def test_frozen_state_calculation_and_queued_rolls(bench):
 
 
 async def test_independent_history_and_incremental_round(bench):
+    from fireside.llm.testing import TestProviderControl
+    from fireside.models.llm import Purpose
+
     game = await bench.open()
     seats = await bench.seats(game.id)
     gm, a, b = seats["GM"], seats["Mara"], seats["Quinn"]
@@ -269,10 +272,22 @@ async def test_independent_history_and_incremental_round(bench):
         await bench.table.post(game.id, a.id, speech="I will return.")
         await bench.table.assign(game.id, a.id, a.occupant.model_copy(update={}))
         await bench.table.call_on(game.id, [a.id])
+    prompts: list[str] = []
+
+    def reply(messages, seed) -> str:
+        prompts.append(messages[-1].content)
+        return "<speech>The raven again.</speech>"
+
+    TestProviderControl.register_responder(Purpose.seat_turn, reply)
     # The GM re-dealt the floor after that turn, so no judgment stands between it and the next speaker.
     assert await bench.step(game.id) == "seat"
     session = await bench.env.repos.seat_agent_sessions.get(a.id)
-    assert "Remember the raven." in session.messages_json and "I will return." in session.messages_json
+    # What she said while a human held the seat is part of her story; the notebook written meanwhile is not: it
+    # follows the turn's prompt as my_note and stays out of the stored conversation.
+    assert "I will return." in session.messages_json
+    assert "Remember the raven." not in session.messages_json
+    prompt, note = prompts[-1].split("\n\n")
+    assert "Remember the raven." not in prompt and json.loads(note) == {"my_note": "Remember the raven."}
 
 
 async def test_pass_turn_removes_only_the_current_speaker_without_an_event(bench):

@@ -42,6 +42,22 @@ test("messageTimeline groups messages into request/response views", () => {
   ]);
 });
 
+test("messageTimeline reads a prompt sent in pieces as its text, without the cache point between them", () => {
+  // An AI seat's turn prompt, then its notebook behind a cache point, as the trace stores the request it sent.
+  const content = [
+    '{"events":[]}',
+    { kind: "cache-point", ttl: "5m" },
+    { content: "Typed text.", metadata: null, kind: "text-content" },
+    '{"my_note":"Pay the ferryman."}',
+  ];
+
+  const timeline = messageTimeline([{ kind: "request", parts: [{ part_kind: "user-prompt", content }] }]);
+
+  assert.deepEqual(timeline[0].parts, [
+    { kind: "user-prompt", text: '{"events":[]}\n\nTyped text.\n\n{"my_note":"Pay the ferryman."}' },
+  ]);
+});
+
 test("messageTimeline returns empty array for missing input", () => {
   assert.deepEqual(messageTimeline(undefined), []);
   assert.deepEqual(messageTimeline([{}]), [{ index: 0, role: "request", parts: [] }]);

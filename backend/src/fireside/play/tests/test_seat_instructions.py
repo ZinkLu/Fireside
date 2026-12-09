@@ -1,9 +1,12 @@
-"""An AI seat's frozen instructions (#172): the seat base, the adventure's public introduction and the seat's card.
+"""An AI seat's frozen instructions (#172, #180): the seat base, the posture of its role, the adventure's public
+introduction and the seat's card.
 
-The introduction is the module version's title and its front page, the text every player reads in the lobby. What
-the GM prepares from never reaches a seat: the module's premise and its other documents, the Director's brief, the
-GM's notes and the bound rules stay out by construction. Nothing in the text changes during a game, so the prompt
-prefix it opens stays cached from one seat turn to the next.
+Every seat shares the base and the introduction. The posture follows the seat's role: a player character is a
+companion who leaves the party's pivotal calls to the human players, a seated NPC an independent figure who follows
+its own card. The introduction is the module version's title and its front page, the text every player reads in the
+lobby. What the GM prepares from never reaches a seat: the module's premise and its other documents, the Director's
+brief, the GM's notes and the bound rules stay out by construction. Nothing in the text changes during a game, so the
+prompt prefix it opens stays cached from one seat turn to the next.
 """
 
 from __future__ import annotations
@@ -21,7 +24,7 @@ from fireside.models.play import Game, SeatPlan
 from fireside.models.rule import RuleDocument, RuleSnapshot
 from fireside.models.world import TreeNode
 from fireside.module.service.modules import ModuleService
-from fireside.play.prompts import SEAT_BASE
+from fireside.play.prompts import SEAT_BASE, SEAT_POSTURES
 from fireside.play.service.turns import TurnService
 from fireside.store.orm.session import get_current_session
 from fireside.world.service.entities import EntityService
@@ -146,7 +149,7 @@ async def _turn(bench, game: Game, name: str) -> None:
 
 
 def _sections(instructions: str) -> tuple[str, dict[str, str], dict[str, str]]:
-    """The seat base, the decoded adventure introduction and the decoded character reference."""
+    """The seat base with its role's posture, the decoded adventure introduction and the decoded character reference."""
     base, rest = instructions.split("\n\nPublic adventure introduction\n", 1)
     adventure, card = rest.split("\n\nCharacter reference\n", 1)
     return base, json.loads(adventure), json.loads(card)
@@ -160,7 +163,8 @@ def _readable(instructions: str) -> str:
 
 def _expected(adventure: dict[str, str] | None, card: dict[str, str]) -> str:
     introduction = [f"Public adventure introduction\n{json.dumps(adventure, ensure_ascii=False)}"] if adventure else []
-    return "\n\n".join((SEAT_BASE, *introduction, f"Character reference\n{json.dumps(card, ensure_ascii=False)}"))
+    reference = f"Character reference\n{json.dumps(card, ensure_ascii=False)}"
+    return "\n\n".join((SEAT_BASE, SEAT_POSTURES[card["role"]], *introduction, reference))
 
 
 async def test_an_ai_seat_reads_the_title_and_the_public_front_page_between_the_seat_base_and_its_card(bench):
@@ -177,6 +181,12 @@ async def test_an_ai_seat_reads_the_title_and_the_public_front_page_between_the_
     assert mara == _expected(adventure, MARA)
     oren_card = {"name": "Oren", "role": "npc", "summary": "A scribe", "body_markdown": SECRET}
     assert oren == _expected(adventure, oren_card)
+    # The player character and the seated NPC share the seat base and the introduction; only the posture of their
+    # role sets them apart.
+    (mara_base, mara_intro, _), (oren_base, oren_intro, _) = _sections(mara), _sections(oren)
+    assert mara_intro == oren_intro == adventure
+    assert mara_base == f"{SEAT_BASE}\n\n{SEAT_POSTURES['player']}"
+    assert oren_base == f"{SEAT_BASE}\n\n{SEAT_POSTURES['npc']}"
     # The picture reaches the model only as its caption, never as the asset it points at.
     assert "med_dusk01" not in mara and "asset:" not in mara
 
@@ -283,8 +293,10 @@ async def test_consecutive_turns_of_a_seat_send_byte_identical_instructions(benc
     assert _sections(first)[1] == {"title": TITLE, "introduction": INTRODUCTION}
     # The other seat opens with the same introduction but its own card.
     assert quinn != first and _sections(quinn)[1] == _sections(first)[1]
-    # What changed reached her through the turn's prompt instead.
-    assert later != opening
-    delta = json.loads(later)
+    # What changed reached her through the turn's prompt instead, with her notebook as it now stands after it.
+    assert later != opening and "my_note" not in opening
+    prompt, note = later.split("\n\n")
+    delta = json.loads(prompt)
     assert (delta["scene"]["title"], delta["my_live_attributes"]["hp"]) == ("The Cellar", 4)
     assert any(event["text"] == "The bell tolls twice." for event in delta["events"])
+    assert json.loads(note) == {"my_note": "Ask Quinn about the ledger."}

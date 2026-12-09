@@ -35,8 +35,19 @@ function partsOf(message: TraceMessage): TraceMessage[] {
   return Array.isArray(raw) ? raw.filter(isJsonObject) : [];
 }
 
+/** A part's content as text. A prompt sent in pieces reads as its text pieces in order, a blank line apart; a cache
+ * point or a file between them adds no text. */
+function contentText(content: JsonValue): string {
+  if (!Array.isArray(content)) return asText(content);
+
+  return content
+    .map((item) => (isJsonObject(item) && item.kind === "text-content" ? asText(item.content) : asText(item)))
+    .filter((text) => text !== "")
+    .join("\n\n");
+}
+
 function partText(part: TraceMessage): string {
-  const content = asText(part.content);
+  const content = contentText(part.content);
 
   if (content) return content;
   // Tool calls supply a name and arguments in place of a content field.

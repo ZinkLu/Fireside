@@ -36,6 +36,7 @@ from fireside.play.prompts import (
     GM_COMPACTION_FOCUS,
     SEAT_BASE,
     SEAT_COMPACTION_FOCUS,
+    SEAT_POSTURES,
     VOICE_TASK,
 )
 from fireside.play.prompts.assembler import PromptAssembler
@@ -199,12 +200,15 @@ class TurnService(BaseService):
         ).assemble()
 
     def _seat_instructions(self, seat: Seat, content: ModuleContent) -> str:
-        """An AI seat's frozen prefix: the seat base, the adventure's public introduction and the seat's own card.
+        """An AI seat's frozen prefix: the seat base, its role's posture, the adventure's public introduction and the
+        seat's own card.
 
-        The introduction is the module version's title and its front page as every player reads it in the lobby (a
-        version that predates front pages shows its old lobby text); an empty part is left out. Nothing GM-only goes
-        in: not the GM premise, the module's other documents, the Director's brief or the bound rules. The version and
-        the card frozen on the seat at opening never change, so the text stays byte-identical for the whole game.
+        Every seat shares the base. The posture follows the seat's role: a player character is a companion of the
+        human players, a seated NPC an independent figure with its own aims. The introduction is the module version's
+        title and its front page as every player reads it in the lobby (a version that predates front pages shows its
+        old lobby text); an empty part is left out. Nothing GM-only goes in: not the GM premise, the module's other
+        documents, the Director's brief or the bound rules. The version, the seat's role and the card frozen on the
+        seat at opening never change, so the text stays byte-identical for the whole game.
         """
         adventure = {"title": content.title, "introduction": project_images_for_play(content.introduction)}
         character = {
@@ -213,7 +217,7 @@ class TurnService(BaseService):
             "summary": project_images_for_play(seat.summary),
             "body_markdown": project_images_for_play(seat.body_markdown),
         }
-        sections = [SEAT_BASE]
+        sections = [SEAT_BASE, SEAT_POSTURES[seat.role]]
         if public := {key: text for key, text in adventure.items() if text.strip()}:
             sections.append(f"Public adventure introduction\n{json.dumps(public, ensure_ascii=False)}")
         sections.append(f"Character reference\n{json.dumps(character, ensure_ascii=False)}")
@@ -302,14 +306,28 @@ class TurnService(BaseService):
         )
         character = content.entity(seat.entity_id) if seat.entity_id else None
         overlay = state_overlay(await self.table_service.game_state.for_game(game.id))
+        # Its own notebook writes are the only notes a seat sees. They stay out of its stage input: the notebook as it
+        # stands follows the prompt as my_note, so no stale copy of it settles into the stored conversation.
+        events = [e for e in stage_events(fresh) if not (e.kind == "note" and e.author_seat_id == seat.id)]
         return json.dumps(
             {
                 "scene": scene,
                 "my_live_attributes": live_attributes(character, overlay) if character else overlay.get(seat.id, {}),
-                "events": [event_message(e, names) for e in stage_events(fresh)],
+                "events": [event_message(e, names) for e in events],
             },
             ensure_ascii=False,
         )
+
+    @staticmethod
+    def _my_note(seat: Seat) -> str:
+        """The seat's notebook as it stands, sent after its turn's prompt; nothing when the notebook is empty.
+
+        It goes with this turn's requests only. The stored session keeps the turn's prompt without it, so every turn
+        reads one notebook, the latest, and the next turn's cached prefix still reaches the end of this prompt.
+        """
+        if not seat.note.strip():
+            return ""
+        return json.dumps({"my_note": project_images_for_play(seat.note)}, ensure_ascii=False)
 
     async def run(self, game_id: GameId, seat_id: SeatId, *, on_draft: DraftSink | None = None) -> None:
         game = await self.game_service.game(game_id)
@@ -380,6 +398,7 @@ class TurnService(BaseService):
             on_output=stream if on_draft is not None else None,
             compaction_focus=compaction_focus(seat),
             append_template_prompt=not gm,
+            ephemeral_prompt="" if gm else self._my_note(seat),
         )
         if not result.session_json:
             raise RuntimeError("The agent harness did not return a durable message history.")
