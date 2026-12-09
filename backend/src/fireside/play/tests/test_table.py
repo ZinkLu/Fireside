@@ -351,6 +351,59 @@ async def test_a_requested_roll_goes_ahead_of_queued_speakers_and_side_channels_
     assert "Take a short break." not in session.messages_json and "Psst, the bell." not in session.messages_json
 
 
+async def test_an_ai_seat_whose_floor_moves_on_while_it_writes_is_superseded_and_speaks_again_in_turn(
+    bench, monkeypatch
+):
+    from fireside.agents.instance import AgentInstance
+    from fireside.llm.testing import TestProviderControl
+    from fireside.models.llm import Purpose
+    from fireside_kernel.errors import DomainError, ErrorCode
+
+    game = await bench.open(bench.human_gm())
+    seats = await bench.seats(game.id)
+    mara, quinn = seats["Mara"], seats["Quinn"]
+    prompts: list[str] = []
+
+    def reply(messages, seed) -> str:
+        prompts.append(messages[-1].content)
+        return "<speech>Hold the lamp.</speech>"
+
+    TestProviderControl.register_responder(Purpose.seat_turn, reply)
+    write = AgentInstance.run
+
+    async def meanwhile(self, **kwargs):
+        result = await write(self, **kwargs)
+        if len(prompts) == 1:
+            # While Mara writes, the human GM asks Quinn for a roll, which goes ahead of her turn.
+            async with bench.env.write():
+                await bench.table.request_roll(game.id, quinn.id, "Spot the boat", formula="1d20")
+        return result
+
+    monkeypatch.setattr(AgentInstance, "run", meanwhile)
+    async with bench.env.write():
+        await bench.table.call_on(game.id, [mara.id])
+    with pytest.raises(DomainError) as superseded:
+        async with bench.env.read():
+            await bench.turns.run(game.id, mara.id)
+    # The turn is superseded, as a voice fork's is, rather than failed: the worker runs the floor as it now stands and
+    # shows no error. Nothing of it is published or stored, and Mara keeps her place behind the roll.
+    assert superseded.value.code == ErrorCode.E_INTERRUPTED
+    assert all(event.author_seat_id != mara.id for event in await bench.visible(game.id, None))
+    async with bench.env.read() as repos:
+        assert await repos.seat_agent_sessions.get(mara.id) is None
+        assert (await repos.games.get(game.id)).floor_queue == (
+            RollAction(seat_id=quinn.id, formula="1d20", reason="Spot the boat"),
+            SpeakAction(seat_id=mara.id),
+            GmAction(),
+        )
+    assert await bench.step(game.id) == "roll"
+    assert await bench.step(game.id) == "seat"
+    # Her turn then runs again with the roll in view and is published.
+    assert "roll" in [event["kind"] for event in json.loads(prompts[-1])["events"]]
+    spoken = [event.text for event in await bench.visible(game.id, None) if event.author_seat_id == mara.id]
+    assert spoken == ["Hold the lamp."]
+
+
 async def test_compaction_restores_private_records_to_their_own_seat(bench):
     from pydantic_ai.messages import CompactionPart, ModelRequest, ModelResponse, TextPart, UserPromptPart
 
