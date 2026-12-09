@@ -9,6 +9,7 @@ from fireside.media.probes import AudioProbe, ImageProbe
 from fireside.media.service.avatars import MediaAvatarFiles
 from fireside.module.avatars import AvatarFiles
 from fireside.module.service.modules import ModuleService
+from fireside.samples.service import installs
 from fireside.samples.service.installs import SampleService
 from fireside.models.ids import new_module_version_id
 from tests.support.env import make_env
@@ -40,7 +41,7 @@ async def test_only_factory_installations_of_earlier_versions_upgrade(env, monke
         "sunken-belfry": belfry,
         "spring-pavilion": pavilion,
         "private-adventure": "3",
-        "current-adventure": "12",
+        "current-adventure": installs.SAMPLE_VERSION,
     }
     async with env.write() as repos:
         module = (await (await env.load(ModuleService)).create(title="Factory module")).module

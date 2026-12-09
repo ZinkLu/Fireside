@@ -44,6 +44,7 @@ test("An editor's stage frame reaches character selection and the Story Table", 
   const readAsset = async (doc: Entity): Promise<MediaAsset> => (await request.get(`${API}/media/${String(doc.avatar_ref)}`)).json();
   const before = await readAsset(ma);
   const shenFrame = (await readAsset(findDoc("沈平"))).stage_frame;
+
   if (!shenFrame) throw new Error("Expected Shen Ping's bundled dialogue frame");
   const shenVariant = `stage-${shenFrame.x}-${shenFrame.y}-${shenFrame.width}-${shenFrame.height}.webp`;
   const place = await readAsset(location);
