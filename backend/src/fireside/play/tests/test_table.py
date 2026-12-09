@@ -61,11 +61,13 @@ def test_the_documented_calculation_examples_run_as_written():
     ):
         assert phrase in tool_flat, phrase
     assert "Never use random in calculate" in GM_BASE and "player's behalf" in GM_BASE
+    # How to write the code is the tool's own manual; the GM's kernel only says to make lasting changes with it.
+    for manual in ("docs[", "state[", "committed_edits", "plain Python"):
+        assert manual not in GM_BASE, manual
     docs = {"Mara": {"hp": 10}}
     for text, example, edit in (
         (tool, "docs['Mara']['hp'] -= 5", CalcEdit(doc="Mara", key="hp", value=5)),
         (tool, "state['alarm'] = True", CalcEdit(key="alarm", value=True)),
-        (GM_BASE, 'docs["Mara"]["hp"] -= 5', CalcEdit(doc="Mara", key="hp", value=5)),
     ):
         assert example in text
         assert run_calculation(example, docs=docs).edits == (edit,), example

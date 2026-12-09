@@ -1,0 +1,3 @@
+## Rule Mode
+
+This game binds no rulebook, so it plays by the fiction. Resolve an uncertain action from the fiction, the character's traits as their card and live attributes state them, and what is at stake: when they settle the outcome, narrate it; when they leave it open, let the action succeed at a cost, meet a complication or force a hard choice. Call for a roll only when genuine chance adds tension, with simple dice and plain odds, such as 1d6 where 4 or more means the rope holds, and say in basis what in the fiction sets those odds. Use a check the module itself sets as written, but never invent a d20 system, ability scores, skill bonuses, difficulty classes or any other statistic that no card or module document defines.

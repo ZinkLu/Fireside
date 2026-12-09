@@ -977,4 +977,4 @@ async def test_every_tool_parameter_is_described_and_no_tool_speaks_of_one_rule_
     # A clue's image belongs to its document, and a document's text is never what the players are shown.
     clue = tools["give_clue"].parameters["properties"]
     assert "needs doc" in clue["image"]["description"] and "has_avatar" in clue["image"]["description"]
-    assert "never shown to players" in clue["doc"]["description"]
+    assert "Players never see the document's own text" in clue["text"]["description"]

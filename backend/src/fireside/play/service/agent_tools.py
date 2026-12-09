@@ -601,7 +601,7 @@ class TurnTools:
             str,
             Field(
                 description=(
-                    "What the recipients read: only what this discovery reveals. A clue never shows a document's "
+                    "What the recipients read: only what this discovery reveals. Players never see the document's "
                     "own text, so write out here whatever they should learn, and add no named figure, secret or key "
                     "item that no document you have read places here."
                 )
@@ -611,9 +611,8 @@ class TurnTools:
             str | None,
             Field(
                 description=(
-                    "The frozen document a module clue comes from, by ref, path or name, after you have read it "
-                    "with read_doc; leave it out only for flavor you improvised. It attributes the clue and supplies "
-                    "its image; the document's own text is never shown to players."
+                    "The frozen document a module clue comes from, by ref, path or name. It attributes the clue and "
+                    "supplies its image."
                 )
             ),
         ] = None,
@@ -630,17 +629,15 @@ class TurnTools:
             list[str] | None,
             Field(
                 description=(
-                    "The seated characters who alone receive the clue, such as the only one who could have found "
-                    "it; omit it to show the whole scene."
+                    "The seated characters who alone receive the clue and each decide whether to share it, such as "
+                    "the only one who could have found it; omit it to show the whole scene."
                 )
             ),
         ] = None,
     ) -> str:
         """Reveal a clue, handout or illustration. A module clue comes from the document that holds it: read that
-        document with read_doc, check that the fiction meets its discovery condition, then pass it as doc and
-        write only what this discovery reveals. Flavor you improvise, such as a mood, a smell or an ordinary
-        object, needs no doc. Without seats it is shown to the whole scene in the story. With seats, only those
-        characters receive it and each decides whether to share it.
+        document with read_doc, check that the fiction meets its discovery condition, then pass it as doc. Flavor
+        you improvise, such as a mood, a smell or an ordinary object, needs no doc.
         """
         async with self.write():
             ids = [(await self.resolve_seat(s, "clue")).id for s in seats or ()]

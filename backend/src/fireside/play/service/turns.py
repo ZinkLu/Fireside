@@ -3,10 +3,10 @@
 Instructions are a frozen prefix that stays byte-identical for the whole game so providers can cache it; everything
 that changes during play travels in the per-turn prompt. The GM's and the Director's instructions are assembled from
 tagged blocks: their engine kernel, the frozen reference, the GM persona and, for the front stage, the owner's
-preferences for the GM role. The GM's tool catalogue is frozen the same way: its only game-specific part, the
-document types search_docs and list_docs offer, follows from the game's snapshots. An unseated figure the AI GM names
-in a speak handoff is voiced by a single-turn fork of the GM's conversation: the same prefix with a short tail,
-discarded once its line is published.
+preferences for the GM role. The front stage's kernel closes with the rule mode its game's bound rules call for. The
+GM's tool catalogue is frozen the same way: its only game-specific part, the document types search_docs and list_docs
+offer, follows from the game's snapshots. An unseated figure the AI GM names in a speak handoff is voiced by a
+single-turn fork of the GM's conversation: the same prefix with a short tail, discarded once its line is published.
 """
 
 from __future__ import annotations
@@ -26,11 +26,13 @@ from fireside.models.ids import GameId, SeatId
 from fireside.models.llm import CallContext, Purpose
 from fireside.models.module import ModuleContent
 from fireside.models.play import EventVisibility, Game, GameEvent, Seat, SeatAgentSession, VoiceAction
+from fireside.models.rule import RuleSnapshot
 from fireside.play.config import PlayConfig
 from fireside.play.drafts import DraftField, LiveDraft
 from fireside.play.live import live_attributes, state_overlay
 from fireside.play.overlay import Library, module_docs
 from fireside.play.prompts import (
+    DEFAULT_GM_PERSONA,
     DIRECTOR_BASE,
     GM_BASE,
     GM_COMPACTION_FOCUS,
@@ -39,7 +41,7 @@ from fireside.play.prompts import (
     SEAT_POSTURES,
     VOICE_TASK,
 )
-from fireside.play.prompts.assembler import PromptAssembler
+from fireside.play.prompts.assembler import PromptAssembler, rule_attribute_keys, rule_mode
 from fireside.play.seat_output import parse_seat_output
 from fireside.play.service.agent_tools import TurnTools, private_records
 from fireside.play.service.games import gm_seat
@@ -62,11 +64,10 @@ class DraftSink(Protocol):
     ) -> None: ...
 
 
-#: The voice used when a game sets no GM persona.
-DEFAULT_GM_PERSONA = (
-    "A warm, attentive Game Master who keeps the story moving, plays the rules fairly, and gives every character "
-    "a moment in the spotlight."
-)
+def gm_persona(game: Game) -> str:
+    """The persona a game's GM speaks with, the front stage and the Director alike: the one chosen when the game
+    opened, else the default. Neither changes during play, so neither does any prefix that holds it."""
+    return game.gm_persona or DEFAULT_GM_PERSONA
 
 
 def event_message(event: GameEvent, names: dict[SeatId, str]) -> dict[str, object]:
@@ -141,19 +142,35 @@ class TurnService(BaseService):
     rule_tool_service: RuleToolService
     config: PlayConfig
 
+    async def _rules(self, game: Game) -> RuleSnapshot | None:
+        """The rule snapshot a game binds, or None for a game that binds no rules."""
+        return await self.rule_tool_service.snapshot(game.id) if game.rule_snapshot_id else None
+
     async def reference(
         self, game: Game, content: ModuleContent, seats: Sequence[Seat], *, front_stage: bool = True
     ) -> str:
-        """The frozen adventure reference of the front-stage GM or, without the core rules, the backstage Director.
+        """The frozen adventure reference of the front-stage GM or, without the rules' own part, the backstage
+        Director."""
+        return await self._reference(game, content, seats, await self._rules(game), front_stage=front_stage)
+
+    async def _reference(
+        self,
+        game: Game,
+        content: ModuleContent,
+        seats: Sequence[Seat],
+        snapshot: RuleSnapshot | None,
+        *,
+        front_stage: bool,
+    ) -> str:
+        """The frozen reference of a game that binds these rules.
 
         It holds signal of a fixed size rather than the library itself: the adventure's title and premise, the seated
         cast in seat order with each card's ref, and how many documents of each type every bound scope holds, a scope
-        the game does not bind left out. Documents are browsed with list_docs and read with read_doc. The core rules
-        are the front stage's, which adjudicates; they are left out when the bound rules mark none. Everything here
-        follows from the game's immutable snapshots and its seats, so the text is the same on every turn and the
-        prompt prefix it opens stays cached.
+        the game does not bind left out. Documents are browsed with list_docs and read with read_doc. What the bound
+        rules add is the front stage's, which adjudicates: their core rules, or, when they mark no core chapter, the
+        attribute keys each of their document types defines. Everything here follows from the game's immutable
+        snapshots and its seats, so the text is the same on every turn and the prompt prefix it opens stays cached.
         """
-        snapshot = await self.rule_tool_service.snapshot(game.id) if game.rule_snapshot_id else None
         # The path of a module document reads it whatever the other layers hold, so the module alone gives its ref.
         cards = Library(module_docs(game.module_version_id, content))
         by_id = {doc.doc_id: doc for doc in cards.docs}
@@ -171,8 +188,11 @@ class TurnService(BaseService):
             ],
             "library_counts": await self.rule_tool_service.library_counts(content, snapshot),
         }
-        if front_stage and snapshot is not None and (core := project_images_for_play(snapshot.core_markdown)):
-            reference["core_rules"] = core
+        if front_stage and snapshot is not None:
+            if rule_mode(snapshot) == "core":
+                reference["core_rules"] = project_images_for_play(snapshot.core_markdown)
+            elif keys := rule_attribute_keys(snapshot):
+                reference["rule_attribute_keys"] = keys
         return json.dumps(reference, ensure_ascii=False)
 
     async def gm_instructions(
@@ -180,23 +200,27 @@ class TurnService(BaseService):
     ) -> str:
         """The front-stage GM's frozen instructions, the same for every beat and voice fork of the game.
 
-        M1-GM is the engine kernel; the frozen reference carries the core rules; `preferences` are the owner's own
-        instructions for the GM role, the weakest block.
+        M1-GM is the engine kernel, closed by the rule mode the game's bound rules call for; the frozen reference
+        carries what that mode rules from; `preferences` are the owner's own instructions for the GM role, the weakest
+        block. Both the mode and the reference follow from the same rule snapshot, read once, and no model is asked.
         """
+        snapshot = await self._rules(game)
         return PromptAssembler(
             engine_kernel=GM_BASE,
-            frozen_reference=await self.reference(game, content, seats),
-            gm_persona=game.gm_persona or DEFAULT_GM_PERSONA,
+            frozen_reference=await self._reference(game, content, seats, snapshot, front_stage=True),
+            gm_persona=gm_persona(game),
             user_preferences=preferences,
+            rule_mode=rule_mode(snapshot),
         ).assemble()
 
     async def director_instructions(self, game: Game, content: ModuleContent, seats: Sequence[Seat]) -> str:
-        """The backstage Director's frozen instructions: M1-Director, the reference without the core rules and the GM
-        persona it shares with the front stage. The owner's preferences for the GM role are the front stage's own."""
+        """The backstage Director's frozen instructions: M1-Director, the reference without the rules' own part and
+        the GM persona it shares with the front stage. The rule mode and the owner's preferences for the GM role are
+        the front stage's own."""
         return PromptAssembler(
             engine_kernel=DIRECTOR_BASE,
             frozen_reference=await self.reference(game, content, seats, front_stage=False),
-            gm_persona=game.gm_persona or DEFAULT_GM_PERSONA,
+            gm_persona=gm_persona(game),
         ).assemble()
 
     def _seat_instructions(self, seat: Seat, content: ModuleContent) -> str:
@@ -579,4 +603,4 @@ class TurnService(BaseService):
         return applied
 
 
-__all__ = ["DEFAULT_GM_PERSONA", "TurnService", "event_message", "scene_view", "stage_events"]
+__all__ = ["TurnService", "event_message", "gm_persona", "scene_view", "stage_events"]
