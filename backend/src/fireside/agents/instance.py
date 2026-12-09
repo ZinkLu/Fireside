@@ -33,6 +33,14 @@ class InstanceResult(Generic[OutT]):
     session_json: str | None = None
 
 
+@dataclass(frozen=True)
+class CompactionRun:
+    """Result of a background compaction call awaiting splice and trace recording."""
+
+    messages_json: str
+    trace: AgentTrace
+
+
 class AgentInstance:
     def __init__(
         self,
@@ -159,8 +167,8 @@ class AgentInstance:
         session_json: str,
         ctx: CallContext,
         private_records: Callable[[], Awaitable[str]] | None = None,
-    ) -> str:
-        """Summarize a stored session in the background and record the trace; return the compacted session."""
+    ) -> CompactionRun:
+        """Summarize a stored session in the background; caller records the trace once applied or discarded."""
         started = self._now()
         capture = LoopCapture()
         call_ctx = (
@@ -179,19 +187,12 @@ class AgentInstance:
         )
         outcome: TraceOutcome = "failed"
         error: str | None = None
-        compacted = ""
         try:
             compacted = await self.loop.compact(request, capture)
             outcome = "ok"
         except DomainError as exc:
             outcome = "cancelled" if exc.code in (ErrorCode.E_CANCELLED, ErrorCode.E_INTERRUPTED) else "failed"
             error = f"{exc.code.value}: {exc.message}"
-            raise
-        except BaseException as exc:
-            outcome = "cancelled" if not isinstance(exc, Exception) else "failed"
-            error = f"{type(exc).__name__}: {exc}"
-            raise
-        finally:
             trace = self._trace(
                 deps,
                 started=started,
@@ -202,8 +203,47 @@ class AgentInstance:
                 messages_json=None,
                 error=error,
             )
-            await self._record(trace.model_copy(update={"output": {"compaction": bool(compacted)}}))
-        return compacted
+            await self._record(trace.model_copy(update={"output": {"compaction": False}}))
+            raise
+        except BaseException as exc:
+            outcome = "cancelled" if not isinstance(exc, Exception) else "failed"
+            error = f"{type(exc).__name__}: {exc}"
+            trace = self._trace(
+                deps,
+                started=started,
+                outcome=outcome,
+                output=None,
+                requests=capture.requests,
+                usage=capture.usage,
+                messages_json=None,
+                error=error,
+            )
+            await self._record(trace.model_copy(update={"output": {"compaction": False}}))
+            raise
+        trace = self._trace(
+            deps,
+            started=started,
+            outcome=outcome,
+            output=None,
+            requests=capture.requests,
+            usage=capture.usage,
+            messages_json=None,
+            error=None,
+        )
+        return CompactionRun(messages_json=compacted, trace=trace)
+
+    async def record_compaction(self, run: CompactionRun, *, applied: bool) -> None:
+        """Record the compaction trace truthfully based on whether the summary was spliced in or discarded."""
+        trace = run.trace.model_copy(update={"output": {"compaction": applied}})
+        if not applied:
+            logger.info(
+                "agent %s %s compaction discarded tokens=%d/%d",
+                trace.role,
+                trace.seat_id or trace.game_id,
+                trace.tokens_in,
+                trace.tokens_out,
+            )
+        await self._record(trace)
 
     def _trace(
         self,
@@ -263,4 +303,4 @@ class AgentInstance:
             logger.warning("could not record agent trace %s", trace.id, exc_info=True)
 
 
-__all__ = ["AgentInstance", "InstanceResult"]
+__all__ = ["AgentInstance", "CompactionRun", "InstanceResult"]

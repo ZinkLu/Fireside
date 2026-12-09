@@ -24,7 +24,7 @@ def is_local_url(url: str) -> bool:
 
 class ProviderEndpoint(BaseModel):
     base_url: str = ""
-    timeout_s: float = 120.0
+    timeout_s: float | None = None  # None → LlmConfig.timeout_s
     max_concurrency: int | None = None  # None → limits.per_provider_concurrency
     api_version: str | None = None  # Provider-specific headers such as anthropic-version.
 
@@ -34,7 +34,7 @@ class CompatibleEndpoint(BaseModel):
 
     name: str = "local"
     base_url: str = "http://127.0.0.1:11434/v1"
-    timeout_s: float = 300.0
+    timeout_s: float | None = None  # None → LlmConfig.timeout_s
     max_concurrency: int | None = None
     discover: bool = True  # Discover hosted models at startup and refresh.
     models: list[str] = Field(default_factory=list)  # Additional models registered without discovery.
@@ -59,10 +59,8 @@ class ProvidersConfig(BaseModel):
 
 class LimitsConfig(BaseModel):
     per_provider_concurrency: int = 4
-    # A call can override the default timeout.
-    # The request timeout takes precedence over the HTTP client's default.
-    default_timeout_s: float = 120.0
-    default_max_output_tokens: int = 4096
+    # Omit max_tokens by default and defer to each provider's native default unless explicitly configured.
+    default_max_output_tokens: int | None = None
     availability_ttl_s: float = 60.0
 
 
@@ -104,9 +102,11 @@ class TestModelConfig(BaseModel):
 class LlmConfig(BaseModel):
     load_entry_points: bool = True
     model: str | None = None  # Force a model for every call. The test alias selects test:default.
-    # Total duration of a logical call including tools, queueing, retries and backoff.
-    # Slow providers can override the per-request timeout.
-    deadline_s: float = Field(default=240.0, gt=0)
+    # Single unified timeout governing an entire logical run (model requests, retries, and tool calls).
+    timeout_s: float = Field(default=300.0, gt=0)
+    # Optional provider parameters; omitted by default so providers use their native defaults.
+    thinking: bool | None = None
+    prompt_cache: bool = False
     providers: ProvidersConfig = Field(default_factory=ProvidersConfig)
     limits: LimitsConfig = Field(default_factory=LimitsConfig)
     retry: RetryConfig = Field(default_factory=RetryConfig)

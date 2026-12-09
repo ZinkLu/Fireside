@@ -35,7 +35,9 @@ class OpenAIAdapter:
         self.endpoint = endpoint
         self.key_fn = key_fn
         self.client = make_client(
-            endpoint.base_url or "https://api.openai.com/v1", timeout_s=endpoint.timeout_s, transport=transport
+            endpoint.base_url or "https://api.openai.com/v1",
+            timeout_s=endpoint.timeout_s or 300.0,
+            transport=transport,
         )
 
     def _headers(self) -> dict[str, str]:

@@ -46,17 +46,21 @@ def test_the_documented_calculation_examples_run_as_written():
     tool = inspect.getdoc(TurnTools.calculate)
     # The contract is plain Python that changes docs and state in place; the apply protocol is retired.
     assert "apply" not in tool and "apply list" not in GM_BASE
+    tool_flat = " ".join((tool or "").split())
     for phrase in (
         "in place",
         "Deleting a key with del, or setting it to None, clears",
         "frozen attribute",
         "either all of them are committed or none is",
         "totals of past rolls, oldest first, read-only",
-        "never random",
+        "Never use random to roll dice or decide actions and checks on a player's behalf",
+        "handoff(kind='roll')",
+        "roll_dice",
         "final expression or the variable result",
         "doc, key, previous and value",
     ):
-        assert phrase in tool, phrase
+        assert phrase in tool_flat, phrase
+    assert "Never use random in calculate" in GM_BASE and "player's behalf" in GM_BASE
     docs = {"Mara": {"hp": 10}}
     for text, example, edit in (
         (tool, "docs['Mara']['hp'] -= 5", CalcEdit(doc="Mara", key="hp", value=5)),
@@ -213,9 +217,26 @@ async def test_frozen_state_calculation_and_queued_rolls(bench):
     assert (await bench.env.repos.game_state.get(game.id, a.entity_id, "hp")).value == 7
     assert (await bench.games.version(game)).content == before.content
     assert not [e for e in await bench.visible(game.id, b.id) if e.detail.state and e.detail.state.seat_id == a.id]
-    calc, seq = await bench.table.prepare_calculation(game.id, "1+1", "Test")
+    # Non-state events (OOC chat, whispers, Director notes, narration) never reject an in-flight calculation.
+    calc, seq = await bench.table.prepare_calculation(game.id, "docs['Mara']['hp'] - 2", "Preview damage")
     async with bench.env.write():
+        await bench.table.table_talk(game.id, "Grabbing tea.", sender=a.id)
+        await bench.table.whisper(game.id, a.id, "A private note.", sender=seats["GM"].id)
+        await bench.table.request_director(game.id, "Prepare the docks.")
         await bench.table.narrate(game.id, "Time passes.")
+    async with bench.env.write():
+        ok = await bench.table.record_calculation(game.id, calc, expected_seq=seq)
+    assert ok.detail.mechanics["result"] == 5
+    # Genuine state or roll mutations landing between prepare and record still conflict.
+    calc, seq = await bench.table.prepare_calculation(game.id, "docs['Mara']['hp'] -= 1", "Tick")
+    async with bench.env.write():
+        await bench.table.set_state(game.id, "Mara", "hp", 6)
+    with pytest.raises(ValidationError, match="State changed"):
+        async with bench.env.write():
+            await bench.table.record_calculation(game.id, calc, expected_seq=seq)
+    calc, seq = await bench.table.prepare_calculation(game.id, "rolls[-1] + 1", "Use latest roll")
+    async with bench.env.write():
+        await bench.table.gm_roll(game.id, "Watch", "Spot", formula="1d20")
     with pytest.raises(ValidationError, match="State changed"):
         async with bench.env.write():
             await bench.table.record_calculation(game.id, calc, expected_seq=seq)
@@ -704,3 +725,93 @@ async def test_a_seat_that_leaves_the_scene_loses_its_queued_and_suspended_actio
     # The suspended seat left as well, so nothing is parked and no reason is carried into the GM's beat.
     assert left.channel.paused_queue == () and left.channel.judge_reason == ""
     assert left.floor_queue == (GmAction(),)
+
+
+async def test_table_field_limits_reject_oversized_inputs_without_silent_truncation(bench):
+    from fireside.play.limits import (
+        MAX_ACTOR_NAME_CHARS,
+        MAX_CALC_REASON_CHARS,
+        MAX_CLUE_TITLE_CHARS,
+        MAX_DIRECTOR_INSTRUCTION_CHARS,
+        MAX_GAME_TITLE_CHARS,
+        MAX_GM_PERSONA_CHARS,
+        MAX_NOTE_CHARS,
+        MAX_PROSE_CHARS,
+        MAX_ROLL_BASIS_CHARS,
+        MAX_ROLL_REASON_CHARS,
+        MAX_SCENE_FIELD_CHARS,
+        MAX_STATE_KEY_CHARS,
+    )
+
+    with pytest.raises(ValidationError):
+        async with bench.env.write():
+            await bench.games.open(bench.seeded.version_id, title="T" * (MAX_GAME_TITLE_CHARS + 1))
+    with pytest.raises(ValidationError):
+        async with bench.env.write():
+            await bench.games.open(bench.seeded.version_id, gm_persona="P" * (MAX_GM_PERSONA_CHARS + 1))
+
+    async with bench.env.write():
+        game = await bench.games.open(
+            bench.seeded.version_id,
+            title="T" * MAX_GAME_TITLE_CHARS,
+            gm_persona="P" * MAX_GM_PERSONA_CHARS,
+            plans=[bench.human_gm()],
+        )
+    seats = await bench.seats(game.id)
+    gm, mara = seats["GM"], seats["Mara"]
+
+    # Boundary-length values are preserved intact without truncation.
+    async with bench.env.write():
+        clue = await bench.table.reveal(
+            game.id, seats=[mara.id], title="C" * MAX_CLUE_TITLE_CHARS, text="X" * MAX_PROSE_CHARS
+        )
+        req = await bench.table.request_roll(
+            game.id,
+            mara.id,
+            "R" * MAX_ROLL_REASON_CHARS,
+            formula="1d20",
+            basis="B" * MAX_ROLL_BASIS_CHARS,
+        )
+        await bench.table.cancel_roll(game.id)
+        rolled = await bench.table.gm_roll(
+            game.id,
+            "A" * MAX_ACTOR_NAME_CHARS,
+            "R" * MAX_ROLL_REASON_CHARS,
+            formula="1d20",
+            basis="B" * MAX_ROLL_BASIS_CHARS,
+        )
+        await bench.table.write_note(game.id, mara.id, "N" * MAX_NOTE_CHARS)
+        await bench.table.set_scene(game.id, title="S" * MAX_SCENE_FIELD_CHARS, time="D" * MAX_SCENE_FIELD_CHARS)
+        await bench.table.set_state(game.id, "", "K" * MAX_STATE_KEY_CHARS, 1)
+        await bench.table.request_director(game.id, "I" * MAX_DIRECTOR_INSTRUCTION_CHARS)
+        await bench.table.set_gm_persona(game.id, "P" * MAX_GM_PERSONA_CHARS)
+    assert len(clue.detail.knowledge_title) == MAX_CLUE_TITLE_CHARS
+    assert len(req.detail.mechanics["requested_roll"]["basis"]) == MAX_ROLL_BASIS_CHARS
+    assert len(rolled.detail.roll.basis) == MAX_ROLL_BASIS_CHARS
+    assert len(rolled.detail.roll.actor) == MAX_ACTOR_NAME_CHARS
+
+    # Exceeding any field limit by even one character raises ValidationError instead of truncating.
+    oversized = (
+        lambda: bench.table.narrate(game.id, "X" * (MAX_PROSE_CHARS + 1)),
+        lambda: bench.table.speak_as(game.id, "A" * (MAX_ACTOR_NAME_CHARS + 1), speech="Hi"),
+        lambda: bench.table.reveal(game.id, seats=[mara.id], title="C" * (MAX_CLUE_TITLE_CHARS + 1), text="Clue"),
+        lambda: bench.table.request_roll(game.id, mara.id, "R" * (MAX_ROLL_REASON_CHARS + 1), formula="1d20"),
+        lambda: bench.table.request_roll(
+            game.id, mara.id, "Check", formula="1d20", basis="B" * (MAX_ROLL_BASIS_CHARS + 1)
+        ),
+        lambda: bench.table.gm_roll(game.id, "Guard", "R" * (MAX_ROLL_REASON_CHARS + 1), formula="1d20"),
+        lambda: bench.table.gm_roll(game.id, "Guard", "Check", formula="1d20", basis="B" * (MAX_ROLL_BASIS_CHARS + 1)),
+        lambda: bench.table.write_note(game.id, mara.id, "N" * (MAX_NOTE_CHARS + 1)),
+        lambda: bench.table.set_scene(game.id, title="S" * (MAX_SCENE_FIELD_CHARS + 1)),
+        lambda: bench.table.set_scene(game.id, time="D" * (MAX_SCENE_FIELD_CHARS + 1)),
+        lambda: bench.table.set_state(game.id, "", "K" * (MAX_STATE_KEY_CHARS + 1), 1),
+        lambda: bench.table.request_director(game.id, "I" * (MAX_DIRECTOR_INSTRUCTION_CHARS + 1)),
+        lambda: bench.table.set_gm_persona(game.id, "P" * (MAX_GM_PERSONA_CHARS + 1)),
+        lambda: bench.table.whisper(game.id, mara.id, "W" * (MAX_PROSE_CHARS + 1), sender=gm.id),
+    )
+    for call in oversized:
+        with pytest.raises(ValidationError):
+            async with bench.env.write():
+                await call()
+    with pytest.raises(ValidationError):
+        await bench.table.prepare_calculation(game.id, "1 + 1", "R" * (MAX_CALC_REASON_CHARS + 1))

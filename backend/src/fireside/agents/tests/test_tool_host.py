@@ -17,12 +17,12 @@ from fireside_kernel.errors import DomainError, ErrorCode, ProviderError, Valida
 from fireside.models.llm import CallContext
 
 
-def _deps(*, max_tool_calls: int = 4, tool_timeout_s: float = 5.0, cancel_check=None) -> TurnDeps:
+def _deps(*, max_tool_calls: int = 4, cancel_check=None) -> TurnDeps:
     return TurnDeps(
         role="npc",
         max_tool_calls=max_tool_calls,
         ctx=CallContext(game_id="gam_1", seat_id="seat_1", cancel_check=cancel_check),
-        config=AgentsConfig(tool_timeout_s=tool_timeout_s),
+        config=AgentsConfig(),
     )
 
 
@@ -182,16 +182,17 @@ async def test_unexpected_error_aborts_run():
     assert isinstance(deps.fatal, RuntimeError)
 
 
-async def test_timeout_aborts_run():
+async def test_outer_timeout_aborts_slow_tool_and_records_cancellation():
     async def slow(deps: TurnDeps) -> str:
         """Simulate a slow response."""
         await asyncio.sleep(10)
         return "OK"
 
-    deps = _deps(tool_timeout_s=0.05)
+    deps = _deps()
     with pytest.raises(TimeoutError):
-        await _host(define_tool(slow), deps=deps).call("slow", {})
-    assert isinstance(deps.fatal, TimeoutError) and "TimeoutError" in deps.tool_calls[0].error
+        async with asyncio.timeout(0.05):
+            await _host(define_tool(slow), deps=deps).call("slow", {})
+    assert isinstance(deps.fatal, asyncio.CancelledError) and "CancelledError" in deps.tool_calls[0].error
 
 
 async def test_cancel_inside_tool_aborts_and_is_recorded():

@@ -219,23 +219,25 @@ async def test_play_model_projection_strips_images_across_all_nine_entry_points(
     read_plain = json.loads(await gm_tools.read_doc(deps, "Quinn"))
     assert "images" not in read_plain
 
-    # 2. read_doc on a bound world document, by its path and by the qualified reference of earlier builds
+    # 2. read_doc on a bound world document by its canonical path; legacy world: qualifier is refused
     world_name = fx["wsnap"].binding.name
     read_world = json.loads(await gm_tools.read_doc(deps, f"{world_name}/Lighthouse"))
     assert "[image: Fog Lantern]" in read_world["body"]
     assert "med_" not in read_world["body"]
-    assert json.loads(await gm_tools.read_doc(deps, f"world:{world_name}/Lighthouse")) == read_world
+    with pytest.raises(ValidationError, match="No document"):
+        await gm_tools.read_doc(deps, f"world:{world_name}/Lighthouse")
 
     # 3. read_doc on a seated character replaces the retired seat inspection
     inspected = json.loads(await gm_tools.read_doc(deps, "Mara"))
     assert "[image: Silver Badge]" in inspected["body"] and "med_" not in inspected["body"]
     assert inspected["seat"] == {"on_scene": True, "controller": "ai"}
 
-    # 4. read_doc on a bound rule document, by its path and by the qualified reference of earlier builds
+    # 4. read_doc on a bound rule document by its canonical path; legacy rule: qualifier is refused
     rule_doc = json.loads(await gm_tools.read_doc(deps, "Combat/Flanking"))
     assert "[image: Flanking Diagram]" in rule_doc["body"]
     assert "med_" not in rule_doc["body"]
-    assert json.loads(await gm_tools.read_doc(deps, "rule:Combat/Flanking")) == rule_doc
+    with pytest.raises(ValidationError, match="No document"):
+        await gm_tools.read_doc(deps, "rule:Combat/Flanking")
 
     # 5 & 6. premise + core_rules in the frozen GM instructions
     gm_instructions = await turns.gm_instructions(game, content, list(seats.values()), GM_BASE)

@@ -202,7 +202,7 @@ async def test_overflow_estimate_counts_instructions_once(make_gateway):
     gw = make_gateway()
     try:
         async with gw.metered(Purpose.gm_turn, ctx()) as meter:
-            meter.spec = meter.spec.model_copy(update={"context_window": int(once * 1.5) + meter.max_tokens})
+            meter.spec = meter.spec.model_copy(update={"context_window": int(once * 1.5) + (meter.max_tokens or 0)})
             meter.before_request(messages, ModelRequestParameters())
             assert [m.role for m in meter.last_messages].count("system") == 1
     finally:

@@ -55,7 +55,7 @@ class Roll(NamedTuple):
     success: bool | None
 
 
-_TERM = re.compile(r"([+-]?)(?:(\d{0,2})d(\d{1,4})(?:k([hl])(\d{1,2}))?|(\d{1,5}))")
+_TERM = re.compile(r"([+-]?)(?:(\d*)d(\d+)(?:k([hl])(\d+))?|(\d{1,5}))")
 _COMPARE: dict[str, Callable[[int, int], bool]] = {
     ">=": operator.ge,
     "<=": operator.le,
@@ -81,7 +81,10 @@ def parse_formula(formula: str) -> list[Term]:
         if not constant:
             total += n
             if not (1 <= selected <= n and total <= 100 and 2 <= s <= 1000):
-                raise DiceError("Invalid dice count, die size or keep count.")
+                raise DiceError(
+                    "Invalid dice count, die size, or keep count: use at most 100 dice total, 2-1000 sides per die, "
+                    "and keep between 1 and the pool's dice count."
+                )
         terms.append(Term(-1 if sign == "-" else 1, n, s, keep or "", selected))
     return terms
 

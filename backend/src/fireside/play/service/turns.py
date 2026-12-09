@@ -359,21 +359,23 @@ class TurnService(BaseService):
             return False
         instance = await self.agent_host.instance(seat.role, Purpose.compact.value)
         ctx = CallContext(game_id=game_id, seat_id=seat_id, model_override=seat.model_id)
-        compacted = await instance.compact(
+        run = await instance.compact(
             session_json=snapshot.messages_json, ctx=ctx, private_records=lambda: self.private_records(seat)
         )
-        summary = CompactedSession(snapshot_json=snapshot.messages_json, messages_json=compacted)
-        if not summary.shrinks:
-            return False
-        async with self.transaction():
-            current = await self.seat_agent_sessions.get(seat_id)
-            if current is None or current.model_id != snapshot.model_id:
-                return False
-            spliced = splice_session(summary, current.messages_json)
-            if spliced is None:
-                return False
-            await self.seat_agent_sessions.put(current.model_copy(update={"messages_json": spliced}))
-        return True
+        applied = False
+        try:
+            summary = CompactedSession(snapshot_json=snapshot.messages_json, messages_json=run.messages_json)
+            if summary.shrinks:
+                async with self.transaction():
+                    current = await self.seat_agent_sessions.get(seat_id)
+                    if current is not None and current.model_id == snapshot.model_id:
+                        spliced = splice_session(summary, current.messages_json)
+                        if spliced is not None:
+                            await self.seat_agent_sessions.put(current.model_copy(update={"messages_json": spliced}))
+                            applied = True
+        finally:
+            await instance.record_compaction(run, applied=applied)
+        return applied
 
 
 __all__ = ["DEFAULT_GM_PERSONA", "TurnService", "event_message", "scene_view", "stage_events"]

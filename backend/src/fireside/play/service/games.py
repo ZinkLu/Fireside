@@ -51,6 +51,7 @@ from fireside.models.play import (
     WhisperThread,
 )
 from fireside.models.world import Entity
+from fireside.play.limits import MAX_GAME_TITLE_CHARS, MAX_GM_PERSONA_CHARS
 from fireside.play.recap import build_game_recap, render_transcript_markdown
 from fireside.store.repos.games import (
     GameEventRepository,
@@ -137,15 +138,21 @@ class GameService(BaseService):
         rule = await self.rule_snapshots.get(content.rule_snapshot_id) if content.rule_snapshot_id else None
         if content.rules and (rule is None or rule.system != content.rules):
             raise ValidationError("Install the rule snapshot pinned by this module version.")
+        clean_title = title.strip()
+        if len(clean_title) > MAX_GAME_TITLE_CHARS:
+            raise ValidationError(f"Game title must be at most {MAX_GAME_TITLE_CHARS} characters.")
+        clean_persona = gm_persona.strip()
+        if len(clean_persona) > MAX_GM_PERSONA_CHARS:
+            raise ValidationError(f"Keep the GM persona within {MAX_GM_PERSONA_CHARS} characters.")
         now = self.clock.now()
         game = Game(
             id=new_game_id(),
             module_id=version.module_id,
             module_version_id=version.id,
-            title=title.strip() or content.title,
+            title=clean_title or content.title,
             rules=content.rules,
             rule_snapshot_id=rule.id if rule else None,
-            gm_persona=gm_persona.strip()[:4000],
+            gm_persona=clean_persona,
             client_key=client_key,
             created_at=now,
             updated_at=now,

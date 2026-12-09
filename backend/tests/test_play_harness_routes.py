@@ -993,3 +993,213 @@ def test_the_gm_calculator_commits_what_the_code_changed_in_place(client):
         {"key": "bells", "previous": 3, "value": None, "cleared": True},
     ]
     assert states()[-2:] == [("calc_probe", None), ("bells", None)]
+
+
+def test_user_switches_and_delete_during_in_flight_turn_never_show_interrupted_error(client):
+    TestProviderControl.register_responder(Purpose.gm_prep, _echo_instruction)
+    game = _open(client, gm=True)
+    gid = game["id"]
+    base = f"{API}/games/{gid}"
+    _wait(lambda: client.get(base).json()["gm"]["director_brief"], "the advisory brief")
+    seat = next(s["id"] for s in game["seats"] if s["role"] == "player")
+    TestProviderControl.latency(1500)
+    assert client.post(base + "/call", json={"seat_ids": [seat]}).is_success
+    _wait(
+        lambda: (view := client.get(base).json())["busy"] and view["working_seat_id"] == seat,
+        "the AI seat turn to start",
+    )
+    # Switching the running seat's model stops the stale turn and reruns cleanly on the new model with zero error.
+    TestProviderControl.latency(0)
+    switched = client.put(base + f"/seats/{seat}/model", json={"model_id": "test:default"})
+    assert switched.is_success
+    done = settle(client, gid)
+    assert done["error"] is None
+    assert [e["author_seat_id"] for e in _events(client, gid, "speech")] == [seat]
+
+    # Switching the running seat's occupant to human cancels the AI turn cleanly without an E_INTERRUPTED error.
+    TestProviderControl.latency(1500)
+    assert client.post(base + "/call", json={"seat_ids": [seat]}).is_success
+    _wait(
+        lambda: (view := client.get(base).json())["busy"] and view["working_seat_id"] == seat,
+        "the second AI seat turn to start",
+    )
+    taken = client.put(base + f"/seats/{seat}/occupant", json={"occupant": "me"})
+    assert taken.is_success
+    idle = settle(client, gid)
+    assert idle["error"] is None and not idle["busy"]
+
+    # Deleting a game while an AI turn is in flight cancels background work without surfacing an error.
+    TestProviderControl.latency(1500)
+    other = _open(client)
+    other_id = other["id"]
+    other_base = f"{API}/games/{other_id}"
+    _wait(lambda: client.get(other_base).json()["busy"], "the opening beat to start")
+    deleted = client.delete(other_base)
+    assert deleted.status_code == 204
+    _wait(lambda: not client.container.games.busy(other_id), "deleted game worker to stop")
+    assert client.container.games.error(other_id) is None
+
+
+def test_director_failure_stays_hidden_from_gm_and_retries_in_background(client):
+    attempts = 0
+
+    def fail_once(messages, seed):
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise RuntimeError("transient director outage")
+        return "## Now\nRecovered in background."
+
+    TestProviderControl.register_responder(Purpose.gm_prep, fail_once)
+    game = _open(client)
+    gid = game["id"]
+    base = f"{API}/games/{gid}"
+    # Opening Director failure does not block the GM or show an error banner, and retries in the background.
+    done = settle(client, gid)
+    assert done["error"] is None
+    assert _events(client, gid, "narration")
+    brief = _wait(lambda: client.get(base).json()["gm"]["director_brief"], "the background retry brief")
+    assert brief == "## Now\nRecovered in background."
+    assert client.get(base).json()["error"] is None
+    assert attempts == 2
+
+
+def test_calculate_route_ignores_ooc_whisper_and_director_note_between_prepare_and_record(client, monkeypatch):
+    from fireside.play.service.table import TableService
+
+    TestProviderControl.register_responder(Purpose.gm_prep, _echo_instruction)
+    game = _open(client, gm=True)
+    gid = game["id"]
+    base = f"{API}/games/{gid}"
+    _wait(lambda: client.get(base).json()["gm"]["director_brief"], "the advisory brief")
+    settle(client, gid)
+    gm_id = game["my_seat_id"]
+    player_id = next(s["id"] for s in game["seats"] if s["role"] == "player")
+    original_prepare = TableService.prepare_calculation
+
+    async def prepare_with_side_traffic(self: TableService, game_id, code, reason):
+        result, seq = await original_prepare(self, game_id, code, reason)
+        async with transaction_scope():
+            await self.table_talk(game_id, "Hold on, checking snacks.", sender=player_id)
+            await self.whisper(game_id, player_id, "Psst.", sender=gm_id)
+            await self.request_director(game_id, "Watch the pier.")
+        return result, seq
+
+    monkeypatch.setattr(TableService, "prepare_calculation", prepare_with_side_traffic)
+    resp = client.post(
+        base + "/calculate",
+        json={"code": "state['bells'] = 4\nstate['bells']", "reason": "Count bells", "client_key": "side-ok"},
+    )
+    assert resp.is_success, resp.text
+    assert any(item["key"] == "bells" and item["value"] == 4 for item in resp.json()["gm"]["game_state"])
+
+
+def test_human_http_routes_share_unified_table_field_limits(client):
+    from fireside.play.limits import (
+        MAX_ACTOR_NAME_CHARS,
+        MAX_CLUE_TITLE_CHARS,
+        MAX_DIRECTOR_INSTRUCTION_CHARS,
+        MAX_GM_PERSONA_CHARS,
+        MAX_NOTE_CHARS,
+        MAX_PROSE_CHARS,
+        MAX_ROLL_BASIS_CHARS,
+        MAX_ROLL_REASON_CHARS,
+        MAX_SCENE_FIELD_CHARS,
+        MAX_STATE_KEY_CHARS,
+    )
+
+    TestProviderControl.register_responder(Purpose.gm_prep, _echo_instruction)
+    game = _open(client, gm=True, guest=0)
+    gid = game["id"]
+    base = f"{API}/games/{gid}"
+    _wait(lambda: client.get(base).json()["gm"]["director_brief"], "the advisory brief")
+    mine, guest = _guest(client, game)
+
+    # Human routes accept the full unified limits (previously capped tighter than AI tools).
+    long_prose = "P" * 3_500
+    long_actor = "A" * MAX_ACTOR_NAME_CHARS
+    long_clue_title = "C" * MAX_CLUE_TITLE_CHARS
+    long_state_key = "K" * MAX_STATE_KEY_CHARS
+    assert client.post(base + "/narration", json={"text": long_prose}).is_success
+    assert client.post(base + "/npc-lines", json={"name": long_actor, "speech": long_prose}).is_success
+    assert client.post(
+        base + "/reveals", json={"seats": [mine["id"]], "title": long_clue_title, "text": long_prose}
+    ).is_success
+    assert client.post(base + "/state", json={"key": long_state_key, "value": 1}).is_success
+    assert client.post(base + "/posts", json={"kind": "ooc", "speech": long_prose}, headers=guest).is_success
+    assert client.post(base + "/whispers", json={"seat_id": mine["id"], "text": long_prose}).is_success
+    assert client.put(base + f"/seats/{mine['id']}/note", json={"markdown": "N" * 10_000}, headers=guest).is_success
+    assert client.put(base + "/gm-notes", json={"notes": "N" * 10_000}).is_success
+    assert client.post(base + "/call", json={"seat_ids": [mine["id"]]}).is_success
+    assert client.post(base + "/posts", json={"speech": long_prose}, headers=guest).is_success
+    assert client.post(
+        base + "/roll-requests",
+        json={
+            "seat_id": mine["id"],
+            "formula": "1d20",
+            "reason": "R" * MAX_ROLL_REASON_CHARS,
+            "basis": "B" * MAX_ROLL_BASIS_CHARS,
+        },
+    ).is_success
+    assert client.delete(base + "/roll-requests").is_success
+    assert client.post(
+        base + "/gm-rolls",
+        json={
+            "actor": long_actor,
+            "formula": "1d20",
+            "reason": "R" * MAX_ROLL_REASON_CHARS,
+            "basis": "B" * MAX_ROLL_BASIS_CHARS,
+        },
+    ).is_success
+
+    # Exceeding any unified limit returns an explicit validation error, never silently truncating.
+    rejected = [
+        client.post(base + "/narration", json={"text": "X" * (MAX_PROSE_CHARS + 1)}),
+        client.post(base + "/npc-lines", json={"name": "A" * (MAX_ACTOR_NAME_CHARS + 1), "speech": "Hi"}),
+        client.post(
+            base + "/reveals", json={"seats": [mine["id"]], "title": "C" * (MAX_CLUE_TITLE_CHARS + 1), "text": "x"}
+        ),
+        client.post(base + "/state", json={"key": "K" * (MAX_STATE_KEY_CHARS + 1), "value": 1}),
+        client.post(base + "/scene", json={"title": "S" * (MAX_SCENE_FIELD_CHARS + 1)}),
+        client.put(base + f"/seats/{mine['id']}/note", json={"markdown": "N" * (MAX_NOTE_CHARS + 1)}, headers=guest),
+        client.put(base + "/gm-notes", json={"notes": "N" * (MAX_NOTE_CHARS + 1)}),
+        client.put(base + "/gm-persona", json={"persona": "G" * (MAX_GM_PERSONA_CHARS + 1)}),
+        client.post(base + "/director-requests", json={"instruction": "D" * (MAX_DIRECTOR_INSTRUCTION_CHARS + 1)}),
+        client.post(
+            base + "/roll-requests",
+            json={
+                "seat_id": mine["id"],
+                "formula": "1d20",
+                "reason": "ok",
+                "basis": "B" * (MAX_ROLL_BASIS_CHARS + 1),
+            },
+        ),
+        client.post(
+            base + "/gm-rolls",
+            json={"actor": long_actor, "formula": "1d20", "reason": "ok", "basis": "B" * (MAX_ROLL_BASIS_CHARS + 1)},
+        ),
+    ]
+    assert [(r.status_code, r.json()["code"]) for r in rejected] == [(400, "E_VALIDATION")] * len(rejected)
+
+
+def test_interrupted_turn_reruns_cleanly_without_surfacing_error(client, monkeypatch):
+    from fireside_kernel.errors import DomainError, ErrorCode
+    from fireside.play.service.turns import TurnService
+
+    original_run = TurnService.run
+    interrupted_once = False
+
+    async def interrupt_first_turn(self: TurnService, game_id, seat_id, **kwargs):
+        nonlocal interrupted_once
+        if not interrupted_once:
+            interrupted_once = True
+            raise DomainError(ErrorCode.E_INTERRUPTED, "The table paused or changed before this beat finished.")
+        return await original_run(self, game_id, seat_id, **kwargs)
+
+    monkeypatch.setattr(TurnService, "run", interrupt_first_turn)
+    game = _open(client)
+    gid = game["id"]
+    done = settle(client, gid)
+    assert interrupted_once
+    assert done["error"] is None
+    assert _events(client, gid, "narration")

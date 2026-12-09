@@ -268,3 +268,16 @@ async def test_compatible_deepseek_endpoints_get_deepseek_models(base_url, compa
         assert profile.get("openai_chat_supports_max_completion_tokens") is False
         body = json.loads(seen[0].content)
         assert body["tools"][0]["function"].get("strict") is (True if beta else None)
+
+
+async def test_keyless_compatible_model_omits_authorization_header(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-env-secret")
+    seen = []
+    transport = server(lambda r: httpx.Response(200, json=chat_completion("m")), seen)
+    async with async_http_client(10.0, transport) as http:
+        model = openai_chat_model(
+            "m", api_key=None, base_url="http://127.0.0.1:11434/v1", http_client=http, compatible=True
+        )
+        response = await model_request(model, PROMPT)
+    assert response.parts[0].content == "Hi there"
+    assert "authorization" not in seen[0].headers

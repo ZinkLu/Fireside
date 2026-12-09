@@ -37,7 +37,6 @@ DirectorReason = Literal["open", "scene", "periodic", "request"]
 
 #: Main-stage kinds that count toward a periodic refresh.
 _STAGE_KINDS = frozenset({"narration", "speech", "action", "roll"})
-_RECENT_EVENTS = 40
 
 
 @dataclass(frozen=True)
@@ -125,9 +124,10 @@ class DirectorService(BaseService):
         names = {s.id: s.name for s in seats}
         content = (await self.game_service.version(game)).content
         # Whispers, table talk and Director notes stay out; private clues come in with their recipients.
-        recent = [
-            e for e in stage_events(await self.table_service.game_events.visible(game_id, gm.id)) if _backstage(e)
-        ][-_RECENT_EVENTS:]
+        events = await self.table_service.game_events.visible(
+            game_id, gm.id, after_seq=game.channel.director_seq, before_seq=trigger.through_seq + 1
+        )
+        recent = [e for e in stage_events(events) if _backstage(e)]
         rows = await self.table_service.game_state.for_game(game_id)
         prompt = json.dumps(
             {

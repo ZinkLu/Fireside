@@ -127,8 +127,11 @@ async def _library_table(bench) -> Table:
     worlds = await env.load(WorldService)
     module_id, world_id = bench.seeded.module_id, bench.seeded.world_id
     ids: dict[str, EntityId] = {}
-    async with env.write():
-        await (await env.load(RuleService)).install(parse_rule_folder(RULES))
+    async with env.write() as repos:
+        installed_rule = await (await env.load(RuleService)).install(parse_rule_folder(RULES))
+        rule_snapshot = await repos.rule_snapshots.get(installed_rule.active_snapshot_id)
+        for doc in rule_snapshot.documents:
+            ids[f"rule:{doc.path}"] = doc.id
         lore = await worlds.create_world(name="Harbor Lore", rules="harbor-rules")
         for name, fields in (
             ("Beacon", {"aliases": ("Lighthouse",), "body_markdown": "The beacon burns whale oil through the night."}),
@@ -217,12 +220,13 @@ async def test_one_search_covers_the_adventure_its_worlds_and_its_rules_and_rank
         "doc_type": "text",
         "excerpt": "Brass and glass.",
     }
+    rule_combat_id = table.ids["rule:Combat"]
     assert set(rows) == {
         "Lantern",
         "Scenes/Night Watch",
         "Harbor Lore/Sea Serpent",
         "Playing the Game/D20 Tests",
-        "rule:Combat",
+        rule_combat_id,
     }
     assert rows["Harbor Lore/Sea Serpent"] == {
         "ref": "Harbor Lore/Sea Serpent",
@@ -230,7 +234,8 @@ async def test_one_search_covers_the_adventure_its_worlds_and_its_rules_and_rank
         "doc_type": "creature",
         "excerpt": "A coiled terror of the deep.",
     }
-    assert rows["Playing the Game/D20 Tests"]["doc_type"] == rows["rule:Combat"]["doc_type"] == "rule"
+    assert rows["Playing the Game/D20 Tests"]["doc_type"] == rows[rule_combat_id]["doc_type"] == "rule"
+    assert not any(ref.startswith(("rule:", "world:")) for ref in rows)
     assert "lit lantern lets a failed test" in rows["Playing the Game/D20 Tests"]["excerpt"]
     # An English phrase, in any case, finds the rule document named for it ahead of the one that mentions the die.
     assert await table.refs("D20 Tests") == ["Playing the Game/D20 Tests"]
@@ -273,13 +278,13 @@ async def test_a_world_document_the_adventure_rewrites_or_refers_to_is_found_and
         "Beacon",
         "Lighthouse",
         f"{world.name}/Beacon",
-        f"world:{world.name}/Beacon",
-        "world:Beacon",
         f"{world.snapshot_id}/{table.ids['world:Beacon']}",
         table.ids["world:Beacon"],
         table.ids["Beacon"],
     ):
         assert (await table.read(ref))["body"] == "The beacon is dark tonight.", ref
+    assert (await table.refused(f"world:{world.name}/Beacon")).message.startswith("No document")
+    assert (await table.refused("world:Beacon")).message.startswith("No document")
     # A document the adventure refers to without changing it is one document too.
     assert await table.refs("planks") == ["Pier"]
     assert (await table.read(f"{world.name}/Pier"))["body"] == "Planks over black water."
@@ -297,7 +302,7 @@ async def test_doc_type_keeps_one_type_and_an_unknown_one_lists_the_valid_types(
     assert set(await table.refs("harbor", "character")) == {"Mara", "Quinn"}
     assert await table.refs("harbor", "creature") == ["Harbor Lore/Sea Serpent"]
     assert await table.refs("harbor", " Creature ") == ["Harbor Lore/Sea Serpent"]
-    assert set(await table.refs("lantern", "rule")) == {"Playing the Game/D20 Tests", "rule:Combat"}
+    assert set(await table.refs("lantern", "rule")) == {"Playing the Game/D20 Tests", table.ids["rule:Combat"]}
     assert await table.refs("lantern", "item") == []
     assert await table.refs(SILVER_NOTE, "item") == [f"Harbor Lore/{SILVER_NOTE}"]
     assert await table.refs("lantern", "  ") == await table.refs("lantern")
@@ -381,28 +386,28 @@ async def test_a_reference_that_fails_says_which_kind_of_failure_it_is_and_chang
     table = await _library_table(bench)
     before = await _everything(bench, table.game.id)
 
-    # A translated qualifier is a prefix problem: the document exists, and the error never says otherwise.
+    # Legacy and translated prefixes are treated as plain unknown refs, never parsed or special-cased.
     localized = RULE_LABEL + WIDE_COLON + "D20 Tests"
-    prefixed = await table.refused(localized)
-    assert prefixed.message == (
-        f"Document references take no prefix, and {localized!r} begins with one ({RULE_LABEL!r}). Pass the plain "
-        'name or path instead, "D20 Tests", or find the document with search_docs("D20 Tests", doc_type=...).'
-    )
-    assert "No document" not in prefixed.message
+    for prefixed_ref in (localized, WORLD_LABEL + WIDE_COLON + SILVER_NOTE, "module:Tavern", "rule:Combat"):
+        prefixed = await table.refused(prefixed_ref)
+        assert prefixed.message == (
+            f"No document of this game matches {prefixed_ref!r}. Find it with search_docs(query), narrowing with one of "
+            "available_doc_types when you know its type, then read it by the ref that search returns."
+        )
+        assert prefixed.details == {}
     assert (await table.read("D20 Tests"))["name"] == "D20 Tests"
-    assert "take no prefix" in (await table.refused(WORLD_LABEL + WIDE_COLON + SILVER_NOTE)).message
-    assert "take no prefix" in (await table.refused("module:Tavern")).message
 
-    # A name two unrelated documents share: each choice comes with the reference that reads it in one step.
+    # A name two unrelated documents share: each choice comes with its canonical ref (unique path or document_id).
+    rule_combat_id = table.ids["rule:Combat"]
     shared = await table.refused("Combat")
-    choices = [{"ref": "Harbor Lore/Combat", "doc_type": "text"}, {"ref": "rule:Combat", "doc_type": "rule"}]
+    choices = [{"ref": "Harbor Lore/Combat", "doc_type": "text"}, {"ref": rule_combat_id, "doc_type": "rule"}]
     assert shared.details == {"candidates": choices}
     assert shared.message == (
         "'Combat' matches 2 documents. Use the exact ref of the one you mean: " + json.dumps(choices) + "."
     )
     assert [(await table.read(choice["ref"]))["doc_type"] for choice in choices] == ["text", "rule"]
     assert (await table.read("Harbor Lore/Combat"))["body"] == "How the harbor guard fights."
-    assert (await table.read("rule:Combat"))["body"] == "Initiative, turns and the lantern rule."
+    assert (await table.read(rule_combat_id))["body"] == "Initiative, turns and the lantern rule."
 
     # No such document: the way to find one, and nothing about what else exists.
     unknown = await table.refused("Kraken")
@@ -413,7 +418,7 @@ async def test_a_reference_that_fails_says_which_kind_of_failure_it_is_and_chang
     assert unknown.details == {}
 
     # The tools that place a scene or attribute a clue refuse the same references the same way.
-    for bad, reason in ((localized, "take no prefix"), ("Combat", "matches 2 documents"), ("Kraken", "No document")):
+    for bad, reason in ((localized, "No document"), ("Combat", "matches 2 documents"), ("Kraken", "No document")):
         with pytest.raises(ValidationError, match=reason):
             await table.tools.update_scene(table.deps, title="Elsewhere", place=bad, add_members=["Oren"])
         with pytest.raises(ValidationError, match=reason):
@@ -486,7 +491,7 @@ async def test_material_the_game_does_not_bind_is_never_found_read_or_named(benc
         "Scenes/Night Watch",
         "Harbor Lore/Sea Serpent",
         "Playing the Game/D20 Tests",
-        "rule:Combat",
+        table.ids["rule:Combat"],
     }
     for query in ("sunken", "smuggler", "forbidden", "trench", "diver", "Sunken Vault", "Forbidden Rite"):
         assert await table.refs(query) == [], query
@@ -506,8 +511,7 @@ async def test_material_the_game_does_not_bind_is_never_found_read_or_named(benc
         rite.id,
     ):
         refusal = await table.refused(ref)
-        plain = ref.partition(":")[2] if ref.startswith(("world:", "rule:")) else ref
-        assert refusal.message == (await table.refused("Nothing Here")).message.replace("Nothing Here", plain), ref
+        assert refusal.message == (await table.refused("Nothing Here")).message.replace("Nothing Here", ref), ref
         assert refusal.details == {}
     # The world document the adventure rewrote is not readable beside it, under any reference.
     assert "whale oil" not in json.dumps(

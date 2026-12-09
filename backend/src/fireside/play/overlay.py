@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import json
 import re
-from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 
@@ -26,10 +25,6 @@ from fireside.models.world import Entity, LibraryEntry, document_paths
 
 #: A path found in several layers reads the first of these that has it.
 _LAYERS: tuple[SnapshotKind, ...] = ("module", "world", "rule")
-#: The qualified references of earlier builds, still read without being asked for.
-_QUALIFIER = re.compile(r"(rule|world)\s*:\s*(.*)", re.IGNORECASE | re.DOTALL)
-#: One word before a colon of either width: a qualifier that was translated or made up.
-_LABEL = re.compile(r"([^\s:\uff1a/]{1,16})\s*[:\uff1a]\s*(\S.*)", re.DOTALL)
 _MARKUP = re.compile(r"[#*>`]")
 _EXCERPT = 160
 
@@ -108,18 +103,13 @@ def module_docs(version_id: str, content: ModuleContent, world: Sequence[Library
 
 
 def world_docs(content: ModuleContent, world: Sequence[LibraryEntry]) -> list[LibraryDoc]:
-    """The documents of the bound worlds that no module document stands for, each read as `World/Name`.
-
-    A name a world uses more than once reads by its snapshot and document ID instead, as in the index.
-    """
+    """The documents of the bound worlds that no module document stands for, each read as `World/Name`."""
     hidden = shadowed(content)
-    uses = Counter((row.snapshot_id, row.name.casefold()) for row in world)
     docs: list[LibraryDoc] = []
     for row in world:
         if (row.snapshot_id, row.document_id) in hidden:
             continue
         named, by_id = f"{row.world_name}/{row.name}", f"{row.snapshot_id}/{row.document_id}"
-        unique = uses[row.snapshot_id, row.name.casefold()] == 1
         docs.append(
             LibraryDoc(
                 layer="world",
@@ -127,7 +117,7 @@ def world_docs(content: ModuleContent, world: Sequence[LibraryEntry]) -> list[Li
                 doc_id=row.document_id,
                 doc_type=row.doc_type,
                 name=row.name,
-                paths=(named, by_id) if unique else (by_id, named),
+                paths=(named, by_id),
                 ids=(row.document_id,),
                 names=(row.name,),
                 aliases=row.aliases,
@@ -226,41 +216,22 @@ class Library:
         found = [doc for rank, _, doc in self._paths.get(_clean(ref), ()) if rank == 0]
         return found[0] if len(found) == 1 else None
 
-    def _lookup(self, query: str, layer: SnapshotKind | None = None) -> list[LibraryDoc]:
+    def _lookup(self, query: str) -> list[LibraryDoc]:
         """The documents a reference could read, by the strongest way it reads any: one, none or several.
 
         A path as written, then a path in other spelling, then a document ID read the first layer that has it.
-        A name, and failing that an alias, reads every document that goes by it. Within one layer, which a
-        qualified reference names, a path without folders is a path like any other.
+        A name, and failing that an alias, reads every document that goes by it.
         """
         key = normalize_name(query)
         for entries in (self._paths.get(query, ()), self._spelled.get(key, ()), self._ids.get(query, ())):
-            exact = [
-                (rank, doc) for rank, name_only, doc in entries if (doc.layer == layer if layer else not name_only)
-            ]
+            exact = [(rank, doc) for rank, name_only, doc in entries if not name_only]
             if exact:
                 first = min(rank for rank, _ in exact)
                 return list(dict.fromkeys(doc for rank, doc in exact if rank == first))
         for labelled in (self._names, self._aliases):
-            if named := [doc for doc in labelled.get(key, ()) if layer is None or doc.layer == layer]:
-                return named
+            if named := labelled.get(key):
+                return list(named)
         return []
-
-    def _read(self, given: str) -> tuple[list[LibraryDoc], str]:
-        """What a cleaned reference could read, and the reference without the qualifier of earlier builds.
-
-        The whole reference is tried first, so a name that holds a colon reads. `rule:` and `world:` then look in
-        that layer, and in every layer when it has no such document.
-        """
-        if found := self._lookup(given):
-            return found, given
-        if (qualified := _QUALIFIER.fullmatch(given)) is None:
-            return [], given
-        query = qualified[2].strip().strip("/")
-        if not query:
-            return [], ""
-        layer: SnapshotKind = "rule" if qualified[1].lower() == "rule" else "world"
-        return self._lookup(query, layer) or self._lookup(query), query
 
     def find(self, ref: str) -> LibraryDoc | None:
         """The document a reference reads, or None when it reads none; one that several share is refused."""
@@ -271,44 +242,31 @@ class Library:
         return found[0] if found else None
 
     def resolve(self, ref: str) -> LibraryDoc:
-        """The document a reference reads: a path, a document ID, a unique name or a unique alias.
-
-        No qualifier is needed. Every refusal says what kind it is: a reference several documents share, a label
-        in front of the name, or no such document.
-        """
+        """The document a reference reads: a canonical ref, path, document ID, unique name or unique alias."""
         given = _clean(ref)
-        found, plain = self._read(given) if given else ([], "")
+        if not given:
+            raise ValidationError("Supply a document path or name.")
+        found = self._lookup(given)
         if len(found) == 1:
             return found[0]
         if found:
             raise self._ambiguous(given, found)
-        if not plain:
-            raise ValidationError("Supply a document path or name.")
-        if plain == given and (label := _LABEL.fullmatch(given)) is not None:
-            name = json.dumps(label[2].strip(), ensure_ascii=False)
-            raise ValidationError(
-                f"Document references take no prefix, and {given!r} begins with one ({label[1]!r}). Pass the plain "
-                f"name or path instead, {name}, or find the document with search_docs({name}, doc_type=...)."
-            )
         raise ValidationError(
-            f"No document of this game matches {plain!r}. Find it with search_docs(query), narrowing with one of "
+            f"No document of this game matches {given!r}. Find it with search_docs(query), narrowing with one of "
             "available_doc_types when you know its type, then read it by the ref that search returns."
         )
 
     def exact_ref(self, doc: LibraryDoc) -> str:
-        """The reference that reads this document and no other: its path wherever that does, else its path with
-        its layer in front, its snapshot and document ID, or its document ID."""
-        forms = [doc.path]
-        if doc.layer != "module":
-            forms.append(f"{doc.layer}:{doc.path}")
+        """The canonical reference that reads this document and no other: its path when unambiguous,
+        otherwise its document ID."""
+        forms = [doc.path, doc.doc_id]
         if doc.layer == "world":
             forms.append(f"{doc.snapshot_id}/{doc.doc_id}")
-        forms.append(doc.doc_id)
         for form in forms:
-            found, _ = self._read(_clean(form))
+            found = self._lookup(_clean(form))
             if len(found) == 1 and found[0] is doc:
                 return form
-        return doc.path
+        return doc.doc_id
 
     def _ambiguous(self, given: str, found: Sequence[LibraryDoc]) -> ValidationError:
         choices = [{"ref": self.exact_ref(doc), "doc_type": doc.doc_type} for doc in found]

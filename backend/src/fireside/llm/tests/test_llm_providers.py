@@ -32,6 +32,77 @@ def anthropic_message(model: str, content: list, usage: dict, stop: str = "end_t
     }
 
 
+def anthropic_reply(req: httpx.Request, message: dict) -> httpx.Response:
+    """Return SSE when Anthropic SDK auto-streams large default max_tokens, otherwise JSON."""
+    body = json.loads(req.content)
+    if not body.get("stream"):
+        return httpx.Response(200, json=message)
+    usage = message["usage"]
+    events: list[tuple[str, dict]] = [
+        (
+            "message_start",
+            {
+                "type": "message_start",
+                "message": {**message, "content": [], "stop_reason": None, "usage": {**usage, "output_tokens": 0}},
+            },
+        )
+    ]
+    for index, block in enumerate(message["content"]):
+        if block["type"] == "text":
+            events.append(
+                (
+                    "content_block_start",
+                    {"type": "content_block_start", "index": index, "content_block": {"type": "text", "text": ""}},
+                )
+            )
+            events.append(
+                (
+                    "content_block_delta",
+                    {
+                        "type": "content_block_delta",
+                        "index": index,
+                        "delta": {"type": "text_delta", "text": block["text"]},
+                    },
+                )
+            )
+            events.append(("content_block_stop", {"type": "content_block_stop", "index": index}))
+        elif block["type"] == "tool_use":
+            events.append(
+                (
+                    "content_block_start",
+                    {
+                        "type": "content_block_start",
+                        "index": index,
+                        "content_block": {"type": "tool_use", "id": block["id"], "name": block["name"], "input": {}},
+                    },
+                )
+            )
+            events.append(
+                (
+                    "content_block_delta",
+                    {
+                        "type": "content_block_delta",
+                        "index": index,
+                        "delta": {"type": "input_json_delta", "partial_json": json.dumps(block["input"])},
+                    },
+                )
+            )
+            events.append(("content_block_stop", {"type": "content_block_stop", "index": index}))
+    events.append(
+        (
+            "message_delta",
+            {
+                "type": "message_delta",
+                "delta": {"stop_reason": message["stop_reason"], "stop_sequence": None},
+                "usage": {"output_tokens": usage["output_tokens"]},
+            },
+        )
+    )
+    events.append(("message_stop", {"type": "message_stop"}))
+    sse = "".join(f"event: {name}\ndata: {json.dumps(payload)}\n\n" for name, payload in events)
+    return httpx.Response(200, headers={"content-type": "text/event-stream"}, text=sse)
+
+
 def openai_completion(model: str, content: str, prompt_tokens: int, completion_tokens: int) -> dict:
     return {
         "id": "chatcmpl-1",
@@ -71,9 +142,9 @@ def anthropic_server(calls: list):
             return httpx.Response(200, json={"data": [{"id": "claude-sonnet-4-5"}]})
         body = json.loads(req.content)
         if "tools" in body:
-            return httpx.Response(
-                200,
-                json=anthropic_message(
+            return anthropic_reply(
+                req,
+                anthropic_message(
                     body["model"],
                     [
                         {
@@ -87,9 +158,9 @@ def anthropic_server(calls: list):
                     stop="tool_use",
                 ),
             )
-        return httpx.Response(
-            200,
-            json=anthropic_message(
+        return anthropic_reply(
+            req,
+            anthropic_message(
                 body["model"],
                 [{"type": "text", "text": "The fog is thick."}],
                 {"input_tokens": 50, "output_tokens": 10},
@@ -110,7 +181,8 @@ async def test_anthropic_ping_and_call(env, make_gateway, usage_rows):
     assert usage.cost_usd_micros == 50 * 2 + 10 * 10  # 2$/10$ per 1M
     body = json.loads(calls[-1].content)
     assert system_text(body) == "You are the narrator." and body["model"] == "claude-sonnet-5-5"
-    assert body.get("thinking") in (None, {"type": "disabled"}, {"type": "between_tools"})
+    assert body.get("thinking") is None
+    assert "cache_control" not in json.dumps(body)
     out, _ = await gw.call(Purpose.seat_turn, MSGS, ctx=CTX, output_schema=Out)
     assert out == Out(speech="Hello")
     assert (await usage_rows(env))[0].provider == "anthropic"
@@ -146,6 +218,10 @@ async def test_openai_json_schema(make_gateway):
     out, usage = await gw.call(Purpose.seat_turn, MSGS, ctx=CTX, output_schema=Out)
     assert out.speech == "OK" and usage.tokens_in == 10
     assert seen[0]["response_format"]["type"] == "json_schema"
+    # Provider defaults first: omit max_tokens, thinking/reasoning_effort and prompt_cache_key by default.
+    assert "max_tokens" not in seen[0] and "max_completion_tokens" not in seen[0]
+    assert "thinking" not in seen[0] and "reasoning_effort" not in seen[0]
+    assert "prompt_cache_key" not in seen[0]
 
 
 def compat_server(state: dict):
@@ -221,8 +297,8 @@ async def test_backoff_releases_concurrency_slot(env, make_gateway):
         n["i"] += 1
         if n["i"] == 1:
             return httpx.Response(429, json={"error": {"message": "rate limited"}})
-        return httpx.Response(
-            200, json=anthropic_message("m", [{"type": "text", "text": "ok"}], {"input_tokens": 1, "output_tokens": 1})
+        return anthropic_reply(
+            req, anthropic_message("m", [{"type": "text", "text": "ok"}], {"input_tokens": 1, "output_tokens": 1})
         )
 
     slot_free: list[bool] = []
@@ -245,8 +321,8 @@ async def test_http_timeout_leaves_room_to_retry(env, make_gateway, usage_rows):
         hits.append(req)
         if len(hits) == 1:
             raise httpx.ReadTimeout("simulated read timeout")
-        return httpx.Response(
-            200, json=anthropic_message("m", [{"type": "text", "text": "ok"}], {"input_tokens": 1, "output_tokens": 1})
+        return anthropic_reply(
+            req, anthropic_message("m", [{"type": "text", "text": "ok"}], {"input_tokens": 1, "output_tokens": 1})
         )
 
     sleeps: list[float] = []
@@ -288,6 +364,34 @@ async def test_compatible_endpoint_does_not_send_env_org_headers(env, make_gatew
     assert seen
     for headers in seen:
         assert "openai-organization" not in headers and "openai-project" not in headers
+        assert "authorization" not in headers
+
+
+async def test_compatible_endpoint_without_key_omits_authorization_and_surfaces_provider_auth_error(
+    make_gateway, monkeypatch
+):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-env-must-not-leak")
+    seen_headers: list[dict[str, str]] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen_headers.append(dict(req.headers))
+        return httpx.Response(401, json={"error": {"message": "missing authentication"}})
+
+    cfg = LlmConfig(
+        providers=ProvidersConfig(
+            compatible=[
+                CompatibleEndpoint(name="remote", base_url="https://remote.example/v1", discover=False, models=["m1"])
+            ]
+        ),
+        retry=RetryConfig(jitter=0),
+    )
+    gw = make_gateway(cfg, transport=httpx.MockTransport(handler))
+    gw.catalog.discover("openai_compatible:remote")
+    ctx = CallContext(game_id="gam_1", model_override="remote:m1")
+    with pytest.raises(DomainError) as caught:
+        await gw.call(Purpose.gm_turn, MSGS, ctx=ctx)
+    assert caught.value.code == ErrorCode.E_PROVIDER_REJECTED and caught.value.details["status"] == 401
+    assert seen_headers and "authorization" not in seen_headers[0]
 
 
 async def test_retry_after_honored_and_capped(make_gateway):
@@ -299,8 +403,8 @@ async def test_retry_after_honored_and_capped(make_gateway):
             return httpx.Response(429, headers={"retry-after": "7"}, json={})
         if n["i"] == 2:
             return httpx.Response(503, headers={"retry-after": "999"}, json={})
-        return httpx.Response(
-            200, json=anthropic_message("m", [{"type": "text", "text": "ok"}], {"input_tokens": 1, "output_tokens": 1})
+        return anthropic_reply(
+            req, anthropic_message("m", [{"type": "text", "text": "ok"}], {"input_tokens": 1, "output_tokens": 1})
         )
 
     sleeps: list[float] = []
@@ -368,10 +472,10 @@ def test_flatten_v2_71_parts():
     assert any("One step remains." in t for t in texts)
 
 
-async def test_anthropic_caches_static_instructions_tools_and_table_history(make_gateway):
+async def test_anthropic_caches_static_instructions_tools_and_table_history_only_when_configured(make_gateway):
     calls = []
     gateway = make_gateway(
-        LlmConfig(model="anthropic:claude-sonnet-5-5"),
+        LlmConfig(model="anthropic:claude-sonnet-5-5", prompt_cache=True),
         secrets=InMemorySecretsStore({"anthropic": "sk-ant-secret-123456"}),
         transport=anthropic_server(calls),
     )
@@ -389,7 +493,7 @@ async def test_anthropic_caches_static_instructions_tools_and_table_history(make
 
 
 @pytest.mark.parametrize("streaming", [False, True])
-async def test_openai_transmits_seat_cache_key_in_both_modes(make_gateway, streaming):
+async def test_openai_transmits_seat_cache_key_only_when_prompt_cache_is_configured(make_gateway, streaming):
     from pydantic_ai.messages import ModelRequest, UserPromptPart
     from pydantic_ai.models import ModelRequestParameters
 
@@ -413,8 +517,25 @@ async def test_openai_transmits_seat_cache_key_in_both_modes(make_gateway, strea
             )
         return httpx.Response(200, json=openai_completion(body["model"], "Yes", 30, 1))
 
-    gateway = make_gateway(
+    # Default config omits prompt_cache_key.
+    default_gw = make_gateway(
         LlmConfig(model="openai:gpt-4.1-mini"),
+        secrets=InMemorySecretsStore({"openai": "test-key"}),
+        transport=httpx.MockTransport(respond),
+    )
+    async with default_gw.metered("gm_turn", CallContext(game_id="gam_table", seat_id="seat_one")) as meter:
+        messages = [ModelRequest(parts=[UserPromptPart(content="Open the door")])]
+        if streaming:
+            async with meter.model.request_stream(messages, meter.settings, ModelRequestParameters()) as response:
+                async for _ in response:
+                    pass
+        else:
+            await meter.model.request(messages, meter.settings, ModelRequestParameters())
+    assert "prompt_cache_key" not in bodies.pop()
+
+    # Explicitly enabling prompt_cache forwards the hashed per-seat/purpose key.
+    gateway = make_gateway(
+        LlmConfig(model="openai:gpt-4.1-mini", prompt_cache=True),
         secrets=InMemorySecretsStore({"openai": "test-key"}),
         transport=httpx.MockTransport(respond),
     )
@@ -433,7 +554,9 @@ async def test_openai_transmits_seat_cache_key_in_both_modes(make_gateway, strea
 
 
 async def test_each_purpose_of_a_seat_has_its_own_openai_cache_key_within_the_length_limit(make_gateway):
-    gateway = make_gateway(LlmConfig(model="openai:gpt-4.1-mini"), secrets=InMemorySecretsStore({"openai": "test-key"}))
+    gateway = make_gateway(
+        LlmConfig(model="openai:gpt-4.1-mini", prompt_cache=True), secrets=InMemorySecretsStore({"openai": "test-key"})
+    )
     # Real identifiers: a game ID and a seat ID together already take 62 of the 64 characters OpenAI accepts.
     ctx = CallContext(game_id=new_game_id(), seat_id=new_seat_id())
     assert len(f"{ctx.game_id}:{ctx.seat_id}") == 62
