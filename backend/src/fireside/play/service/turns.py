@@ -151,17 +151,26 @@ class TurnService(BaseService):
     async def director_instructions(self, game: Game, content: ModuleContent, seats: Sequence[Seat]) -> str:
         return await self.gm_instructions(game, content, seats, DIRECTOR_BASE)
 
-    def _seat_instructions(self, seat: Seat) -> str:
-        reference = json.dumps(
-            {
-                "name": seat.name,
-                "role": seat.role,
-                "summary": project_images_for_play(seat.summary),
-                "body_markdown": project_images_for_play(seat.body_markdown),
-            },
-            ensure_ascii=False,
-        )
-        return f"{SEAT_BASE}\n\nCharacter reference\n{reference}"
+    def _seat_instructions(self, seat: Seat, content: ModuleContent) -> str:
+        """An AI seat's frozen prefix: the seat base, the adventure's public introduction and the seat's own card.
+
+        The introduction is the module version's title and its front page as every player reads it in the lobby (a
+        version that predates front pages shows its old lobby text); an empty part is left out. Nothing GM-only goes
+        in: not the GM premise, the module's other documents, the Director's brief or the bound rules. The version and
+        the card frozen on the seat at opening never change, so the text stays byte-identical for the whole game.
+        """
+        adventure = {"title": content.title, "introduction": project_images_for_play(content.introduction)}
+        character = {
+            "name": seat.name,
+            "role": seat.role,
+            "summary": project_images_for_play(seat.summary),
+            "body_markdown": project_images_for_play(seat.body_markdown),
+        }
+        sections = [SEAT_BASE]
+        if public := {key: text for key, text in adventure.items() if text.strip()}:
+            sections.append(f"Public adventure introduction\n{json.dumps(public, ensure_ascii=False)}")
+        sections.append(f"Character reference\n{json.dumps(character, ensure_ascii=False)}")
+        return "\n\n".join(sections)
 
     async def _gm_prompt(
         self,
@@ -280,7 +289,7 @@ class TurnService(BaseService):
         )
         ctx = CallContext(game_id=game_id, seat_id=seat_id, model_override=seat.model_id)
         instructions = (
-            await self.gm_instructions(game, content, seats, GM_BASE) if gm else self._seat_instructions(seat)
+            await self.gm_instructions(game, content, seats, GM_BASE) if gm else self._seat_instructions(seat, content)
         )
         fresh = await self.table_service.game_events.visible(game_id, seat.id, after_seq=cursor)
         horizon = fresh[-1].seq if fresh else cursor
