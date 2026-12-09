@@ -13613,6 +13613,8 @@
             "auth": "#/components/schemas/RealtimeAuth",
             "authoring.cancel": "#/components/schemas/RealtimeAuthoringCancel",
             "authoring.send": "#/components/schemas/RealtimeAuthoringSend",
+            "doc.subscribe": "#/components/schemas/RealtimeDocSubscribe",
+            "doc.update": "#/components/schemas/RealtimeDocUpdate",
             "subscribe": "#/components/schemas/RealtimeSubscribe",
             "unsubscribe": "#/components/schemas/RealtimeUnsubscribe"
           },
@@ -13633,12 +13635,198 @@
           },
           {
             "$ref": "#/components/schemas/RealtimeAuthoringCancel"
+          },
+          {
+            "$ref": "#/components/schemas/RealtimeDocSubscribe"
+          },
+          {
+            "$ref": "#/components/schemas/RealtimeDocUpdate"
           }
         ],
         "title": "RealtimeClientMessage"
       },
+      "RealtimeDocAck": {
+        "description": "Every `doc.update` up to `seq` is stored durably; `version` is the stored version it reached, base64.",
+        "properties": {
+          "type": {
+            "const": "doc.ack",
+            "title": "Type",
+            "type": "string"
+          },
+          "sub": {
+            "title": "Sub",
+            "type": "string"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "sub",
+          "seq",
+          "version"
+        ],
+        "title": "RealtimeDocAck",
+        "type": "object"
+      },
+      "RealtimeDocChange": {
+        "description": "Operations another editor or a server-side write added to the document, base64.",
+        "properties": {
+          "type": {
+            "const": "doc.change",
+            "title": "Type",
+            "type": "string"
+          },
+          "sub": {
+            "title": "Sub",
+            "type": "string"
+          },
+          "update": {
+            "title": "Update",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "sub",
+          "update"
+        ],
+        "title": "RealtimeDocChange",
+        "type": "object"
+      },
+      "RealtimeDocReset": {
+        "description": "The stored body was replaced (a module rewrite restored to its original): discard local state and subscribe\nagain without a version.",
+        "properties": {
+          "type": {
+            "const": "doc.reset",
+            "title": "Type",
+            "type": "string"
+          },
+          "sub": {
+            "title": "Sub",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "sub"
+        ],
+        "title": "RealtimeDocReset",
+        "type": "object"
+      },
+      "RealtimeDocSubscribe": {
+        "description": "Join a document's collaboration room.\n\n`version` is the client's encoded Loro version vector, base64; the server answers with `doc.sync` carrying what\nthe client lacks. Without a version the client receives a full snapshot. The client then sends, as `doc.update`,\nwhatever it has beyond the stored version that `doc.sync` reports.",
+        "properties": {
+          "type": {
+            "const": "doc.subscribe",
+            "title": "Type",
+            "type": "string"
+          },
+          "sub": {
+            "pattern": "^[A-Za-z0-9_.:-]{1,64}$",
+            "title": "Sub",
+            "type": "string"
+          },
+          "entity_id": {
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "maxLength": 16777216,
+                "pattern": "^[A-Za-z0-9+/]*={0,2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Version"
+          }
+        },
+        "required": [
+          "type",
+          "sub",
+          "entity_id"
+        ],
+        "title": "RealtimeDocSubscribe",
+        "type": "object"
+      },
+      "RealtimeDocSync": {
+        "description": "The answer to `doc.subscribe`: the operations the client lacks and the version the server has stored durably,\nboth base64.",
+        "properties": {
+          "type": {
+            "const": "doc.sync",
+            "title": "Type",
+            "type": "string"
+          },
+          "sub": {
+            "title": "Sub",
+            "type": "string"
+          },
+          "update": {
+            "title": "Update",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "sub",
+          "update",
+          "version"
+        ],
+        "title": "RealtimeDocSync",
+        "type": "object"
+      },
+      "RealtimeDocUpdate": {
+        "description": "A Loro update the client made, base64. `seq` increases per subscription and is echoed by `doc.ack`.",
+        "properties": {
+          "type": {
+            "const": "doc.update",
+            "title": "Type",
+            "type": "string"
+          },
+          "sub": {
+            "pattern": "^[A-Za-z0-9_.:-]{1,64}$",
+            "title": "Sub",
+            "type": "string"
+          },
+          "seq": {
+            "minimum": 0,
+            "title": "Seq",
+            "type": "integer"
+          },
+          "update": {
+            "maxLength": 16777216,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9+/]*={0,2}$",
+            "title": "Update",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "sub",
+          "seq",
+          "update"
+        ],
+        "title": "RealtimeDocUpdate",
+        "type": "object"
+      },
       "RealtimeError": {
-        "description": "A protocol or application error.",
+        "description": "A protocol or application error.\n\nFor document subscriptions `fatal` says whether retrying can succeed: a fatal error ends the subscription and the\nclient stops retrying; otherwise the client subscribes again with its version. `seq` names the `doc.update` that\nfailed.",
         "properties": {
           "type": {
             "const": "error",
@@ -13675,6 +13863,30 @@
             ],
             "default": null,
             "title": "Reply Id"
+          },
+          "seq": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Seq"
+          },
+          "fatal": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Fatal"
           }
         },
         "required": [
@@ -13795,6 +14007,10 @@
         "discriminator": {
           "mapping": {
             "accepted": "#/components/schemas/RealtimeAccepted",
+            "doc.ack": "#/components/schemas/RealtimeDocAck",
+            "doc.change": "#/components/schemas/RealtimeDocChange",
+            "doc.reset": "#/components/schemas/RealtimeDocReset",
+            "doc.sync": "#/components/schemas/RealtimeDocSync",
             "error": "#/components/schemas/RealtimeError",
             "event": "#/components/schemas/RealtimeEvent",
             "heartbeat": "#/components/schemas/RealtimeHeartbeat",
@@ -13819,6 +14035,18 @@
           },
           {
             "$ref": "#/components/schemas/RealtimeAccepted"
+          },
+          {
+            "$ref": "#/components/schemas/RealtimeDocSync"
+          },
+          {
+            "$ref": "#/components/schemas/RealtimeDocChange"
+          },
+          {
+            "$ref": "#/components/schemas/RealtimeDocAck"
+          },
+          {
+            "$ref": "#/components/schemas/RealtimeDocReset"
           },
           {
             "$ref": "#/components/schemas/RealtimeError"

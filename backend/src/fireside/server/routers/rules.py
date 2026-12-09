@@ -19,7 +19,8 @@ from fireside.models.world import Entity
 from fireside.play.calculator import run_calculation
 from fireside.rule.service.rules import RuleService, parse_rule_zip
 from fireside.server.container import ServerContainer
-from fireside.server.deps import get_container, owner_only, write
+from fireside.server.deps import document_collab, get_container, owner_only, write
+from fireside.world.collab import DocumentCollab
 
 router = APIRouter(tags=["rules"], dependencies=[Depends(owner_only)])
 
@@ -101,7 +102,14 @@ async def calculate_rule(system: str, body: RuleCalcIn, c: ServerContainer = Dep
 
 
 @router.post("/rules/{system}/ai-test", operation_id="rules_ai_test")
-async def ai_test_rule(system: str, body: RuleAiTestIn, c: ServerContainer = Depends(get_container)) -> RuleAiTestOut:
+async def ai_test_rule(
+    system: str,
+    body: RuleAiTestIn,
+    c: ServerContainer = Depends(get_container),
+    collab: DocumentCollab = Depends(document_collab),
+) -> RuleAiTestOut:
+    # Barrier: the rule snapshot the model reads is refreshed from every edit made in live rule editors.
+    await collab.flush_all()
     entity = await _sample(c, system, body.entity_id)
     snapshot = await c.repos.rule_snapshots.active(system)
     if snapshot is None:

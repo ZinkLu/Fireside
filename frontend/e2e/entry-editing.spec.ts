@@ -153,40 +153,141 @@ test("A referenced character can be overridden and restored in the module", asyn
   await expect(health).toHaveValue("40/40");
 });
 
-/** Playwright delivers client text frames as string and binary frames as Buffer. */
+interface DocFrame {
+  type: string;
+  sub?: string;
+  entity_id?: string;
+  update?: string;
+  code?: string;
+  fatal?: boolean | null;
+}
+
+/** Playwright delivers text frames as string and binary frames as Buffer. */
 function isTextFrame(message: string | Buffer): message is string {
   return typeof message === "string";
 }
 
-/** Hold binary writes at the network boundary. Authentication and initial state still use the real server. */
-async function bodyWire(page: Page, id: string) {
+/** A document frame of the realtime socket: `doc.*` frames and errors of document subscriptions (`d…` keys). */
+function docFrame(message: string | Buffer): DocFrame | null {
+  if (!isTextFrame(message)) return null;
+
+  try {
+    const frame: DocFrame = JSON.parse(message);
+
+    return frame.type.startsWith("doc.") || (frame.type === "error" && Boolean(frame.sub?.startsWith("d"))) ? frame : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Hold document frames on the realtime socket at the network boundary; authentication and other topics pass through. */
+async function bodyWire(page: Page) {
   let paused = false;
   const writes: number[] = [];
+  const sent: DocFrame[] = [];
+  const received: DocFrame[] = [];
   let delayed: (() => void)[] = [];
-  await page.routeWebSocket(`**/entities/${id}/body`, socket => {
+  await page.routeWebSocket("**/api/v1/ws", socket => {
     const server = socket.connectToServer();
     const forward = (send: () => void) => { if (paused) delayed.push(send); else send(); };
 
     socket.onMessage(message => {
-      if (isTextFrame(message)) {
+      const frame = docFrame(message);
+
+      if (frame) sent.push(frame);
+
+      if (frame?.type !== "doc.update") {
         server.send(message);
 
         return;
       }
 
-      writes.push(message.length);
+      writes.push(Buffer.from(frame.update ?? "", "base64").length);
       forward(() => server.send(message));
     });
-    server.onMessage(message => { forward(() => socket.send(message)); });
+    server.onMessage(message => {
+      const frame = docFrame(message);
+
+      if (!frame) {
+        socket.send(message);
+
+        return;
+      }
+
+      received.push(frame);
+      forward(() => socket.send(message));
+    });
     socket.onClose(() => { delayed = []; server.close(); });
   });
 
   return {
+    /** Decoded sizes of the Loro updates the page pushed. */
     writes,
+    sent,
+    received,
     pause() { paused = true; },
     resume() { paused = false; delayed.splice(0).forEach(send => send()); },
+    /** Drop the held frames, as a connection that died with them would. */
     reconnect() { paused = false; delayed = []; },
   };
+}
+
+interface StoredDraft {
+  key: string;
+  bytes: boolean;
+  size: number;
+}
+
+/** Open the page's draft database with the schema the application creates, whichever side opens it first. */
+function openDrafts(page: Page) {
+  return page.evaluate(() => new Promise<void>((resolve, reject) => {
+    const open = indexedDB.open("fireside-document-drafts", 1);
+    open.onupgradeneeded = () => {
+      for (const store of ["drafts", "aside"]) open.result.createObjectStore(store, { keyPath: "id" }).createIndex("key", "key");
+    };
+
+    open.onsuccess = () => { open.result.close(); resolve(); };
+
+    open.onerror = () => { reject(open.error ?? new Error("IndexedDB unavailable")); };
+  }));
+}
+
+/** The body drafts this browser keeps in IndexedDB, as stored: whether each holds raw bytes, and how many. */
+async function storedDrafts(page: Page, store: "drafts" | "aside" = "drafts"): Promise<StoredDraft[]> {
+  await openDrafts(page);
+
+  return page.evaluate(name => new Promise<StoredDraft[]>((resolve, reject) => {
+    const open = indexedDB.open("fireside-document-drafts", 1);
+    open.onsuccess = () => {
+      const request = open.result.transaction(name).objectStore(name).getAll();
+      request.onsuccess = () => {
+        const records: { key: string; update: unknown }[] = request.result;
+        open.result.close();
+        resolve(records.map(record => ({ key: record.key, bytes: record.update instanceof Uint8Array, size: record.update instanceof Uint8Array ? record.update.length : 0 })));
+      };
+
+      request.onerror = () => { reject(request.error ?? new Error("IndexedDB read failed")); };
+    };
+
+    open.onerror = () => { reject(open.error ?? new Error("IndexedDB unavailable")); };
+  }), store);
+}
+
+/** Store a body draft record directly, the way a damaged or foreign writer might have left it. */
+async function plantDraft(page: Page, key: string, update: number[] | string) {
+  await openDrafts(page);
+  await page.evaluate(([draftKey, value]) => new Promise<void>((resolve, reject) => {
+    const open = indexedDB.open("fireside-document-drafts", 1);
+    open.onsuccess = () => {
+      const tx = open.result.transaction("drafts", "readwrite");
+      tx.objectStore("drafts").put({ id: `${draftKey}|planted`, key: draftKey, update: Array.isArray(value) ? Uint8Array.from(value) : value, stamp: "planted:1" });
+      tx.oncomplete = () => { open.result.close(); resolve(); };
+
+      tx.onerror = () => { reject(tx.error ?? new Error("IndexedDB write failed")); };
+    };
+
+    open.onerror = () => { reject(open.error ?? new Error("IndexedDB unavailable")); };
+  }), [key, update] as const);
 }
 
 async function proseEntry(request: APIRequestContext, body: string) {
@@ -339,7 +440,7 @@ test("Insert and edit tables with the toolbar and slash menu", async ({ page, re
 test("Typing and IME composition retain the caret during synchronization", async ({ page, request }) => {
   const errors = watchErrors(page);
   const { world, entity } = await proseEntry(request, "灯塔");
-  const wire = await bodyWire(page, entity.id);
+  const wire = await bodyWire(page);
   await page.goto(`/worlds/${world.id}?doc=${entity.id}`);
   const body = page.locator(".fs-document-content");
   await body.click();
@@ -384,7 +485,7 @@ test("The GM reads frozen module and rule documents without editing controls", a
 test("Disconnected editors merge incremental changes without overwriting another author", async ({ browser, page, request }) => {
   const padding = "无人改动的档案。".repeat(800);
   const { world, entity } = await proseEntry(request, `灯塔\n\n码头\n\n${padding}`);
-  const wire = await bodyWire(page, entity.id);
+  const wire = await bodyWire(page);
   const url = `/worlds/${world.id}?doc=${entity.id}`;
   const peer = await browser.newPage();
 
@@ -424,7 +525,7 @@ test("Disconnected editors merge incremental changes without overwriting another
 
 test("Reload restores pending updates and preserves formatted wiki links", async ({ page, request }) => {
   const { world, entity } = await proseEntry(request, "**[[码头]]**\n\n灯塔");
-  const wire = await bodyWire(page, entity.id);
+  const wire = await bodyWire(page);
   const url = `/worlds/${world.id}?doc=${entity.id}`;
   await page.goto(url);
   const body = page.getByRole("textbox", { name: "正文", exact: true });
@@ -434,11 +535,111 @@ test("Reload restores pending updates and preserves formatted wiki links", async
   await page.keyboard.press("End");
   await page.keyboard.insertText("停电");
   await expect(page.getByText("保存中…", { exact:true })).toBeVisible();
+  // The unsent edit is kept as raw Loro bytes in IndexedDB, not as text in session storage.
+  await expect.poll(() => storedDrafts(page)).toEqual([{ key: `author:${world.id}:${entity.id}`, bytes: true, size: expect.any(Number) }]);
+  expect(await page.evaluate(() => sessionStorage.getItem("fireside.document-body"))).toBeNull();
   wire.reconnect();
   await page.reload();
   await expect(body.locator("p").nth(1)).toHaveText("灯塔停电");
   await expect(body.locator("strong [data-wiki-target]")).toHaveText("码头");
   await expect.poll(async () => (await readEntity(request, entity.id)).body_markdown).toBe("**[[码头]]**\n\n灯塔停电");
+  // Once the server has stored the merged edit, the draft is gone.
+  await expect.poll(() => storedDrafts(page)).toEqual([]);
+});
+
+test("Unsent edits of a tab that crashed are merged when the document opens in another tab", async ({ context, page, request }) => {
+  const { world, entity } = await proseEntry(request, "灯塔");
+  const wire = await bodyWire(page);
+  const url = `/worlds/${world.id}?doc=${entity.id}`;
+  await page.goto(url);
+  const body = page.getByRole("textbox", { name: "正文", exact: true });
+  await expect(body).toHaveText("灯塔");
+  wire.pause();
+  await body.click();
+  await page.keyboard.press("End");
+  await page.keyboard.insertText("熄灭");
+  await expect.poll(async () => (await storedDrafts(page)).length).toBe(1);
+  // The tab dies without unloading: no frame it held reaches the server, and its session storage goes with it.
+  wire.reconnect();
+  await page.close({ runBeforeUnload: false });
+  expect((await readEntity(request, entity.id)).body_markdown).toBe("灯塔");
+
+  const next = await context.newPage();
+  await next.goto(url);
+  await expect(next.getByRole("textbox", { name: "正文", exact: true })).toHaveText("灯塔熄灭");
+  await expect.poll(async () => (await readEntity(request, entity.id)).body_markdown).toBe("灯塔熄灭");
+  await expect.poll(() => storedDrafts(next)).toEqual([]);
+  await expect(next.getByText("已保存", { exact: true })).toBeVisible();
+});
+
+test("An unreadable stored draft is set aside with a notice the author can dismiss", async ({ page, request }) => {
+  const { world, entity } = await proseEntry(request, "灯塔");
+  const key = `author:${world.id}:${entity.id}`;
+  await page.goto(`/worlds/${world.id}`);
+  await plantDraft(page, key, [1, 2, 3, 4]);
+  await page.goto(`/worlds/${world.id}?doc=${entity.id}`);
+  const notice = page.getByText("此设备上的一份正文草稿已损坏，无法读取，已单独保留，不会并入正文。");
+  await expect(notice).toBeVisible();
+  // The body is the server's, and editing goes on.
+  const body = page.getByRole("textbox", { name: "正文", exact: true });
+  await expect(body).toHaveText("灯塔");
+  await expect.poll(() => storedDrafts(page, "aside")).toEqual([{ key, bytes: true, size: 4 }]);
+  expect(await storedDrafts(page)).toEqual([]);
+  await body.click();
+  await page.keyboard.press("End");
+  await page.keyboard.insertText("亮了");
+  await expect.poll(async () => (await readEntity(request, entity.id)).body_markdown).toBe("灯塔亮了");
+
+  // The notice stays across reloads until the author dismisses it.
+  await page.reload();
+  await expect(notice).toBeVisible();
+  await page.getByRole("button", { name: "丢弃", exact: true }).click();
+  await expect(notice).toHaveCount(0);
+  await expect.poll(() => storedDrafts(page, "aside")).toEqual([]);
+  await page.reload();
+  await expect(body).toHaveText("灯塔亮了");
+  await expect(notice).toHaveCount(0);
+});
+
+test("A deleted document stops syncing for good and keeps the unsent edit on the device", async ({ page, request }) => {
+  const { world, entity } = await proseEntry(request, "灯塔");
+  const wire = await bodyWire(page);
+  await page.goto(`/worlds/${world.id}?doc=${entity.id}`);
+  const body = page.getByRole("textbox", { name: "正文", exact: true });
+  await expect(body).toHaveText("灯塔");
+  wire.pause();
+  await body.click();
+  await page.keyboard.press("End");
+  await page.keyboard.insertText("塌了");
+  await expect.poll(async () => (await storedDrafts(page)).length).toBe(1);
+  expect((await request.delete(`${API}/entities/${entity.id}`)).ok()).toBe(true);
+  wire.resume();
+
+  await expect(page.getByText("这份文档已被删除，正文无法再保存。尚未保存的修改仍留在此设备上。")).toBeVisible();
+  await expect(page.locator(".ed-saved")).toHaveText("正文无法保存");
+  await expect(body).toHaveAttribute("contenteditable", "false");
+  const failures = wire.received.filter(frame => frame.type === "error");
+  expect(failures.some(frame => frame.code === "E_NOT_FOUND" && frame.fatal === true)).toBe(true);
+  // No retry loop: the subscription is not attempted again.
+  const subscribes = wire.sent.filter(frame => frame.type === "doc.subscribe").length;
+  await page.waitForTimeout(3000);
+  expect(wire.sent.filter(frame => frame.type === "doc.subscribe")).toHaveLength(subscribes);
+  expect(await storedDrafts(page)).toEqual([{ key: `author:${world.id}:${entity.id}`, bytes: true, size: expect.any(Number) }]);
+});
+
+test("The first edit of an empty document is saved", async ({ page, request }) => {
+  const world: WorldRef = await (await request.post(`${API}/worlds`, { data: { name: `Empty ${stamp()}` } })).json();
+  const entity: Entity = await (await request.post(`${API}/worlds/${world.id}/entities`, { data: { name: "空白页", doc_type: "item" } })).json();
+  expect(entity.body_markdown).toBe("");
+  await page.goto(`/worlds/${world.id}?doc=${entity.id}`);
+  const body = page.getByRole("textbox", { name: "正文", exact: true });
+  await expect(page.getByText("已保存", { exact: true })).toBeVisible();
+  await body.click();
+  await page.keyboard.insertText("第一行");
+  await expect.poll(async () => (await readEntity(request, entity.id)).body_markdown).toBe("第一行");
+  await expect(page.getByText("已保存", { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(body).toHaveText("第一行");
 });
 
 test("Editing an adjacent paragraph preserves imported Markdown images", async ({ page, request }) => {
@@ -456,7 +657,7 @@ test("Editing an adjacent paragraph preserves imported Markdown images", async (
 
 test("Concurrent replacements converge after reconnect and refresh", async ({ browser, page, request }) => {
   const { world, entity } = await proseEntry(request, "旧地名");
-  const wire = await bodyWire(page, entity.id);
+  const wire = await bodyWire(page);
   const peer = await browser.newPage();
 
   try {

@@ -9,7 +9,7 @@ registerHooks({ resolve(specifier, context, nextResolve) {
   return nextResolve(specifier, context);
 } });
 
-const { createRealtime, realtimeUrl } = await import("./realtime.ts");
+const { base64ToBytes, bytesToBase64, createRealtime, realtimeUrl } = await import("./realtime.ts");
 
 
 class FakeSocket {
@@ -205,4 +205,188 @@ test("a stop pressed before the connection is ready is sent after the pending me
   t.mock.timers.tick(1300);
   const again = ready();
   assert.deepEqual(again.sent.filter((m) => m.type === "authoring.cancel"), []);
+});
+
+function docHandlers(overrides = {}) {
+  const calls = [];
+
+  const handlers = {
+    sync: (update, stored) => { calls.push(["sync", [...update], [...stored]]); },
+    change: (update) => { calls.push(["change", [...update]]); },
+    ack: (seq, stored) => { calls.push(["ack", seq, [...stored]]); },
+    reset: () => { calls.push(["reset"]); },
+    error: (error, info) => { calls.push(["error", error.code, info.fatal, info.seq]); },
+    ...overrides,
+  };
+
+  return { handlers, calls };
+}
+
+const b64 = (bytes) => bytesToBase64(Uint8Array.from(bytes));
+
+const docFrames = (socket, type) => socket.sent.filter((m) => m.type === type);
+
+test("a document channel subscribes from its version, syncs, then pushes numbered updates and receives acks and changes", (t) => {
+  const { rt, ready } = setup(t);
+  const { handlers, calls } = docHandlers();
+  const doc = rt.document("ent_1", () => undefined, handlers);
+  assert.equal(doc.state, "connecting");
+  const socket = ready();
+  assert.deepEqual(docFrames(socket, "doc.subscribe"), [{ type: "doc.subscribe", sub: "d1", entity_id: "ent_1", version: null }]);
+  // Nothing goes out before the server has answered the subscription.
+  assert.equal(doc.push(Uint8Array.from([1])), undefined);
+  assert.equal(doc.synced, false);
+
+  socket.receive({ type: "doc.sync", sub: "d1", update: b64([1, 2]), version: b64([3]) });
+  assert.equal(doc.state, "open");
+  assert.equal(doc.synced, true);
+  assert.equal(doc.push(Uint8Array.from([9, 9])), 0);
+  assert.equal(doc.push(Uint8Array.from([8])), 1);
+  assert.deepEqual(docFrames(socket, "doc.update"), [
+    { type: "doc.update", sub: "d1", seq: 0, update: b64([9, 9]) },
+    { type: "doc.update", sub: "d1", seq: 1, update: b64([8]) },
+  ]);
+  socket.receive({ type: "doc.ack", sub: "d1", seq: 1, version: b64([4]) });
+  socket.receive({ type: "doc.change", sub: "d1", update: b64([5, 6]) });
+  socket.receive({ type: "doc.change", sub: "d9", update: b64([7]) });
+  assert.deepEqual(calls, [["sync", [1, 2], [3]], ["ack", 1, [4]], ["change", [5, 6]]]);
+});
+
+test("reconnecting resubscribes each document from its current version and holds pushes until the new sync", (t) => {
+  const { rt, ready, latest } = setup(t);
+  const { handlers, calls } = docHandlers();
+  let version;
+  const doc = rt.document("ent_1", () => version, handlers);
+  const states = [];
+  doc.onState((s) => { states.push(s); });
+  const first = ready();
+  first.receive({ type: "doc.sync", sub: "d1", update: b64([1]), version: b64([1]) });
+  version = Uint8Array.from([7, 7]);
+
+  first.drop();
+  assert.equal(doc.state, "reconnecting");
+  assert.equal(doc.synced, false);
+  assert.equal(doc.push(Uint8Array.from([2])), undefined);
+  t.mock.timers.tick(1300);
+  const second = ready(latest());
+  assert.deepEqual(docFrames(second, "doc.subscribe"), [{ type: "doc.subscribe", sub: "d1", entity_id: "ent_1", version: b64([7, 7]) }]);
+  second.receive({ type: "doc.sync", sub: "d1", update: b64([2]), version: b64([7, 7]) });
+  assert.equal(doc.push(Uint8Array.from([3])), 0);
+  assert.deepEqual(states, ["open", "reconnecting", "open"]);
+  assert.deepEqual(calls.map((c) => c[0]), ["sync", "sync"]);
+});
+
+test("a recoverable error resubscribes after a growing pause and ignores answers to earlier pushes", (t) => {
+  const { rt, ready } = setup(t);
+  const { handlers, calls } = docHandlers();
+  const doc = rt.document("ent_1", () => Uint8Array.from([1]), handlers);
+  const socket = ready();
+  socket.receive({ type: "doc.sync", sub: "d1", update: "", version: b64([1]) });
+  doc.push(Uint8Array.from([2]));
+  doc.push(Uint8Array.from([3]));
+  socket.receive({ type: "error", sub: "d1", seq: 0, code: "E_AUTHORING_CONFLICT", detail: "Out of sync", fatal: false });
+  socket.receive({ type: "error", sub: "d1", seq: 1, code: "E_AUTHORING_CONFLICT", detail: "Out of sync", fatal: false });
+  assert.deepEqual(calls, [["sync", [], [1]], ["error", "E_AUTHORING_CONFLICT", false, 0], ["error", "E_AUTHORING_CONFLICT", false, 1]]);
+  assert.equal(doc.synced, false);
+  assert.equal(doc.state, "open");
+  assert.equal(doc.push(Uint8Array.from([4])), undefined);
+
+  // One pause for the burst of failures, then one new subscription.
+  t.mock.timers.tick(700);
+  assert.equal(docFrames(socket, "doc.subscribe").length, 2);
+  // Answers to the pushes made before the new subscription are stale.
+  socket.receive({ type: "doc.ack", sub: "d1", seq: 1, version: b64([9]) });
+  socket.receive({ type: "error", sub: "d1", seq: 1, code: "E_STORAGE_LOCKED", detail: "Busy", fatal: false });
+  socket.receive({ type: "doc.sync", sub: "d1", update: "", version: b64([1]) });
+  assert.equal(doc.push(Uint8Array.from([5])), 2);
+  socket.receive({ type: "doc.ack", sub: "d1", seq: 2, version: b64([2]) });
+  assert.deepEqual(calls.slice(3), [["sync", [], [1]], ["ack", 2, [2]]]);
+
+  // Repeated failures without a sync in between back off further.
+  socket.receive({ type: "error", sub: "d1", code: "E_INTERNAL", detail: "Request failed", fatal: false });
+  t.mock.timers.tick(700);
+  assert.equal(docFrames(socket, "doc.subscribe").length, 3);
+  socket.receive({ type: "error", sub: "d1", code: "E_INTERNAL", detail: "Request failed", fatal: false });
+  t.mock.timers.tick(700);
+  assert.equal(docFrames(socket, "doc.subscribe").length, 3);
+  t.mock.timers.tick(600);
+  assert.equal(docFrames(socket, "doc.subscribe").length, 4);
+});
+
+test("a fatal document error ends only that channel, for good, and reports the error", (t) => {
+  const { rt, ready, latest } = setup(t);
+  const gone = docHandlers();
+  const kept = docHandlers();
+  const missing = rt.document("ent_gone", () => undefined, gone.handlers);
+  const other = rt.document("ent_kept", () => undefined, kept.handlers);
+  let closedWith;
+  missing.onState((s, info) => { if (s === "closed") closedWith = info.error; });
+  const socket = ready();
+  socket.receive({ type: "doc.sync", sub: "d2", update: "", version: "" });
+  socket.receive({ type: "error", sub: "d1", code: "E_NOT_FOUND", detail: "The document no longer exists", fatal: true });
+  assert.deepEqual(gone.calls, [["error", "E_NOT_FOUND", true, undefined]]);
+  assert.equal(missing.state, "closed");
+  assert.equal(closedWith.code, "E_NOT_FOUND");
+  assert.equal(missing.push(Uint8Array.from([1])), undefined);
+  assert.equal(other.synced, true);
+
+  // Neither a pause nor a reconnect brings the failed channel back.
+  t.mock.timers.tick(60_000);
+  assert.equal(docFrames(socket, "doc.subscribe").length, 2);
+  socket.drop();
+  t.mock.timers.tick(1300);
+  const again = ready(latest());
+  assert.deepEqual(docFrames(again, "doc.subscribe").map((m) => m.sub), ["d2"]);
+
+  // An error that does not say it is recoverable is treated as final.
+  again.receive({ type: "error", sub: "d2", seq: 0, code: "E_VALIDATION", detail: "Invalid update" });
+  assert.equal(other.state, "closed");
+  assert.deepEqual(kept.calls.at(-1), ["error", "E_VALIDATION", true, 0]);
+});
+
+test("a reset hands the client a clean start and subscribes again from its fresh version", (t) => {
+  const { rt, ready } = setup(t);
+  let version = Uint8Array.from([5]);
+  const { handlers, calls } = docHandlers({ reset: () => { calls.push(["reset"]); version = undefined; } });
+  const doc = rt.document("ent_1", () => version, handlers);
+  const socket = ready();
+  socket.receive({ type: "doc.sync", sub: "d1", update: "", version: b64([5]) });
+  doc.push(Uint8Array.from([6]));
+  socket.receive({ type: "doc.reset", sub: "d1" });
+  assert.deepEqual(docFrames(socket, "doc.subscribe").at(-1), { type: "doc.subscribe", sub: "d1", entity_id: "ent_1", version: null });
+  assert.equal(doc.push(Uint8Array.from([7])), undefined);
+  // An answer from before the reset belongs to the replaced body.
+  socket.receive({ type: "doc.ack", sub: "d1", seq: 0, version: b64([6]) });
+  socket.receive({ type: "doc.sync", sub: "d1", update: b64([1]), version: b64([1]) });
+  assert.deepEqual(calls, [["sync", [], [5]], ["reset"], ["sync", [1], [1]]]);
+  assert.equal(doc.push(Uint8Array.from([8])), 1);
+});
+
+test("closing a channel unsubscribes it; a refused connection fails every document", (t) => {
+  const { rt, ready, latest } = setup(t);
+  const closed = docHandlers();
+  const refused = docHandlers();
+  const a = rt.document("ent_a", () => undefined, closed.handlers);
+  const b = rt.document("ent_b", () => undefined, refused.handlers);
+  const socket = ready();
+  socket.receive({ type: "doc.sync", sub: "d1", update: "", version: "" });
+  a.close();
+  assert.deepEqual(socket.sent.at(-1), { type: "unsubscribe", sub: "d1" });
+  assert.equal(a.state, "closed");
+  socket.receive({ type: "doc.change", sub: "d1", update: b64([1]) });
+  assert.deepEqual(closed.calls, [["sync", [], []]]);
+
+  latest().drop(4401, "auth");
+  assert.equal(b.state, "closed");
+  assert.deepEqual(refused.calls, [["error", "E_AUTH_REQUIRED", true, undefined]]);
+  const late = rt.document("ent_c", () => undefined, docHandlers().handlers);
+  assert.equal(late.state, "closed");
+});
+
+test("document bytes round-trip through base64, including large payloads", () => {
+  const bytes = Uint8Array.from({ length: 70_000 }, (_, i) => (i * 31) % 256);
+  assert.deepEqual(base64ToBytes(bytesToBase64(bytes)), bytes);
+  assert.equal(bytesToBase64(new Uint8Array()), "");
+  assert.deepEqual(base64ToBytes(""), new Uint8Array());
+  assert.equal(bytesToBase64(Uint8Array.from([0, 255, 128])), Buffer.from([0, 255, 128]).toString("base64"));
 });

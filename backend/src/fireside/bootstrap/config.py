@@ -18,6 +18,7 @@ from fireside.authoring.config import AuthoringConfig
 from fireside.llm.config import LlmConfig
 from fireside.media.config import MediaConfig
 from fireside.play.config import PlayConfig
+from fireside.world.config import CollabConfig
 
 logger = logging.getLogger(__name__)
 
@@ -112,6 +113,7 @@ class FiresideConfig(BaseModel):
     agents: AgentsConfig = Field(default_factory=AgentsConfig)
     authoring: AuthoringConfig = Field(default_factory=AuthoringConfig)
     play: PlayConfig = Field(default_factory=PlayConfig)
+    collab: CollabConfig = Field(default_factory=CollabConfig)
     access: AccessConfig = Field(default_factory=AccessConfig)
 
     @property

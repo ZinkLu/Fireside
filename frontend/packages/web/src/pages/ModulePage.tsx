@@ -10,7 +10,7 @@ import { formatModuleVersionTitle } from "../entities/modules/versionLabel";
 import { useClient } from "../shared/api/client";
 import { qk } from "../shared/api/qk";
 import { useAction } from "../shared/api/useAction";
-import { useWikiDraftIds } from "../shared/drafts";
+import { useUnsavedIds } from "../shared/drafts";
 import { APP_MODULES } from "../shared/modules";
 import { useAppTheme } from "../shared/appTheme";
 import { QueryState } from "../shared/ui/QueryState";
@@ -33,7 +33,7 @@ function ModuleVersionsDialog({
 }) {
   const { module, missing } = workspace;
   const client = useClient();
-  const dirty = useWikiDraftIds(module.world_id).size > 0;
+  const dirty = useUnsavedIds(module.world_id).size > 0;
   const [label, setLabel] = useState("");
   const [exportingId, setExportingId] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);

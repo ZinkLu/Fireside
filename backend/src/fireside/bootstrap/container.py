@@ -27,6 +27,7 @@ from fireside.store.repositories import Repositories
 
 if TYPE_CHECKING:
     from fireside.agents.host import AgentHost
+    from fireside.world.service.collab import DocumentRooms
 
 logger = logging.getLogger(__name__)
 
@@ -74,6 +75,7 @@ class Container(ApplicationContainer):
         self._bind_agents()
         self._bind_authoring()
         self._bind_play()
+        self._bind_collab()
 
     def _bind_infrastructure(self) -> None:
         from fireside_kernel.blobs import BlobStore
@@ -132,6 +134,17 @@ class Container(ApplicationContainer):
         self.bind_instance(BundledImages, sample_covers)
         offline.install()  # Register GM and seat responders for the offline provider.
 
+    def _bind_collab(self) -> None:
+        from fireside.world.config import CollabConfig
+
+        self.bind_instance(CollabConfig, self.config.collab)
+
+    async def document_rooms(self) -> DocumentRooms:
+        """The in-process collaboration rooms behind the `DocumentCollab` seam."""
+        from fireside.world.service.collab import DocumentRooms
+
+        return await self.load(DocumentRooms)
+
     async def agent_host(self) -> AgentHost:
         from fireside.agents.host import AgentHost
 
@@ -171,6 +184,8 @@ class Container(ApplicationContainer):
                 )
         self.db.bind(bus=self.bus, clock=self.clock)
         self._started = True
+        # Open collaboration rooms hear the body writes that business transactions commit.
+        (await self.document_rooms()).attach(self.bus)
         await close_current_session()
         try:
             await self.gateway.catalog.refresh_availability()

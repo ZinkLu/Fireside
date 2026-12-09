@@ -1,5 +1,5 @@
 import { documentLabel } from "../../shared/i18n/documentLabels";
-import type { Entity, ImageView, MediaAsset, RuleDocumentSchema, DocProperty } from "@fireside/api-client";
+import type { ApiError, Entity, ImageView, MediaAsset, RuleDocumentSchema, DocProperty } from "@fireside/api-client";
 import { exportEntryMarkdown, isString, parseBodyImageBlock, seatInitial, type JsonValue } from "@fireside/domain";
 import { DocumentEditor, insertBodyImageBlock, loroToMarkdown, type DocumentEditorInstance, type DocumentImageTools, type DocumentMention, type ResolvedDocumentMention } from "@fireside/editor";
 import { Banner, Button, Dialog, Icon, Menu, TextInput } from "@fireside/ui";
@@ -10,6 +10,7 @@ import { findDocTypeSchema, formatAttrValue, seatOptionOf, toIconName, type Seat
 import { useAuthoring } from "../../features/authoring/context";
 import { useClient } from "../../shared/api/client";
 import { faceImageUrl, stageImageUrl, toDocumentImageAsset } from "../../shared/api/mediaImage";
+import type { DraftProblem } from "../../shared/bodyDrafts";
 import { errorText } from "../../shared/i18n/errors";
 import { useEntryCollaboration } from "./useEntryCollaboration";
 import { qk } from "../../shared/api/qk";
@@ -58,6 +59,22 @@ function isMentionLabel(resolved: ResolvedDocumentMention | null): resolved is s
   return typeof resolved === "string";
 }
 
+/** Why the body stopped saving. Edits not saved yet always stay on this device. */
+function bodyFailureText(error: ApiError): string {
+  switch (error.code) {
+    case "E_NOT_FOUND": return "这份文档已被删除，正文无法再保存。尚未保存的修改仍留在此设备上。";
+    case "E_VISIBILITY_DENIED": return "你没有编辑这份文档的权限，正文已改为只读。尚未保存的修改仍留在此设备上。";
+    case "E_AUTH_REQUIRED": return "需要先验证身份，正文已改为只读。尚未保存的修改仍留在此设备上，重新打开后会继续保存。";
+    case "E_PAYLOAD_TOO_LARGE": return "这次修改太大，无法保存，正文已改为只读。尚未保存的修改仍留在此设备上。";
+    default: return "无法保存这次修改，正文已改为只读。尚未保存的修改仍留在此设备上。";
+  }
+}
+
+const DRAFT_PROBLEM_TEXT: Readonly<Record<DraftProblem, string>> = {
+  corrupt: "此设备上的一份正文草稿已损坏，无法读取，已单独保留，不会并入正文。",
+  stale: "正文已被替换，此设备上尚未保存的修改无法并入新正文，已单独保留。",
+};
+
 const SEAT_LABELS: Readonly<Record<SeatOption, string>> = {
   none: "不入座",
   player: "玩家",
@@ -68,6 +85,8 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, frontPageTi
   const editor = useWikiEditor(entity);
   const fields = editor.draft;
   const sync = useEntryCollaboration(entity.container_id, entity.id);
+  // A stable binding: the editor rebuilds its extensions whenever this object changes.
+  const collaboration = useMemo(() => ({ doc: sync.doc, undoManager: sync.undoManager }), [sync.doc, sync.undoManager]);
   const bodyEditorRef = useRef<DocumentEditorInstance | null>(null);
   const [liveAssetIds, setLiveAssetIds] = useState<string[]>([]);
   const [localImages, setLocalImages] = useState<ReadonlyMap<string, ImageView>>(() => new Map());
@@ -254,7 +273,7 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, frontPageTi
           <div className="ed-title-line">
             {frontPageTitle ? <h1 className="ed-title">{frontPageTitle}</h1> : <TextInput className="ed-title" aria-label="标题" placeholder="未命名" value={fields.name} readOnly={readingMode} disabled={disabled} onChange={name => { if (!readingMode) editor.change({name}); }} />}
             <div className="ed-title-actions">
-              <span className="ed-saved" role="status">{sync.disconnected ? "正在重新连接" : !sync.ready ? "正在同步正文…" : sync.dirty || editor.dirty ? "保存中…" : "已保存"}</span>
+              <span className="ed-saved" role="status">{sync.failure ? "正文无法保存" : sync.disconnected ? "正在重新连接" : !sync.ready ? "正在同步正文…" : sync.dirty || editor.dirty ? "保存中…" : "已保存"}</span>
               <Button
                 variant="ghost"
                 size="sm"
@@ -429,16 +448,18 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, frontPageTi
       </section>
     ) : null}
 
-    {editor.changedExternally || Boolean(editor.save.error) ? (
+    {editor.changedExternally || Boolean(editor.save.error) || sync.failure || sync.draftProblem ? (
       <div className="ed-notices">
         {editor.changedExternally && <Banner tone="warning">文档属性已在别处更新。<Button onClick={editor.cancel}>载入最新属性</Button></Banner>}
         {Boolean(editor.save.error) && <Banner tone="danger">{errorText(editor.save.error)} <Button onClick={() => { editor.save.mutate(); }}>重试</Button></Banner>}
+        {sync.failure && <Banner tone="danger">{bodyFailureText(sync.failure)}</Banner>}
+        {sync.draftProblem && <Banner tone="warning">{DRAFT_PROBLEM_TEXT[sync.draftProblem]} <Button onClick={sync.dismissDraftProblem}>丢弃</Button></Banner>}
       </div>
     ) : null}
 
     <div>
-      {sync.ready && <DocumentEditor key={entity.id} className="ed-body" label="正文" documentTitle={fields.name} readOnly={readingMode} onMount={onEditorMount}
-        collaboration={{ doc: sync.doc, undoManager: sync.undoManager }} disabled={deleting}
+      {sync.ready && <DocumentEditor key={`${entity.id}:${String(sync.generation)}`} className="ed-body" label="正文" documentTitle={fields.name} readOnly={readingMode || Boolean(sync.failure)} onMount={onEditorMount}
+        collaboration={collaboration} disabled={deleting}
         mentions={mentions.filter(m => m.id !== entity.id)} onMentionClick={onOpenDoc} resolveMention={resolveMention}
         imageTools={imageTools}
         selectionTools={{

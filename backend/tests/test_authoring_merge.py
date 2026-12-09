@@ -11,13 +11,14 @@ from fireside.agents.loop import LoopResult
 from fireside.agents.loops.pydantic_ai import PydanticAiLoop
 from fireside.agents.tool_host import ToolHost
 from fireside.models.authoring import AuthoringAnswer
-from fireside_docs.collaboration import apply_update, export_updates, open_body, project, replace_markdown
+from fireside_docs.collaboration import open_body, replace_markdown
 from fireside_docs.fork import import_update_and_project
 from fireside.llm.testing import TestProviderControl
 from fireside.world.service.bodies import WorldBodyService
 
+from tests.support.collab import doc_socket, edit_body
+
 API = "/api/v1"
-WS_HEADERS = {"host": "localhost", "origin": "http://localhost"}
 
 
 @pytest.fixture(autouse=True)
@@ -40,16 +41,6 @@ def entity(client, world_id, name="Sage", **extra):
     if body:
         edit_body(client, res.json()["id"], body)
     return res.json()
-
-
-def edit_body(client, entity_id, body):
-    with client.websocket_connect(f"{API}/entities/{entity_id}/body", headers=WS_HEADERS) as ws:
-        ws.send_json({"type": "auth"})
-        doc = open_body(ws.receive_bytes())
-        vector = doc.oplog_vv
-        replace_markdown(doc, body)
-        ws.send_bytes(export_updates(doc, vector))
-        ws.receive_bytes()
 
 
 def generate(client, world_id, **body):
@@ -138,21 +129,17 @@ def test_merge_apply_concurrent_different_doc_and_different_paragraph_consumes_b
     ]
     prop2 = generate(client, w["id"], entity_id=doc_a["id"], prompt="Refine Para A.")
 
-    with client.websocket_connect(f"{API}/entities/{doc_a['id']}/body", headers=WS_HEADERS) as ws:
-        ws.send_json({"type": "auth"})
-        live_doc = open_body(ws.receive_bytes())
-        vv = live_doc.oplog_vv
-        replace_markdown(live_doc, project(live_doc).replace("quiet towers", "windy stone towers"))
-        ws.send_bytes(export_updates(live_doc, vv))
-        ws.receive_bytes()
+    with doc_socket(client) as socket:
+        socket.subscribe(doc_a["id"])
+        edited = socket.edit("doc", socket.markdown().replace("quiet towers", "windy stone towers"))
+        assert edited["type"] == "doc.ack", edited
 
         # Apply proposal under merge strategy -> live editor receives incremental Loro update!
         merged2 = apply_proposal(client, prop2["id"])
         assert merged2.status_code == 200, merged2.text
         assert merged2.json()["status"] == "applied"
-        pushed_delta = ws.receive_bytes()
-        apply_update(live_doc, pushed_delta)
-        live_md = project(live_doc)
+        socket.change("doc")
+        live_md = socket.markdown()
         assert "celestial charts" in live_md and "windy stone towers" in live_md
 
     saved_md = get_entity(client, doc_a["id"])["body_markdown"]

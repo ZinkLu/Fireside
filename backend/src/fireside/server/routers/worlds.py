@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from typing import TYPE_CHECKING, Literal
 
-from fastapi import APIRouter, Depends, Response, WebSocket, WebSocketDisconnect
-from fireside_kernel.errors import DomainError, NotFound, ValidationError
+from fastapi import APIRouter, Depends, Response
+from fireside_kernel.errors import NotFound, ValidationError
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from fireside.models.ids import EntityId, WorldId
@@ -22,14 +21,20 @@ from fireside.models.world import (
     WorldStats,
 )
 from fireside.server.container import ServerContainer
-from fireside.server.deps import authenticate, entity_service, get_container, owner_only, read, world_service, write
+from fireside.server.deps import (
+    document_collab,
+    entity_service,
+    get_container,
+    owner_only,
+    read,
+    world_service,
+    write,
+)
 from fireside.server.dto import EntityOut, body_images, entity_out_list, extended
-from fireside.server.guards import host_allowed, origin_allowed
-from fireside.server.realtime_protocol import RealtimeAuth
-from fireside.store.orm.session import close_current_session
 from fireside.world.prose import own_knowledge
 
 if TYPE_CHECKING:
+    from fireside.world.collab import DocumentCollab
     from fireside.world.service.entities import EntityService
     from fireside.world.service.worlds import WorldService
 
@@ -147,7 +152,9 @@ async def fork_world(
     body: ForkIn,
     c: ServerContainer = Depends(get_container),
     worlds: WorldService = Depends(world_service),
+    collab: DocumentCollab = Depends(document_collab),
 ) -> World:
+    await collab.flush_container(world_id)
     async with write(c):
         return await worlds.fork_world(world_id, name=body.name)
 
@@ -162,8 +169,12 @@ async def document_directory(
 
 @router.get("/worlds/{world_id}/document-search", operation_id="worlds_document_search")
 async def document_search(
-    world_id: WorldId, q: str, c: ServerContainer = Depends(get_container)
+    world_id: WorldId,
+    q: str,
+    c: ServerContainer = Depends(get_container),
+    collab: DocumentCollab = Depends(document_collab),
 ) -> list[DocumentSearchHit]:
+    await collab.flush_container(world_id)
     async with read(c) as u:
         return list(await u.entities.search_text(world_id, q))
 
@@ -175,7 +186,9 @@ async def list_entities(
     q: str | None = None,
     c: ServerContainer = Depends(get_container),
     entities: EntityService = Depends(entity_service),
+    collab: DocumentCollab = Depends(document_collab),
 ) -> list[EntityOut]:
+    await collab.flush_container(world_id)
     async with read(c):
         found = await entities.list_entities(world_id, doc_type=doc_type, q=q)
         return await entity_out_list(c.repos.media_assets, found)
@@ -210,7 +223,11 @@ async def knowledge_preview(
     entity_id: EntityId | None = None,
     c: ServerContainer = Depends(get_container),
     entities: EntityService = Depends(entity_service),
+    collab: DocumentCollab = Depends(document_collab),
 ) -> list[KnowledgePageOut]:
+    if entity_id:
+        # Barrier: the preview shows the character's body with every edit made in live editors.
+        await collab.flush(entity_id)
     async with read(c):
         person = await entities.get_entity(entity_id) if entity_id else None
     if person is not None and person.container_id != world_id:
@@ -223,8 +240,13 @@ async def knowledge_preview(
 
 @router.get("/entities/{entity_id}", operation_id="entities_get")
 async def get_entity(
-    entity_id: EntityId, c: ServerContainer = Depends(get_container), entities: EntityService = Depends(entity_service)
+    entity_id: EntityId,
+    c: ServerContainer = Depends(get_container),
+    entities: EntityService = Depends(entity_service),
+    collab: DocumentCollab = Depends(document_collab),
 ) -> EntityOut:
+    # Barrier: the projection the response carries includes every edit made in live editors.
+    await collab.flush(entity_id)
     async with read(c):
         entity = await entities.get_entity(entity_id)
         imgs = await body_images(c.repos.media_assets, entity.body_markdown)
@@ -263,78 +285,3 @@ async def delete_entity(
     async with write(c):
         await entities.delete_entity(entity_id)
     return Response(status_code=204)
-
-
-body_router = APIRouter(tags=["worlds"])
-
-
-async def _authenticate_document_socket(ws: WebSocket, c: ServerContainer) -> bool:
-    host = ws.headers.get("host")
-    if not host_allowed(host, c.config) or not origin_allowed(ws.headers.get("origin"), host, c.config):
-        await ws.close(code=4403)
-        return False
-    await ws.accept()
-    try:
-        raw = await asyncio.wait_for(ws.receive_text(), timeout=c.config.server.realtime.auth_timeout_s)
-        msg = RealtimeAuth.model_validate_json(raw)
-        forwarded = ws.headers.get("x-forwarded-for")
-        auth = await authenticate(
-            c,
-            authorization=f"Bearer {msg.token}" if msg.token else None,
-            host=ws.client.host if ws.client else "",
-            proxied=bool(forwarded or ws.headers.get("x-forwarded-host")),
-            forwarded_for=forwarded,
-        )
-        if not auth.principal.is_owner:
-            await ws.close(code=4403)
-            return False
-    except (DomainError, ValueError, TimeoutError):
-        await ws.close(code=4401)
-        return False
-    finally:
-        await close_current_session()
-    return True
-
-
-@body_router.websocket("/entities/{entity_id}/body")
-async def document_socket(ws: WebSocket, entity_id: EntityId) -> None:
-    from fireside.models.events import BodyChanged
-    from fireside.world.service.bodies import WorldBodyService
-
-    c: ServerContainer = ws.app.state.container
-    if not await _authenticate_document_socket(ws, c):
-        return
-    bodies = await c.load(WorldBodyService)
-    updates: asyncio.Queue[bytes] = asyncio.Queue()
-
-    def incoming(event: BodyChanged) -> None:
-        if event.entity_id == entity_id:
-            updates.put_nowait(event.update)
-
-    unsubscribe = c.bus.subscribe(BodyChanged, incoming)
-
-    async def send_updates() -> None:
-        while True:
-            await ws.send_bytes(await updates.get())
-
-    sender = None
-    try:
-        state = await bodies.state(entity_id)
-        await close_current_session()
-        await ws.send_bytes(state)
-        sender = asyncio.create_task(send_updates())
-        while True:
-            update = await ws.receive_bytes()
-            async with write(c):
-                await bodies.apply(entity_id, update)
-            await close_current_session()
-    except WebSocketDisconnect:
-        pass
-    except DomainError:
-        await ws.close(code=4400)
-    finally:
-        unsubscribe()
-        if sender is not None:
-            sender.cancel()
-            await asyncio.gather(sender, return_exceptions=True)
-        await close_current_session()

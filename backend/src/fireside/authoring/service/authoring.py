@@ -68,6 +68,7 @@ from fireside.store.repos.authoring import (
 from fireside.store.repos.docs import DocumentBodyRepository
 from fireside.store.repos.modules import ModuleRepository
 from fireside.store.repos.world import EntityRepository
+from fireside.world.collab import DocumentCollab
 from fireside.world.service.entities import entity_fingerprint
 from fireside.world.service.references import build_link_catalog
 
@@ -152,6 +153,7 @@ class AuthoringService(BaseService):
     entity_service: EntityService
     world_service: WorldService
     module_service: ModuleService
+    collab: DocumentCollab
 
     def capabilities(self) -> SearchCapabilities:
         return self.web_search.capabilities()
@@ -184,6 +186,8 @@ class AuthoringService(BaseService):
         tuple[AuthoringMessage, ...],
     ]:
         """Read workspace state, schema, scoped proposals and session history together in one read view."""
+        # Barrier: the stored bodies the assistant reads and stages from include every edit made in live editors.
+        await self.collab.flush_all()
         snapshot = await self.snapshot(world_id, module_id)
         schema = await self.entity_service.document_schema(world_id)
         captured, archived = await self.authoring_proposals.read_history(world_id, module_id, session_id)

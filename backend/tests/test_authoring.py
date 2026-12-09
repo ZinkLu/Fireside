@@ -13,6 +13,8 @@ from fireside_kernel.errors import ErrorCode, ProviderError, ValidationError
 from fireside.models.llm import Message
 from fireside.llm.testing import TestProviderControl
 
+from tests.support.collab import doc_socket, edit_body
+
 API = "/api/v1"
 
 
@@ -29,21 +31,6 @@ def entity(client, world_id, name="Lighthouse", **extra):
     if body:
         edit_body(client, response.json()["id"], body)
     return response.json()
-
-
-WS_HEADERS = {"host": "localhost", "origin": "http://localhost"}
-
-
-def edit_body(client, entity_id, body):
-    from fireside_docs.collaboration import export_updates, open_body, replace_markdown
-
-    with client.websocket_connect(f"{API}/entities/{entity_id}/body", headers=WS_HEADERS) as ws:
-        ws.send_json({"type": "auth"})
-        doc = open_body(ws.receive_bytes())
-        vector = doc.oplog_vv
-        replace_markdown(doc, body)
-        ws.send_bytes(export_updates(doc, vector))
-        ws.receive_bytes()
 
 
 def generate(client, world_id, **body):
@@ -404,13 +391,9 @@ def test_guest_cannot_reach_authoring_routes(client, scripted):
     s = session(client, w["id"])
     scripted["operations"] = [create_op("New fog tower")]
     proposal = generate(client, w["id"], prompt="Add a lighthouse")
-    from starlette.websockets import WebSocketDisconnect
-
-    with client.websocket_connect(f"{API}/entities/{target['id']}/body", headers=WS_HEADERS) as ws:
-        ws.send_json({"type": "auth", "token": guest["token"]})
-        with pytest.raises(WebSocketDisconnect) as denied:
-            ws.receive_bytes()
-        assert denied.value.code == 4403
+    with doc_socket(client, token=guest["token"]) as socket:
+        denied = socket.subscribe_raw(target["id"])
+        assert denied["type"] == "error" and denied["code"] == "E_VISIBILITY_DENIED" and denied["fatal"] is True
     routes = [
         ("GET", "/authoring/capabilities", None),
         ("GET", f"/worlds/{w['id']}/authoring/proposals", None),
@@ -566,26 +549,20 @@ def test_written_config_template_can_be_loaded_on_next_start(tmp_path, monkeypat
 
 
 def test_reviewed_proposal_and_live_editor_share_the_same_document(client, scripted):
-    from fireside_docs.collaboration import apply_update, export_updates, open_body, project, replace_markdown
-
     w = world(client)
     item = entity(client, w["id"], body_markdown="Old lighthouse")
     url = f"{API}/entities/{item['id']}"
     scripted["operations"] = [{"action": "update_entity", "entity_id": item["id"], "body_markdown": "White lighthouse"}]
     proposal = generate(client, w["id"], prompt="Change the color", entity_id=item["id"])
-    with client.websocket_connect(url + "/body", headers=WS_HEADERS) as ws:
-        ws.send_json({"type": "auth"})
-        doc = open_body(ws.receive_bytes())
-        assert project(doc) == "Old lighthouse"
+    with doc_socket(client) as socket:
+        socket.subscribe(item["id"])
+        assert socket.markdown() == "Old lighthouse"
         assert apply(client, proposal["id"]).status_code == 200
-        apply_update(doc, ws.receive_bytes())
-        assert project(doc) == "White lighthouse"
+        socket.change("doc")
+        assert socket.markdown() == "White lighthouse"
         scripted["operations"][0]["body_markdown"] = "Red lighthouse"
         proposal = generate(client, w["id"], prompt="Change the color again", entity_id=item["id"])
-        vector = doc.oplog_vv
-        replace_markdown(doc, "Seaside White lighthouse")
-        ws.send_bytes(export_updates(doc, vector))
-        ws.receive_bytes()
+        assert socket.edit("doc", "Seaside White lighthouse")["type"] == "doc.ack"
         rejected = apply(client, proposal["id"])
         assert rejected.status_code == 409 and rejected.json()["code"] == "E_AUTHORING_CONFLICT"
     assert client.get(url).json()["body_markdown"] == "Seaside White lighthouse"

@@ -1,4 +1,9 @@
-"""Collaborative document body reads, incremental updates, compaction and replacements."""
+"""Server-side document body edits made inside a business transaction.
+
+These run in the caller's transaction, atomically with the metadata the same operation changes, and append one update
+row each. They never compact: open rooms hear of each commit through `BodyChanged`, and the collaboration rooms
+(`fireside.world.service.collab`) compact the update log in the background.
+"""
 
 from __future__ import annotations
 
@@ -9,7 +14,6 @@ from fireside_docs.collaboration import (
     apply_update,
     export_snapshot,
     export_updates,
-    initial_body_state,
     open_body,
     project,
     read_document,
@@ -31,8 +35,6 @@ from fireside.models.events import BodyChanged
 from fireside.models.ids import EntityId
 from fireside.store.repos.docs import DocumentBodyRepository
 
-COMPACT_THRESHOLD = 64
-
 
 @dataclass(frozen=True, kw_only=True)
 class BodyEdit:
@@ -44,16 +46,6 @@ class BodyEdit:
 class DocumentBodyService(BaseService):
     document_bodies: DocumentBodyRepository
     events: EventCollector
-
-    async def state(self, entity_id: EntityId) -> bytes:
-        stored = await self.document_bodies.load_body(entity_id)
-        if stored is None:
-            raise NotFound("document", entity_id)
-        if stored.snapshot and not stored.updates:
-            return stored.snapshot
-        if not stored.snapshot and not stored.updates:
-            return initial_body_state("")
-        return export_snapshot(open_body(stored.snapshot, stored.updates))
 
     async def read(self, entity_id: EntityId) -> DocumentNode:
         stored = await self.document_bodies.load_body(entity_id)
@@ -101,9 +93,7 @@ class DocumentBodyService(BaseService):
         previous = document_markdown(read_document(doc), catalog=catalog) if catalog else project(doc)
         apply_update(doc, update)
         markdown = document_markdown(read_document(doc), catalog=catalog) if catalog else project(doc)
-        pending = await self.document_bodies.append_update(entity_id, update, markdown)
-        if pending >= COMPACT_THRESHOLD:
-            await self.document_bodies.save_snapshot(entity_id, export_snapshot(doc), markdown)
+        await self.document_bodies.append_update(entity_id, update, markdown)
         self.events.collect(BodyChanged(entity_id=entity_id, update=update))
         return BodyEdit(
             previous=previous,
@@ -139,9 +129,7 @@ class DocumentBodyService(BaseService):
         write_document(doc, target_tree)
         projected = document_markdown(read_document(doc), catalog=catalog)
         delta = export_updates(doc, before)
-        pending = await self.document_bodies.append_update(entity_id, delta, projected)
-        if pending >= COMPACT_THRESHOLD:
-            await self.document_bodies.save_snapshot(entity_id, export_snapshot(doc), projected)
+        await self.document_bodies.append_update(entity_id, delta, projected)
         self.events.collect(BodyChanged(entity_id=entity_id, update=delta))
         return BodyEdit(
             previous=previous,
@@ -181,4 +169,4 @@ class DocumentBodyService(BaseService):
         return await self.replace_document(target_id, tree, catalog=catalog)
 
 
-__all__ = ["COMPACT_THRESHOLD", "BodyEdit", "DocumentBodyService"]
+__all__ = ["BodyEdit", "DocumentBodyService"]

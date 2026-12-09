@@ -1,4 +1,5 @@
-"""Bind the repositories, kernel services, document index and play defaults that business services depend on."""
+"""Bind the repositories, kernel services, document index, collaboration rooms and play defaults that business
+services depend on."""
 
 from __future__ import annotations
 
@@ -21,6 +22,9 @@ from fireside.play.config import PlayConfig
 from fireside.play.document_index import DocumentIndex
 from fireside.store.orm.transaction import transaction_scope
 from fireside.store.repositories import Repositories
+from fireside.world.collab import DocumentCollab
+from fireside.world.config import CollabConfig
+from fireside.world.service.collab import DocumentRooms
 
 if TYPE_CHECKING:
     from fireside_ioc import ApplicationContainer
@@ -104,7 +108,10 @@ def install(container: ApplicationContainer, repos: Repositories) -> None:
     container.bind_instance(TransactionScope, transaction_scope)
     container.bind_instance(Dice, SystemDice())
     container.bind_instance(PlayConfig, PlayConfig())
+    container.bind_instance(CollabConfig, CollabConfig())
     register_services()
+    # Document bodies are edited live through the in-process collaboration rooms, one instance per application.
+    container.bind_async(DocumentCollab, lambda: container.load(DocumentRooms))
     logger.debug("bindings installed: %d repositories", len(bound))
 
 
