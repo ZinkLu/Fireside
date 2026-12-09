@@ -1936,6 +1936,36 @@ async def test_a_queue_where_everyone_passes_returns_the_floor_to_the_gm(bench):
     assert await bench.games.next_step(game.id) == Step(kind="gm", seat_id=gm.id)
 
 
+async def test_a_busy_beat_still_hands_off_within_the_ordinary_tool_budget(bench, monkeypatch):
+    # The ordinary budget is generous: a beat that reads at length still reaches its handoff. The handoff is counted
+    # like any other call, with no slot or exemption of its own.
+    assert PlayConfig().max_tool_calls == 64
+    game = await bench.open()
+    seats = await bench.seats(game.id)
+    traces = _Traces()
+    monkeypatch.setattr(bench.turns, "agent_host", AgentHost(bench.turns.agent_host.gateway, traces=traces))
+    reads = 40
+    script = _reply(
+        *[{"tool_name": "read_doc", "arguments": {"ref": "Mara"}}] * reads,
+        _handoff("speak", seats=["Mara"]),
+        "The harbor bell rings twice.",
+    )
+    replies: list[str] = []
+
+    def gm_turn(messages, seed):
+        replies.append(messages[-1].content)
+        return script(messages, seed)
+
+    TestProviderControl.register_responder(Purpose.gm_turn, gm_turn)
+    await bench.turns.run(game.id, seats["GM"].id)
+    assert len(replies) == reads + 2 and not any(ENOUGH in reply for reply in replies)
+    [trace] = traces.recorded
+    assert [call.name for call in trace.tool_calls] == ["read_doc"] * reads + ["handoff"]
+    assert not any(call.error for call in trace.tool_calls)
+    async with bench.env.read():
+        assert (await bench.games.game(game.id)).floor_queue == (*_speak(seats["Mara"]), GM)
+
+
 # ---------------------------------------------------------------- background compaction
 
 
