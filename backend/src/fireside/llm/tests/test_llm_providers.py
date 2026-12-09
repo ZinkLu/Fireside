@@ -7,6 +7,8 @@ import json
 import httpx
 import pytest
 from fireside_kernel.errors import DomainError, ErrorCode
+from fireside.llm._pai import MeteredModel, prompt_cache_key
+from fireside.models.ids import new_game_id, new_seat_id
 from fireside.models.llm import CallContext, Message, Purpose
 from fireside.llm.secrets import InMemorySecretsStore
 from fireside.llm.config import LlmConfig
@@ -425,8 +427,24 @@ async def test_openai_transmits_seat_cache_key_in_both_modes(make_gateway, strea
                         pass
             else:
                 await meter.model.request(messages, meter.settings, ModelRequestParameters())
-    assert [body["prompt_cache_key"] for body in bodies] == [
-        "gam_table:seat_one",
-        "gam_table:seat_one",
-        "gam_table:seat_two",
-    ]
+    one, again, two = (body["prompt_cache_key"] for body in bodies)
+    assert one == again == prompt_cache_key(CallContext(game_id="gam_table", seat_id="seat_one"), Purpose.gm_turn)
+    assert two == prompt_cache_key(CallContext(game_id="gam_table", seat_id="seat_two"), Purpose.gm_turn) != one
+
+
+async def test_each_purpose_of_a_seat_has_its_own_openai_cache_key_within_the_length_limit(make_gateway):
+    gateway = make_gateway(LlmConfig(model="openai:gpt-4.1-mini"), secrets=InMemorySecretsStore({"openai": "test-key"}))
+    # Real identifiers: a game ID and a seat ID together already take 62 of the 64 characters OpenAI accepts.
+    ctx = CallContext(game_id=new_game_id(), seat_id=new_seat_id())
+    assert len(f"{ctx.game_id}:{ctx.seat_id}") == 62
+    keys: dict[Purpose, str] = {}
+    for purpose in (Purpose.gm_turn, Purpose.gm_prep, Purpose.channel_judge, Purpose.compact, Purpose.gm_turn):
+        async with gateway.metered(purpose, ctx) as meter:
+            assert isinstance(meter.model, MeteredModel)
+            key = meter.model._request_settings(None)["openai_prompt_cache_key"]
+        assert keys.setdefault(purpose, key) == key
+        assert 0 < len(key) <= 64
+    # The front-stage GM, the Director, the channel judge and compaction all call for the GM seat.
+    assert len(set(keys.values())) == 4
+    other_seat = ctx.model_copy(update={"seat_id": new_seat_id()})
+    assert prompt_cache_key(other_seat, Purpose.gm_turn) not in keys.values()

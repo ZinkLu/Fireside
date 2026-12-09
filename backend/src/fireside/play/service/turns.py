@@ -22,9 +22,12 @@ from fireside.models.llm import CallContext, Purpose
 from fireside.models.module import ModuleContent
 from fireside.models.play import EventVisibility, Game, GameEvent, Seat, SeatAgentSession
 from fireside.play.config import PlayConfig
+from fireside.play.drafts import DraftField, LiveDraft
 from fireside.play.live import live_attributes, state_overlay
 from fireside.play.prompts import DIRECTOR_BASE, GM_BASE, SEAT_BASE
-from fireside.play.service.agent_tools import TurnTools, available_sources, document_index
+from fireside.play.seat_output import parse_seat_output
+from fireside.play.service.agent_tools import TurnTools, available_sources, documents_by_path, private_records
+from fireside.play.service.games import gm_seat
 from fireside.store.repos.games import SeatAgentSessionRepository
 
 if TYPE_CHECKING:
@@ -32,7 +35,8 @@ if TYPE_CHECKING:
     from fireside.play.service.rule_tools import RuleToolService
     from fireside.play.service.table import TableService
 
-DraftSink = Callable[[SeatId, str, EventVisibility], None]
+#: Receives the live draft of the turn in flight: whose it is, what it shows, its text and who may see it.
+DraftSink = Callable[[SeatId, DraftField, str, EventVisibility], None]
 
 #: The voice used when a game sets no GM persona.
 DEFAULT_GM_PERSONA = (
@@ -65,9 +69,19 @@ def is_director_note(event: GameEvent) -> bool:
     return event.kind == "note" and (mechanics.get("document") == "director_brief" or "director_request" in mechanics)
 
 
+def is_director_brief(event: GameEvent) -> bool:
+    """The GM-only note that carries a brief the Director has just written."""
+    return event.kind == "note" and event.detail.mechanics.get("document") == "director_brief"
+
+
+def on_stage(event: GameEvent) -> bool:
+    """Whether agents receive the event as main-stage input: whispers, table talk and Director notes are not."""
+    return event.kind not in ("ooc", "whisper") and not is_director_note(event)
+
+
 def stage_events(events: Sequence[GameEvent]) -> list[GameEvent]:
     """Main-stage events for agents: side-channel whispers and table talk are not part of the stage."""
-    return [e for e in events if e.kind not in ("ooc", "whisper") and not is_director_note(e)]
+    return [e for e in events if on_stage(e)]
 
 
 def scene_view(game: Game, seats: Sequence[Seat], content: ModuleContent) -> dict[str, object]:
@@ -100,15 +114,19 @@ class TurnService(BaseService):
         snapshot = await self.rule_tool_service.snapshot(game.id) if game.rule_snapshot_id else None
         roles = {s.entity_id: s.role for s in seats if s.entity_id and s.role != "gm"}
         directory = [
-            {"path": path, "type": doc.doc_type, **({"seat": roles[doc.id]} if doc.id in roles else {})}
-            for path, doc in document_index(content).items()
+            {"path": path, "doc_type": doc.doc_type, **({"seat": roles[doc.id]} if doc.id in roles else {})}
+            for path, doc in documents_by_path(content).items()
         ]
+        # Everything here follows from the game's immutable snapshots and its seats' roles, so the text is the same
+        # on every turn and the prompt prefix it opens stays cached.
+        doc_types = await self.rule_tool_service.doc_types(content, snapshot)
         return json.dumps(
             {
                 "adventure": content.title,
                 "premise": project_images_for_play(content.seed),
                 "directory": directory,
                 "available_sources": available_sources(content, snapshot.title if snapshot else ""),
+                "available_doc_types": [doc_type.view() for doc_type in doc_types],
                 "core_rules": project_images_for_play(snapshot.core_markdown) if snapshot else "",
             },
             ensure_ascii=False,
@@ -141,23 +159,28 @@ class TurnService(BaseService):
         content: ModuleContent,
         fresh: Sequence[GameEvent],
         session: SeatAgentSession | None,
+        brief: GameEvent | None,
     ) -> str:
         names = {s.id: s.name for s in seats}
         opening = session is None and not any(e.kind == "narration" for e in fresh)
-        briefs = [e for e in fresh if is_director_note(e) and e.detail.mechanics.get("document") == "director_brief"]
         delta: dict[str, object] = {
             "beat": "Open the adventure." if opening else "Continue play.",
             "scene": scene_view(game, seats, content),
         }
-        if game.pending_speakers:
-            delta["pending_speakers"] = [names[i] for i in game.pending_speakers if i in names]
         if game.channel.paused_queue:
-            delta["paused_queue"] = [names[i] for i in game.channel.paused_queue if i in names]
+            delta["paused_queue"] = [names[a.seat_id] for a in game.channel.paused_queue if a.seat_id in names]
             delta["judge_reason"] = game.channel.judge_reason
-        if briefs and game.director_brief:
-            delta["director_brief_update"] = project_images_for_play(game.director_brief)
+        if brief is not None:
+            delta["director_brief_update"] = project_images_for_play(brief.text)
         delta["events"] = [event_message(e, names) for e in stage_events(fresh)]
         return json.dumps(delta, ensure_ascii=False)
+
+    async def _pending_brief(self, game_id: GameId, gm_id: SeatId, after_seq: int) -> GameEvent | None:
+        """The latest Director brief the GM's conversation has not received; it supersedes any earlier one."""
+        briefs = await self.table_service.game_events.visible(
+            game_id, gm_id, after_seq=after_seq, kinds=("note",), where=is_director_brief, limit=1
+        )
+        return briefs[-1] if briefs else None
 
     async def _seat_prompt(
         self, game: Game, seat: Seat, seats: Sequence[Seat], content: ModuleContent, fresh: Sequence[GameEvent]
@@ -198,6 +221,7 @@ class TurnService(BaseService):
         seats = await self.table_service.seats.for_game(game_id)
         session = await self.seat_agent_sessions.get(seat_id)
         cursor = session.last_synced_seq if session else 0
+        briefed = session.brief_seq if session else 0
         content = (await self.game_service.version(game)).content
         visibility = await self.table_service.scene_visibility(game)
         tools = TurnTools(
@@ -217,17 +241,26 @@ class TurnService(BaseService):
         )
         fresh = await self.table_service.game_events.visible(game_id, seat.id, after_seq=cursor)
         horizon = fresh[-1].seq if fresh else cursor
+        brief = await self._pending_brief(game_id, seat.id, briefed) if gm else None
         prompt = (
-            await self._gm_prompt(game, seats, content, fresh, session)
+            await self._gm_prompt(game, seats, content, fresh, session, brief)
             if gm
             else await self._seat_prompt(game, seat, seats, content, fresh)
         )
         instance = await self.agent_host.instance(seat.role, (Purpose.gm_turn if gm else Purpose.seat_turn).value)
         model = self.agent_host.context_model(instance.template, instance.purpose, ctx)
+        # A seat's draft reaches exactly the audience its events will: the scene while it is present, otherwise only
+        # the GM and itself. The GM's narration follows the scene as its tools change it.
+        seat_audience = (
+            visibility
+            if gm or seat.on_scene
+            else EventVisibility(kind="seats", seat_ids=tuple(dict.fromkeys((gm_seat(seats).id, seat.id))))
+        )
+        draft = LiveDraft(seat=not gm)
 
         def stream(text: str) -> None:
-            if gm and on_draft:
-                on_draft(seat_id, text, tools.visibility)
+            if on_draft is not None and (current := draft.update(text)) is not None:
+                on_draft(seat_id, current.field, current.text, tools.visibility if gm else seat_audience)
 
         result = await instance.run(
             prompt=prompt,
@@ -240,64 +273,62 @@ class TurnService(BaseService):
             previous_model=session.model_id if session else None,
             private_records=lambda: self.private_records(seat),
             completion_check=tools.check_handoff if gm else None,
-            on_output=stream if gm and on_draft else None,
+            on_output=stream if on_draft is not None else None,
         )
         if not result.session_json:
             raise RuntimeError("The agent harness did not return a durable message history.")
         async with tools.write():
             await self._publish(tools, result.output)
-            # Advance only past input actually seen or this turn's own committed tool effects.
-            # Concurrent submissions and a Director brief written meanwhile arrive on the next beat.
+            # Advance past the input this turn was shown, its own committed tool effects and whatever never reaches
+            # an agent as stage input. Stage input another writer committed meanwhile arrives on the next beat; so
+            # does a Director brief written meanwhile, through the brief watermark rather than this horizon.
+            own = f"turn:{seat.id}:{cursor}:"
             for event in await self.table_service.game_events.visible(game_id, seat.id, after_seq=horizon):
-                if event.author_seat_id != seat.id and not (event.client_key or "").startswith(
-                    f"turn:{seat.id}:{cursor}:"
-                ):
+                if on_stage(event) and event.author_seat_id != seat.id and not (event.client_key or "").startswith(own):
                     break
                 horizon = event.seq
             await self.seat_agent_sessions.put(
                 SeatAgentSession(
-                    seat_id=seat.id, model_id=model.id, last_synced_seq=horizon, messages_json=result.session_json
+                    seat_id=seat.id,
+                    model_id=model.id,
+                    last_synced_seq=horizon,
+                    messages_json=result.session_json,
+                    brief_seq=brief.seq if brief else briefed,
                 )
             )
 
     async def private_records(self, seat: Seat) -> str:
         """The seat's exact durable records, merged into a compaction summary."""
-        game = await self.game_service.game(seat.game_id)
-        holder = await self.game_service.seat(game.id, seat.id)
-        seats = await self.table_service.seats.for_game(game.id)
-        names = {s.id: s.name for s in seats}
-        records: dict[str, object] = {}
-        if holder.note:
-            records["notebook"] = project_images_for_play(holder.note)
-        if seat.role == "gm" and game.director_brief:
-            records["director_brief"] = project_images_for_play(game.director_brief)
-        clues = [
-            {
-                "to": "scene"
-                if event.visibility.kind == "scene"
-                else [names[i] for i in event.detail.shared if i in names],
-                "title": event.detail.knowledge_title or "",
-                "text": project_images_for_play(event.text),
-            }
-            for event in await self.table_service.game_events.visible(game.id, holder.id, kinds=("reveal",))
-        ]
-        if clues:
-            records["clues"] = clues
+        records = await private_records(self.table_service, seat.game_id, seat.id)
         return json.dumps(records, ensure_ascii=False) if records else ""
 
     async def _publish(self, tools: TurnTools, output: str) -> None:
+        """Publish the turn's text. A GM beat's handoff takes effect in the same write, after its narration.
+
+        An AI seat's reply becomes its speech and action events in the order it wrote them, with every tag removed;
+        a reply with nothing to say yields the floor like pass_turn.
+        """
         game_id, seat_id = tools.game.id, tools.seat.id
         game = await self.game_service.game(game_id)
         if game.status != "active":
             return
         if tools.seat.role == "gm":
             await self.table_service.narrate(game_id, output, client_key=tools.key("narration", None))
-            if tools.responders:
-                await self.table_service.call_on(game_id, tools.responders)
+            handoff = tools.handoff_plan
+            if handoff is None:
+                return
+            if handoff.kind == "speak":
+                await self.table_service.call_on(game_id, handoff.seats)
+            elif handoff.kind == "roll":
+                await self.table_service.request_rolls(game_id, handoff.rolls, client_key=tools.key("handoff", None))
             else:
-                await self.table_service.close_paused_queue(game_id)
-        elif not tools.contributed and not tools.passed:
-            await self.table_service.post(game_id, seat_id, speech=output, client_key=tools.key("text", None))
+                # The closing narration is already on the scene; the outcome follows it and the game closes.
+                await self.table_service.end(game_id, outcome=handoff.outcome)
+        elif not tools.passed:
+            if segments := parse_seat_output(output):
+                await self.table_service.post_segments(game_id, seat_id, segments, client_key=tools.key("text", None))
+            else:
+                await self.table_service.pass_turn(game_id, seat_id)
 
     # ---------------------------------------------------------------- background compaction
 
@@ -317,12 +348,16 @@ class TurnService(BaseService):
         return instance.compaction_due(session.messages_json, context_window=model.context_window)
 
     async def compact(self, game_id: GameId, seat_id: SeatId) -> bool:
-        """Summarize a snapshot of the seat's session and splice it in, keeping turns committed meanwhile."""
+        """Summarize a snapshot of the seat's session and splice it in, keeping turns committed meanwhile.
+
+        The summary is metered and traced as `compact`, apart from the turns. It runs on the model the seat's turns
+        use: the seat's own model, else its role template's, else the default slot that turns share.
+        """
         seat = await self.game_service.seat(game_id, seat_id)
         snapshot = await self.seat_agent_sessions.get(seat_id)
         if snapshot is None:
             return False
-        instance = await self.agent_host.instance(seat.role, await self._purpose(seat))
+        instance = await self.agent_host.instance(seat.role, Purpose.compact.value)
         ctx = CallContext(game_id=game_id, seat_id=seat_id, model_override=seat.model_id)
         compacted = await instance.compact(
             session_json=snapshot.messages_json, ctx=ctx, private_records=lambda: self.private_records(seat)

@@ -1,11 +1,10 @@
-"""Mutable editing pointers and immutable, indexed rule snapshots."""
+"""Mutable editing pointers and immutable rule snapshots."""
 
 from __future__ import annotations
 
-import re
 from collections.abc import Sequence
 
-from sqlalchemy import insert, select, text, update
+from sqlalchemy import insert, select, update
 from sqlalchemy.dialects.sqlite import insert as upsert
 
 from fireside.models.ids import RuleSnapshotId, WorldId, stable_id
@@ -127,6 +126,8 @@ class RuleRepository(BaseRepository):
         )
 
     async def archive(self, snapshot: RuleSnapshot) -> None:
+        """Store a snapshot once. Its documents enter the document index when a module version pins it, because
+        `refresh` derives a snapshot on every edit of the rule workspace."""
         if await self.get(snapshot.id) is not None:
             return
         await self._execute(
@@ -139,30 +140,6 @@ class RuleRepository(BaseRepository):
                 created_at=get_clock().now(),
             )
         )
-        if snapshot.documents:
-            await self._execute(
-                text(
-                    "INSERT INTO rule_document_fts(snapshot_id,path,name,body_markdown) VALUES (:sid,:path,:name,:body)"
-                ),
-                [
-                    {"sid": snapshot.id, "path": doc.path, "name": doc.name, "body": doc.body_markdown}
-                    for doc in snapshot.documents
-                ],
-            )
-
-    async def search(self, snapshot_id: RuleSnapshotId, query: str) -> list[str]:
-        words = re.findall(r"\w+", query)[:12]
-        if not words:
-            return []
-        expression = " AND ".join('"' + word + '"' for word in words)
-        result = await self._execute(
-            text(
-                "SELECT path FROM rule_document_fts WHERE snapshot_id=:sid "
-                "AND rule_document_fts MATCH :q ORDER BY rank LIMIT 12"
-            ),
-            {"sid": snapshot_id, "q": expression},
-        )
-        return list(result.scalars())
 
     async def read(self, snapshot_id: RuleSnapshotId, path: str) -> RuleDocument | None:
         snapshot = await self.get(snapshot_id)

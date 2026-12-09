@@ -1,22 +1,26 @@
 """Advance the main stage deterministically, one bounded round per explicit trigger.
 
-A kick runs at most one GM beat and a hard number of consecutive AI turns. The backstage Director and session
-compaction run in their own background lanes, and pausing the table cancels all of them at once.
+A kick follows the head of the floor queue until a human holds it or a step guard stops the round. Every table has
+the hard cap on AI turns; a table where nobody human plays a character also stops after one GM beat. The backstage
+Director and session compaction run in their own background lanes, and pausing the table cancels all of them at once.
+A lane holds a task only until it ends, and a Director run looks again for guidance that arrived while it worked.
 """
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import logging
 import time
 from collections.abc import Sequence
 from functools import partial
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, Protocol
 
 from fireside_kernel.errors import DomainError
 
 from fireside.models.ids import GameId, SeatId
 from fireside.models.play import EventVisibility, Seat, StepKind
-from fireside.play.beats import draft_beats
+from fireside.play.drafts import DraftField
 from fireside.play.service.channel import ChannelService
 from fireside.play.service.director import DirectorService, DirectorTrigger
 from fireside.play.service.games import GameService, gm_seat
@@ -40,51 +44,130 @@ WorkingPhase = Literal["preparing", "thinking", "narrating"]
 
 
 class GameDrafts:
+    """Broadcast the live draft of the AI turn in flight, at most once per interval and only when it changed.
+
+    The turn reports its current draft with every streamed chunk, also when it did not change, so a draft the
+    interval held back still goes out with a later chunk: the settled first beat reaches the table even though the
+    draft stops changing once the next beat begins.
+    """
+
     def __init__(self, broadcaster: Broadcaster, *, interval_s: float) -> None:
         self.broadcaster = broadcaster
         self.interval_s = interval_s
         self._last: dict[GameId, float] = {}
+        self._sent: dict[GameId, tuple[SeatId, DraftField, str]] = {}
 
-    def update(self, game_id: GameId, seat_id: SeatId, text: str, vis: EventVisibility) -> None:
+    def update(self, game_id: GameId, seat_id: SeatId, field: DraftField, text: str, vis: EventVisibility) -> None:
+        draft = (seat_id, field, text)
+        if self._sent.get(game_id) == draft:
+            return
         now = time.monotonic()
         if now - self._last.get(game_id, 0) < self.interval_s:
             return
-        self._last[game_id] = now
+        self._last[game_id], self._sent[game_id] = now, draft
         topic = game_topic(game_id)
-        clean, beats = draft_beats(text)
         self.broadcaster.emit(
             topic,
             "game.draft",
-            envelope(topic, {"seat_id": seat_id, "field": "narration", "text": clean, "beats": list(beats)}),
+            envelope(topic, {"seat_id": seat_id, "field": field, "text": text}),
             Visibility("event", event=vis),
             durable=False,
         )
 
     def end(self, game_id: GameId) -> None:
         self._last.pop(game_id, None)
+        self._sent.pop(game_id, None)
 
 
 def _running(handle: TaskHandle | None) -> bool:
     return handle is not None and handle.task is not None and not handle.task.done()
 
 
-class _Budget:
-    """The per-kick guardrail: at most one GM beat and a hard number of consecutive AI turns."""
+class StepGuard(Protocol):
+    """One limit on the AI steps of a kick. A step runs only while every attached guard allows it."""
 
-    def __init__(self, cap: int) -> None:
-        self.cap = cap
-        self.turns = self.gm_beats = 0
+    def allows(self, kind: StepKind) -> bool: ...
 
-    def reset(self) -> None:
-        self.turns = self.gm_beats = 0
+    def record(self, kind: StepKind) -> None: ...
+
+    def reset(self) -> None: ...
+
+
+#: The steps in which a model authors the story. Rolls the worker resolves for AI seats and channel judgments only
+#: move the floor queue forward and cannot repeat without such a turn, so no guard holds them back.
+_TURNS: frozenset[StepKind] = frozenset({"gm", "seat"})
+
+
+class MaxAiSteps:
+    """The hard runaway cap: at most `limit` AI turns in one kick, GM beats and seat turns alike."""
+
+    def __init__(self, limit: int) -> None:
+        self.limit = limit
+        self.steps = 0
 
     def allows(self, kind: StepKind) -> bool:
-        return self.turns < self.cap and not (kind == "gm" and self.gm_beats >= 1)
+        return kind not in _TURNS or self.steps < self.limit
 
-    def spend(self, kind: StepKind) -> None:
-        if kind in ("gm", "seat"):
-            self.turns += 1
-            self.gm_beats += kind == "gm"
+    def record(self, kind: StepKind) -> None:
+        self.steps += kind in _TURNS
+
+    def reset(self) -> None:
+        self.steps = 0
+
+
+class MaxGmBeats:
+    """At most `limit` GM beats in one kick, so a table nobody plays at advances one beat per trigger.
+
+    A roll the worker resolves for an AI seat earns the beat that adjudicates it: an AI seat's check never stalls
+    until someone asks the table to continue.
+    """
+
+    def __init__(self, limit: int = 1) -> None:
+        self.limit = limit
+        self.beats = 0
+
+    def allows(self, kind: StepKind) -> bool:
+        return kind != "gm" or self.beats < self.limit
+
+    def record(self, kind: StepKind) -> None:
+        if kind == "roll":
+            self.beats = 0
+        elif kind == "gm":
+            self.beats += 1
+
+    def reset(self) -> None:
+        self.beats = 0
+
+
+class StepGuards:
+    """The guards attached to one kick, evaluated together."""
+
+    def __init__(self, guards: Sequence[StepGuard]) -> None:
+        self.guards = tuple(guards)
+
+    def allows(self, kind: StepKind) -> bool:
+        return all(guard.allows(kind) for guard in self.guards)
+
+    def record(self, kind: StepKind) -> None:
+        for guard in self.guards:
+            guard.record(kind)
+
+    def reset(self) -> None:
+        for guard in self.guards:
+            guard.reset()
+
+
+def step_guards(max_ai_steps: int, seats: Sequence[Seat]) -> StepGuards:
+    """The guards of one kick, chosen from who sits at the table when it starts.
+
+    The AI step cap is always on. A table with a human-controlled character needs nothing more: the round runs
+    on through GM beats and AI seats until a human holds the floor. An all-AI table has nobody to stop for, so
+    it also gets one GM beat per kick and waits to be asked to continue.
+    """
+    guards: list[StepGuard] = [MaxAiSteps(max_ai_steps)]
+    if all(seat.is_ai for seat in seats if seat.role != "gm"):
+        guards.append(MaxGmBeats(1))
+    return StepGuards(guards)
 
 
 class GameWorker:
@@ -103,6 +186,8 @@ class GameWorker:
         self._handles: dict[GameId, TaskHandle] = {}
         self._directors: dict[GameId, TaskHandle] = {}
         self._compactions: dict[tuple[GameId, SeatId], TaskHandle] = {}
+        #: Tables whose running Director a maintenance check found busy: it looks for due guidance again before it ends.
+        self._recheck: set[GameId] = set()
 
     def busy(self, game_id: GameId) -> bool:
         return game_id in self._active
@@ -126,24 +211,60 @@ class GameWorker:
         """The actor whose turn failed, used to decide whether players may see a sanitized error."""
         return self._failed.get(game_id)
 
-    def kick(self, game_id: GameId, *, force: bool = False) -> None:
+    def kick(self, game_id: GameId) -> None:
         self._errors.pop(game_id, None)
         self._failed.pop(game_id, None)
         if game_id in self._active:
             self._requested.add(game_id)
             return
         self._active.add(game_id)
-        self._handles[game_id] = self._runner.submit(
-            "game", partial(self._run, game_id, force), ref_type="game", ref_id=game_id
+        handle = self._track(
+            self._handles,
+            game_id,
+            self._runner.submit("game", partial(self._run, game_id), ref_type="game", ref_id=game_id),
         )
+        if handle.task is not None:
+            handle.task.add_done_callback(partial(self._unstarted, game_id, handle))
+
+    @staticmethod
+    def _track[K](lane: dict[K, TaskHandle], key: K, handle: TaskHandle) -> TaskHandle:
+        """Hold a background task in its lane until it ends, however it ends; a newer task in the lane stays."""
+        lane[key] = handle
+
+        def release(_: asyncio.Task[None]) -> None:
+            if lane.get(key) is handle:
+                del lane[key]
+
+        if handle.task is not None:
+            handle.task.add_done_callback(release)
+        return handle
+
+    def _unstarted(self, game_id: GameId, handle: TaskHandle, _: asyncio.Task[None]) -> None:
+        """A kick cancelled while it waited for a runner slot never ran its own cleanup: the table is idle again."""
+        if handle.started_at is not None:
+            return
+        rerun = game_id in self._requested
+        self._active.discard(game_id)
+        self._requested.discard(game_id)
+        if rerun:
+            # A trigger that arrived after the cancellation still starts its round, unless the server is closing.
+            with contextlib.suppress(DomainError):
+                self.kick(game_id)
 
     def prepare(self, game_id: GameId) -> None:
-        """Let the backstage Director pick up new guidance without advancing the main stage."""
+        """Let the backstage Director pick up new guidance without advancing the main stage.
+
+        A Director that is already running looks for it before it ends.
+        """
+        if self.preparing(game_id):
+            self._recheck.add(game_id)
+            return
         self._runner.submit("director", partial(self._maintain, game_id), ref_type="game", ref_id=game_id)
 
     def cancel(self, game_id: GameId) -> None:
         """Pausing stops in-flight AI work immediately: the main stage, the Director and compaction."""
         self._requested.discard(game_id)
+        self._recheck.discard(game_id)
         compactions = [handle for (game, _), handle in self._compactions.items() if game == game_id]
         for handle in (self._handles.get(game_id), self._directors.get(game_id), *compactions):
             if handle is not None and handle.task is not None and not handle.task.done():
@@ -197,7 +318,9 @@ class GameWorker:
         phase = "preparing" if self.preparing(game_id) else None
         self._frame(topic, {"busy": False, "seat_id": worker, "error": error, "phase": phase}, {gm_id, *privileged})
 
-    def _draft(self, game_id: GameId, gm_id: SeatId, seat_id: SeatId, text: str, vis: EventVisibility) -> None:
+    def _draft(
+        self, game_id: GameId, gm_id: SeatId, seat_id: SeatId, field: DraftField, text: str, vis: EventVisibility
+    ) -> None:
         if self._phase.get(game_id) != "narrating":
             self._phase[game_id] = "narrating"
             # Every seat that saw this turn start learns that its text is now arriving.
@@ -205,30 +328,30 @@ class GameWorker:
             self._frame(
                 game_topic(game_id), {"busy": True, "seat_id": seat_id, "error": None, "phase": "narrating"}, audience
             )
-        self._drafts.update(game_id, seat_id, text, vis)
+        self._drafts.update(game_id, seat_id, field, text, vis)
 
-    async def _run(self, game_id: GameId, force: bool) -> int:
+    async def _run(self, game_id: GameId) -> int:
         steps = 0
         gm_id: SeatId | None = None
         worker = None
-        budget = _Budget(self._c.config.play.max_ai_steps)
         try:
             games = await self._c.load(GameService)
-            gm_id = gm_seat(await self._c.repos.seats.for_game(game_id)).id
+            seats = await self._c.repos.seats.for_game(game_id)
+            gm_id = gm_seat(seats).id
+            guards = step_guards(self._c.config.play.max_ai_steps, seats)
             while True:
                 await close_current_session()
                 if game_id in self._requested:
                     # A new trigger arrived during the last step; it starts a fresh round.
                     self._requested.discard(game_id)
-                    budget.reset()
-                step = await games.next_step(game_id, force=force)
-                if not step.seat_id or not budget.allows(step.kind):
+                    guards.reset()
+                step = await games.next_step(game_id)
+                if not step.seat_id or not guards.allows(step.kind):
                     break
                 worker = self._current[game_id] = step.seat_id
                 await self._step(game_id, gm_id, step.kind, worker)
-                budget.spend(step.kind)
+                guards.record(step.kind)
                 steps += 1
-                force = True
             return steps
         except DomainError as exc:
             self._errors[game_id] = exc.message
@@ -291,20 +414,38 @@ class GameWorker:
             director = await self._c.load(DirectorService)
             if seat_id is not None and not _running(self._compactions.get((game_id, seat_id))):
                 if await turns.compaction_due(game_id, seat_id):
-                    self._compactions[(game_id, seat_id)] = self._runner.submit(
-                        "compaction", partial(self._compact, game_id, seat_id), ref_type="game", ref_id=game_id
+                    self._track(
+                        self._compactions,
+                        (game_id, seat_id),
+                        self._runner.submit(
+                            "compaction", partial(self._compact, game_id, seat_id), ref_type="game", ref_id=game_id
+                        ),
                     )
-            if not self.preparing(game_id) and (trigger := await director.due(game_id)) is not None:
+            if self.preparing(game_id):
+                # The running Director looks again before it ends, so guidance that arrived meanwhile is not stranded.
+                self._recheck.add(game_id)
+            elif (trigger := await director.due(game_id)) is not None:
                 gm = gm_seat(await self._c.repos.seats.for_game(game_id))
                 # The opening of an AI GM is prepared on the main stage before its first beat.
                 if trigger.reason != "open" or not gm.is_ai:
-                    self._directors[game_id] = self._runner.submit(
-                        "director", partial(self._direct, game_id, gm.id, trigger), ref_type="game", ref_id=game_id
-                    )
+                    self._start_director(game_id, gm.id, trigger)
         except Exception:
             logger.warning("Could not schedule background play work for %s", game_id, exc_info=True)
         finally:
             await close_current_session()
+
+    def _start_director(self, game_id: GameId, gm_id: SeatId, trigger: DirectorTrigger) -> None:
+        if self.preparing(game_id):
+            # Another check started the Director while this one read; that run looks again before it ends.
+            self._recheck.add(game_id)
+            return
+        self._track(
+            self._directors,
+            game_id,
+            self._runner.submit(
+                "director", partial(self._direct, game_id, gm_id, trigger), ref_type="game", ref_id=game_id
+            ),
+        )
 
     async def _compact(self, game_id: GameId, seat_id: SeatId) -> None:
         try:
@@ -317,15 +458,43 @@ class GameWorker:
             await close_current_session()
 
     async def _direct(self, game_id: GameId, gm_id: SeatId, trigger: DirectorTrigger) -> None:
+        """Refresh the brief, then again while guidance that arrived during a run is due.
+
+        Follow-up runs stay in this task, so the table keeps showing its preparation and pausing still cancels them.
+        A failed run ends the chain; the next maintenance check retries it.
+        """
         try:
             if not self.busy(game_id):
                 await self._announce(game_id, gm_id, None)
             director = await self._c.load(DirectorService)
-            await director.run(game_id, trigger)
+            due: DirectorTrigger | None = trigger
+            while due is not None:
+                await director.run(game_id, due)
+                due = await self._follow_up(game_id, director)
         except Exception:
             logger.warning("The Director could not refresh the brief for %s", game_id, exc_info=True)
         finally:
             self._directors.pop(game_id, None)
+            self._recheck.discard(game_id)
             if not self.busy(game_id):
                 await self._announce(game_id, gm_id, None)
             await close_current_session()
+
+    async def _follow_up(self, game_id: GameId, director: DirectorService) -> DirectorTrigger | None:
+        """What became due while the Director ran, such as a request from the GM desk, unless the table stopped.
+
+        A maintenance check that finds the Director busy marks the table, so guidance that lands while this reads is
+        looked for once more instead of waiting for the next main-stage turn.
+        """
+        while True:
+            self._recheck.discard(game_id)
+            await close_current_session()
+            game = await self._c.repos.games.get(game_id)
+            if game is None or game.status != "active" or game.pace == "paused":
+                return None
+            trigger = await director.due(game_id)
+            # The opening is prepared once.
+            if trigger is not None and trigger.reason != "open":
+                return trigger
+            if game_id not in self._recheck:
+                return None

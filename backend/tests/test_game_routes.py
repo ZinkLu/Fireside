@@ -89,7 +89,10 @@ def test_human_gm_dice_retries_and_notebook_handoff(client):
     assert client.post(
         base + "/roll-requests", json={"seat_id": first["id"], "formula": "1d6", "reason": "Search"}
     ).is_success
-    assert client.get(base).json()["pending_roll"] is None
+    # The request queues the check; the worker rolls for the AI seat without the human GM asking it to continue.
+    assert settle(client, detail["id"])["pending_roll"] is None
+    rolls = [e for e in client.get(base + "/events").json()["events"] if e["author_seat_id"] == first["id"]]
+    assert [e["kind"] for e in rolls] == ["roll"]
     notebook = {"markdown": "A free-form note."}
     assert client.put(base + f"/seats/{gm}/note", json=notebook).is_success
     back = client.put(base + f"/seats/{gm}/occupant", json={"occupant": "ai"})
@@ -163,8 +166,8 @@ def test_view_stays_busy_for_visible_work_finishing_during_the_read(client, monk
     running = {"actor": first}
     original = GameService.view
 
-    async def finish_during_view(service, *args):
-        snapshot = await original(service, *args)
+    async def finish_during_view(service, *args, **kwargs):
+        snapshot = await original(service, *args, **kwargs)
         running["actor"] = None
         return snapshot
 

@@ -13,7 +13,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, Query, Response
 from fireside_calc import MAX_CODE_CHARS
 from fireside_docs.body_images import extract_body_asset_ids
-from fireside_kernel.errors import ValidationError, VisibilityDenied
+from fireside_kernel.errors import DomainError, ErrorCode, ValidationError, VisibilityDenied
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from fireside.models.access import Principal
@@ -158,7 +158,7 @@ async def _detail(c: ServerContainer, games: GameService, game_id: GameId, princ
     await close_current_session()
     before = _WorkerActivity.sample(c, game_id)
     seat = await seat_of(c, principal, game_id)
-    view = await games.view(game_id, seat, principal.id)
+    view = await games.view(game_id, seat, principal.id, owner=principal.is_owner)
     after = _WorkerActivity.sample(c, game_id)
     known = frozenset(s.id for s in view.seats)
     active = next((activity for activity in (after, before) if activity.visible_to(seat, known)), None)
@@ -185,6 +185,21 @@ async def _kicked(c: ServerContainer, games: GameService, game_id: GameId, table
     """Advance one beat and return the updated view."""
     c.games.kick(game_id)
     return await _detail(c, games, game_id, table.principal)
+
+
+@asynccontextmanager
+async def _floor_turn(c: ServerContainer, game_id: GameId) -> AsyncGenerator[None, None]:
+    """A seat's speak or pass at the head of the floor queue.
+
+    While the channel judge still owes its ruling the seat is turned away. The worker normally rules at once;
+    kicking it here lets a ruling that was interrupted, for example by a restart, finish before the seat retries.
+    """
+    try:
+        yield
+    except DomainError as exc:
+        if exc.code == ErrorCode.E_NOT_YOUR_TURN:
+            c.games.kick(game_id)
+        raise
 
 
 class ModuleCardOut(BaseModel):
@@ -554,7 +569,7 @@ async def post(
     tables: TableService = Depends(table_service),
     table: TableView = Depends(table_view),
 ) -> GameDetail:
-    async with table.write(c, game_id, advance=body.kind == "story"):
+    async with _floor_turn(c, game_id), table.write(c, game_id, advance=body.kind == "story"):
         if body.kind == "ooc":
             await tables.table_talk(
                 game_id,
@@ -620,12 +635,11 @@ async def pass_turn(
     tables: TableService = Depends(table_service),
     table: TableView = Depends(table_view),
 ) -> GameDetail:
-    """Pass only the caller's speaking opportunity, then resume eligible AI work."""
+    """Pass only the caller's speaking opportunity, then let whoever holds the floor next act."""
     seat = table.own_seat()
-    async with table.write(c, game_id):
+    async with _floor_turn(c, game_id), table.write(c, game_id):
         await tables.pass_turn(game_id, seat.id)
-    c.games.kick(game_id, force=True)
-    return await _detail(c, games, game_id, table.principal)
+    return await _kicked(c, games, game_id, table)
 
 
 @router.post("/games/{game_id}/continue", operation_id="games_continue")
@@ -636,8 +650,7 @@ async def resume(
     table: TableView = Depends(table_view),
 ) -> GameDetail:
     """Resume or retry eligible AI work without passing a human speaker or reading queued beats."""
-    c.games.kick(game_id, force=True)
-    return await _detail(c, games, game_id, table.principal)
+    return await _kicked(c, games, game_id, table)
 
 
 # ------------------------------------------------------------------ GM
@@ -910,9 +923,9 @@ async def cancel_roll(
     tables: TableService = Depends(table_service),
     table: TableView = Depends(table_view),
 ) -> GameDetail:
-    """Cancel an outstanding roll request."""
+    """Cancel the roll request at the front of the floor queue; whoever holds the floor next then acts."""
     table.require_gm()
-    async with table.write(c, game_id):
+    async with table.write(c, game_id, advance=True):
         await tables.cancel_roll(game_id)
     return await _detail(c, games, game_id, table.principal)
 

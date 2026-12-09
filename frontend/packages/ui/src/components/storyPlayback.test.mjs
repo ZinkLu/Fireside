@@ -7,10 +7,12 @@ import {
   buildPlaybackBeats,
   countPendingSteps,
   describePlaybackProgress,
+  firstReadingBeat,
   flushPlaybackThrough,
   INITIAL_PLAYBACK_STATE,
   isCleanFeedAdvanceClick,
   nextBeatSpeakerLabel,
+  readingBeats,
   reconcilePlayback,
 } from "./storyPlayback.ts";
 
@@ -125,23 +127,41 @@ test("non-gating structural cues stay in chronological order and flow cleanly wi
   assert.equal(rollState.activeSettled, true);
 });
 
-test("draft handoff resumes mid-paragraph without rewinding and preserves later queued paragraphs", () => {
+test("draft handoff resumes inside the first beat and every later beat still waits for the reader", () => {
   const beats = buildPlaybackBeats([
     { id: "n1", kind: "narration", text: "一二三四五\n\n六七八九十\n\n十一十二", authorSeatId: "gm" },
   ]);
 
-  // Draft revealed 3 visible characters (inside paragraph 0).
+  // The draft revealed 3 visible characters of the first beat; playback picks up right there.
   const midFirst = reconcilePlayback(INITIAL_PLAYBACK_STATE, beats, { gm: 3 });
   assert.equal(midFirst.releasedCount, 1);
   assert.equal(midFirst.activeFrom, 3);
   assert.equal(midFirst.activeSettled, false);
 
-  // Draft already revealed paragraph 0 (5 chars) + 2 chars of paragraph 1.
-  const midSecond = reconcilePlayback(INITIAL_PLAYBACK_STATE, beats, { gm: 7 });
-  assert.equal(midSecond.releasedCount, 2);
-  assert.equal(midSecond.activeFrom, 2);
-  assert.equal(midSecond.activeSettled, false);
-  assert.equal(countPendingSteps(beats, midSecond.releasedCount), 1);
+  // A fully revealed first beat settles at once, and its later beats stay queued behind Continue.
+  for (const shown of [5, 9]) {
+    const settled = reconcilePlayback(INITIAL_PLAYBACK_STATE, beats, { gm: shown });
+    assert.equal(settled.releasedCount, 1);
+    assert.equal(settled.activeFrom, 5);
+    assert.equal(settled.activeSettled, true);
+    assert.equal(countPendingSteps(beats, settled.releasedCount), 2);
+  }
+
+  // Another seat's draft progress never carries over.
+  const other = reconcilePlayback(INITIAL_PLAYBACK_STATE, beats, { ai1: 3 });
+  assert.equal(other.activeFrom, 0);
+});
+
+test("an AI seat's draft hands off into its first event and its later events wait", () => {
+  const beats = buildPlaybackBeats([
+    { id: "a1", kind: "action", text: "抬起灯。", authorSeatId: "ai1", speaker: "苏晚晴" },
+    { id: "s1", kind: "speech", text: "谁在那里？\n\n出来。", authorSeatId: "ai1", speaker: "苏晚晴" },
+  ], measureMarkdown, stripOuterScriptWrapper);
+
+  const state = reconcilePlayback(INITIAL_PLAYBACK_STATE, beats, { ai1: 2 });
+  assert.equal(beats[state.releasedCount - 1].beatId, "a1");
+  assert.equal(state.activeFrom, 2);
+  assert.equal(countPendingSteps(beats, state.releasedCount), 2);
 });
 
 test("flushPlaybackThrough reveals queued target event for jump navigation", () => {
@@ -284,7 +304,37 @@ test("multi-paragraph quoted speech and action strip outer wrappers to avoid dou
   ]);
 });
 
-test("server beats drive playback while events stored before beats fall back to paragraphs", () => {
+test("reading beats keep quotations, lists, headings and rules with their blocks", () => {
+  const letter = [
+    "A letter lies on the desk.",
+    "> Come alone.\n>\n> Burn this.",
+    "> - the harbor master",
+    "The ink is fresh.",
+    "- a brass key\n- a silver coin",
+    "  stamped with a gull",
+    "# The Chapel",
+    "Rain drums on the roof.",
+    "---",
+    "Nobody answers.",
+  ].join("\n\n");
+
+  // The same grouping as `fireside.play.reading` on the server, which caps live drafts at the first beat.
+  assert.deepEqual(readingBeats(letter), [
+    "A letter lies on the desk.",
+    "> Come alone.\n>\n> Burn this.\n\n> - the harbor master",
+    "The ink is fresh.",
+    "- a brass key\n- a silver coin\n\n  stamped with a gull",
+    "# The Chapel\n\nRain drums on the roof.\n\n---",
+    "Nobody answers.",
+  ]);
+  assert.deepEqual(readingBeats("One.\nStill one.\n\nTwo.\n \t\n\nThree.\r\n\r\nFour."), ["One.\nStill one.", "Two.", "Three.", "Four."]);
+  assert.deepEqual(readingBeats("钟声响起。\n///\n雪落下。"), ["钟声响起。\n///\n雪落下。"]);
+  assert.deepEqual(readingBeats(" \n\n "), []);
+  assert.equal(firstReadingBeat("# 钟楼\n\n钟声响起。\n\n雪落下。"), "# 钟楼\n\n钟声响起。");
+  assert.equal(firstReadingBeat(""), "");
+});
+
+test("legacy multi-beat events replay their stored beats and a single stored beat splits like new prose", () => {
   const beats = buildPlaybackBeats([
     {
       id: "n1",
@@ -293,20 +343,23 @@ test("server beats drive playback while events stored before beats fall back to 
       beats: ["钟声响起。", "信上写着：\n\n独自前来。"],
       authorSeatId: "gm",
     },
-    { id: "n2", kind: "narration", text: "旧事一。\n\n旧事二。", authorSeatId: "gm" },
+    { id: "n2", kind: "narration", text: "旧事一。\n\n旧事二。", beats: ["旧事一。\n\n旧事二。"], authorSeatId: "gm" },
+    { id: "n3", kind: "narration", text: "新事一。\n\n> 引文一\n\n> 引文二", authorSeatId: "gm" },
     { id: "s1", kind: "speech", text: "「等等。\n\n听。」", beats: ["「等等。", "听。」"], authorSeatId: "ai1", speaker: "苏晚晴" },
     { id: "s2", kind: "speech", text: "「单拍。」", beats: ["「单拍。」"], authorSeatId: "ai2", speaker: "燕十三" },
   ], measureMarkdown, stripOuterScriptWrapper);
 
   assert.deepEqual(beats.map((beat) => [beat.beatId, beat.text]), [
     ["n1#0", "钟声响起。"],
-    // A blank line inside a server beat keeps the letter in one beat.
+    // A blank line inside a stored beat keeps the letter in one beat.
     ["n1#1", "信上写着：\n\n独自前来。"],
     ["n2#0", "旧事一。"],
     ["n2#1", "旧事二。"],
+    ["n3#0", "新事一。"],
+    ["n3#1", "> 引文一\n\n> 引文二"],
     ["s1#0", "等等。"],
     ["s1#1", "听。"],
     ["s2", "「单拍。」"],
   ]);
-  assert.deepEqual(beats.map((beat) => beat.partCount), [2, 2, 2, 2, 2, 2, 1]);
+  assert.deepEqual(beats.map((beat) => beat.partCount), [2, 2, 2, 2, 2, 2, 2, 2, 1]);
 });

@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Any, Literal, Self, override
 
-from pydantic import Field, JsonValue
+from pydantic import Field, JsonValue, model_validator
 
 from fireside.models.base import FrozenModel
 from fireside.models.ids import (
@@ -73,6 +74,8 @@ class Seat(FrozenModel):
 
 
 class PendingRoll(FrozenModel):
+    """The roll at the head of the floor queue, as the table shows it to the roller and the GM."""
+
     seat_id: SeatId
     formula: str
     reason: str = ""
@@ -80,6 +83,53 @@ class PendingRoll(FrozenModel):
     target: int | None = None
     #: How the modifier was derived; empty values are omitted so stored rows stay byte-identical.
     basis: str = Field(default="", exclude_if=lambda v: not v)
+
+
+class SpeakAction(FrozenModel):
+    """A seat's turn to speak or pass."""
+
+    kind: Literal["speak"] = "speak"
+    seat_id: SeatId
+
+
+class RollAction(FrozenModel):
+    """A check a seat owes, whoever controls the seat."""
+
+    kind: Literal["roll"] = "roll"
+    seat_id: SeatId
+    formula: str
+    reason: str = ""
+    comparator: RollComparator = ">="
+    target: int | None = None
+    #: How the modifier was derived.
+    basis: str = ""
+
+    @property
+    def pending(self) -> PendingRoll:
+        """This request as the table shows it."""
+        return PendingRoll(
+            seat_id=self.seat_id,
+            formula=self.formula,
+            reason=self.reason,
+            comparator=self.comparator,
+            target=self.target,
+            basis=self.basis,
+        )
+
+
+class GmAction(FrozenModel):
+    """The GM holds the floor.
+
+    The system keeps exactly one at the tail of an active game's queue; no GM tool or route enqueues it.
+    """
+
+    kind: Literal["gm"] = "gm"
+
+
+#: What a seated character owes the floor.
+SeatAction = Annotated[SpeakAction | RollAction, Field(discriminator="kind")]
+#: One entry of the floor queue.
+FloorAction = Annotated[SpeakAction | RollAction | GmAction, Field(discriminator="kind")]
 
 
 class Scene(FrozenModel):
@@ -93,10 +143,10 @@ class Scene(FrozenModel):
 class ChannelState(FrozenModel):
     """Deterministic orchestration bookkeeping for the main stage."""
 
-    #: Sequence of the last seat contribution the channel judge evaluated.
-    judged_seq: int = 0
-    #: Speakers suspended when the judge handed the floor back to the GM.
-    paused_queue: tuple[SeatId, ...] = ()
+    #: First event of the seat turn the channel judge must rule on before the next queued action; 0 when none is due.
+    unjudged_seq: int = 0
+    #: Seat actions suspended when the judge handed the floor back to the GM.
+    paused_queue: tuple[SeatAction, ...] = ()
     judge_reason: str = ""
     #: Last event sequence the backstage Director has accounted for.
     director_seq: int = 0
@@ -112,8 +162,11 @@ class Game(FrozenModel):
     status: GameStatus = "active"
     pace: GamePace = "active"
     scene: Scene = Scene()
-    pending_roll: PendingRoll | None = None
-    pending_speakers: tuple[SeatId, ...] = ()
+    #: The one floor, consumed strictly from the head: the actions seats owe in order, closed by the GM sentinel.
+    #: An active game's queue is never empty and ends with its only `GmAction`; only ending the game empties it.
+    floor_queue: tuple[FloorAction, ...] = Field(
+        default_factory=lambda data: () if data.get("status") == "ended" else (GmAction(),)
+    )
     #: Written only by the backstage Director; the front-stage GM reads it.
     director_brief: str = ""
     #: The one GM voice shared by the front-stage GM and the backstage Director.
@@ -122,6 +175,38 @@ class Game(FrozenModel):
     client_key: str | None = None
     created_at: datetime
     updated_at: datetime
+
+    @property
+    def floor_head(self) -> FloorAction | None:
+        """Who holds the floor now; None once the game has ended."""
+        return self.floor_queue[0] if self.floor_queue else None
+
+    @property
+    def waiting(self) -> tuple[SeatAction, ...]:
+        """The seat actions still queued ahead of the GM."""
+        return tuple(action for action in self.floor_queue if not isinstance(action, GmAction))
+
+    def _floor_fault(self) -> str | None:
+        if self.status == "ended":
+            return "An ended game has no floor queue." if self.floor_queue else None
+        sentinels = [index for index, action in enumerate(self.floor_queue) if isinstance(action, GmAction)]
+        if sentinels != [len(self.floor_queue) - 1]:
+            return "An active game's floor queue ends with its only GM action."
+        return None
+
+    @model_validator(mode="after")
+    def _floor_ends_with_the_gm(self) -> Self:
+        if fault := self._floor_fault():
+            raise ValueError(fault)
+        return self
+
+    @override
+    def model_copy(self, *, update: Mapping[str, Any] | None = None, deep: bool = False) -> Self:
+        # Copies skip Pydantic validation, so the floor invariant is checked here as well.
+        copied = super().model_copy(update=update, deep=deep)
+        if fault := copied._floor_fault():
+            raise ValueError(fault)
+        return copied
 
 
 class RollOutcome(FrozenModel):
@@ -163,7 +248,8 @@ class EventDetail(FrozenModel):
     image: MediaAssetId | None = Field(default=None, exclude_if=lambda v: v is None)
     scene_title: str | None = Field(default=None, exclude_if=lambda v: v is None)
     scene_time: str | None = Field(default=None, exclude_if=lambda v: v is None)
-    #: Playback beats of prose events; `text` keeps the same prose as clean Markdown.
+    #: Legacy playback beats, read only: events stored while prose was split with `///` keep them for replay. New
+    #: events never write them; readers split `text` into reading beats at blank lines instead.
     beats: tuple[str, ...] = Field(default=(), exclude_if=lambda v: not v)
 
 
@@ -204,8 +290,12 @@ class StateItem(FrozenModel):
 class SeatAgentSession(FrozenModel):
     seat_id: SeatId
     model_id: str
+    #: The event horizon the conversation has accounted for: the input it was shown and its own committed effects.
     last_synced_seq: int
     messages_json: str
+    #: Director briefs up to this sequence number have reached the conversation. Briefs travel outside the stage
+    #: events, so one written during a GM beat still reaches the next beat after the horizon has moved past it.
+    brief_seq: int = 0
 
 
 class GameReadingCursor(FrozenModel):
@@ -308,7 +398,6 @@ class GmDesk(FrozenModel):
     notes: str = ""
     #: The backstage Director's brief, read-only at the table.
     director_brief: str = ""
-    gm_persona: str = ""
 
 
 class GameView(FrozenModel):
@@ -324,12 +413,17 @@ class GameView(FrozenModel):
     scene_place: EntityId | None
     scene_image: MediaAssetId | None = None
     images: dict[EntityId | MediaAssetId, ImageView]
+    #: The roll at the head of the floor queue; rolls queued behind it appear one at a time as each is fulfilled.
     pending_roll: PendingRoll | None
+    #: The seats queued to speak, in order. Empty while the channel judge still decides whether the GM steps in.
     pending_speakers: tuple[SeatId, ...]
     seats: tuple[SeatPublic, ...]
     my_seat_id: SeatId | None
     me: SeatDetail | None
     gm: GmDesk | None
+    #: The persona shared by the front-stage GM and the backstage Director. Only the GM and the workspace owner,
+    #: who may tune it from any seat, see it; it is null for everyone else.
+    gm_persona: str | None
     last_seq: int
     last_read_seq: int
     unread_count: int
@@ -376,11 +470,23 @@ class GameRecap(FrozenModel):
     last_lines: tuple[RecapLine, ...] = ()
 
 
+class CalcEdit(FrozenModel):
+    """A runtime value a calculation changed: an attribute of the module document that doc names, or shared game
+    state when doc is None. A value of None clears the runtime value, so the frozen attribute shows again."""
+
+    doc: str | None = None
+    key: str
+    value: JsonValue = None
+
+
 class CalcResult(FrozenModel):
+    """A calculation's value, or the error that stopped it, and the runtime values it changed."""
+
     code: str
     reason: str = ""
     result: JsonValue = None
     error: str = ""
+    edits: tuple[CalcEdit, ...] = ()
 
 
 ReplayView = Literal["owner", "public", "seat"]

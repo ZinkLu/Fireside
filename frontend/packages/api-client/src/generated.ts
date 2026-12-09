@@ -529,7 +529,7 @@ export interface paths {
         put?: never;
         /**
          * Pass Turn
-         * @description Pass only the caller's speaking opportunity, then resume eligible AI work.
+         * @description Pass only the caller's speaking opportunity, then let whoever holds the floor next act.
          */
         post: operations["games_pass"];
         delete?: never;
@@ -625,7 +625,7 @@ export interface paths {
         post: operations["games_request_roll"];
         /**
          * Cancel Roll
-         * @description Cancel an outstanding roll request.
+         * @description Cancel the roll request at the front of the floor queue; whoever holds the floor next then acts.
          */
         delete: operations["games_cancel_roll"];
         options?: never;
@@ -2700,6 +2700,8 @@ export interface components {
             /** Error */
             error: string | null;
             gm: components["schemas"]["GmDesk"] | null;
+            /** Gm Persona */
+            gm_persona: string | null;
             /** Has Pending Work */
             has_pending_work: boolean;
             /** Id */
@@ -2950,11 +2952,6 @@ export interface components {
             documents: components["schemas"]["DocumentState"][];
             /** Game State */
             game_state: components["schemas"]["StateItem"][];
-            /**
-             * Gm Persona
-             * @default
-             */
-            gm_persona: string;
             /**
              * Notes
              * @default
@@ -3798,7 +3795,10 @@ export interface components {
              */
             pace: "active" | "paused";
         };
-        /** PendingRoll */
+        /**
+         * PendingRoll
+         * @description The roll at the head of the floor queue, as the table shows it to the roller and the GM.
+         */
         PendingRoll: {
             /**
              * Basis

@@ -3518,7 +3518,7 @@
           "games"
         ],
         "summary": "Pass Turn",
-        "description": "Pass only the caller's speaking opportunity, then resume eligible AI work.",
+        "description": "Pass only the caller's speaking opportunity, then let whoever holds the floor next act.",
         "operationId": "games_pass",
         "parameters": [
           {
@@ -3914,7 +3914,7 @@
           "games"
         ],
         "summary": "Cancel Roll",
-        "description": "Cancel an outstanding roll request.",
+        "description": "Cancel the roll request at the front of the floor queue; whoever holds the floor next then acts.",
         "operationId": "games_cancel_roll",
         "parameters": [
           {
@@ -8211,6 +8211,17 @@
               }
             ]
           },
+          "gm_persona": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gm Persona"
+          },
           "last_seq": {
             "type": "integer",
             "title": "Last Seq"
@@ -8299,6 +8310,7 @@
           "my_seat_id",
           "me",
           "gm",
+          "gm_persona",
           "last_seq",
           "last_read_seq",
           "unread_count",
@@ -8707,11 +8719,6 @@
           "director_brief": {
             "type": "string",
             "title": "Director Brief",
-            "default": ""
-          },
-          "gm_persona": {
-            "type": "string",
-            "title": "Gm Persona",
             "default": ""
           }
         },
@@ -11047,7 +11054,8 @@
           "seat_id",
           "formula"
         ],
-        "title": "PendingRoll"
+        "title": "PendingRoll",
+        "description": "The roll at the head of the floor queue, as the table shows it to the roller and the GM."
       },
       "PolicyOut": {
         "properties": {

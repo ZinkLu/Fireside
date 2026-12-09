@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import time
@@ -62,6 +63,20 @@ logger = logging.getLogger(__name__)
 pydantic_ai.BANNER_ENABLED = False  # pyrefly: ignore[bad-assignment]  # Upstream infers Literal[True].
 
 T = TypeVar("T")
+
+#: OpenAI rejects a prompt_cache_key longer than 64 characters, and a game ID and a seat ID together already take 62,
+#: so the key is a fixed-length digest of its namespace.
+PROMPT_CACHE_KEY_CHARS = 32
+
+
+def prompt_cache_key(ctx: CallContext, purpose: Purpose) -> str:
+    """The OpenAI prompt-cache key of one seat's calls for one purpose.
+
+    The front-stage GM, the backstage Director, the channel judge and compaction all call for the GM seat, each with
+    its own instructions and tools, so each purpose keeps a cache namespace of its own.
+    """
+    scope = f"{ctx.game_id}:{ctx.seat_id}:{purpose.value}"
+    return hashlib.sha256(scope.encode()).hexdigest()[:PROMPT_CACHE_KEY_CHARS]
 
 
 def flatten(messages: Sequence[ModelMessage], instructions: str | None = None) -> list[Message]:
@@ -424,7 +439,7 @@ class MeteredModel(WrapperModel):
                 "openai_compatible:"
             ):
                 openai = cast(OpenAIChatModelSettings, settings)
-                openai["openai_prompt_cache_key"] = f"{ctx.game_id}:{ctx.seat_id}"
+                openai["openai_prompt_cache_key"] = prompt_cache_key(ctx, self.metering.purpose)
         if self.wrapped.system == "deepseek":
             extra = settings.get("extra_body")
             settings["extra_body"] = {**(extra if isinstance(extra, dict) else {}), "thinking": {"type": "disabled"}}
@@ -721,5 +736,6 @@ __all__ = [
     "flatten",
     "metered",
     "output_spec",
+    "prompt_cache_key",
     "split_messages",
 ]

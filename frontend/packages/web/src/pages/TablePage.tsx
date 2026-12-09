@@ -1,4 +1,4 @@
-import type { GameDetail, GameDraft, GameEvent, GameWorking } from "@fireside/api-client";
+import type { GameDetail, GameEvent, GameWorking } from "@fireside/api-client";
 import { isApiError } from "@fireside/api-client";
 import { isPrivateEvent, resolveTableDock, revealsFor, seatNameOf, speakerOf } from "@fireside/domain";
 import {
@@ -17,11 +17,12 @@ import {
   type RollStageEntry,
 } from "@fireside/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 import { Navigate, useParams } from "react-router";
 import { useGame, useGameEvents, useSeatReveals } from "../entities/play";
 import { useEarlierEvents, useGameAction, useReadingCursorCommit } from "../features/table/api";
 import { GmComposer, PlayerComposer, RollPrompt } from "../features/table/Composer";
+import { liveDraftsReducer, NO_LIVE_DRAFTS } from "../features/table/liveDrafts";
 import type { MessageSubTab } from "../features/table/MessagesPanel";
 import {
   isLeftPanelKey,
@@ -116,8 +117,8 @@ function Table({ game, isGuest }: { game: GameDetail; isGuest: boolean }) {
   const [sheet, setSheet] = useState<PanelKey | null>(null);
   const [seatsOpen, setSeatsOpen] = useState(false);
   const [traces, setTraces] = useState(false);
-  const [drafts, setDrafts] = useState<GameDraft[]>([]);
-  const [draftShown, setDraftShown] = useState<Record<string, number>>({});
+  const [liveDrafts, dispatchLive] = useReducer(liveDraftsReducer, NO_LIVE_DRAFTS);
+  const drafts = useMemo(() => Object.values(liveDrafts.drafts), [liveDrafts.drafts]);
   const [openedSeq, setOpenedSeq] = useState(() => game.last_read_seq);
   const [messageTab, setMessageTab] = useState<MessageSubTab>("whispers");
   const [unreadWhisper, setUnreadWhisper] = useState(false);
@@ -131,8 +132,7 @@ function Table({ game, isGuest }: { game: GameDetail; isGuest: boolean }) {
 
   if (draftView !== view) {
     setDraftView(view);
-    setDrafts([]);
-    setDraftShown({});
+    dispatchLive({ type: "reset" });
     setOpenedSeq(game.last_read_seq);
   }
 
@@ -152,21 +152,17 @@ function Table({ game, isGuest }: { game: GameDetail; isGuest: boolean }) {
   );
 
   const handleDraftProgress = useCallback((seatId: string, shown: number) => {
-    setDraftShown((previous) => (previous[seatId] === shown ? previous : { ...previous, [seatId]: shown }));
+    dispatchLive({ type: "progress", seatId, shown });
   }, []);
 
   const handleConsumeDraftProgress = useCallback((seatId: string) => {
-    setDraftShown((previous) => {
-      if (!(seatId in previous)) return previous;
-
-      return Object.fromEntries(Object.entries(previous).filter(([id]) => id !== seatId));
-    });
+    dispatchLive({ type: "consume", seatId });
   }, []);
 
   const playback = useStoryPlayback({
     liveEvents: livePlaybackEvents,
     viewKey: `${game.id}:${view}`,
-    draftShownBySeat: draftShown,
+    draftShownBySeat: liveDrafts.shown,
     onConsumeDraftProgress: handleConsumeDraftProgress,
   });
 
@@ -288,10 +284,10 @@ function Table({ game, isGuest }: { game: GameDetail; isGuest: boolean }) {
 
   const connection = useGameStream(game.id, gameViewKey(game), {
     onDraft: (draft) => {
-      setDrafts((previous) => [...previous.filter((item) => item.seat_id !== draft.seat_id || item.field !== draft.field), draft]);
+      dispatchLive({ type: "draft", draft });
     },
     onEvent: (event) => {
-      setDrafts((previous) => previous.filter((item) => item.seat_id !== event.author_seat_id));
+      dispatchLive({ type: "event", event });
 
       // A clue for this seat lands in the notebook as well as the story or the private thread.
       if (game.my_seat_id && revealsFor([event], game.my_seat_id).length > 0) markRight("note");
@@ -315,7 +311,10 @@ function Table({ game, isGuest }: { game: GameDetail; isGuest: boolean }) {
         error: working.error ?? null,
       });
 
-      if (!working.busy) setDrafts([]);
+      dispatchLive({ type: "working", working });
+    },
+    onResync: () => {
+      dispatchLive({ type: "reset" });
     },
   });
 

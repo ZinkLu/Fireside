@@ -5,41 +5,157 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import Counter
-from collections.abc import AsyncGenerator, Sequence
+from collections.abc import AsyncGenerator, Collection, Sequence
 from contextlib import asynccontextmanager
+from dataclasses import dataclass, replace
 from typing import Annotated, Literal
 
 from fireside_docs.body_images import extract_body_images, project_images_for_play
 from fireside_kernel.errors import DomainError, ErrorCode, ValidationError
 from fireside_kernel.repositories import TransactionScope
-from pydantic import Field
+from pydantic import BaseModel, ConfigDict, Field, WithJsonSchema
 
 from fireside.agents.loop import LoopTool
 from fireside.agents.tools import TurnDeps, define_tool
-from fireside.models.ids import SeatId
+from fireside.models.ids import GameId, SeatId
 from fireside.models.module import ModuleContent
-from fireside.models.play import EventVisibility, Game, RollComparator, Seat
+from fireside.models.play import EventVisibility, Game, RollAction, RollComparator, Seat
 from fireside.models.world import Entity, document_paths
 from fireside.play.live import live_attributes, state_overlay
+from fireside.play.overlay import Search
 from fireside.play.service.rule_tools import RuleToolService
-from fireside.play.service.table import TableService
+from fireside.play.service.table import TableService, prose
 
 ToolRole = Literal["gm", "director", "seat"]
-SearchScope = Literal["all", "module", "rule", "world"]
+HandoffKind = Literal["speak", "roll", "end"]
+#: What a tool wants a seated character for: scene membership, the floor, a check or a private clue.
+SeatUse = Literal["scene", "floor", "roll", "clue"]
 
-_SEARCH_LIMIT = 30
+#: What the GM does instead when the name it passed belongs to an extra, which has no seat.
+_EXTRA_RECOVERY: dict[SeatUse, str] = {
+    "scene": (
+        "Leave it out of add_members and remove_members: narrate its entrance or exit and voice its speech and "
+        "actions with act_as."
+    ),
+    "floor": "Voice its speech and actions yourself with act_as, and hand the floor to seated characters only.",
+    "roll": (
+        "Roll for it yourself with roll_dice and voice the result with act_as; a roll handoff takes seated "
+        "characters only."
+    ),
+    "clue": (
+        "It cannot hold a private clue: name seated characters in seats, or omit seats to show the clue to the "
+        "whole scene."
+    ),
+}
 
 
-def document_index(content: ModuleContent) -> dict[str, Entity]:
+class RollSpec(BaseModel):
+    """One check of a roll handoff, for an on-scene seated character whoever controls it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    seat: str = Field(description="The on-scene seated character who rolls.")
+    formula: str = Field(description="The complete dice formula, for example 2d6+1; use kh/kl for keep-high/low.")
+    reason: str = Field(description="What the check decides and what success or failure means.")
+    basis: str = Field(
+        description=(
+            "How the modifier was derived from the roller's live attributes and the rules, naming each situational "
+            "modifier applied and the scene fact that triggers it."
+        )
+    )
+    target: int | None = Field(
+        default=None,
+        description=(
+            "The number to compare the total with: the module's own target when one of its checks matches this "
+            "situation, otherwise one set from the rules. Omit it only when no fixed number decides the check."
+        ),
+    )
+    comparator: RollComparator = Field(default=">=", description="How the total is compared with the target.")
+
+
+def _rolls_schema() -> dict[str, object]:
+    """An inline schema for the checks of a roll handoff, so no provider has to resolve nested definitions."""
+    item = RollSpec.model_json_schema()
+    item.pop("title", None)
+    for prop in item["properties"].values():
+        prop.pop("title", None)
+    return {
+        "anyOf": [{"type": "array", "items": item}, {"type": "null"}],
+        "default": None,
+        "description": "For roll: every check this beat needs, in the order the seats roll.",
+    }
+
+
+_ROLLS_SCHEMA = _rolls_schema()
+
+
+@dataclass(frozen=True)
+class Handoff:
+    """Who holds the floor after a GM beat; it takes effect together with the beat's narration."""
+
+    kind: HandoffKind
+    seats: tuple[SeatId, ...] = ()
+    rolls: tuple[RollAction, ...] = ()
+    outcome: str = ""
+
+    def without(self, gone: Collection[SeatId]) -> Handoff | None:
+        """The handoff once these seats left the scene; None when nobody it named remains."""
+        if self.kind == "end":
+            return self
+        kept = replace(
+            self,
+            seats=tuple(i for i in self.seats if i not in gone),
+            rolls=tuple(r for r in self.rolls if r.seat_id not in gone),
+        )
+        return kept if kept.seats or kept.rolls else None
+
+
+def documents_by_path(content: ModuleContent) -> dict[str, Entity]:
     """Module documents by directory path."""
     dirs = document_paths(content.file_tree)
     return {"/".join((*dirs.get(e.id, ()), e.name)): e for e in content.entities}
 
 
-def _searchable(ref: str, doc: Entity) -> str:
-    summary = project_images_for_play(doc.summary)
-    body = project_images_for_play(doc.body_markdown)
-    return f"{ref} {doc.doc_type} {' '.join(doc.aliases)} {summary} {body}".casefold()
+def _search_note(found: Search, doc_type: str | None) -> str:
+    """What to do with a search that came back empty, loose or cut short."""
+    if not found.results:
+        filtered = ", or drop the doc_type filter" if doc_type else ""
+        return f"Nothing matches. Try a name, an alias or fewer words{filtered}."
+    notes = []
+    if found.partial:
+        notes.append("No document has every word of the query; these have some of them.")
+    if found.more:
+        notes.append("More documents match; add words or filter by doc_type to narrow them.")
+    return " ".join(notes)
+
+
+async def private_records(tables: TableService, game_id: GameId, seat_id: SeatId) -> dict[str, object]:
+    """A seat's own durable records: its notebook, the clues it can see and, for the GM, the Director brief.
+
+    Clues are the reveals visible to the seat: those laid on the scene while it was present and those given to it
+    privately, never another seat's private clue.
+    """
+    game = await tables.game_service.game(game_id)
+    holder = await tables.game_service.seat(game_id, seat_id)
+    names = {s.id: s.name for s in await tables.seats.for_game(game_id)}
+    records: dict[str, object] = {}
+    if holder.note:
+        records["notebook"] = project_images_for_play(holder.note)
+    if holder.role == "gm" and game.director_brief:
+        records["director_brief"] = project_images_for_play(game.director_brief)
+    clues = [
+        {
+            "to": "scene"
+            if event.visibility.kind == "scene"
+            else [names[i] for i in event.detail.shared if i in names],
+            "title": event.detail.knowledge_title or "",
+            "text": project_images_for_play(event.text),
+        }
+        for event in await tables.game_events.visible(game_id, holder.id, kinds=("reveal",))
+    ]
+    if clues:
+        records["clues"] = clues
+    return records
 
 
 def available_sources(content: ModuleContent, rules_title: str) -> dict[str, object]:
@@ -73,9 +189,9 @@ class TurnTools:
         self.start_seq = start_seq
         self.cursor = cursor
         self.occurrences: Counter[str] = Counter()
-        self.contributed = False
         self.passed = False
-        self.responders: tuple[SeatId, ...] = ()
+        #: The GM beat's one handoff, declared by the tool and applied when the narration is published.
+        self.handoff_plan: Handoff | None = None
         self.visibility = visibility
 
     def key(self, action: str, arguments: object) -> str:
@@ -105,62 +221,121 @@ class TurnTools:
                 raise DomainError(ErrorCode.E_INTERRUPTED, "The controller, model or pace changed during this turn.")
             yield
 
-    async def resolve_seat(self, name: str) -> Seat:
-        seats = await self.tables.seats.for_game(self.game.id)
-        matches = [
-            s
-            for s in seats
-            if s.role != "gm" and name.strip().casefold() in {n.casefold() for n in (s.id, s.name, *s.aliases)}
+    async def resolve_seat(self, name: str, use: SeatUse) -> Seat:
+        """The one seated character a name refers to: a seat's ID, name or alias, or the path of its document.
+
+        Any other name is rejected by what it actually is, with the way forward for this use: an unseated extra,
+        a name several seats share, or nobody the table knows.
+        """
+        cast = [s for s in await self.tables.seats.for_game(self.game.id) if s.role != "gm"]
+        given = name.strip()
+        query = given.casefold()
+        documents = [
+            doc
+            for path, doc in documents_by_path(self.content).items()
+            if doc.doc_type == "character" and query in {n.casefold() for n in (path, doc.name, *doc.aliases)}
         ]
-        if len(matches) != 1:
-            raise ValidationError(f"Choose an unambiguous seated character name: {name!r}.")
-        return matches[0]
+        seated = {s.entity_id: s for s in cast if s.entity_id}
+        matches = {s.id: s for s in cast if query in {n.casefold() for n in (s.id, s.name, *s.aliases)}}
+        matches |= {seated[doc.id].id: seated[doc.id] for doc in documents if doc.id in seated}
+        if len(matches) == 1:
+            return next(iter(matches.values()))
+        on_scene = ", ".join(s.name for s in cast if s.on_scene) or "nobody"
+        off_scene = ", ".join(s.name for s in cast if not s.on_scene) or "nobody"
+        roster = f"Seated characters on scene: {on_scene}; off scene: {off_scene}."
+        if matches:
+            shared = ", ".join(s.name for s in matches.values())
+            raise ValidationError(
+                f"{given!r} matches more than one seated character ({shared}). Use one exact character name. {roster}"
+            )
+        if documents:
+            extra = documents[0].name if len(documents) == 1 else given
+            raise ValidationError(
+                f"{extra} is an unseated extra, not a seated character: it has no seat, so it takes no part in "
+                f"scene membership or the floor queue. {_EXTRA_RECOVERY[use]}"
+            )
+        raise ValidationError(
+            f"No seated character is named {given!r}. {roster} Any other figure is an unseated extra. "
+            f"{_EXTRA_RECOVERY[use]}"
+        )
+
+    @staticmethod
+    def _require_on_scene(seats: Sequence[Seat]) -> None:
+        """Refuse the floor to seated characters who are off scene, with the way to bring them in first."""
+        away = list(dict.fromkeys(s.name for s in seats if not s.on_scene))
+        if not away:
+            return
+        who = f"{away[0]} is a seated character" if len(away) == 1 else f"{', '.join(away)} are seated characters"
+        raise ValidationError(
+            f"{who} currently off scene, so the floor cannot go to them yet. If the fiction has them physically "
+            f"present, call update_scene(add_members={away!r}) first and then call handoff again; otherwise hand "
+            "the floor only to seats already on scene."
+        )
 
     # ---------------------------------------------------------------- reading
 
-    async def search_docs(self, deps: TurnDeps, query: str, scope: SearchScope = "all") -> str:
-        """Search this game's frozen reference material and return refs for read_doc.
-        Scope narrows the search to the module, the bound rules or the bound worlds; unbound sources are skipped.
+    async def search_docs(
+        self,
+        deps: TurnDeps,
+        query: Annotated[
+            str,
+            Field(
+                description=(
+                    "Words to find, in the language the material is written in: a name, an alias or what the text says."
+                )
+            ),
+        ],
+        doc_type: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "Keep only documents of one type listed in available_doc_types; omit it to search every type."
+                )
+            ),
+        ] = None,
+    ) -> str:
+        """Search everything this game can read at once: the adventure, its bound worlds and its rules.
+        Results come best match first, each with the ref to pass to read_doc, the document's name, its doc_type
+        and an excerpt to choose by. A world document the adventure rewrites appears once, as the adventure has it.
         """
-        terms = query.casefold().split()
-        if not terms:
+        if not query.strip():
             raise ValidationError("Supply search words.")
-        game = await self.tables.game_service.game(self.game.id)
-        searched: list[str] = []
-        results: list[dict[str, str]] = []
-        if scope in ("all", "module"):
-            searched.append("module")
-            results.extend(
-                {"ref": ref, "type": doc.doc_type, "source": "module"}
-                for ref, doc in document_index(self.content).items()
-                if all(t in _searchable(ref, doc) for t in terms)
-            )
-        if scope in ("all", "rule") and game.rule_snapshot_id:
-            searched.append("rule")
-            paths = await self.rules.search_paths(self.game.id, query, for_play=True)
-            results.extend({"ref": f"rule:{path}", "type": "rule", "source": "rule"} for path in paths)
-        if scope in ("all", "world") and self.content.sources:
-            searched.append("world")
-            entries = await self.rules.search_world(self.game.id, query, for_play=True)
-            results.extend(
-                {"ref": f"world:{entry.world_name}/{entry.name}", "type": entry.doc_type, "source": "world"}
-                for entry in entries
-            )
-        if not searched:
-            raise ValidationError(f"No {scope} source is bound to this game. Search the module instead.")
-        return json.dumps({"searched": searched, "results": results[:_SEARCH_LIMIT]}, ensure_ascii=False)
+        kind = doc_type.strip() if doc_type and doc_type.strip() else None
+        found = await self.rules.search_docs(self.game, self.content, query, kind)
+        payload: dict[str, object] = {
+            "results": [
+                {"ref": r.ref, "name": r.name, "doc_type": r.doc_type, "excerpt": r.excerpt} for r in found.results
+            ]
+        }
+        if note := _search_note(found, kind):
+            payload["note"] = note
+        return json.dumps(payload, ensure_ascii=False)
 
-    async def read_doc(self, deps: TurnDeps, ref: str) -> str:
-        """Read a frozen document by path, unique name or alias; prefix rule: or world: for bound references.
-        Returns its body, live attributes, image labels and, for a seated character, presence and controller.
+    async def read_doc(
+        self,
+        deps: TurnDeps,
+        ref: Annotated[
+            str,
+            Field(
+                description=(
+                    "A ref from search_docs, a directory path, or a document's unique name or alias. It takes no "
+                    "prefix."
+                )
+            ),
+        ],
+    ) -> str:
+        """Read one frozen document of the adventure, its bound worlds or its rules.
+        Returns its doc_type, summary, body, live attributes, has_avatar, image labels and, for a seated
+        character, presence and controller.
         """
         game = await self.tables.game_service.game(self.game.id)
-        doc, module_doc_id = await self.tables.resolve_frozen_doc(game, ref)
+        chosen, doc = await self.tables.resolve_doc(game, ref)
         # Runtime values overlay module documents only; bound rule and world material reads as frozen.
-        overlay = state_overlay(await self.tables.game_state.for_game(game.id)) if module_doc_id else {}
+        overlay = state_overlay(await self.tables.game_state.for_game(game.id)) if chosen.layer == "module" else {}
         payload: dict[str, object] = {
             "name": doc.name,
-            "type": doc.doc_type,
+            "doc_type": chosen.doc_type,
+            "has_avatar": bool(doc.avatar_ref),
             "summary": project_images_for_play(doc.summary),
             "attributes": live_attributes(doc, overlay),
             "body": project_images_for_play(doc.body_markdown),
@@ -180,17 +355,30 @@ class TurnTools:
     async def roll_dice(
         self,
         deps: TurnDeps,
-        formula: str,
-        actor: str,
-        reason: str,
-        basis: str = "",
-        target: int | None = None,
-        comparator: RollComparator = ">=",
-        secret: bool = False,
+        formula: Annotated[
+            str,
+            Field(description="The complete dice formula, for example 2d6+1; use kh/kl for keep-high/low pools."),
+        ],
+        actor: Annotated[
+            str,
+            Field(description="Who or what the roll is for, as the table reads it: an unseated extra or an effect."),
+        ],
+        reason: Annotated[str, Field(description="What the roll decides and what success or failure means.")],
+        basis: Annotated[
+            str,
+            Field(description="How the modifier was derived from the actor's live attributes and the rules."),
+        ] = "",
+        target: Annotated[
+            int | None, Field(description="The number to compare the total with, if the roll has one.")
+        ] = None,
+        comparator: Annotated[RollComparator, Field(description="How the total is compared with the target.")] = ">=",
+        secret: Annotated[
+            bool,
+            Field(description="True rolls behind the screen: the table learns that you rolled, not what you rolled."),
+        ] = False,
     ) -> str:
-        """Roll for an unseated actor, damage or a hidden check. Use kh/kl for keep-high/low pools.
-        Basis records how the modifier was derived from live attributes and rules, for example
-        "WIS 13 (+1) + proficiency 2, Perception trained". Secret rolls stay behind the screen.
+        """Roll for an unseated actor, damage or a hidden check, and read the result before you narrate it.
+        Seated characters roll their own checks through a roll handoff.
         """
         key = self.key("roll_dice", [formula, actor, reason, basis, target, comparator, secret])
         async with self.write():
@@ -207,47 +395,33 @@ class TurnTools:
             )
         return json.dumps(e.detail.roll.model_dump(), ensure_ascii=False) if e.detail.roll else e.text
 
-    async def request_player_roll(
+    async def calculate(
         self,
         deps: TurnDeps,
-        seat: str,
-        formula: str,
-        reason: str,
-        basis: str = "",
-        target: int | None = None,
-        comparator: RollComparator = ">=",
+        code: Annotated[
+            str,
+            Field(description="Plain Python over docs, state and rolls; its value is the final expression or result."),
+        ],
+        reason: Annotated[str, Field(description="What the calculation works out or changes, for the record.")],
+        secret: Annotated[
+            bool,
+            Field(
+                description=(
+                    "True keeps the result behind the screen. False also shows a numeric or true/false result to "
+                    "the scene, unless the code changed a document."
+                )
+            ),
+        ] = True,
     ) -> str:
-        """Ask an on-scene seated character for a check; for a saving throw, select the defending seat.
-        Read the roller's live attributes first and state the derivation in basis. A recorded skill total
-        already includes proficiency. AI controllers roll at once; a human rolls on their own click.
-        """
-        key = self.key("request_player_roll", [seat, formula, reason, basis, target, comparator])
-        async with self.write():
-            s = await self.resolve_seat(seat)
-            e = await self.tables.request_roll(
-                self.game.id,
-                s.id,
-                reason,
-                formula=formula,
-                target=target,
-                comparator=comparator,
-                basis=basis,
-                client_key=key,
-            )
-        return (
-            json.dumps(e.detail.roll.model_dump(), ensure_ascii=False)
-            if e.detail.roll
-            else "Waiting for the human to roll."
-        )
-
-    async def calculate(self, deps: TurnDeps, code: str, reason: str, secret: bool = True) -> str:
-        """Run deterministic top-level Python without imports over read-only inputs: docs[ref] (live attributes of
-        module documents by path or unique name), state (shared game state) and rolls (totals of past rolls,
-        oldest first). The value is the final expression, or the variable result if you assign one.
-        To persist changes, end the code with {'result': value, 'apply': [{'doc': ref, 'key': key, 'value': value}]}
-        as its final expression; omit doc for shared state, and a value of None clears the runtime value back to
-        the frozen attribute. Values are checked against the rule's attribute types. committed_edits lists each
-        committed edit with its doc, key, previous and value. Keep secret true for private inputs.
+        """Run Python over the live table and keep what it changes in place. docs[ref] holds the live attributes of
+        a module document; its path, unique name and aliases all name one dict. state holds the shared game state,
+        and rolls the totals of past rolls, oldest first, read-only. Change values in place, for example
+        docs['Mara']['hp'] -= 5 or state['alarm'] = True. Deleting a key with del, or setting it to None, clears
+        its runtime value back to the frozen attribute. Every change is checked against the rule's attribute
+        types, and either all of them are committed or none is. Pure modules such as math import normally, but
+        dice are rolled with roll_dice, never random. The result is the final expression or the variable result,
+        and may be None. committed_edits lists each committed change with its doc, key, previous and value. Keep
+        secret true for private inputs.
         """
         key = self.key("calculate", [code, reason, secret])
         calc, seq = await self.tables.prepare_calculation(self.game.id, code, reason)
@@ -307,19 +481,22 @@ class TurnTools:
             ),
         ] = None,
         add_members: Annotated[
-            list[str] | None, Field(description="Seated characters who enter the scene; everyone else stays.")
+            list[str] | None,
+            Field(description="Seated characters who enter the scene; everyone else stays. Extras are never members."),
         ] = None,
         remove_members: Annotated[
-            list[str] | None, Field(description="Seated characters who leave the scene; everyone else stays.")
+            list[str] | None,
+            Field(description="Seated characters who leave the scene; everyone else stays. Extras are never members."),
         ] = None,
     ) -> str:
         """Update the shared scene. The public title describes only what on-scene characters perceive.
-        Use add_members and remove_members for entrances and exits; presence changes alone add no heading.
+        Use add_members and remove_members for the entrances and exits of seated characters, players and seated
+        NPCs alike; presence changes alone add no heading. Unseated extras have no membership: narrate them.
         Pass place and image to change the location art, or '' to clear them.
         """
         async with self.write():
-            added = [await self.resolve_seat(s) for s in add_members or ()]
-            removed = [await self.resolve_seat(s) for s in remove_members or ()]
+            added = [await self.resolve_seat(s, "scene") for s in add_members or ()]
+            removed = [await self.resolve_seat(s, "scene") for s in remove_members or ()]
             kwargs: dict[str, object] = {
                 "title": title,
                 "time": time,
@@ -338,11 +515,29 @@ class TurnTools:
                 **kwargs,  # pyrefly: ignore[bad-argument-type]
             )
             self.visibility = await self.tables.scene_visibility(game)
-        return self._scene_feedback(game, [s.name for s in added], [s.name for s in removed])
+        feedback = self._scene_feedback(game, [s.name for s in added], [s.name for s in removed])
+        if self.handoff_plan is not None and removed:
+            # A seat that left cannot hold the floor this beat's handoff gave it.
+            self.handoff_plan = self.handoff_plan.without({s.id for s in removed})
+            if self.handoff_plan is None:
+                return f"{feedback} Everyone your handoff named has left the scene; call handoff again."
+        return feedback
 
-    async def npc_speak(self, deps: TurnDeps, name: str, speech: str = "", action: str = "") -> str:
-        """Voice an unseated extra's speech or action. Seated characters speak for themselves through call_on.
-        Use narration for scenery and objects.
+    async def act_as(
+        self,
+        deps: TurnDeps,
+        name: Annotated[
+            str,
+            Field(description="The speaker label everyone on scene reads: what the cast already calls this extra."),
+        ],
+        speech: Annotated[str, Field(description="What the extra says aloud.")] = "",
+        action: Annotated[str, Field(description="What the extra visibly does.")] = "",
+    ) -> str:
+        """Voice an unseated extra's speech or action: a minor character, monster or bystander with no seat.
+        Name is the public speaker label everyone on scene reads, so use what the cast already calls them, such as
+        "the stranger" until the story reveals who they are; an exact character name or alias also shows that
+        character's portrait. Seated characters, players and seated NPCs alike, speak for themselves when a
+        handoff gives them the floor. Use narration for scenery and objects.
         """
         async with self.write():
             await self.tables.speak_as(
@@ -350,25 +545,61 @@ class TurnTools:
                 name,
                 speech=speech,
                 action=action,
-                client_key=self.key("npc_speak", [name, speech, action]),
+                client_key=self.key("act_as", [name, speech, action]),
             )
         return "Published."
 
     async def give_clue(
         self,
         deps: TurnDeps,
-        title: str = "",
-        text: str = "",
-        doc: str | None = None,
-        image: str | None = None,
-        seats: list[str] | None = None,
+        title: Annotated[str, Field(description="A short heading for the clue, as its readers see it.")] = "",
+        text: Annotated[
+            str,
+            Field(
+                description=(
+                    "What the recipients read: only what this discovery reveals. A clue never shows a document's "
+                    "own text, so write out here whatever they should learn, and add no named figure, secret or key "
+                    "item that no document you have read places here."
+                )
+            ),
+        ] = "",
+        doc: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "The frozen document a module clue comes from, by ref, path or name, after you have read it "
+                    "with read_doc; leave it out only for flavor you improvised. It attributes the clue and supplies "
+                    "its image; the document's own text is never shown to players."
+                )
+            ),
+        ] = None,
+        image: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "Shows one image of doc, so it needs doc: an exact [image: label], a 1-based index, or "
+                    "'avatar' when read_doc reports has_avatar."
+                )
+            ),
+        ] = None,
+        seats: Annotated[
+            list[str] | None,
+            Field(
+                description=(
+                    "The seated characters who alone receive the clue, such as the only one who could have found "
+                    "it; omit it to show the whole scene."
+                )
+            ),
+        ] = None,
     ) -> str:
-        """Reveal a clue, handout or illustration. Without seats it is shown to the whole scene in the story.
-        With seats, only those characters receive it and each decides whether to share it.
-        Doc names a frozen document by path or name; image picks a body image label, 1-based index or 'avatar'.
+        """Reveal a clue, handout or illustration. A module clue comes from the document that holds it: read that
+        document with read_doc, check that the fiction meets its discovery condition, then pass it as doc and
+        write only what this discovery reveals. Flavor you improvise, such as a mood, a smell or an ordinary
+        object, needs no doc. Without seats it is shown to the whole scene in the story. With seats, only those
+        characters receive it and each decides whether to share it.
         """
         async with self.write():
-            ids = [(await self.resolve_seat(s)).id for s in seats or ()]
+            ids = [(await self.resolve_seat(s, "clue")).id for s in seats or ()]
             await self.tables.reveal(
                 self.game.id,
                 seats=ids,
@@ -399,39 +630,135 @@ class TurnTools:
             ensure_ascii=False,
         )
 
-    async def call_on(self, deps: TurnDeps, seats: list[str]) -> str:
-        """Give the floor to on-scene seated characters in order once your narration is published.
-        One seat means an immediate decision you adjudicate next; two or three seats hold a short discussion
-        in turn before your next ruling.
+    async def handoff(
+        self,
+        deps: TurnDeps,
+        kind: Annotated[HandoffKind, Field(description="Who acts after this beat: speak, roll or end.")],
+        seats: Annotated[
+            list[str] | None,
+            Field(
+                description=(
+                    "For speak: the on-scene seated characters, players or seated NPCs, who speak next, in order."
+                )
+            ),
+        ] = None,
+        rolls: Annotated[list[RollSpec] | None, WithJsonSchema(_ROLLS_SCHEMA)] = None,
+        outcome: Annotated[
+            str | None,
+            Field(description="For end: the closing lines of the story, published after your final narration."),
+        ] = None,
+    ) -> str:
+        """Hand the floor over. Call it exactly once per beat, before your final narration; it takes effect
+        together with that narration, and a second call is rejected.
+        speak: seats take the floor in order; one seat for an immediate decision you adjudicate next, two or
+        three for a short discussion before your next ruling.
+        roll: every check this beat needs, in order. When the fiction matches a check the module sets, use its
+        check and target as written; set them from the rules only when the module is silent. Read each roller's
+        live attributes first. Each roller's controller, human or AI, rolls in turn, and you adjudicate all the
+        results together in your next beat.
+        end: play has reached its agreed conclusion. Your narration is the final scene and outcome its closing
+        lines, both Markdown with a blank line between beats.
         """
-        async with self.write():
-            ids = [(await self.resolve_seat(s)).id for s in seats]
-            self.responders = await self.tables.validate_speakers(
-                await self.tables.game_service.game(self.game.id), ids
+        if self.handoff_plan is not None:
+            raise ValidationError(
+                f"This beat already hands the floor over ({self.handoff_plan.kind}). A beat has exactly one "
+                "handoff, so it stands: finish with your narration."
             )
-        return "These seats will be called when the narration is published."
+        given = {"seats": bool(seats), "rolls": bool(rolls), "outcome": bool(outcome and outcome.strip())}
+        wanted = {"speak": "seats", "roll": "rolls", "end": "outcome"}[kind]
+        if extra := sorted(name for name, present in given.items() if present and name != wanted):
+            raise ValidationError(
+                f"A handoff of kind {kind} takes only {wanted}, not {', '.join(extra)}. "
+                "Choose one of speak, roll or end for this beat."
+            )
+        if not given[wanted]:
+            raise ValidationError(f"A handoff of kind {kind} needs {wanted}.")
+        async with self.write():
+            game = await self.tables.game_service.game(self.game.id)
+            if kind == "speak":
+                called = [await self.resolve_seat(s, "floor") for s in seats or ()]
+                self._require_on_scene(called)
+                plan = Handoff(kind="speak", seats=await self.tables.validate_speakers(game, [s.id for s in called]))
+                names = list(dict.fromkeys(s.name for s in called))
+            elif kind == "roll":
+                # Tool arguments arrive as plain data, so each check is read back into its specification.
+                specs = [RollSpec.model_validate(r) for r in rolls or ()]
+                rollers = [await self.resolve_seat(spec.seat, "roll") for spec in specs]
+                self._require_on_scene(rollers)
+                checks = [
+                    await self.tables.roll_action(
+                        game,
+                        roller.id,
+                        spec.reason,
+                        formula=spec.formula,
+                        comparator=spec.comparator,
+                        target=spec.target,
+                        basis=spec.basis,
+                    )
+                    for spec, roller in zip(specs, rollers, strict=True)
+                ]
+                plan = Handoff(kind="roll", rolls=tuple(checks))
+                names = [s.name for s in rollers]
+            else:
+                closing = (outcome or "").strip()
+                prose(closing)
+                plan = Handoff(kind="end", outcome=closing)
+                names = list[str]()
+        self.handoff_plan = plan
+        if kind == "speak":
+            return f"{', '.join(names)} will take the floor in this order once your narration is published."
+        if kind == "roll":
+            return (
+                f"These checks are requested in this order once your narration is published: {', '.join(names)}. "
+                "Narrate up to the moment of uncertainty only; you adjudicate all the results in your next beat."
+            )
+        return "The game ends once your closing narration is published; the outcome follows it as the last lines."
 
     async def check_handoff(self) -> str | None:
+        """Ask for the beat's handoff when the GM is about to finish without one while seats could act."""
         game = await self.tables.game_service.game(self.game.id)
-        if self.responders or game.status != "active" or game.pending_roll or game.pending_speakers:
+        if self.handoff_plan is not None or game.status != "active" or game.waiting:
             return None
         seats = await self.tables.seats.for_game(self.game.id)
         if any(s.role != "gm" and s.on_scene for s in seats):
             return (
-                "Call call_on with exactly the seats whose decisions are due, in the established order. "
-                "For an individual turn, select only that seat. Then deliver your narration. "
-                "If play has reached its agreed conclusion, call end_game with your closing narration instead. "
+                "Call handoff once before you finish. Use kind speak with exactly the seats whose decisions are due, "
+                "in the established order; for an individual turn, select only that seat. Use kind roll when the "
+                "beat needs seated characters' checks. If play has reached its agreed conclusion, use kind end with "
+                "the story's closing lines as outcome. Then deliver your narration. "
                 "Your earlier tool actions have already taken effect."
             )
         return None
 
-    async def write_note(self, deps: TurnDeps, markdown: str) -> str:
-        """Replace your own private Markdown scratchpad."""
+    async def read_note(self, deps: TurnDeps) -> str:
+        """Read your private notebook and every clue you have seen, on the scene or given to you alone.
+        Read it before you rewrite the notebook with write_note, which replaces it whole.
+        """
+        records = await private_records(self.tables, self.game.id, self.seat.id)
+        return json.dumps(
+            {"notebook": records.get("notebook", ""), "clues": records.get("clues", [])}, ensure_ascii=False
+        )
+
+    async def write_note(
+        self,
+        deps: TurnDeps,
+        markdown: Annotated[
+            str, Field(description="The complete new notebook in Markdown; it replaces everything in the old one.")
+        ],
+    ) -> str:
+        """Replace your whole private Markdown notebook with this text, keeping what you still need from it."""
         async with self.write():
             await self.tables.write_note(self.game.id, self.seat.id, markdown)
         return "Notebook saved."
 
-    async def notify_director(self, deps: TurnDeps, instruction: str) -> str:
+    async def notify_director(
+        self,
+        deps: TurnDeps,
+        instruction: Annotated[
+            str,
+            Field(description="What you need prepared or reconsidered, and what in play calls for it."),
+        ],
+    ) -> str:
         """Ask your backstage self to refresh the Director brief, for example after the party leaves the plan.
         It runs in the background; keep playing this beat.
         """
@@ -441,40 +768,15 @@ class TurnTools:
             )
         return "The Director will refresh the brief in the background. Continue the scene."
 
-    async def end_game(
-        self,
-        deps: TurnDeps,
-        outcome: Annotated[
-            str,
-            Field(description="Your closing narration, the epilogue everyone on scene reads; split beats with ///."),
-        ],
-    ) -> str:
-        """End play once it reaches its agreed conclusion. The outcome is published as your closing narration in the
-        story and the transcript, so write the epilogue there: text outside this call is not shown, and nobody is
-        called on afterwards.
-        """
-        if not outcome.strip():
-            raise ValidationError("Write the closing narration as the outcome.")
-        async with self.write():
-            await self.tables.end(self.game.id, outcome=outcome)
-        return "Game ended with your closing narration."
-
     # ---------------------------------------------------------------- seats
 
-    async def act(self, deps: TurnDeps, speech: str = "", action: str = "") -> str:
-        """Speak, act or both as your character, then yield the floor."""
-        if self.contributed or self.passed:
-            raise ValidationError("Your turn is already over.")
-        async with self.write():
-            await self.tables.post(
-                self.game.id, self.seat.id, speech=speech, action=action, client_key=self.key("act", [speech, action])
-            )
-            self.contributed = True
-        return "Contribution published."
-
-    async def pass_turn(self, deps: TurnDeps, reason: str = "") -> str:
+    async def pass_turn(
+        self,
+        deps: TurnDeps,
+        reason: Annotated[str, Field(description="Why you have nothing to add; nobody at the table sees it.")] = "",
+    ) -> str:
         """Yield the floor without speaking when you have nothing meaningful to add. The reason stays private."""
-        if self.contributed or self.passed:
+        if self.passed:
             raise ValidationError("Your turn is already over.")
         async with self.write():
             await self.tables.pass_turn(self.game.id, self.seat.id)
@@ -489,20 +791,28 @@ class TurnTools:
                 self.search_docs,
                 self.read_doc,
                 self.roll_dice,
-                self.request_player_roll,
                 self.calculate,
                 self.update_scene,
-                self.npc_speak,
+                self.act_as,
                 self.give_clue,
-                self.call_on,
+                self.handoff,
                 self.write_note,
                 self.notify_director,
-                self.end_game,
             )
         else:
-            functions = (self.act, self.pass_turn, self.write_note)
-        terminal = (self.act, self.pass_turn, self.end_game)
-        return tuple(define_tool(f, terminal=f in terminal) for f in functions)
+            # An AI seat speaks and acts in its reply; its tools only keep its notebook or yield the floor.
+            functions = (self.read_note, self.write_note, self.pass_turn)
+        return tuple(define_tool(f, terminal=f == self.pass_turn) for f in functions)
 
 
-__all__ = ["SearchScope", "ToolRole", "TurnTools", "available_sources", "document_index"]
+__all__ = [
+    "Handoff",
+    "HandoffKind",
+    "RollSpec",
+    "SeatUse",
+    "ToolRole",
+    "TurnTools",
+    "available_sources",
+    "documents_by_path",
+    "private_records",
+]

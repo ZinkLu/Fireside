@@ -44,7 +44,9 @@ class RuleCalcOut(BaseModel):
 
     @classmethod
     def of(cls, res: CalcResult) -> RuleCalcOut:
-        return cls(**res.model_dump(), summary="" if res.error else json.dumps(res.result, ensure_ascii=False))
+        # The sandbox keeps nothing, so the edits a calculation makes to its sample are not part of the answer.
+        summary = "" if res.error else json.dumps(res.result, ensure_ascii=False)
+        return cls(**res.model_dump(exclude={"edits"}), summary=summary)
 
 
 class RuleAiTestIn(BaseModel):

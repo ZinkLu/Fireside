@@ -28,7 +28,11 @@ async def env(tmp_path):
 
 @pytest.mark.parametrize(
     ("belfry", "pavilion", "expected"),
-    [("5", "1", ["sunken-belfry"]), ("10", "10", ["spring-pavilion"])],
+    [
+        ("5", "1", ["sunken-belfry"]),
+        ("11", "11", ["sunken-belfry", "spring-pavilion"]),
+        ("12", "12", ["spring-pavilion"]),
+    ],
 )
 async def test_only_factory_installations_of_earlier_versions_upgrade(env, monkeypatch, belfry, pavilion, expected):
     samples = await env.load(SampleService)
@@ -36,7 +40,7 @@ async def test_only_factory_installations_of_earlier_versions_upgrade(env, monke
         "sunken-belfry": belfry,
         "spring-pavilion": pavilion,
         "private-adventure": "3",
-        "current-adventure": "10",
+        "current-adventure": "12",
     }
     async with env.write() as repos:
         module = (await (await env.load(ModuleService)).create(title="Factory module")).module
@@ -45,7 +49,7 @@ async def test_only_factory_installations_of_earlier_versions_upgrade(env, monke
                 name=name, version=version, module_id=module.id, module_version_id=new_module_version_id()
             )
     assert await samples.current("spring-pavilion") is None
-    assert bool(await samples.current("sunken-belfry")) == (belfry == "10")
+    assert bool(await samples.current("sunken-belfry")) == (belfry == "12")
     current = await samples.current("current-adventure")
     assert current is not None and current.module_id == module.id
     upgraded: list[str] = []

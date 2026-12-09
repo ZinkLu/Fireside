@@ -214,6 +214,7 @@ def test_seated_player_receives_public_working_signals(client, realtime):
 def test_seated_player_never_sees_hidden_seat_working(client, realtime, monkeypatch):
     from fireside.models.play import Step
     from fireside.play.service.games import GameService
+    from fireside.play.service.turns import TurnService
 
     game = _open(client, gm=True, friend=0)
     gid = game["id"]
@@ -227,13 +228,18 @@ def test_seated_player_never_sees_hidden_seat_working(client, realtime, monkeypa
     hidden = next(s["id"] for s in client.get(base).json()["seats"] if s["occupant_kind"] == "ai" and not s["on_scene"])
     step = {"seat": None}
 
-    async def fake_next_step(self, game_id, *, force=False):
-        if not force:
-            return Step()  # the view's pending-work probe must not consume the scripted turn
-        actor, step["seat"] = step["seat"], None
-        return Step(kind="seat", seat_id=actor) if actor else Step()
+    async def fake_next_step(self, game_id):
+        # The view's pending-work probe asks too, so the scripted turn is spent only when it starts.
+        return Step(kind="seat", seat_id=step["seat"]) if step["seat"] else Step()
+
+    real_run = TurnService.run
+
+    async def run_once(self, game_id, seat_id, *, on_draft=None):
+        step["seat"] = None
+        await real_run(self, game_id, seat_id, on_draft=on_draft)
 
     monkeypatch.setattr(GameService, "next_step", fake_next_step)
+    monkeypatch.setattr(TurnService, "run", run_once)
     with realtime(token=token) as rt:
         rt.subscribe("game", gid)
         # An off-scene character's turn stays invisible to the seated guest.
@@ -242,6 +248,8 @@ def test_seated_player_never_sees_hidden_seat_working(client, realtime, monkeypa
         rt.until(lambda m: m["type"] == "event" and m["event"] == "game.working" and not m["data"]["payload"]["busy"])
         assert all(m["data"]["payload"]["seat_id"] != hidden for m in rt.events("game.working"))
         assert not any(m["data"]["payload"]["busy"] for m in rt.events("game.working"))
+        # Its live draft reaches only the GM and itself.
+        assert all(m["data"]["payload"]["seat_id"] != hidden for m in rt.events("game.draft"))
         # A present character's turn is visible to the same guest.
         step["seat"] = present
         assert client.post(base + "/continue").is_success
@@ -253,6 +261,11 @@ def test_seated_player_never_sees_hidden_seat_working(client, realtime, monkeypa
                 and m["data"]["payload"]["seat_id"] == present
             )
         )
+        # So is its live draft: the first beat of its first block, without a tag.
+        draft = rt.until(
+            lambda m: m["type"] == "event" and m["event"] == "game.draft" and m["data"]["payload"]["seat_id"] == present
+        )["data"]["payload"]
+        assert draft["field"] == "action" and "Raises the lantern toward the passage.".startswith(draft["text"])
 
 
 def test_public_turn_failure_broadcasts_sanitized_error_to_players(client, realtime, monkeypatch):
@@ -275,13 +288,11 @@ def test_public_turn_failure_broadcasts_sanitized_error_to_players(client, realt
     step = {"seat": None}
     secret = "secret provider trace with prompt and tool arguments"
 
-    async def fake_next_step(self, game_id, *, force=False):
-        if not force:
-            return Step()
-        actor, step["seat"] = step["seat"], None
-        return Step(kind="seat", seat_id=actor) if actor else Step()
+    async def fake_next_step(self, game_id):
+        return Step(kind="seat", seat_id=step["seat"]) if step["seat"] else Step()
 
     async def failing_run(self, game_id, seat_id, *, on_draft=None):
+        step["seat"] = None
         raise ValidationError(secret)
 
     monkeypatch.setattr(GameService, "next_step", fake_next_step)

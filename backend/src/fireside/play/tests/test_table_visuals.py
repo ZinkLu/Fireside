@@ -15,7 +15,7 @@ from fireside.models.media import FaceFocus, MediaAsset, MediaProvenance
 from fireside.models.play import EventVisibility, Scene
 from fireside.models.world import CharacterMeta, TreeNode
 from fireside.module.service.modules import ModuleService
-from fireside.play.service.agent_tools import TurnTools, document_index
+from fireside.play.service.agent_tools import TurnTools, documents_by_path
 from fireside.play.service.games import GameService
 from fireside.play.service.rule_tools import RuleToolService
 from fireside.play.service.table import TableService
@@ -45,7 +45,8 @@ def _asset(world_id, clock, name: str, *, width: int = 800, height: int = 1000) 
 
 
 async def _fixture(tmp_path):
-    """Build a module with illustrated players, hidden NPC, unseated NPC, two places, and a secret clue."""
+    """Build a module with illustrated players, a hidden seated NPC, unseated extras (two of them sharing an alias),
+    two places, and a secret clue."""
     env = await make_env(tmp_path)
     modules = await env.load(ModuleService)
     entities = await env.load(EntityService)
@@ -58,7 +59,7 @@ async def _fixture(tmp_path):
         ws = await modules.create(title="Harbor Visuals")
         wid = ws.world.id
         assets: dict[str, MediaAsset] = {}
-        for label in ("mara", "quinn", "oren", "keeper", "tavern", "vault", "letter"):
+        for label in ("mara", "quinn", "oren", "keeper", "ada", "bea", "tavern", "vault", "letter"):
             asset = _asset(wid, env.clock, label)
             await repos.media_assets.add(asset)
             assets[label] = asset
@@ -69,6 +70,8 @@ async def _fixture(tmp_path):
             ("quinn", "Quinn", (), "player"),
             ("oren", "Oren", ("Scribe",), "npc"),
             ("keeper", "Bell Keeper", ("Old Lantern",), None),
+            ("ada", "Ada", ("Twin",), None),
+            ("bea", "Bea", ("Twin",), None),
         ):
             ent = await entities.create_entity(
                 wid,
@@ -177,9 +180,10 @@ async def test_runtime_doc_pointers_on_posts_rolls_scene_changes_and_agent_tools
             await tables.call_on(game.id, [mara.id])
             post_events = await tables.post(game.id, mara.id, speech="Anyone home?", action="Knocks twice.")
             await tables.request_roll(game.id, mara.id, "Listen", formula="1d20")
+            await tables.roll(game.id, mara.id)
             # Improvised non-character NPC still works with detail.doc=None.
             (stranger,) = await tables.speak_as(game.id, "Passing Sailor", speech="Storm's coming.")
-            # Case-insensitive alias match on npc_speak and gm_roll.
+            # Case-insensitive alias match on speak_as (the GM's act_as) and gm_roll.
             (keeper_line,) = await tables.speak_as(game.id, "OLD LANTERN", speech="Step inside.")
             keeper_roll = await tables.gm_roll(game.id, "bell keeper", formula="1d6")
             # Clearing place emits a scene event with detail.doc=None.
@@ -198,7 +202,7 @@ async def test_runtime_doc_pointers_on_posts_rolls_scene_changes_and_agent_tools
         assert mara_roll.detail.doc == docs["mara"]
 
         # Exercise AI GM tools: update_scene(place=...) by path, name, clear; give_clue(doc=...).
-        index = document_index(version.content)
+        index = documents_by_path(version.content)
         assert "Places/Harbor Tavern" in index
         tools = TurnTools(
             await games.game(game.id),
@@ -228,6 +232,67 @@ async def test_runtime_doc_pointers_on_posts_rolls_scene_changes_and_agent_tools
         async with env.read():
             reveals = [e for e in await env.repos.game_events.visible(game.id, mara.id) if e.kind == "reveal"]
         assert reveals[-1].detail.doc == docs["letter"]
+    finally:
+        await env.db.dispose()
+
+
+async def test_act_as_shows_a_portrait_only_for_an_exact_unique_name_or_alias(tmp_path):
+    env, games, tables, rules, game, version, seats, docs, _assets = await _fixture(tmp_path)
+    try:
+        gm, quinn = seats["GM"], seats["Quinn"]
+        async with env.read() as repos:
+            start = await repos.game_events.last_seq(game.id)
+        tools = TurnTools(
+            await games.game(game.id),
+            gm,
+            version.content,
+            tables,
+            rules,
+            env.write,
+            start,
+            EventVisibility(kind="scene"),
+            start,
+        )
+        deps = TurnDeps(role="gm", ctx=CallContext(game_id=game.id, seat_id=gm.id), config=AgentsConfig())
+
+        async def voiced(name: str) -> tuple[str | None, EntityId | None]:
+            """Publish a line under this label and return the speaker label and portrait a player reads."""
+            assert await tools.act_as(deps, name, speech=f"A line from {name}.") == "Published."
+            async with env.read() as repos:
+                line = (await repos.game_events.visible(game.id, quinn.id, kinds=("speech",)))[-1]
+            assert (line.author_seat_id, line.text) == (gm.id, f"A line from {name}.")
+            return line.detail.voice, line.detail.doc
+
+        async def portraits() -> set[EntityId]:
+            async with env.read():
+                return set((await games.view(game.id, quinn)).images)
+
+        # A descriptive label is published as written and points at no document: the keeper stays unrevealed.
+        hidden = {docs["keeper"], docs["ada"], docs["bea"]}
+        assert await voiced("the stranger") == ("the stranger", None)
+        assert await voiced("Keeper") == ("Keeper", None)
+        assert await voiced("Bell Keeper's shadow") == ("Bell Keeper's shadow", None)
+        # An alias two characters share identifies neither of them.
+        assert await voiced("Twin") == ("Twin", None)
+        assert not hidden & await portraits()
+        # An exact unique name or alias, in any case, shows that character's portrait under the label given.
+        assert await voiced("OLD LANTERN") == ("OLD LANTERN", docs["keeper"])
+        assert await voiced("bell keeper") == ("bell keeper", docs["keeper"])
+        assert await voiced("Ada") == ("Ada", docs["ada"])
+        assert hidden & await portraits() == {docs["keeper"], docs["ada"]}
+
+        # Seated cast is never voiced, by name or alias, on scene or off: the refusal says where they are.
+        async with env.read() as repos:
+            before = await repos.game_events.last_seq(game.id)
+        for name, presence in (("watch", "Mara is on scene"), ("Scribe", "Oren is off scene"), ("oren", "off scene")):
+            with pytest.raises(ValidationError) as refused:
+                await tools.act_as(deps, name, speech="Not mine to say.")
+            assert "seated cast member with their own controller" in refused.value.message
+            assert presence in refused.value.message
+        async with env.read() as repos:
+            assert await repos.game_events.last_seq(game.id) == before
+        # The hidden seated NPC's portrait never reached the player through a refused line.
+        assert docs["oren"] not in await portraits()
     finally:
         await env.db.dispose()
 

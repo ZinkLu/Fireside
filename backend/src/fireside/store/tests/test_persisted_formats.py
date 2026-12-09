@@ -8,7 +8,19 @@ from pathlib import Path
 from fireside.models.agents import ToolCallRecord
 from fireside.models.ids import EntityId, RuleSnapshotId, SeatId, WorldId
 from fireside.models.media import FaceFocus, MediaProvenance
-from fireside.models.play import EventDetail, EventVisibility, PendingRoll, RollOutcome, Scene, StateChange
+from fireside.models.play import (
+    ChannelState,
+    EventDetail,
+    EventVisibility,
+    FloorAction,
+    GmAction,
+    PendingRoll,
+    RollAction,
+    RollOutcome,
+    Scene,
+    SpeakAction,
+    StateChange,
+)
 from fireside.world.service.entities import entity_fingerprint
 from fireside.models.rule import DocumentTypeSchema, PropertySchema, resolve_rule_schema
 from fireside.models.world import CharacterMeta, WorldEdition, WorldSnapshot, WorldSource
@@ -139,6 +151,21 @@ def current_formats() -> dict[str, object]:
             "scene_with_place": _column(Scene, Scene(title="Docks", time="Night", place=INN)),
             "pending_roll": _column(
                 PendingRoll, PendingRoll(seat_id=SEAT, formula="1d20", reason="r", comparator="<=", target=12)
+            ),
+            # The games table checks the kind of the queue's last entry, so this layout is part of the schema.
+            "floor_queue": _column(
+                tuple[FloorAction, ...],
+                (
+                    RollAction(seat_id=SEAT, formula="1d20", reason="r", comparator="<=", target=12, basis="DEX +2"),
+                    SpeakAction(seat_id=SEAT),
+                    GmAction(),
+                ),
+            ),
+            "channel": _column(
+                ChannelState,
+                ChannelState(
+                    unjudged_seq=7, paused_queue=(SpeakAction(seat_id=SEAT),), judge_reason="why", director_seq=5
+                ),
             ),
             "media_provenance": _column(MediaProvenance, MediaProvenance(kind="uploaded", license_note="mine")),
             "media_asset_data": _column(

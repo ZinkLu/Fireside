@@ -5,7 +5,7 @@ import sqlite3
 
 from alembic import command
 from fireside.models.ids import GameId, SeatId
-from fireside.models.play import EventVisibility, Scene
+from fireside.models.play import EventVisibility, GmAction, Scene, SpeakAction
 from fireside.play.service.table import TableService
 from fireside.store.database import alembic_config
 from fireside.store.orm.types import JsonOf
@@ -57,7 +57,9 @@ async def test_split_games_merge_into_their_active_scene_and_keep_recorded_audie
         seen = {seat: [e.text for e in await repos.game_events.visible(SPLIT, seat)] for seat in (MARA, QUINN, OREN)}
         recorded = [e.visibility for e in await repos.game_events.visible(SPLIT, None)]
     assert split is not None and plain is not None
-    assert (split.scene, split.pending_speakers) == (Scene(title="Bell tower", time="Dawn"), (QUINN,))
+    assert split.scene == Scene(title="Bell tower", time="Dawn")
+    # The queued speaker keeps the floor on the active table; the ended one has no floor left.
+    assert (split.floor_queue, plain.floor_queue) == ((SpeakAction(seat_id=QUINN), GmAction()), ())
     assert plain.scene == Scene(title="Café Mañana", time="Mitternacht · Zwölf")
     assert seats == {"GM": True, "Mara": True, "Quinn": True, "Oren": False}
     assert seen == {MARA: ["The docks are quiet."], QUINN: ["The bell is cracked."], OREN: []}

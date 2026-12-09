@@ -1,48 +1,71 @@
-"""The play harness: beats, the channel judge, the backstage Director, compaction and the converged tools."""
+"""The play harness: reading beats, AI seat replies, the channel judge, the Director, compaction and the tools."""
 
 from __future__ import annotations
 
 import asyncio
 import json
+import re
+from contextlib import asynccontextmanager
 
 import pytest
-from fireside_kernel.errors import ValidationError
+from fireside_kernel.errors import DomainError, ErrorCode, PreconditionFailed, ValidationError
 from pydantic_ai.messages import CompactionPart, ModelMessagesTypeAdapter, ModelRequest, ModelResponse, TextPart
 from pydantic_ai.messages import UserPromptPart
 
 from fireside.agents.config import AgentsConfig
 from fireside.agents.defaults import default_template
+from fireside.agents.host import AgentHost
 from fireside.agents.instance import AgentInstance
-from fireside.agents.tools import TurnDeps
+from fireside.agents.tools import ENOUGH, TurnDeps
+from fireside.llm.config import LlmConfig, ModelDefaults, ModelOverride
+from fireside.llm.gateway import build_gateway
 from fireside.llm.purposes import slot_for
+from fireside.llm.secrets import InMemorySecretsStore
 from fireside.llm.testing import TestProviderControl
-from fireside.models.agents import HarnessSettings
+from fireside.models.agents import AgentTrace, HarnessSettings
 from fireside.models.ids import EntityId, RuleSnapshotId
-from fireside.models.llm import CHEAP_PURPOSES, CallContext, ModelSlot, Purpose
-from fireside.models.play import EventVisibility, StateItem, Step
+from fireside.models.llm import CHEAP_PURPOSES, CallContext, ModelSlot, Purpose, UsageQuery
+from fireside.models.play import EventDetail, EventVisibility, GmAction, RollAction, SpeakAction, StateItem, Step
 from fireside.models.rule import DocumentTypeSchema, PropertySchema, RuleSnapshot
-from fireside.play.beats import draft_beats, split_beats
+from fireside.models.world import CharacterMeta, TreeNode
+from fireside.module.service.modules import ModuleService
 from fireside.play.config import PlayConfig
-from fireside.play.prompts import GM_BASE
-from fireside.play.service.agent_tools import TurnTools, document_index
-from fireside.play.service.director import DirectorService
+from fireside.play.prompts import DIRECTOR_BASE, GM_BASE
+from fireside.play.reading import reading_beats
+from fireside.play.service.agent_tools import TurnTools, documents_by_path
+from fireside.play.service.director import DirectorService, DirectorTrigger
 from fireside.store.orm.session import close_current_session, get_current_session
+from fireside.store.orm.transaction import transaction_scope
+from fireside.world.service.entities import EntityService
+from fireside.world.service.worlds import WorldService
 from sqlalchemy import text
 
 STAGE_TOOLS = [
     "search_docs",
     "read_doc",
     "roll_dice",
-    "request_player_roll",
     "calculate",
     "update_scene",
-    "npc_speak",
+    "act_as",
     "give_clue",
-    "call_on",
+    "handoff",
     "write_note",
     "notify_director",
-    "end_game",
 ]
+GM = GmAction()
+
+
+def _speak(*seats) -> tuple[SpeakAction, ...]:
+    return tuple(SpeakAction(seat_id=seat.id) for seat in seats)
+
+
+def _handoff(kind: str, **arguments) -> dict:
+    return {"tool_name": "handoff", "arguments": {"kind": kind, **arguments}}
+
+
+def _check(seat: str, reason: str, *, formula: str = "1d20", **fields) -> dict:
+    """One check of a roll handoff; every check states how its modifier was derived."""
+    return {"seat": seat, "formula": formula, "reason": reason, "basis": "No modifier applies.", **fields}
 
 
 def _deps(game_id, seat_id) -> TurnDeps:
@@ -88,56 +111,127 @@ async def _inflate(bench, seat_id, beats: int = 12) -> str:
     return inflated
 
 
-# ---------------------------------------------------------------- beats
+# ---------------------------------------------------------------- reading beats and AI seat replies
 
 
-def test_standalone_delimiter_lines_split_beats_and_leave_clean_markdown():
-    text = "The bell tolls.\n///\nSnow falls.\n\nA letter reads:\n---\nCome alone.\n  ///  \n\nWhat do you do?\n///"
-    clean, beats = split_beats(text)
-    assert beats == ("The bell tolls.", "Snow falls.\n\nA letter reads:\n---\nCome alone.", "What do you do?")
-    assert clean == "The bell tolls.\n\nSnow falls.\n\nA letter reads:\n---\nCome alone.\n\nWhat do you do?"
-    # Inline slashes, paths and Markdown rules are prose, not boundaries.
-    assert split_beats("a /// b\n---\n//c") == ("a /// b\n---\n//c", ("a /// b\n---\n//c",))
-    assert split_beats("///\n\n///") == ("", ())
-
-
-def test_drafts_hold_back_a_trailing_line_that_may_become_a_delimiter():
-    for partial in ("/", "//", "///", "  //"):
-        assert draft_beats(f"One.\n{partial}") == ("One.", ("One.",))
-    assert draft_beats("One.\n///\nTw") == ("One.\n\nTw", ("One.", "Tw"))
-    assert draft_beats("One.\n/ndex") == ("One.\n/ndex", ("One.\n/ndex",))
-    assert draft_beats("//") == ("", ())
-
-
-async def test_committed_prose_carries_beats_and_clean_markdown(bench):
+async def test_committed_prose_is_clean_markdown_without_stored_beats(bench):
     game = await bench.open(bench.human_gm())
     mara = (await bench.seats(game.id))["Mara"]
     async with bench.env.write():
-        narration = await bench.table.narrate(game.id, "The bell tolls.\n///\nSnow falls on the square.")
+        narration = await bench.table.narrate(game.id, "The bell tolls.\n\nSnow falls on the square.")
         await bench.table.call_on(game.id, [mara.id])
-        (speech,) = await bench.table.post(game.id, mara.id, speech="Wait.\n///\nListen.")
+        (speech,) = await bench.table.post(game.id, mara.id, speech="Wait.\n\nListen.")
         (extra,) = await bench.table.speak_as(game.id, "Ferryman", speech="Hurry.")
-    assert (narration.text, narration.detail.beats) == (
+        # The retired delimiter is ordinary text.
+        plain = await bench.table.narrate(game.id, "One.\n///\nTwo.")
+    assert (narration.text, speech.text, plain.text) == (
         "The bell tolls.\n\nSnow falls on the square.",
-        ("The bell tolls.", "Snow falls on the square."),
+        "Wait.\n\nListen.",
+        "One.\n///\nTwo.",
     )
-    assert (speech.text, speech.detail.beats) == ("Wait.\n\nListen.", ("Wait.", "Listen."))
-    assert extra.detail.beats == ("Hurry.",)
+    for event in (narration, speech, extra, plain):
+        assert event.detail.beats == () and "beats" not in event.detail.model_dump()
     with pytest.raises(ValidationError):
         async with bench.env.write():
-            await bench.table.narrate(game.id, "\n///\n")
+            await bench.table.narrate(game.id, " \n\n ")
 
 
-async def test_ai_gm_narration_commits_clean_text_with_beats(bench):
+def test_events_stored_with_beats_keep_them_for_replay():
+    stored = EventDetail.model_validate({"beats": ["The bell tolls.", "Snow falls."]})
+    assert stored.model_dump()["beats"] == ("The bell tolls.", "Snow falls.")
+
+
+async def test_ai_gm_narration_commits_clean_markdown_and_drafts_only_its_first_beat(bench):
     game = await bench.open(bench.me())
     gm = (await bench.seats(game.id))["GM"]
-    await bench.turns.run(game.id, gm.id)
+    drafts = []
+    await bench.turns.run(game.id, gm.id, on_draft=lambda *draft: drafts.append(draft))
     (narration,) = [e for e in await bench.visible(game.id, None) if e.kind == "narration"]
-    assert narration.detail.beats == (
-        "The passage opens ahead.",
-        "Cold air drifts up from below. What do you examine first?",
+    assert narration.detail.beats == ()
+    first, second = reading_beats(narration.text)
+    assert (first, second) == ("The passage opens ahead.", "Cold air drifts up from below. What do you examine first?")
+    assert drafts and {(seat, field, vis.kind) for seat, field, _, vis in drafts} == {(gm.id, "narration", "scene")}
+    assert all(first.startswith(text) for _, _, text, _ in drafts) and drafts[-1][2] == first
+
+
+async def _mara_replies(bench, reply: str):
+    """Open an AI table where Mara holds the floor ahead of Quinn and run her turn with this reply."""
+    game = await bench.open()
+    seats = await bench.seats(game.id)
+    assert await bench.step(game.id) == "gm"
+    async with bench.env.read():
+        assert (await bench.games.game(game.id)).floor_queue == (*_speak(seats["Mara"], seats["Quinn"]), GM)
+    TestProviderControl.register_responder(Purpose.seat_turn, lambda messages, seed: reply)
+    drafts = []
+    await bench.turns.run(game.id, seats["Mara"].id, on_draft=lambda *draft: drafts.append(draft))
+    events = [e for e in await bench.visible(game.id, None) if e.author_seat_id == seats["Mara"].id]
+    return game, seats, events, drafts
+
+
+async def test_an_ai_seat_reply_becomes_ordered_speech_and_action_events_without_tags(bench):
+    reply = (
+        "<action>Mara sets the lantern down.</action>\n"
+        "<speech>Someone was here.\n\nThe dust is fresh.</speech>\n"
+        "<action>She kneels by the tracks.</action>"
     )
-    assert "///" not in narration.text
+    game, seats, events, drafts = await _mara_replies(bench, reply)
+    mara, quinn = seats["Mara"], seats["Quinn"]
+    assert [(e.kind, e.text) for e in events] == [
+        ("action", "Mara sets the lantern down."),
+        ("speech", "Someone was here.\n\nThe dust is fresh."),
+        ("action", "She kneels by the tracks."),
+    ]
+    assert all(e.detail.beats == () and e.detail.doc == mara.entity_id for e in events)
+    # One idempotency key per block, in order, under the turn's own prefix.
+    key = events[0].client_key or ""
+    assert key.startswith(f"turn:{mara.id}:") and key.endswith(":0")
+    assert [e.client_key for e in events] == [f"{key[:-2]}:{index}" for index in range(3)]
+    # The floor moves on once, and the judge reads the whole turn from its first block.
+    async with bench.env.read() as repos:
+        after = await bench.games.game(game.id)
+        session = await repos.seat_agent_sessions.get(mara.id)
+    assert (after.floor_queue, after.channel.unjudged_seq) == ((*_speak(quinn), GM), events[0].seq)
+    assert session.last_synced_seq == events[-1].seq
+    # The live draft showed only the first beat of the first block, to the scene, and never a tag.
+    assert {(seat, field, vis.kind) for seat, field, _, vis in drafts} == {(mara.id, "action", "scene")}
+    assert all("Mara sets the lantern down.".startswith(text) for _, _, text, _ in drafts)
+    assert drafts[-1][2] == "Mara sets the lantern down."
+    # A retried submission finds the events it already published.
+    async with bench.env.write():
+        again = await bench.table.post_segments(
+            game.id, mara.id, [(e.kind, e.text) for e in events], client_key=key[:-2]
+        )
+    assert [e.id for e in again] == [e.id for e in events]
+    async with bench.env.read():
+        assert (await bench.games.game(game.id)).floor_queue == (*_speak(quinn), GM)
+
+
+async def test_an_untagged_ai_seat_reply_is_speech(bench):
+    _, _, events, drafts = await _mara_replies(bench, "I take the stairs.\n\nQuietly.")
+    assert [(e.kind, e.text) for e in events] == [("speech", "I take the stairs.\n\nQuietly.")]
+    assert drafts[-1][1:3] == ("speech", "I take the stairs.")
+
+
+async def test_an_ai_seat_reply_with_nothing_to_say_passes(bench):
+    game, seats, events, _ = await _mara_replies(bench, "<speech> </speech>\n<action></action>")
+    assert events == []
+    async with bench.env.read():
+        assert (await bench.games.game(game.id)).floor_queue == (*_speak(seats["Quinn"]), GM)
+
+
+async def test_an_off_scene_seat_drafts_only_to_the_gm_and_itself(bench):
+    game = await bench.open(bench.me())
+    seats = await bench.seats(game.id)
+    gm, oren = seats["GM"], seats["Oren"]
+    assert not oren.on_scene
+    drafts = []
+    # Off scene the seat may not speak on the main stage, yet the draft it streamed reached nobody else.
+    with pytest.raises(ValidationError, match="on-scene"):
+        await bench.turns.run(game.id, oren.id, on_draft=lambda *draft: drafts.append(draft))
+    assert drafts
+    for seat, field, text, vis in drafts:
+        assert (seat, field, vis.kind, set(vis.seat_ids)) == (oren.id, "action", "seats", {gm.id, oren.id})
+        assert "<" not in text
 
 
 # ---------------------------------------------------------------- the channel judge
@@ -153,7 +247,7 @@ async def test_channel_judge_runs_only_after_a_seat_spoke_while_others_wait(benc
     seats = await bench.seats(game.id)
     mara, quinn = seats["Mara"], seats["Quinn"]
     assert await bench.step(game.id) == "gm"
-    assert (await bench.games.game(game.id)).pending_speakers == (mara.id, quinn.id)
+    assert (await bench.games.game(game.id)).floor_queue == (*_speak(mara, quinn), GM)
     judged = []
 
     def judge(messages, seed):
@@ -162,16 +256,69 @@ async def test_channel_judge_runs_only_after_a_seat_spoke_while_others_wait(benc
 
     TestProviderControl.register_responder(Purpose.channel_judge, judge)
     assert await bench.step(game.id) == "seat"
+    # Mara spoke while Quinn still waits: her turn is the one judgment the floor owes before Quinn.
+    speech = next(e for e in await bench.visible(game.id, None) if e.author_seat_id == mara.id)
+    spoken = await bench.games.game(game.id)
+    assert (spoken.floor_queue, spoken.channel.unjudged_seq) == ((*_speak(quinn), GM), speech.seq)
     assert await bench.step(game.id) == "judge"
+    assert (await bench.games.game(game.id)).channel.unjudged_seq == 0
     assert await bench.step(game.id) == "seat"
-    # The queue is empty now, so the GM answers without another judgment.
+    # Only the GM sentinel is left, so the GM answers without another judgment.
+    after = await bench.games.game(game.id)
+    assert (after.floor_queue, after.channel.unjudged_seq) == ((GM,), 0)
     assert await bench.games.next_step(game.id) == Step(kind="gm", seat_id=seats["GM"].id)
     (prompt,) = judged
     assert prompt["speaker"] == "Mara" and prompt["next"] == "Quinn"
-    assert prompt["turn"] == ["speech: I examine the passage before moving forward."]
-    assert set(prompt) == {"scene", "speaker", "turn", "next"}
-    speech = next(e for e in await bench.visible(game.id, None) if e.author_seat_id == mara.id)
-    assert (await bench.games.game(game.id)).channel.judged_seq == speech.seq
+    assert prompt["turn"] == [
+        "action: Raises the lantern toward the passage.",
+        "speech: I examine the passage before moving forward.",
+    ]
+    assert prompt["on_scene"] == [{"name": "Mara", "role": "player"}, {"name": "Quinn", "role": "player"}]
+    assert prompt["queue"] == [{"kind": "speak", "seat": "Quinn"}]
+    assert set(prompt) == {"scene", "on_scene", "speaker", "turn", "next", "queue"}
+
+
+async def test_the_judge_tells_the_seated_cast_on_scene_from_extras_and_reads_the_typed_queue(bench):
+    game = await _table_with_extras(bench)
+    seats = await bench.seats(game.id)
+    mara, quinn, asha = seats["Mara"], seats["Quinn"], seats["Asha"]
+    async with bench.env.write():
+        await bench.table.set_scene(game.id, add_members=[asha.id])
+        await bench.table.call_on(game.id, [mara.id, asha.id, quinn.id])
+    TestProviderControl.register_responder(
+        Purpose.seat_turn, lambda messages, seed: "Sister, who rented the room above the bell?"
+    )
+    assert await bench.step(game.id) == "seat"
+    judged = []
+
+    def interrupted_then_ruled(messages, seed):
+        judged.append(json.loads(messages[-1].content))
+        if len(judged) == 1:
+            raise DomainError(ErrorCode.E_INTERRUPTED, "The server stopped mid-ruling.")
+        return json.dumps({"decision": "continue_queue", "reason": "Mara asks a seated character."})
+
+    TestProviderControl.register_responder(Purpose.channel_judge, interrupted_then_ruled)
+    with pytest.raises(DomainError) as stopped:
+        await bench.step(game.id)
+    assert stopped.value.code == ErrorCode.E_INTERRUPTED
+    # An interrupted ruling changes nothing: the turn is still owed its judgment and is ruled on again in full.
+    held = await bench.games.game(game.id)
+    assert held.floor_queue == (*_speak(asha, quinn), GM) and held.channel.unjudged_seq > 0
+    assert await bench.step(game.id) == "judge"
+    first, ruled = judged
+    assert ruled == first
+    # Only seated characters on scene are cast: the extra and the seats still off scene are not, and the shared
+    # alias the turn uses belongs to the seated NPC listed with it.
+    assert ruled["on_scene"] == [
+        {"name": "Mara", "role": "player"},
+        {"name": "Quinn", "role": "player"},
+        {"name": "Asha", "role": "npc", "aliases": ["Sister"]},
+    ]
+    assert (ruled["speaker"], ruled["turn"]) == ("Mara", ["speech: Sister, who rented the room above the bell?"])
+    assert ruled["next"] == "Asha"
+    assert ruled["queue"] == [{"kind": "speak", "seat": "Asha"}, {"kind": "speak", "seat": "Quinn"}]
+    assert (await bench.games.game(game.id)).floor_queue == (*_speak(asha, quinn), GM)
+    assert await bench.games.next_step(game.id) == Step(kind="seat", seat_id=asha.id)
 
 
 async def test_gm_intervention_suspends_the_queue_until_the_gm_answers(bench):
@@ -186,22 +333,24 @@ async def test_gm_intervention_suspends_the_queue_until_the_gm_answers(bench):
     assert await bench.step(game.id) == "seat"
     assert await bench.step(game.id) == "judge"
     held = await bench.games.game(game.id)
-    assert held.pending_speakers == ()
-    assert (held.channel.paused_queue, held.channel.judge_reason) == ((quinn.id,), "Mara forces the door.")
+    # The remaining typed actions are parked and the GM sentinel alone holds the floor.
+    assert held.floor_queue == (GM,)
+    assert (held.channel.paused_queue, held.channel.judge_reason) == (_speak(quinn), "Mara forces the door.")
     prompts = []
 
     def gm(messages, seed):
         prompts.append(messages[-1].content)
         if len(prompts) == 1:
-            return json.dumps({"tool_name": "call_on", "arguments": {"seats": ["Quinn"]}})
+            return json.dumps(_handoff("speak", seats=["Quinn"]))
         return "The door gives way.\n///\nQuinn, what now?"
 
     TestProviderControl.register_responder(Purpose.gm_turn, gm)
     assert await bench.step(game.id) == "gm"
     delta = json.loads(prompts[0])
     assert (delta["paused_queue"], delta["judge_reason"]) == (["Quinn"], "Mara forces the door.")
+    assert "pending_speakers" not in delta
     resumed = await bench.games.game(game.id)
-    assert resumed.pending_speakers == (quinn.id,)
+    assert resumed.floor_queue == (*_speak(quinn), GM)
     assert (resumed.channel.paused_queue, resumed.channel.judge_reason) == ((), "")
 
 
@@ -213,8 +362,8 @@ async def test_failed_judgment_keeps_the_queue_moving(bench):
     assert await bench.step(game.id) == "seat"
     assert await bench.step(game.id) == "judge"
     after = await bench.games.game(game.id)
-    assert after.pending_speakers == (quinn.id,) and after.channel.paused_queue == ()
-    assert after.channel.judged_seq == await bench.env.repos.game_events.last_seq(game.id)
+    assert after.floor_queue == (*_speak(quinn), GM) and after.channel.paused_queue == ()
+    assert after.channel.unjudged_seq == 0
     assert await bench.step(game.id) == "seat"
 
 
@@ -231,25 +380,91 @@ async def test_a_pass_publishes_nothing_and_is_never_judged(bench):
     assert await bench.visible(game.id, None) == before
     assert await bench.games.next_step(game.id) == Step(kind="seat", seat_id=quinn.id)
     assert "Nothing to add yet." not in json.dumps([e.text for e in before])
-    assert (await bench.games.game(game.id)).pending_speakers == (quinn.id,)
+    passed = await bench.games.game(game.id)
+    assert (passed.floor_queue, passed.channel.unjudged_seq) == ((*_speak(quinn), GM), 0)
     assert not [e for e in await bench.visible(game.id, None) if e.author_seat_id == mara.id]
 
 
-async def test_the_human_floor_stops_the_chain_and_the_judge_only_runs_for_an_ai_gm(bench):
+async def test_the_judge_rules_before_a_human_head_and_only_for_an_ai_gm(bench):
     game = await bench.open(bench.me("Quinn"))
     seats = await bench.seats(game.id)
     mara, quinn = seats["Mara"], seats["Quinn"]
     assert await bench.step(game.id) == "gm"
     assert await bench.step(game.id) == "seat"
-    # Quinn's human controller holds the floor: nothing runs, not even the judge.
-    assert await bench.games.next_step(game.id, force=True) == Step()
+    # Quinn's human controller is next, and the judge still rules on Mara's turn first.
+    assert await bench.games.next_step(game.id) == Step(kind="judge", seat_id=seats["GM"].id)
+    for attempt in (
+        lambda: bench.table.post(game.id, quinn.id, speech="Me first."),
+        lambda: bench.table.pass_turn(game.id, quinn.id),
+    ):
+        with pytest.raises(PreconditionFailed) as early:
+            async with bench.env.write():
+                await attempt()
+        assert early.value.code == ErrorCode.E_NOT_YOUR_TURN
+    # Until the ruling the table shows nobody waiting to speak, so the player's dock does not offer the floor yet.
+    assert (await bench.games.view(game.id, quinn)).pending_speakers == ()
+    assert await bench.step(game.id) == "judge"
+    # The judge let the queue continue, so the human now holds the floor and nothing else runs.
+    assert await bench.games.next_step(game.id) == Step()
+    assert (await bench.games.view(game.id, quinn)).pending_speakers == (quinn.id,)
+    async with bench.env.write():
+        await bench.table.post(game.id, quinn.id, speech="Then I follow.")
+    after = await bench.games.game(game.id)
+    assert (after.floor_queue, after.channel.unjudged_seq) == ((GM,), 0)
+    assert await bench.games.next_step(game.id) == Step(kind="gm", seat_id=seats["GM"].id)
+    # A human GM adjudicates at the table: nothing is judged and nothing waits for a judgment.
     human_gm = await bench.open(bench.human_gm())
     hg_seats = await bench.seats(human_gm.id)
     async with bench.env.write():
         await bench.table.call_on(human_gm.id, [hg_seats["Mara"].id, hg_seats["Quinn"].id])
     assert await bench.step(human_gm.id) == "seat"
+    assert (await bench.games.game(human_gm.id)).channel.unjudged_seq == 0
     assert await bench.games.next_step(human_gm.id) == Step(kind="seat", seat_id=hg_seats["Quinn"].id)
-    assert mara.id != quinn.id
+    assert await bench.step(human_gm.id) == "seat"
+    # The human GM holds the floor at the sentinel, so no AI step is due.
+    assert (await bench.games.game(human_gm.id)).floor_queue == (GM,)
+    assert await bench.games.next_step(human_gm.id) == Step()
+
+
+async def test_a_judged_intervention_parks_a_human_head_until_the_gm_resumes_it(bench):
+    game = await bench.open(bench.me("Quinn"))
+    seats = await bench.seats(game.id)
+    quinn = seats["Quinn"]
+    assert await bench.step(game.id) == "gm"
+    TestProviderControl.register_responder(
+        Purpose.channel_judge,
+        lambda messages, seed: json.dumps({"decision": "gm_intervene", "reason": "Mara draws steel."}),
+    )
+    assert await bench.step(game.id) == "seat"
+    assert await bench.step(game.id) == "judge"
+    held = await bench.games.game(game.id)
+    assert (held.floor_queue, held.channel.paused_queue) == ((GM,), _speak(quinn))
+    # Quinn lost the head of the queue: the GM answers first.
+    with pytest.raises(ValidationError, match="gives this seat the floor"):
+        async with bench.env.write():
+            await bench.table.post(game.id, quinn.id, speech="Wait!")
+    async with bench.env.read():
+        assert (await bench.games.view(game.id, quinn)).pending_speakers == ()
+    assert await bench.games.next_step(game.id) == Step(kind="gm", seat_id=seats["GM"].id)
+    # A roll handoff gathers input for the ruling and keeps the suspended queue parked.
+    TestProviderControl.register_responder(
+        Purpose.gm_turn,
+        _reply(
+            _handoff("roll", rolls=[_check("Mara", "Strike first", formula="1d20+2", target=12)]),
+            "Steel flashes.",
+            _handoff("speak", seats=["Quinn"]),
+            "The blade bites. Quinn, what do you do?",
+        ),
+    )
+    assert await bench.step(game.id) == "gm"
+    rolling = await bench.games.game(game.id)
+    assert [a.kind for a in rolling.floor_queue] == ["roll", "gm"]
+    assert (rolling.channel.paused_queue, rolling.channel.judge_reason) == (_speak(quinn), "Mara draws steel.")
+    assert await bench.step(game.id) == "roll"
+    assert await bench.step(game.id) == "gm"
+    resumed = await bench.games.game(game.id)
+    assert resumed.floor_queue == (*_speak(quinn), GM)
+    assert (resumed.channel.paused_queue, resumed.channel.judge_reason) == ((), "")
 
 
 # ---------------------------------------------------------------- the backstage Director
@@ -277,7 +492,7 @@ async def test_director_opens_ai_games_and_writes_only_the_brief(bench):
     await director.run(game.id, trigger)
     after = await bench.games.game(game.id)
     assert after.director_brief == "## Now\nOpen at the harbor."
-    assert (after.scene, after.pending_speakers, after.pace) == (before.scene, before.pending_speakers, before.pace)
+    assert (after.scene, after.floor_queue, after.pace) == (before.scene, before.floor_queue, before.pace)
     assert (await bench.seats(game.id))["GM"].note == gm.note
     assert json.loads(prepared[0])["trigger"] == "open"
     (note,) = [e for e in await bench.visible(game.id, None) if e.kind == "note"]
@@ -321,7 +536,7 @@ async def test_notify_director_queues_a_background_request(bench):
         Purpose.gm_turn,
         _reply(
             {"tool_name": "notify_director", "arguments": {"instruction": "They skipped the harbor; plan the mill."}},
-            {"tool_name": "call_on", "arguments": {"seats": ["Mara"]}},
+            _handoff("speak", seats=["Mara"]),
             "The mill looms over the river.",
         ),
     )
@@ -353,7 +568,7 @@ async def test_human_gm_director_is_advisory(bench):
     await director.run(game.id, trigger)
     after = await bench.games.game(game.id)
     assert after.director_brief.startswith("## Now")
-    assert (after.scene, after.pending_speakers, after.pace) == (before.scene, before.pending_speakers, before.pace)
+    assert (after.scene, after.floor_queue, after.pace) == (before.scene, before.floor_queue, before.pace)
     async with bench.env.write():
         await bench.table.write_note(game.id, seats["GM"].id, "My own plan.")
     async with bench.env.read():
@@ -396,6 +611,219 @@ async def test_director_refreshes_after_scene_changes_and_periodically(bench, mo
     assert trigger is not None and trigger.reason == "periodic"
 
 
+async def test_a_brief_landing_mid_beat_reaches_the_next_beat_without_holding_the_gm_back(bench, monkeypatch):
+    game = await bench.open(bench.me())
+    seats = await bench.seats(game.id)
+    gm, mara = seats["GM"], seats["Mara"]
+    director = await bench.env.load(DirectorService)
+    briefs = iter(["## Now\nOpen at the harbor.", "## Now\nThe mill burns."])
+    TestProviderControl.register_responder(Purpose.gm_prep, lambda messages, seed: next(briefs))
+    beats: list[dict] = []
+    script = _reply(
+        _handoff("speak", seats=["Mara"]),
+        "The harbor bell rings.",
+        {"tool_name": "roll_dice", "arguments": {"formula": "1d20", "actor": "Ferryman", "reason": "Spot the tail"}},
+        _handoff("speak", seats=["Mara"]),
+        "The ferryman squints into the fog.",
+        _handoff("speak", seats=["Mara"]),
+        "A gull cries over the quay.",
+        _handoff("speak", seats=["Mara"]),
+        "The tide turns.",
+    )
+
+    def gm_turn(messages, seed):
+        if messages[-1].content.startswith('{"beat"'):
+            beats.append(json.loads(messages[-1].content))
+        return script(messages, seed)
+
+    TestProviderControl.register_responder(Purpose.gm_turn, gm_turn)
+    assert await bench.step(game.id) == "gm"
+    assert beats[0]["director_brief_update"] == "## Now\nOpen at the harbor."
+    opening = next(e for e in await bench.visible(game.id, None) if e.kind == "note")
+    async with bench.env.write():
+        await bench.table.pass_turn(game.id, mara.id)
+    # The next beat has nothing new to read. After its prompt is built and before its first own event, the
+    # backstage Director replaces the brief in its own lane and the player whispers and talks at the table.
+    write = TurnTools.write
+    meanwhile = [True]
+
+    @asynccontextmanager
+    async def out_of_band_first(self):
+        if meanwhile:
+            meanwhile.clear()
+            through = await bench.env.repos.game_events.last_seq(game.id)
+            await director.run(game.id, DirectorTrigger("request", through, ("They head for the mill.",)))
+            async with bench.env.write():
+                await bench.table.whisper(game.id, mara.id, "Is the ferryman lying?", sender=mara.id)
+                await bench.table.table_talk(game.id, "Back in five.", sender=mara.id)
+        async with write(self):
+            yield
+
+    monkeypatch.setattr(TurnTools, "write", out_of_band_first)
+    before = (await bench.visible(game.id, None))[-1].seq
+    assert await bench.step(game.id) == "gm"
+    beat = [e for e in await bench.visible(game.id, None) if e.seq > before]
+    assert [e.kind for e in beat] == ["note", "whisper", "ooc", "roll", "narration"]
+    brief = beat[0]
+    assert (brief.detail.mechanics, brief.visibility.kind) == ({"document": "director_brief"}, "gm_only")
+    assert "director_brief_update" not in beats[1]
+    # None of that is stage input, so the GM's horizon still covers its own roll and narration, while the brief
+    # it has not read waits behind its own watermark. The floor goes to the player as the beat handed it over.
+    session = await bench.env.repos.seat_agent_sessions.get(gm.id)
+    assert (session.last_synced_seq, session.brief_seq) == (beat[-1].seq, opening.seq)
+    assert (await bench.games.game(game.id)).floor_queue == (*_speak(mara), GM)
+    assert await bench.games.next_step(game.id) == Step()
+    async with bench.env.write():
+        (said,) = await bench.table.post(game.id, mara.id, speech="I follow the ferryman.")
+    assert await bench.step(game.id) == "gm"
+    # The next beat receives the brief once and reads only the player's new line, not its own roll and narration;
+    # its narration is published as a beat of its own.
+    assert beats[2]["director_brief_update"] == "## Now\nThe mill burns."
+    assert [(e["seq"], e["kind"]) for e in beats[2]["events"]] == [(said.seq, "speech")]
+    narrations = [e.text for e in await bench.visible(game.id, mara.id) if e.kind == "narration"]
+    assert narrations == ["The harbor bell rings.", "The ferryman squints into the fog.", "A gull cries over the quay."]
+    assert (await bench.env.repos.seat_agent_sessions.get(gm.id)).brief_seq == brief.seq
+    async with bench.env.write():
+        await bench.table.pass_turn(game.id, mara.id)
+    assert await bench.step(game.id) == "gm"
+    assert "director_brief_update" not in beats[3] and beats[3]["events"] == []
+    # The briefs stay behind the screen.
+    assert not [e for e in await bench.visible(game.id, mara.id) if e.kind == "note"]
+
+
+async def test_a_beat_stopped_midway_leaves_the_brief_to_its_retry(bench):
+    game = await bench.open(bench.me())
+    seats = await bench.seats(game.id)
+    gm, mara = seats["GM"], seats["Mara"]
+    TestProviderControl.register_responder(Purpose.gm_prep, lambda messages, seed: "## Now\nOpen at the harbor.")
+    roll = {"tool_name": "roll_dice", "arguments": {"formula": "1d20", "actor": "Ferryman", "reason": "Spot the tail"}}
+    stop = DomainError(ErrorCode.E_INTERRUPTED, "The server stopped mid-beat.")
+    steps: list[object] = [_handoff("speak", seats=["Mara"]), "The harbor bell rings.", roll, stop, roll]
+    steps += [_handoff("speak", seats=["Mara"]), "The ferryman squints into the fog."]
+    beats: list[dict] = []
+
+    def gm_turn(messages, seed):
+        if messages[-1].content.startswith('{"beat"'):
+            beats.append(json.loads(messages[-1].content))
+        step = steps.pop(0) if steps else "The scene settles."
+        if isinstance(step, DomainError):
+            raise step
+        return step if isinstance(step, str) else json.dumps(step)
+
+    TestProviderControl.register_responder(Purpose.gm_turn, gm_turn)
+    assert await bench.step(game.id) == "gm"
+    async with bench.env.write():
+        await bench.table.pass_turn(game.id, mara.id)
+        through = await bench.env.repos.game_events.last_seq(game.id)
+        brief = await bench.table.write_director_brief(game.id, "## Now\nThe mill burns.", through_seq=through)
+    assert brief is not None
+    opened = await bench.env.repos.seat_agent_sessions.get(gm.id)
+    with pytest.raises(DomainError) as stopped:
+        await bench.step(game.id)
+    assert stopped.value.code == ErrorCode.E_INTERRUPTED
+    # The stopped beat had read the brief and committed its roll, but its session was never saved. The retry receives
+    # the brief again and reads the roll as input, since its conversation never recorded it; repeating the roll
+    # resolves to the one already on the table.
+    assert await bench.env.repos.seat_agent_sessions.get(gm.id) == opened
+    assert await bench.step(game.id) == "gm"
+    events = [e for e in await bench.visible(game.id, None) if e.seq > brief.seq]
+    assert [e.kind for e in events] == ["roll", "narration"]
+    assert [beat.get("director_brief_update") for beat in beats[1:]] == ["## Now\nThe mill burns."] * 2
+    assert beats[1]["events"] == [] and [(e["seq"], e["kind"]) for e in beats[2]["events"]] == [(events[0].seq, "roll")]
+    session = await bench.env.repos.seat_agent_sessions.get(gm.id)
+    assert (session.last_synced_seq, session.brief_seq) == (events[-1].seq, brief.seq)
+
+
+def _prepared(prompts: list[dict], brief: str = "## Now\nThe chase."):
+    """A Director that records each prompt it reads and returns the brief."""
+
+    def prepare(messages, seed) -> str:
+        prompts.append(json.loads(messages[-1].content))
+        return brief
+
+    return prepare
+
+
+async def test_the_director_reads_private_clues_with_their_recipients_and_the_live_state(bench):
+    game = await bench.open(bench.me())
+    seats = await bench.seats(game.id)
+    mara = seats["Mara"]
+    director = await bench.env.load(DirectorService)
+    await director.run(game.id, await director.due(game.id))
+    async with bench.env.write():
+        await bench.table.narrate(game.id, "The fog lifts over the wharf.")
+        await bench.table.reveal(game.id, seats=[mara.id], title="The ledger", text="The harbor master lied.")
+        await bench.table.reveal(game.id, title="The bell", text="The bell is cracked.")
+        await bench.table.whisper(game.id, mara.id, "Can I slip away unseen?", sender=mara.id)
+        await bench.table.table_talk(game.id, "Back in five minutes.", sender=mara.id)
+        await bench.table.set_state(game.id, None, "alarm", 3)
+        await bench.table.set_state(game.id, "Mara", "hp", 7)
+        await bench.table.set_state(game.id, "Tavern", "open", True)
+        await bench.table.request_director(game.id, "Plan the chase.")
+    prompts: list[dict] = []
+    TestProviderControl.register_responder(Purpose.gm_prep, _prepared(prompts))
+    await director.run(game.id, await director.due(game.id))
+    (prompt,) = prompts
+    events = prompt["recent_events"]
+    clue = next(e for e in events if e["kind"] == "reveal" and e["visibility"] == "seats")
+    # A clue given privately reaches the Director with the characters who received it.
+    assert (clue["clue"], clue["text"], clue["recipients"]) == ("The ledger", "The harbor master lied.", ["Mara"])
+    assert [e["clue"] for e in events if e["kind"] == "reveal" and e["visibility"] == "scene"] == ["The bell"]
+    # Whispers, table talk and the notes to and from the Director stay out.
+    assert not {e["kind"] for e in events} & {"whisper", "ooc", "note"}
+    assert "slip away" not in json.dumps(prompt) and "five minutes" not in json.dumps(prompt)
+    assert prompt["instruction"] == "Plan the chase."
+    live = {"shared": {"alarm": 3}, "documents": {"Mara": {"hp": 7}, "Tavern": {"open": True}}}
+    assert prompt["live_state"] == live
+    # The live state stays current after its changes have scrolled out of the recent events.
+    async with bench.env.write():
+        for beat in range(45):
+            await bench.table.narrate(game.id, f"Beat {beat}.")
+    trigger = await director.due(game.id)
+    assert trigger is not None and trigger.reason == "periodic"
+    await director.run(game.id, trigger)
+    late = prompts[-1]
+    assert {e["kind"] for e in late["recent_events"]} == {"narration"}
+    assert late["live_state"] == live
+
+
+async def test_guidance_given_before_the_opening_run_is_part_of_it(bench):
+    game = await bench.open(bench.human_gm())
+    async with bench.env.write():
+        await bench.table.request_director(game.id, "Open at the mill.")
+    director = await bench.env.load(DirectorService)
+    trigger = await director.due(game.id)
+    assert trigger is not None and (trigger.reason, trigger.instructions) == ("open", ("Open at the mill.",))
+    prompts: list[dict] = []
+    TestProviderControl.register_responder(Purpose.gm_prep, _prepared(prompts))
+    await director.run(game.id, trigger)
+    assert (prompts[0]["trigger"], prompts[0]["instruction"]) == ("open", "Open at the mill.")
+    async with bench.env.read():
+        assert await director.due(game.id) is None
+
+
+async def test_the_director_runs_on_its_own_tool_budget(bench, monkeypatch):
+    assert PlayConfig().director_max_tool_calls == 12 < PlayConfig().max_tool_calls
+    game = await bench.open()
+    director = await bench.env.load(DirectorService)
+    monkeypatch.setattr(director, "config", PlayConfig(director_max_tool_calls=2))
+    replies: list[str] = []
+
+    def read_until_refused(messages, seed) -> str:
+        replies.append(messages[-1].content)
+        if ENOUGH in messages[-1].content:
+            return "## Now\nRead enough."
+        return json.dumps({"tool_name": "read_doc", "arguments": {"ref": "Mara"}})
+
+    TestProviderControl.register_responder(Purpose.gm_prep, read_until_refused)
+    await director.run(game.id, await director.due(game.id))
+    # Two reads run; the third call is refused and the Director writes the brief from what it read.
+    assert sum("Mara" in reply and ENOUGH not in reply for reply in replies[1:]) == 2
+    assert ENOUGH in replies[-1]
+    async with bench.env.read():
+        assert (await bench.games.game(game.id)).director_brief == "## Now\nRead enough."
+
+
 # ---------------------------------------------------------------- the converged tools
 
 
@@ -404,37 +832,93 @@ async def test_catalogues_match_the_settled_tool_surface(bench):
     gm_tools = await _tools(bench, game.id)
     seat_tools = await _tools(bench, game.id, "Mara")
     assert [t.name for t in gm_tools.catalogue()] == STAGE_TOOLS
-    assert [t.name for t in gm_tools.catalogue() if t.terminal] == ["end_game"]
+    # The GM's only way to change who holds the floor is the one handoff, applied with its narration.
+    assert not [t.name for t in gm_tools.catalogue() if t.terminal]
+    handoff = next(t for t in gm_tools.catalogue() if t.name == "handoff")
+    assert set(handoff.parameters["properties"]) == {"kind", "seats", "rolls", "outcome"}
+    assert handoff.parameters["required"] == ["kind"]
+    assert handoff.parameters["properties"]["kind"]["enum"] == ["speak", "roll", "end"]
+    (checks, _) = handoff.parameters["properties"]["rolls"]["anyOf"]
+    # Every check names its roller, formula, stakes and the derivation of its modifier.
+    assert checks["items"]["required"] == ["seat", "formula", "reason", "basis"]
+    assert set(checks["items"]["properties"]) == {"seat", "formula", "reason", "basis", "target", "comparator"}
+    # Providers resolve no nested schema definitions.
+    assert "$ref" not in json.dumps(handoff.parameters) and "$defs" not in json.dumps(handoff.parameters)
+    # An AI seat speaks and acts in its reply text; its tools only keep its notebook or yield the floor.
     assert [(t.name, t.terminal) for t in seat_tools.catalogue()] == [
-        ("act", True),
-        ("pass_turn", True),
+        ("read_note", False),
         ("write_note", False),
+        ("pass_turn", True),
     ]
     give_clue = next(t for t in gm_tools.catalogue() if t.name == "give_clue")
     assert set(give_clue.parameters["properties"]) == {"title", "text", "doc", "image", "seats"}
     assert give_clue.parameters.get("required", []) == []
 
 
-async def test_search_docs_gates_unbound_sources_and_the_reference_lists_only_bound_ones(bench):
+async def test_read_note_shows_a_seat_only_its_own_notebook_and_the_clues_it_can_see(bench):
+    game = await bench.open()
+    seats = await bench.seats(game.id)
+    gm, mara, quinn = seats["GM"], seats["Mara"], seats["Quinn"]
+    async with bench.env.write():
+        await bench.table.write_note(game.id, mara.id, "Mara suspects the ferryman.")
+        await bench.table.write_note(game.id, quinn.id, "Quinn plans to run.")
+        await bench.table.write_note(game.id, gm.id, "The ferryman is the thief.")
+        await bench.table.reveal(game.id, title="Harbor chart", text="The coves.")
+        await bench.table.reveal(game.id, seats=[mara.id], title="Letter", text="Meet at midnight.")
+        await bench.table.reveal(game.id, seats=[quinn.id], title="Ledger", text="Debts unpaid.")
+        await bench.table.write_director_brief(game.id, "## Now\nThe mill burns.", through_seq=0)
+    tools = await _tools(bench, game.id, "Mara")
+    fresh = await _tools(bench, (await bench.open()).id, "Quinn")
+    async with bench.env.read():
+        seen = json.loads(await tools.read_note(_deps(game.id, mara.id)))
+        empty = json.loads(await fresh.read_note(_deps(fresh.game.id, fresh.seat.id)))
+    assert seen == {
+        "notebook": "Mara suspects the ferryman.",
+        "clues": [
+            {"to": "scene", "title": "Harbor chart", "text": "The coves."},
+            {"to": ["Mara"], "title": "Letter", "text": "Meet at midnight."},
+        ],
+    }
+    assert empty == {"notebook": "", "clues": []}
+
+
+async def test_search_docs_covers_only_bound_material_and_the_reference_lists_only_what_is_bound(bench):
     game = await bench.open()
     seats = await bench.seats(game.id)
     tools = await _tools(bench, game.id)
     deps = _deps(game.id, seats["GM"].id)
     content = (await bench.games.version(game)).content
-    index = document_index(content)
+    index = documents_by_path(content)
     found = json.loads(await tools.search_docs(deps, "harbor"))
-    assert found["searched"] == ["module"]
-    names = {index[row["ref"]].name for row in found["results"]}
-    assert {"Mara", "Quinn", "Tavern"} <= names
-    with pytest.raises(ValidationError, match="No rule source"):
-        await tools.search_docs(deps, "harbor", "rule")
-    with pytest.raises(ValidationError, match="No world source"):
-        await tools.search_docs(deps, "harbor", "world")
+    # One search over everything the game binds: no scope to choose and none reported.
+    assert set(found) == {"results"}
+    assert all(set(row) == {"ref", "name", "doc_type", "excerpt"} for row in found["results"])
+    assert {index[row["ref"]].name for row in found["results"]} == {"Mara", "Quinn", "Tavern"}
+    assert {row["name"]: row["doc_type"] for row in found["results"]} == {
+        "Mara": "character",
+        "Quinn": "character",
+        "Tavern": "text",
+    }
+    # A game without rules or worlds has no such documents, and the retired scopes are not document types.
+    for retired in ("rule", "world", "module"):
+        with pytest.raises(ValidationError, match="available_doc_types are: character, text") as refused:
+            await tools.search_docs(deps, "harbor", retired)
+        assert refused.value.details == {"available_doc_types": ["character", "text"]}
     instructions = await bench.turns.gm_instructions(game, content, list(seats.values()), GM_BASE)
     reference = json.loads(instructions.split("Frozen adventure reference\n", 1)[1])
     assert reference["available_sources"] == {"module": "The Midnight Letter"}
-    tags = {index[row["path"]].name: row.get("seat") for row in reference["directory"]}
-    assert tags == {"Mara": "player", "Quinn": "player", "Oren": "npc", "Tavern": None, "Title Page": None}
+    assert reference["available_doc_types"] == [
+        {"doc_type": "character", "label": "Character"},
+        {"doc_type": "text", "label": "Text"},
+    ]
+    tags = {index[row["path"]].name: (row["doc_type"], row.get("seat")) for row in reference["directory"]}
+    assert tags == {
+        "Mara": ("character", "player"),
+        "Quinn": ("character", "player"),
+        "Oren": ("character", "npc"),
+        "Tavern": ("text", None),
+        "Title Page": ("text", None),
+    }
 
 
 async def test_read_doc_returns_live_attributes_and_seat_presence(bench):
@@ -449,22 +933,44 @@ async def test_read_doc_returns_live_attributes_and_seat_presence(bench):
     assert mara["seat"] == {"on_scene": True, "controller": "human"}
     assert json.loads(await tools.read_doc(deps, "Oren"))["seat"] == {"on_scene": False, "controller": "ai"}
     assert "seat" not in json.loads(await tools.read_doc(deps, "Tavern"))
-    with pytest.raises(ValidationError, match="Unknown frozen document"):
-        await tools.read_doc(deps, "rule:Combat")
+    assert (mara["doc_type"], mara["has_avatar"]) == ("character", False)
+    # A reference no bound document answers to is refused as unknown, with or without an old qualifier.
+    for ref in ("rule:Combat", "Combat"):
+        with pytest.raises(ValidationError, match="No document of this game matches 'Combat'"):
+            await tools.read_doc(deps, ref)
 
 
-async def test_npc_speak_redirects_seated_characters_with_recovery_steps(bench):
-    game = await bench.open()
+async def test_act_as_voices_extras_and_redirects_seated_cast_to_their_own_floor(bench):
+    game = await bench.open(bench.me())
     seats = await bench.seats(game.id)
     tools = await _tools(bench, game.id)
     deps = _deps(game.id, seats["GM"].id)
+    before = len(await bench.visible(game.id, None))
+    # A seated character is told apart from an extra, with who controls it, where it is and how to give it the floor.
     with pytest.raises(ValidationError) as present:
-        await tools.npc_speak(deps, "Mara", speech="Hello.")
-    assert "Mara is on scene" in present.value.message and "call_on" in present.value.message
+        await tools.act_as(deps, "mara", speech="Hello.")
+    assert present.value.message == (
+        "Mara is a seated cast member with their own controller (a human player), not an unseated extra: only that "
+        "controller writes their words, decisions and actions. Mara is on scene: give them the floor with "
+        "handoff(kind='speak', seats=['Mara'])."
+    )
     with pytest.raises(ValidationError) as away:
-        await tools.npc_speak(deps, "Oren", speech="Psst.")
-    assert "Oren is off scene" in away.value.message and "add_members=['Oren']" in away.value.message
-    assert await tools.npc_speak(deps, "Ferryman", speech="All aboard.") == "Published."
+        await tools.act_as(deps, "Oren", action="Slips a note under the door.")
+    assert "their own controller (an AI controller), not an unseated extra" in away.value.message
+    assert away.value.message.endswith(
+        "Oren is off scene: if the fiction has them physically present, call update_scene(add_members=['Oren']) "
+        "first and then handoff(kind='speak', seats=['Oren']); otherwise leave them out of this beat."
+    )
+    # A refusal publishes nothing.
+    assert len(await bench.visible(game.id, None)) == before
+    assert await tools.act_as(deps, "Ferryman", speech="All aboard.", action="Casts off the line.") == "Published."
+    published = (await bench.visible(game.id, None))[before:]
+    assert [(e.kind, e.text, e.detail.voice, e.author_seat_id) for e in published] == [
+        ("speech", "All aboard.", "Ferryman", seats["GM"].id),
+        ("action", "Casts off the line.", "Ferryman", seats["GM"].id),
+    ]
+    with pytest.raises(ValidationError, match="Supply speech or action"):
+        await tools.act_as(deps, "Ferryman")
 
 
 async def test_update_scene_changes_presence_incrementally(bench):
@@ -493,17 +999,27 @@ async def test_rolls_record_their_basis(bench):
     deps = _deps(game.id, seats["GM"].id)
     hidden = json.loads(await tools.roll_dice(deps, "1d20+2", "Sentry", "Spot", basis="WIS 14 (+2)", target=12))
     assert hidden["basis"] == "WIS 14 (+2)"
-    quinn = json.loads(
-        await tools.request_player_roll(deps, "Quinn", "1d20+1", "Climb", basis="STR 12 (+1)", target=10)
+    await tools.handoff(
+        deps,
+        "roll",
+        rolls=[
+            {"seat": "Quinn", "formula": "1d20+1", "reason": "Climb", "basis": "STR 12 (+1)", "target": 10},
+            {"seat": "Mara", "formula": "1d20", "reason": "Listen", "basis": "WIS 10 (+0)"},
+        ],
     )
-    assert quinn["basis"] == "STR 12 (+1)"
-    assert await tools.request_player_roll(deps, "Mara", "1d20", "Listen", basis="WIS 10 (+0)") == (
-        "Waiting for the human to roll."
-    )
-    assert (await bench.games.game(game.id)).pending_roll.basis == "WIS 10 (+0)"
+    async with bench.env.write():
+        requests = await bench.table.request_rolls(game.id, tools.handoff_plan.rolls)
+        climbed = await bench.table.roll(game.id, seats["Quinn"].id)
+    assert climbed.detail.roll.basis == "STR 12 (+1)"
+    assert requests[0].detail.mechanics["requested_roll"]["basis"] == "STR 12 (+1)"
+    async with bench.env.read():
+        assert (await bench.games.view(game.id, seats["Mara"])).pending_roll.basis == "WIS 10 (+0)"
     async with bench.env.write():
         rolled = await bench.table.roll(game.id, seats["Mara"].id)
+        # A human GM may still request a check without a basis; the request event then keeps its earlier shape.
+        plain = await bench.table.request_roll(game.id, seats["Mara"].id, "Search", formula="1d6")
     assert rolled.detail.roll.basis == "WIS 10 (+0)"
+    assert "basis" not in plain.detail.mechanics["requested_roll"]
 
 
 async def test_runtime_attributes_follow_the_rule_schema(bench):
@@ -543,15 +1059,20 @@ async def test_runtime_attributes_follow_the_rule_schema(bench):
     with pytest.raises(ValidationError, match="must be one of"):
         async with bench.env.write():
             await bench.table.set_state(game.id, "Mara", "stance", "angry")
-    # A calculation validates every edit before it writes any of them.
-    calc, seq = await bench.table.prepare_calculation(
-        game.id,
-        "{'apply': [{'doc': 'Quinn', 'key': 'hp', 'value': 5}, {'doc': 'Mara', 'key': 'hp', 'value': 'x'}]}",
-        "Bad",
-    )
-    with pytest.raises(ValidationError, match="expects a number"):
-        async with bench.env.write():
-            await bench.table.record_calculation(game.id, calc, expected_seq=seq)
+    # A calculation validates every edit before it writes any of them: one invalid edit rejects them all.
+    rows = await bench.env.repos.game_state.for_game(game.id)
+    last = await bench.env.repos.game_events.last_seq(game.id)
+    for code, error in (
+        ("docs['Quinn']['hp'] = 5\ndocs['Mara']['hp'] = 'x'\nstate['alarm'] = 'on'", "expects a number"),
+        ("state['alarm'] = 'on'\ndocs['Quinn']['stance'] = 'angry'", "must be one of"),
+        ("docs['Quinn']['hp'] = 5\ndocs['Mara']['HP'] = 3\ndocs['Mara']['hp'] = 2", 'changes "hp" of Mara twice'),
+    ):
+        calc, seq = await bench.table.prepare_calculation(game.id, code, "Bad")
+        with pytest.raises(ValidationError, match=error):
+            async with bench.env.write():
+                await bench.table.record_calculation(game.id, calc, expected_seq=seq)
+        assert await bench.env.repos.game_state.for_game(game.id) == rows
+        assert await bench.env.repos.game_events.last_seq(game.id) == last
     assert await bench.env.repos.game_state.get(game.id, quinn.entity_id, "hp") is None
     async with bench.env.write():
         shared = await bench.table.set_state(game.id, None, "alarm", "ringing")
@@ -572,32 +1093,21 @@ async def test_calculate_reports_each_committed_edit_so_the_gm_can_verify_it(ben
     tools = await _tools(bench, game.id)
     deps = _deps(game.id, seats["GM"].id)
     wound = json.loads(
-        await tools.calculate(
-            deps,
-            "hp = docs['Mara']['hp'] - 3\n"
-            "{'result': hp, 'apply': [{'doc': 'Mara', 'key': 'HP', 'value': hp}, {'key': 'alarm', 'value': 'ringing'}]}",
-            "Wound",
-        )
+        await tools.calculate(deps, "docs['Mara']['HP'] = docs['Mara']['hp'] - 3\nstate['alarm'] = 'ringing'", "Wound")
     )
     # The stored key, the live value before and the committed value, per document; shared state has no doc.
-    assert wound["committed_edits"] == [
-        {"doc": "Mara", "key": "hp", "previous": 10, "value": 7},
-        {"key": "alarm", "previous": None, "value": "ringing"},
-    ]
+    assert wound == {
+        "result": None,
+        "committed_edits": [
+            {"doc": "Mara", "key": "hp", "previous": 10, "value": 7},
+            {"key": "alarm", "previous": None, "value": "ringing"},
+        ],
+    }
     assert json.loads(await tools.read_doc(deps, "Mara"))["attributes"]["hp"] == 7
-    healed = json.loads(
-        await tools.calculate(
-            deps,
-            "{'result': 'healed', 'apply': [{'doc': 'Mara', 'key': 'hp', 'value': None}, {'key': 'alarm', 'value': None}]}",
-            "Rest",
-        )
-    )
-    # None clears the runtime value: the frozen attribute is the committed value again.
+    healed = json.loads(await tools.calculate(deps, "del docs['Mara']['hp']\nstate['alarm'] = None\n'healed'", "Rest"))
+    # Deleting a key or setting it to None clears the runtime value: the frozen attribute is the committed value again.
     assert healed == {
-        "result": {
-            "result": "healed",
-            "apply": [{"doc": "Mara", "key": "hp", "value": None}, {"key": "alarm", "value": None}],
-        },
+        "result": "healed",
         "committed_edits": [
             {"doc": "Mara", "key": "hp", "previous": 7, "value": 10, "cleared": True},
             {"key": "alarm", "previous": "ringing", "value": None, "cleared": True},
@@ -614,6 +1124,145 @@ async def test_calculate_reports_each_committed_edit_so_the_gm_can_verify_it(ben
         healed["committed_edits"],
         [],
     ]
+
+
+async def _aliased_game(bench):
+    """A game whose module gives Mara two aliases and a strength score."""
+    modules = await bench.env.load(ModuleService)
+    entities = await bench.env.load(EntityService)
+    async with bench.env.write():
+        await entities.update_entity(
+            bench.entity("Mara"), aliases=["Captain Mara", "Cap"], attributes={"hp": 10, "str": 14}
+        )
+        version = await modules.save_version(bench.seeded.module_id)
+        game = await bench.games.open(version.id, plans=(bench.me(),))
+    bench.opened.append(game.id)
+    seats = await bench.seats(game.id)
+    return game, seats, await _tools(bench, game.id), _deps(game.id, seats["GM"].id)
+
+
+async def _since(bench, game, seq):
+    return [e for e in await bench.visible(game.id, None) if e.seq > seq]
+
+
+async def test_calculate_commits_a_change_made_in_place_with_its_state_and_audit_events(bench):
+    game, seats, tools, deps = await _aliased_game(bench)
+    gm, mara = seats["GM"], seats["Mara"]
+    seq = await bench.env.repos.game_events.last_seq(game.id)
+    code = "docs['Mara']['hp'] -= 5"
+    reply = json.loads(await tools.calculate(deps, code, "Arrow"))
+    edit = {"doc": "Mara", "key": "hp", "previous": 10, "value": 5}
+    # Nothing is returned, and nothing has to be: the change itself is the outcome.
+    assert reply == {"result": None, "committed_edits": [edit]}
+    state, audit = await _since(bench, game, seq)
+    assert (state.kind, state.detail.state.doc_key, state.detail.state.key, state.detail.state.value) == (
+        "state",
+        mara.entity_id,
+        "hp",
+        5,
+    )
+    assert state.visibility == EventVisibility(kind="seats", seat_ids=(gm.id, mara.id))
+    assert (audit.kind, audit.visibility.kind, audit.author_seat_id) == ("calculation", "gm_only", gm.id)
+    assert audit.detail.mechanics == {"code": code, "reason": "Arrow", "result": None, "committed_edits": [edit]}
+    assert (await bench.env.repos.game_state.get(game.id, mara.entity_id, "hp")).value == 5
+
+
+async def test_calculate_changes_one_document_through_any_of_its_aliases(bench):
+    game, seats, tools, deps = await _aliased_game(bench)
+    mara = seats["Mara"]
+    reply = json.loads(
+        await tools.calculate(
+            deps, "docs['Captain Mara']['hp'] -= 3\ndocs['Cap']['hp'] -= 2\ndocs['Mara']['hp']", "Hits"
+        )
+    )
+    # Every reference names the same dict, so the three references make one edit of one document.
+    assert reply == {"result": 5, "committed_edits": [{"doc": "Mara", "key": "hp", "previous": 10, "value": 5}]}
+    rows = await bench.env.repos.game_state.for_game(game.id)
+    assert [(row.doc_key, row.key, row.value) for row in rows] == [(mara.entity_id, "hp", 5)]
+    for ref in ("Mara", "Captain Mara", "Cap"):
+        assert json.loads(await tools.read_doc(deps, ref))["attributes"]["hp"] == 5
+    seen = json.loads(await tools.calculate(deps, "[docs['Cap']['hp'], docs['Captain Mara'] is docs['Mara']]", "See"))
+    assert seen == {"result": [5, True], "committed_edits": []}
+
+
+async def test_deleting_or_nulling_an_attribute_clears_it_back_to_the_frozen_value(bench):
+    game, _, tools, deps = await _aliased_game(bench)
+    for clear in ("del docs['Captain Mara']['hp']", "docs['Cap']['hp'] = None", "docs['Mara'].pop('hp')"):
+        wounded = json.loads(await tools.calculate(deps, "docs['Mara']['hp'] = 4", "Wound"))
+        assert wounded["committed_edits"] == [{"doc": "Mara", "key": "hp", "previous": 10, "value": 4}]
+        cleared = json.loads(await tools.calculate(deps, clear, "Heal"))
+        assert cleared["committed_edits"] == [
+            {"doc": "Mara", "key": "hp", "previous": 4, "value": 10, "cleared": True}
+        ], clear
+        assert await bench.env.repos.game_state.for_game(game.id) == ()
+        assert json.loads(await tools.read_doc(deps, "Mara"))["attributes"]["hp"] == 10
+
+
+async def test_calculate_sets_and_deletes_shared_state(bench):
+    game, _, tools, deps = await _aliased_game(bench)
+    seq = await bench.env.repos.game_events.last_seq(game.id)
+    raised = json.loads(await tools.calculate(deps, "state['flag'] = True", "Raise the alarm"))
+    assert raised == {"result": None, "committed_edits": [{"key": "flag", "previous": None, "value": True}]}
+    state, audit = await _since(bench, game, seq)
+    # Shared state is public: its change reaches the scene, while the calculation stays behind the screen.
+    assert (state.kind, state.detail.state.key, state.detail.state.doc_key, state.visibility.kind) == (
+        "state",
+        "flag",
+        "",
+        "scene",
+    )
+    assert audit.visibility.kind == "gm_only" and audit.detail.mechanics["committed_edits"] == raised["committed_edits"]
+    assert (await bench.env.repos.game_state.get(game.id, "", "flag")).value is True
+    lowered = json.loads(await tools.calculate(deps, "del state['flag']", "Stand down"))
+    assert lowered["committed_edits"] == [{"key": "flag", "previous": True, "value": None, "cleared": True}]
+    assert await bench.env.repos.game_state.for_game(game.id) == ()
+
+
+async def test_a_read_only_calculation_commits_nothing_and_may_publish_its_scalar(bench):
+    game, _, tools, deps = await _aliased_game(bench)
+    seq = await bench.env.repos.game_events.last_seq(game.id)
+    code = "import math\nmath.floor((docs['Mara']['str'] - 10) / 2)"
+    modifier = json.loads(await tools.calculate(deps, code, "Strength modifier", secret=False))
+    assert modifier == {"result": 2, "committed_edits": []}
+    audit, public = await _since(bench, game, seq)
+    assert audit.visibility.kind == "gm_only" and audit.detail.mechanics["committed_edits"] == []
+    assert (public.kind, public.text, public.visibility.kind) == ("calculation", "2", "scene")
+    assert public.detail.mechanics == {"reason": "Strength modifier", "result": 2}
+    assert await bench.env.repos.game_state.for_game(game.id) == ()
+    # A scalar stays behind the screen when the calculation is secret or changed a document; shared state is public.
+    for code, secret, published in (
+        ("3", True, False),
+        ("docs['Mara']['hp'] = 9\n4", False, False),
+        ("state['round'] = 2\n5", False, True),
+    ):
+        seq = await bench.env.repos.game_events.last_seq(game.id)
+        await tools.calculate(deps, code, "Check", secret=secret)
+        scene = [
+            e for e in await _since(bench, game, seq) if e.kind == "calculation" and e.visibility.kind != "gm_only"
+        ]
+        assert bool(scene) is published, code
+
+
+async def test_an_invalid_calculation_writes_nothing(bench):
+    game, _, tools, deps = await _aliased_game(bench)
+    await tools.calculate(deps, "docs['Mara']['hp'] = 7\nstate['round'] = 1", "Setup")
+    rows = await bench.env.repos.game_state.for_game(game.id)
+    last = await bench.env.repos.game_events.last_seq(game.id)
+    for code, error in (
+        ("docs['Mara']['hp'] = 1\nstate['alarm'] = True\ndocs['Nobody'] = {'hp': 1}", "docs has no document 'Nobody'"),
+        ("state['alarm'] = True\ndocs['Mara'] = 0", "docs['Mara'] must stay a dict of attributes"),
+        ("state['alarm'] = True\ndocs.pop('Cap')", "A calculation cannot remove docs['Cap']"),
+        (
+            "state['alarm'] = True\ndocs['Cap'] = {'hp': 1}\ndocs['Mara']['hp'] = 2",
+            "are one document but ended with different attributes",
+        ),
+        ("state['alarm'] = True\nstate['pair'] = (1, 2)", "state must be JSON"),
+        ("state['alarm'] = True\ndocs['Mara']['hp'] -= 1\n1 / 0", "ZeroDivisionError"),
+    ):
+        with pytest.raises(ValidationError, match=re.escape(error)):
+            await tools.calculate(deps, code, "Bad")
+        assert await bench.env.repos.game_state.for_game(game.id) == rows, code
+        assert await bench.env.repos.game_events.last_seq(game.id) == last, code
 
 
 async def _world_bound_game(bench):
@@ -670,25 +1319,26 @@ async def test_runtime_state_belongs_to_module_documents_for_writes_reads_and_th
     deps = _deps(game.id, seats["GM"].id)
     assert json.loads(await tools.read_doc(deps, "world:Sea Serpent"))["attributes"] == {"hp": 30}
     assert json.loads(await tools.read_doc(deps, "rule:Combat"))["attributes"] == {"round": 1}
-    # Bound rule and world documents are read-only: set_state and calculate refuse them before writing anything.
+    # Bound rule and world documents are read-only: set_state refuses them before writing anything, and calculate's
+    # docs holds module documents only, so it can neither reach nor add one.
     for ref in ("world:Sea Serpent", f"world:{source.name}/Sea Serpent", "Sea Serpent", "rule:Combat", serpent.id):
         with pytest.raises(ValidationError, match="bound rule or world material") as refused:
             async with bench.env.write():
                 await bench.table.set_state(game.id, ref, "hp", 25)
         assert "omit doc" in refused.value.message
-        with pytest.raises(ValidationError, match="bound rule or world material"):
-            await tools.calculate(
-                deps,
-                f"{{'apply': [{{'doc': 'Mara', 'key': 'hp', 'value': 5}}, {{'doc': {ref!r}, 'key': 'hp', 'value': 25}}]}}",
-                "Strike",
-            )
+        with pytest.raises(ValidationError, match=f"KeyError: {re.escape(ref)}"):
+            await tools.calculate(deps, f"docs['Mara']['hp'] = 5\ndocs[{ref!r}]['hp'] = 25", "Strike")
+        with pytest.raises(ValidationError, match="changes only the attributes of existing module documents"):
+            await tools.calculate(deps, f"docs['Mara']['hp'] = 5\ndocs[{ref!r}] = {{'hp': 25}}", "Strike")
     assert await bench.env.repos.game_state.for_game(game.id) == ()
-    # A module rewrite of a world document is a module document, under its world reference or its own name.
-    lit = json.loads(
-        await tools.calculate(
-            deps, f"{{'apply': [{{'doc': 'world:{source.name}/Beacon', 'key': 'lit', 'value': True}}]}}", "Light"
-        )
-    )
+    # A module rewrite of a world document is a module document: set_state reaches it under its world reference or
+    # its own name, and calculate under its own name.
+    lit = json.loads(await tools.calculate(deps, "docs['Beacon']['lit'] = True", "Light"))
+    assert lit["committed_edits"] == [{"doc": "Beacon", "key": "lit", "previous": False, "value": True}]
+    async with bench.env.write():
+        dimmed = await bench.table.set_state(game.id, f"world:{source.name}/Beacon", "lit", None)
+    assert (dimmed.detail.state.doc_name, dimmed.detail.state.value) == ("Beacon", False)
+    lit = json.loads(await tools.calculate(deps, "docs['Beacon']['lit'] = True", "Light"))
     assert lit["committed_edits"] == [{"doc": "Beacon", "key": "lit", "previous": False, "value": True}]
     async with bench.env.write():
         await bench.table.set_state(game.id, "Tavern", "open", True)
@@ -713,44 +1363,47 @@ async def test_runtime_state_belongs_to_module_documents_for_writes_reads_and_th
     assert "Sea Serpent" not in json.loads(await tools.calculate(deps, "sorted(docs)", "List"))["result"]
 
 
-async def test_end_game_publishes_the_epilogue_as_closing_narration_in_one_request(bench):
+async def test_an_end_handoff_publishes_the_closing_narration_before_the_game_closes(bench):
     game = await bench.open(bench.me())
     seats = await bench.seats(game.id)
     mara = seats["Mara"]
-    epilogue = "The fourth bell never rings.\n///\nAt dawn Mara folds the letter away, and the harbor sleeps."
+    epilogue = "The fourth bell never rings.\n\nAt dawn Mara folds the letter away, and the harbor sleeps."
+    outcome = "Gray Harbor keeps its secret, and the letter is never read again."
     requests = []
 
     def respond(messages, seed):
         requests.append(messages[-1].content)
-        return json.dumps({"tool_name": "end_game", "arguments": {"outcome": epilogue}})
+        return json.dumps(_handoff("end", outcome=outcome)) if len(requests) == 1 else epilogue
 
     TestProviderControl.register_responder(Purpose.gm_turn, respond)
     await bench.turns.run(game.id, seats["GM"].id)
-    # The game ends inside the terminal call, so the completion check never asks for call_on.
-    assert len(requests) == 1
+    # One handoff and the narration: the completion check asks for nothing more on the closing turn.
+    assert len(requests) == 2
     ended = await bench.games.game(game.id)
-    assert (ended.status, ended.pending_speakers, ended.pending_roll) == ("ended", (), None)
+    assert (ended.status, ended.floor_queue, ended.channel.paused_queue) == ("ended", (), ())
     story = (await bench.games.events(game.id, mara)).events
-    closing = story[-1]
-    assert (closing.kind, closing.author_seat_id) == ("narration", seats["GM"].id)
-    assert closing.detail.beats == (
-        "The fourth bell never rings.",
-        "At dawn Mara folds the letter away, and the harbor sleeps.",
-    )
-    assert closing.text == "\n\n".join(closing.detail.beats) and closing.visibility.visible_to(mara.id)
+    closing, last = story[-2:]
+    for event in (closing, last):
+        assert (event.kind, event.author_seat_id) == ("narration", seats["GM"].id)
+        assert event.visibility.visible_to(mara.id)
+    # The closing narration is on the scene before the game closes; the outcome follows it as the last lines.
+    assert (closing.text, last.text) == (epilogue, outcome)
+    assert closing.detail.beats == last.detail.beats == ()
     assert not [e for e in story if e.kind == "system"]
     _, transcript = await bench.games.transcript(game.id, mara)
-    assert transcript.rstrip().endswith(closing.text)
+    assert transcript.rstrip().endswith(f"{closing.text}\n\n{outcome}")
     session = await bench.env.repos.seat_agent_sessions.get(seats["GM"].id)
-    assert session.last_synced_seq == closing.seq
+    assert session.last_synced_seq == last.seq
+    assert await bench.games.next_step(game.id) == Step()
     # A human GM's plain end keeps the hidden system notice.
     human = await bench.open(bench.human_gm())
     async with bench.env.write():
         await bench.table.end(human.id)
     assert [(e.kind, e.text) for e in await bench.visible(human.id, None)] == [("system", "The game has ended.")]
+    assert (await bench.games.game(human.id)).floor_queue == ()
 
 
-async def test_an_unannounced_ending_is_steered_to_end_game_instead_of_call_on(bench):
+async def test_an_unannounced_ending_is_steered_to_an_end_handoff(bench):
     game = await bench.open(bench.me())
     seats = await bench.seats(game.id)
     tools = await _tools(bench, game.id)
@@ -758,7 +1411,8 @@ async def test_an_unannounced_ending_is_steered_to_end_game_instead_of_call_on(b
     replies = iter(
         [
             "The bell falls silent, and the tale of Gray Harbor ends here.",
-            {"tool_name": "end_game", "arguments": {"outcome": "The bell falls silent, and the tale ends here."}},
+            _handoff("end", outcome="So ends the tale of Gray Harbor."),
+            "The bell falls silent over the empty quay.",
         ]
     )
 
@@ -768,15 +1422,474 @@ async def test_an_unannounced_ending_is_steered_to_end_game_instead_of_call_on(b
         return reply if isinstance(reply, str) else json.dumps(reply)
 
     feedback = await tools.check_handoff()
-    assert "call_on" in feedback and "end_game with your closing narration" in feedback
-    with pytest.raises(ValidationError, match="closing narration"):
-        await tools.end_game(_deps(game.id, seats["GM"].id), "  ")
+    assert "Call handoff once" in feedback and "use kind end" in feedback
+    with pytest.raises(ValidationError, match="kind end needs outcome"):
+        await tools.handoff(_deps(game.id, seats["GM"].id), "end", outcome="  ")
     TestProviderControl.register_responder(Purpose.gm_turn, respond)
     await bench.turns.run(game.id, seats["GM"].id)
-    assert len(requests) == 2 and "end_game with your closing narration" in requests[1]
+    assert len(requests) == 3 and "use kind end" in requests[1]
     assert (await bench.games.game(game.id)).status == "ended"
+    # The prose written before the handoff was only a draft; the story ends with the narration and its outcome.
     narration = [e.text for e in await bench.visible(game.id, seats["Mara"].id) if e.kind == "narration"]
-    assert narration == ["The bell falls silent, and the tale ends here."]
+    assert narration == ["The bell falls silent over the empty quay.", "So ends the tale of Gray Harbor."]
+
+
+# ---------------------------------------------------------------- the two-tier cast
+
+
+async def _table_with_extras(bench, *plans):
+    """A table whose module also files three characters under Cast: the unseated Bell Keeper (alias Old Lantern)
+    and the seated NPC sisters Asha and Bera, who share the alias Sister."""
+    modules = await bench.env.load(ModuleService)
+    entities = await bench.env.load(EntityService)
+    worlds = await bench.env.load(WorldService)
+    world_id = bench.seeded.world_id
+    async with bench.env.write():
+        world = await worlds.get_world(world_id)
+        folder = TreeNode(id="dir_cast", kind="folder", name="Cast")
+        await worlds.update_world(world_id, file_tree=(folder, *world.file_tree))
+        await entities.create_entity(
+            world_id, name="Bell Keeper", doc_type="character", aliases=("Old Lantern",), parent_id=folder.id
+        )
+        for name in ("Asha", "Bera"):
+            await entities.create_entity(
+                world_id,
+                name=name,
+                doc_type="character",
+                aliases=("Sister",),
+                meta=CharacterMeta(seat="npc"),
+                parent_id=folder.id,
+            )
+        version = await modules.save_version(bench.seeded.module_id)
+        game = await bench.games.open(version.id, plans=plans)
+    bench.opened.append(game.id)
+    return game
+
+
+def _seat_uses(tools, deps, name: str):
+    """Every tool argument that takes a seated character, with what its refusal recommends for an extra."""
+    check = _check(name, "Ring the bell")
+    scene = "Leave it out of add_members and remove_members: narrate its entrance or exit and voice its speech"
+    return (
+        (lambda: tools.update_scene(deps, add_members=[name]), scene),
+        (lambda: tools.update_scene(deps, remove_members=[name]), scene),
+        (lambda: tools.handoff(deps, "speak", seats=["Mara", name]), "hand the floor to seated characters only"),
+        (lambda: tools.handoff(deps, "roll", rolls=[check]), "Roll for it yourself with roll_dice and voice the"),
+        (lambda: tools.give_clue(deps, title="Key", text="Brass.", seats=[name]), "It cannot hold a private clue"),
+    )
+
+
+async def test_seat_tools_tell_an_extra_from_a_seated_character_and_name_the_way_forward(bench):
+    game = await _table_with_extras(bench)
+    seats = await bench.seats(game.id)
+    tools = await _tools(bench, game.id)
+    deps = _deps(game.id, seats["GM"].id)
+    before = len(await bench.visible(game.id, None))
+    # An unseated character document is recognised by its name, alias or path, whatever the case.
+    for name in ("Bell Keeper", "old lantern", "Cast/Bell Keeper"):
+        for call, recovery in _seat_uses(tools, deps, name):
+            with pytest.raises(ValidationError) as refused:
+                await call()
+            message = refused.value.message
+            assert message.startswith(
+                "Bell Keeper is an unseated extra, not a seated character: it has no seat, so it takes no part in "
+                "scene membership or the floor queue."
+            )
+            assert recovery in message
+            assert "act_as" in message or "private clue" in recovery
+    # A name nobody answers to lists the seated cast by presence, and says what any other figure is.
+    for call, recovery in _seat_uses(tools, deps, "Harbormaster"):
+        with pytest.raises(ValidationError) as unknown:
+            await call()
+        message = unknown.value.message
+        assert message.startswith("No seated character is named 'Harbormaster'.")
+        roster = re.search(r"Seated characters on scene: (.+?); off scene: (.+?)\.", message)
+        assert roster is not None
+        assert {group: set(roster[group].split(", ")) for group in (1, 2)} == {
+            1: {"Mara", "Quinn"},
+            2: {"Oren", "Asha", "Bera"},
+        }
+        assert "Any other figure is an unseated extra." in message and recovery in message
+    # An alias two seats share is refused with both names instead of a guess.
+    for call, _ in _seat_uses(tools, deps, "sister"):
+        with pytest.raises(ValidationError) as shared:
+            await call()
+        assert "'sister' matches more than one seated character (Asha, Bera)" in shared.value.message
+        assert "Use one exact character name." in shared.value.message
+    # None of the refusals touched the table.
+    assert tools.handoff_plan is None
+    assert len(await bench.visible(game.id, None)) == before
+    assert {name for name, seat in (await bench.seats(game.id)).items() if seat.on_scene} == {"GM", "Mara", "Quinn"}
+    # A seated character answers to the path of its document as well.
+    assert "entered: Asha" in await tools.update_scene(deps, add_members=["Cast/Asha"])
+    await tools.handoff(deps, "speak", seats=["cast/asha", "Mara"])
+    assert tools.handoff_plan.seats == (seats["Asha"].id, seats["Mara"].id)
+
+
+async def test_a_handoff_to_an_off_scene_seat_says_to_bring_it_on_scene_first(bench):
+    game = await _table_with_extras(bench)
+    seats = await bench.seats(game.id)
+    tools = await _tools(bench, game.id)
+    deps = _deps(game.id, seats["GM"].id)
+    with pytest.raises(ValidationError) as one:
+        await tools.handoff(deps, "speak", seats=["Mara", "Oren"])
+    assert one.value.message == (
+        "Oren is a seated character currently off scene, so the floor cannot go to them yet. If the fiction has "
+        "them physically present, call update_scene(add_members=['Oren']) first and then call handoff again; "
+        "otherwise hand the floor only to seats already on scene."
+    )
+    rolls = [_check(name, "Hear the bell") for name in ("Asha", "Mara", "Oren", "Asha")]
+    with pytest.raises(ValidationError) as several:
+        await tools.handoff(deps, "roll", rolls=rolls)
+    assert several.value.message.startswith("Asha, Oren are seated characters currently off scene")
+    assert "call update_scene(add_members=['Asha', 'Oren']) first" in several.value.message
+    assert tools.handoff_plan is None
+    assert (await bench.games.game(game.id)).floor_queue == (GM,)
+    # Following the advice works within the same beat.
+    assert "entered: Oren" in await tools.update_scene(deps, add_members=["Oren"])
+    assert (await tools.handoff(deps, "speak", seats=["Oren"])).startswith("Oren will take the floor")
+
+
+def _recording(script, seen: list[str]):
+    """A scripted model that also keeps the last message of every request it answered."""
+
+    def respond(messages, seed):
+        seen.append(messages[-1].content)
+        return script(messages, seed)
+
+    return respond
+
+
+async def test_a_refused_act_as_recovers_in_one_step_and_the_seated_npc_speaks_for_itself(bench):
+    game = await bench.open(bench.me())
+    seats = await bench.seats(game.id)
+    gm, oren = seats["GM"], seats["Oren"]
+    seen: list[str] = []
+    script = _reply(
+        {"tool_name": "act_as", "arguments": {"name": "Oren", "speech": "You were not meant to read that."}},
+        {"tool_name": "update_scene", "arguments": {"add_members": ["Oren"]}},
+        _handoff("speak", seats=["Oren"]),
+        "A chair scrapes behind the counter.",
+    )
+    TestProviderControl.register_responder(Purpose.gm_turn, _recording(script, seen))
+    assert await bench.step(game.id) == "gm"
+    # The refusal named the category and the way out; each recovery step then succeeded at the first attempt.
+    assert len(seen) == 4
+    assert "Oren is a seated cast member with their own controller" in seen[1]
+    assert "call update_scene(add_members=['Oren']) first and then handoff(kind='speak', seats=['Oren'])" in seen[1]
+    assert "entered: Oren" in seen[2] and "Oren will take the floor" in seen[3]
+    assert (await bench.games.game(game.id)).floor_queue == (*_speak(oren), GM)
+    # The floor reaches the seated NPC, whose own agent session takes a real seat turn.
+    assert await bench.step(game.id) == "seat"
+    events = await bench.visible(game.id, None)
+    assert not [e for e in events if e.detail.voice]
+    (line,) = [e for e in events if e.kind == "speech"]
+    assert line.author_seat_id == oren.id
+    purposes = [call["purpose"] for call in TestProviderControl.history() if call["game_id"] == game.id]
+    assert purposes.count(Purpose.seat_turn) == 1
+    async with bench.env.read() as repos:
+        assert await repos.seat_agent_sessions.get(oren.id) is not None
+    assert await bench.games.next_step(game.id) == Step(kind="gm", seat_id=gm.id)
+
+
+async def test_a_refused_scene_entry_recovers_in_one_step_by_voicing_the_extra(bench):
+    game = await _table_with_extras(bench, bench.me())
+    seats = await bench.seats(game.id)
+    seen: list[str] = []
+    script = _reply(
+        {"tool_name": "update_scene", "arguments": {"add_members": ["Old Lantern"]}},
+        {"tool_name": "act_as", "arguments": {"name": "Bell Keeper", "speech": "Mind the third step."}},
+        _handoff("speak", seats=["Mara"]),
+        "The stair creaks under the keeper's lamp.",
+    )
+    TestProviderControl.register_responder(Purpose.gm_turn, _recording(script, seen))
+    assert await bench.step(game.id) == "gm"
+    assert len(seen) == 4
+    assert "Bell Keeper is an unseated extra, not a seated character" in seen[1] and "act_as" in seen[1]
+    assert "Published." in seen[2]
+    # The extra never became a scene member or a queue entry; it spoke through the GM, under its own name.
+    assert {name for name, seat in (await bench.seats(game.id)).items() if seat.on_scene} == {"GM", "Mara", "Quinn"}
+    game = await bench.games.game(game.id)
+    assert game.floor_queue == (*_speak(seats["Mara"]), GM)
+    (line,) = [e for e in await bench.visible(game.id, seats["Mara"].id) if e.kind == "speech"]
+    content = (await bench.games.version(game)).content
+    keeper = documents_by_path(content)["Cast/Bell Keeper"]
+    assert (line.detail.voice, line.detail.doc, line.author_seat_id) == ("Bell Keeper", keeper.id, seats["GM"].id)
+
+
+async def test_an_off_scene_seated_npc_stays_hidden_from_the_players_until_it_enters(bench):
+    game = await bench.open(bench.me())
+    seats = await bench.seats(game.id)
+    gm, mara, quinn, oren = seats["GM"], seats["Mara"], seats["Quinn"], seats["Oren"]
+    gm_requests: list[str] = []
+    seat_requests: list[str] = []
+    seat_turn = TestProviderControl.responder(Purpose.seat_turn)
+
+    def as_quinn(messages, seed):
+        seat_requests.append("\n".join(m.content for m in messages))
+        return seat_turn(messages, seed)
+
+    script = _reply(
+        # The GM tries to give the hidden NPC the floor before bringing it in, then calls on a player instead.
+        _handoff("speak", seats=["Oren"]),
+        _handoff("speak", seats=["Quinn", "Mara"]),
+        "Rain drums on the shutters.",
+    )
+    TestProviderControl.register_responder(Purpose.gm_turn, _recording(script, gm_requests))
+    TestProviderControl.register_responder(Purpose.seat_turn, as_quinn)
+
+    async def known_to(viewer) -> set[str]:
+        async with bench.env.read():
+            return {s.name for s in (await bench.games.view(game.id, viewer)).seats}
+
+    assert [await bench.step(game.id) for _ in range(2)] == ["gm", "seat"]
+    # The GM's own input lists the seated NPC as off scene, and its refused handoff said so.
+    assert [s["name"] for s in json.loads(gm_requests[0])["scene"]["off_scene"]] == ["Oren"]
+    assert "Oren is a seated character currently off scene" in gm_requests[1]
+    # Neither the player's table nor the AI player's whole request mentions the NPC, and nothing was published
+    # about it: the refusal stayed between the tool and the GM.
+    assert await known_to(mara) == {"GM", "Mara", "Quinn"}
+    assert await known_to(None) == {"GM", "Mara", "Quinn", "Oren"}
+    (request,) = seat_requests
+    assert "Mara" in request and "Oren" not in request
+    for viewer in (mara, quinn):
+        assert not [e for e in await bench.visible(game.id, viewer.id) if "Oren" in e.text]
+    assert await bench.visible(game.id, oren.id) == []
+    # Once the GM brings the NPC on scene, the players see it; it never sees what happened before it entered.
+    tools = await _tools(bench, game.id)
+    assert "entered: Oren" in await tools.update_scene(_deps(game.id, gm.id), add_members=["Oren"])
+    assert await known_to(mara) == {"GM", "Mara", "Quinn", "Oren"}
+    assert not [e for e in await bench.visible(game.id, oren.id) if e.kind in ("narration", "speech")]
+
+
+def test_the_prompts_and_tool_descriptions_keep_the_two_tiers_and_the_narration_boundary():
+    for prompt in (GM_BASE, DIRECTOR_BASE):
+        assert "npc_speak" not in prompt
+    for rule in (
+        "You voice extras yourself with act_as.",
+        "Extras have no seat: never put them in add_members, remove_members or a handoff.",
+        "Never write a seated character's dialogue, decisions, reactions or interactive actions in it",
+        "Read-aloud text is material, not a script to recite",
+        "end your narration just before it and hand that character the floor first",
+        "Never repeat or quote in your narration a line or action that is already published",
+        "first call update_scene with add_members, then hand off to them",
+        "Never address seated NPCs and player characters together as one audience",
+    ):
+        assert rule in GM_BASE
+    assert "name who should be brought on scene now, who should leave and who stays away" in DIRECTOR_BASE
+    assert "off-scene seats stay hidden from the players" in DIRECTOR_BASE
+    assert "never as something they have already said or done" in DIRECTOR_BASE
+    assert "hand that character the floor first" in DIRECTOR_BASE
+
+
+# ---------------------------------------------------------------- the one handoff
+
+
+async def test_a_beat_has_one_mutually_exclusive_handoff(bench):
+    game = await bench.open(bench.me())
+    seats = await bench.seats(game.id)
+    mara, quinn = seats["Mara"], seats["Quinn"]
+    tools = await _tools(bench, game.id)
+    deps = _deps(game.id, seats["GM"].id)
+    check = _check("Mara", "Listen at the door")
+    # Speak, roll and end exclude each other, and each needs its own argument.
+    for kind, arguments, fault in (
+        ("speak", {"seats": ["Mara"], "rolls": [check]}, "kind speak takes only seats, not rolls"),
+        ("roll", {"rolls": [check], "seats": ["Quinn"]}, "kind roll takes only rolls, not seats"),
+        ("end", {"outcome": "The end.", "seats": ["Mara"]}, "kind end takes only outcome, not seats"),
+        ("speak", {"outcome": "The end."}, "kind speak takes only seats, not outcome"),
+        ("speak", {}, "kind speak needs seats"),
+        ("speak", {"seats": []}, "kind speak needs seats"),
+        ("roll", {"rolls": []}, "kind roll needs rolls"),
+        ("end", {}, "kind end needs outcome"),
+        ("end", {"outcome": "x" * 32001}, "Supply text"),
+        ("speak", {"seats": ["Oren"]}, "Oren is a seated character currently off scene"),
+        ("speak", {"seats": ["Nobody"]}, "No seated character is named 'Nobody'"),
+        ("roll", {"rolls": [check | {"formula": "a pile of dice"}]}, "formula"),
+        ("roll", {"rolls": [check | {"seat": "Oren"}]}, "Oren is a seated character currently off scene"),
+    ):
+        with pytest.raises(ValidationError, match=fault):
+            await tools.handoff(deps, kind, **arguments)
+        assert tools.handoff_plan is None
+    # Empty arguments of the other kinds are how models fill unused parameters, not a second choice.
+    reply = await tools.handoff(deps, "speak", seats=["Mara", "Quinn", "Mara"], rolls=[], outcome="")
+    assert reply.startswith("Mara, Quinn will take the floor in this order")
+    assert tools.handoff_plan.seats == (mara.id, quinn.id)
+    # Nothing changes at the table until the narration is published.
+    assert (await bench.games.game(game.id)).floor_queue == (GM,)
+    assert await tools.check_handoff() is None
+    # A second handoff is rejected instead of overwriting the first.
+    for kind, arguments in (
+        ("speak", {"seats": ["Quinn"]}),
+        ("roll", {"rolls": [check]}),
+        ("end", {"outcome": "The end."}),
+    ):
+        with pytest.raises(ValidationError, match=r"already hands the floor over \(speak\)"):
+            await tools.handoff(deps, kind, **arguments)
+    assert tools.handoff_plan.seats == (mara.id, quinn.id)
+
+
+async def test_a_seat_that_leaves_the_scene_drops_out_of_the_declared_handoff(bench):
+    game = await bench.open()
+    seats = await bench.seats(game.id)
+    tools = await _tools(bench, game.id)
+    deps = _deps(game.id, seats["GM"].id)
+    await tools.handoff(deps, "speak", seats=["Mara", "Quinn"])
+    assert "left: Quinn" in await tools.update_scene(deps, remove_members=["Quinn"])
+    assert tools.handoff_plan.seats == (seats["Mara"].id,)
+    emptied = await tools.update_scene(deps, remove_members=["Mara"])
+    assert "call handoff again" in emptied and tools.handoff_plan is None
+    # With nobody left on scene the beat needs no handoff; once someone enters, it does again.
+    assert await tools.check_handoff() is None
+    await tools.update_scene(deps, add_members=["Oren"])
+    assert "Call handoff once" in await tools.check_handoff()
+    await tools.handoff(deps, "roll", rolls=[_check("Oren", "Spot the tail")])
+    assert [r.seat_id for r in tools.handoff_plan.rolls] == [seats["Oren"].id]
+
+
+async def test_a_declared_handoff_is_checked_again_when_the_beat_is_published(bench):
+    game = await bench.open()
+    seats = await bench.seats(game.id)
+    for arguments in (
+        {"kind": "roll", "rolls": [_check("Quinn", "Leap the gap")]},
+        {"kind": "speak", "seats": ["Quinn"]},
+    ):
+        async with bench.env.write():
+            await bench.table.set_scene(game.id, add_members=[seats["Quinn"].id])
+        tools = await _tools(bench, game.id)
+        await tools.handoff(_deps(game.id, seats["GM"].id), **arguments)
+        # Another writer takes the seat off the scene while the GM is still composing its narration.
+        async with bench.env.write():
+            await bench.table.set_scene(game.id, remove_members=[seats["Quinn"].id])
+        before = await bench.visible(game.id, None)
+        with pytest.raises(ValidationError, match="on-scene|present in the scene"):
+            async with tools.write():
+                await bench.turns._publish(tools, "The gap yawns.")
+        # The beat fails as a whole: neither its narration nor a floor action for the absent seat is recorded.
+        assert await bench.visible(game.id, None) == before
+        assert (await bench.games.game(game.id)).floor_queue == (GM,)
+
+
+async def test_one_beat_gathers_two_human_rolls_before_the_gm_adjudicates_both(bench):
+    game = await bench.open(bench.me("Mara"), bench.me("Quinn"))
+    seats = await bench.seats(game.id)
+    mara, quinn, gm = seats["Mara"], seats["Quinn"], seats["GM"]
+    bench.dice.faces = [4, 17]
+    save = {"formula": "1d20+1", "reason": "Dexterity save against the falling beam", "target": 12}
+    prompts = []
+    replies = iter(
+        [
+            _handoff(
+                "roll",
+                rolls=[
+                    save | {"seat": "Mara", "basis": "DEX 13 (+1)"},
+                    save | {"seat": "Quinn", "basis": "DEX 12 (+1)"},
+                ],
+            ),
+            "The beam cracks overhead.",
+            _handoff("speak", seats=["Mara"]),
+            "The beam pins Mara while Quinn rolls clear.",
+        ]
+    )
+
+    def respond(messages, seed):
+        prompts.append(messages[-1].content)
+        reply = next(replies)
+        return reply if isinstance(reply, str) else json.dumps(reply)
+
+    TestProviderControl.register_responder(Purpose.gm_turn, respond)
+    assert await bench.step(game.id) == "gm"
+    queued = await bench.games.game(game.id)
+    assert queued.floor_queue == (
+        RollAction(seat_id=mara.id, formula="1d20+1", reason=save["reason"], target=12, basis="DEX 13 (+1)"),
+        RollAction(seat_id=quinn.id, formula="1d20+1", reason=save["reason"], target=12, basis="DEX 12 (+1)"),
+        GM,
+    )
+    # Each request is on the record after the narration, in order.
+    tail = (await bench.visible(game.id, None))[-3:]
+    assert [e.kind for e in tail] == ["narration", "system", "system"]
+    assert [e.detail.mechanics["requested_roll"]["seat_id"] for e in tail[1:]] == [mara.id, quinn.id]
+    async with bench.env.read():
+        views = [await bench.games.view(game.id, seat) for seat in (mara, quinn)]
+    # The dock shows one roll at a time: the head of the queue.
+    assert [view.pending_roll.seat_id for view in views] == [mara.id, mara.id]
+    assert await bench.games.next_step(game.id) == Step()
+    with pytest.raises(ValidationError, match="Another action comes before this seat's roll"):
+        async with bench.env.write():
+            await bench.table.roll(game.id, quinn.id)
+    async with bench.env.write():
+        first = await bench.table.roll(game.id, mara.id)
+    # Mara's roll moves the floor straight to Quinn; the GM is not woken in between.
+    between = await bench.games.game(game.id)
+    assert [(a.kind, getattr(a, "seat_id", None)) for a in between.floor_queue] == [("roll", quinn.id), ("gm", None)]
+    assert await bench.games.next_step(game.id) == Step()
+    async with bench.env.read():
+        assert (await bench.games.view(game.id, quinn)).pending_roll.seat_id == quinn.id
+    async with bench.env.write():
+        second = await bench.table.roll(game.id, quinn.id)
+    assert (first.detail.roll.success, second.detail.roll.success) == (False, True)
+    assert (await bench.games.game(game.id)).floor_queue == (GM,)
+    # With both results in, the GM resumes on its own and reads them together.
+    assert await bench.games.next_step(game.id) == Step(kind="gm", seat_id=gm.id)
+    assert await bench.step(game.id) == "gm"
+    rolls = [e["roll"] for e in json.loads(prompts[2])["events"] if e["kind"] == "roll"]
+    assert [(r["actor"], r["value"]) for r in rolls] == [("Mara", 5), ("Quinn", 18)]
+    assert (await bench.games.game(game.id)).floor_queue == (*_speak(mara), GM)
+
+
+async def test_a_mixed_roll_handoff_resolves_the_ai_seat_and_waits_for_the_human(bench):
+    game = await bench.open(bench.me("Mara"))
+    seats = await bench.seats(game.id)
+    mara, quinn, gm = seats["Mara"], seats["Quinn"], seats["GM"]
+    prompts = []
+    replies = iter(
+        [
+            _handoff(
+                "roll",
+                rolls=[_check("Quinn", "Hold the door"), _check("Mara", "Hold the door")],
+            ),
+            "The door shudders.",
+            _handoff("speak", seats=["Mara"]),
+            "The door holds.",
+        ]
+    )
+
+    def respond(messages, seed):
+        prompts.append(messages[-1].content)
+        reply = next(replies)
+        return reply if isinstance(reply, str) else json.dumps(reply)
+
+    TestProviderControl.register_responder(Purpose.gm_turn, respond)
+    assert await bench.step(game.id) == "gm"
+    # The GM asked for both checks the same way; the worker rolls for the AI seat and stops at the human.
+    assert await bench.step(game.id) == "roll"
+    assert await bench.games.next_step(game.id) == Step()
+    waiting = await bench.games.game(game.id)
+    assert [(a.kind, getattr(a, "seat_id", None)) for a in waiting.floor_queue] == [("roll", mara.id), ("gm", None)]
+    async with bench.env.write():
+        await bench.table.roll(game.id, mara.id)
+    assert await bench.step(game.id) == "gm"
+    rolled = [e["roll"]["actor"] for e in json.loads(prompts[2])["events"] if e["kind"] == "roll"]
+    assert rolled == ["Quinn", "Mara"]
+    assert quinn.id != gm.id
+
+
+async def test_a_queue_where_everyone_passes_returns_the_floor_to_the_gm(bench):
+    game = await bench.open(bench.me("Mara"), bench.me("Quinn"))
+    seats = await bench.seats(game.id)
+    mara, quinn, gm = seats["Mara"], seats["Quinn"], seats["GM"]
+    assert await bench.step(game.id) == "gm"
+    assert (await bench.games.game(game.id)).floor_queue == (*_speak(mara, quinn), GM)
+    before = await bench.visible(game.id, None)
+    async with bench.env.write():
+        await bench.table.pass_turn(game.id, mara.id)
+    assert await bench.games.next_step(game.id) == Step()
+    async with bench.env.write():
+        await bench.table.pass_turn(game.id, quinn.id)
+    # Nobody published anything, and the sentinel alone tells the GM to go on: no forced continue is needed.
+    assert await bench.visible(game.id, None) == before
+    assert (await bench.games.game(game.id)).floor_queue == (GM,)
+    assert await bench.games.next_step(game.id) == Step(kind="gm", seat_id=gm.id)
 
 
 # ---------------------------------------------------------------- background compaction
@@ -870,3 +1983,53 @@ async def test_a_summary_of_a_rewritten_history_is_discarded(bench, monkeypatch)
     async with bench.env.read() as repos:
         current = await repos.seat_agent_sessions.get(gm.id)
     assert (current.model_id, current.messages_json) == ("other:model", "[]")
+
+
+class _Traces:
+    def __init__(self) -> None:
+        self.recorded: list[AgentTrace] = []
+
+    async def record(self, trace: AgentTrace) -> None:
+        self.recorded.append(trace)
+
+
+async def test_background_compaction_is_metered_and_traced_as_compact_on_the_seats_turn_model(bench, monkeypatch):
+    # Compaction shares the default slot of the turns whose history it summarizes, never the cheap one.
+    assert slot_for(Purpose.compact) == slot_for(Purpose.gm_turn) == slot_for(Purpose.seat_turn) == ModelSlot.default
+    game = await bench.open(bench.me())
+    gm = (await bench.seats(game.id))["GM"]
+    await bench.turns.run(game.id, gm.id)
+    models = {"test:cheap": ModelOverride(provider="test", tier="cheap"), "test:seat": ModelOverride(provider="test")}
+    gateway = build_gateway(
+        LlmConfig(models=models),
+        repos=bench.env.repos,
+        transaction=transaction_scope,
+        clock=bench.env.clock,
+        secrets=InMemorySecretsStore(),
+    )
+    gateway.router.set_defaults(ModelDefaults(default="test:default", cheap="test:cheap"))
+    traces = _Traces()
+    monkeypatch.setattr(bench.turns, "agent_host", AgentHost(gateway, traces=traces))
+
+    async def ledger() -> dict:
+        async with bench.env.read() as repos:
+            return {u.id: u for u in await repos.usage.list(UsageQuery(game_id=game.id, seat_id=gm.id), limit=100)}
+
+    async def compact(override: str | None) -> tuple[list, AgentTrace]:
+        async with bench.env.write():
+            await bench.table.set_model(game.id, gm.id, override)
+        await _inflate(bench, gm.id)
+        calls, before = len(TestProviderControl.history()), await ledger()
+        assert await bench.turns.compact(game.id, gm.id)
+        assert [c["purpose"] for c in TestProviderControl.history()[calls:]] == [Purpose.compact]
+        recorded = [(u.purpose, u.model) for i, u in (await ledger()).items() if i not in before]
+        return recorded, traces.recorded[-1]
+
+    billed, trace = await compact(None)
+    assert billed == [(Purpose.compact, "test:default")]
+    assert (trace.purpose, trace.role, trace.requested_model, trace.model) == ("compact", "gm", None, "test:default")
+    assert trace.output == {"compaction": True} and trace.tokens_in > 0
+    # A seat's own model is kept for its compaction.
+    billed, trace = await compact("test:seat")
+    assert billed == [(Purpose.compact, "test:seat")]
+    assert (trace.purpose, trace.requested_model, trace.model) == ("compact", "test:seat", "test:seat")

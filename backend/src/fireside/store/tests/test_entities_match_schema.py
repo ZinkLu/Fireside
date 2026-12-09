@@ -18,7 +18,7 @@ from fireside.store.orm.base import Base
 
 
 def _unmanaged(table: str) -> bool:
-    return table == "alembic_version" or table == "rule_document_fts" or table.startswith("rule_document_fts_")
+    return table == "alembic_version" or table.startswith("snapshot_document_fts")
 
 
 @pytest.fixture(scope="module")

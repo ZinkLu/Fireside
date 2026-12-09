@@ -376,13 +376,14 @@ export interface Page<T> {
 }
 
 // Realtime frames
+/** What a live draft shows: GM narration, or an AI seat's speech or action. */
+export type GameDraftField = "narration" | "speech" | "action";
+
 export interface GameDraft {
   seat_id: string;
-  field: string;
-  /** Clean Markdown of the arriving text; beat delimiters never appear here. */
+  field: GameDraftField;
+  /** The first reading beat of the reply the seat is writing, as clean Markdown; never a tag or a later beat. */
   text: string;
-  /** Playback beats parsed from the arriving text; older servers omit them. */
-  beats?: string[];
 }
 
 export interface GameWorking {

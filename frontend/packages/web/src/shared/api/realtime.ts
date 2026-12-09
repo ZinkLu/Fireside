@@ -10,6 +10,8 @@ export interface GameStreamHandlers {
   onEvent?: (event: GameEvent) => void;
   onDraft?: (draft: GameDraft) => void;
   onWorking?: (working: GameWorking) => void;
+  /** The stream (re)opened or missed frames, so transient state such as live drafts may be stale. */
+  onResync?: () => void;
 }
 
 /** Debounce state refreshes when a GM turn delivers several frames together. */
@@ -58,6 +60,7 @@ export function useGameStream(gameId: string, view: string, handlers: GameStream
         void qc.invalidateQueries({ queryKey: qk.gamePrivate(gameId, view) });
         void qc.invalidateQueries({ queryKey: qk.gameOoc(gameId, view) });
         void qc.invalidateQueries({ queryKey: qk.gameRecap(gameId, view) });
+        latest.current.onResync?.();
       }
     });
 
@@ -72,6 +75,7 @@ export function useGameStream(gameId: string, view: string, handlers: GameStream
           void qc.invalidateQueries({queryKey:key, exact:true});
         }
 
+        latest.current.onResync?.();
         refreshGame();
       }
     });

@@ -73,10 +73,10 @@ class Bench:
         async with self.env.read() as repos:
             return list(await repos.game_events.visible(game_id, seat_id))
 
-    async def step(self, game_id: GameId, *, force: bool = False) -> str:
+    async def step(self, game_id: GameId) -> str:
         """Run one worker step the way the game worker does and return its kind."""
         async with self.env.read():
-            step = await self.games.next_step(game_id, force=force)
+            step = await self.games.next_step(game_id)
             if step.kind == "gm" and step.seat_id:
                 director = await self.env.load(DirectorService)
                 if (trigger := await director.due(game_id)) is not None and trigger.reason == "open":

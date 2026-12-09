@@ -133,6 +133,48 @@ test("GM desk labels document state, shows roll basis, keeps scene presence in s
   }
 });
 
+test("An AI seat's reply reads as its own action and speech lines without protocol tags, live and after reload", async ({ page, request }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const errors = watchErrors(page);
+  const { endpoint, gameId, maSeat, fangSeat } = await openTable(request);
+  const action = "Raises the lantern toward the passage.";
+  const speech = "I examine the passage before moving forward.";
+
+  try {
+    expect((await request.post(`${endpoint}/scene`, {
+      data: { title: "春风亭大堂", time: "一更", place: "春风亭", members: [maSeat.id, fangSeat.id] },
+    })).ok()).toBe(true);
+    await page.goto(`/play/${gameId}`);
+    await readToLatest(page, gameId);
+
+    // The offline model answers 马长顺's turn with a tagged action followed by a tagged line.
+    expect((await request.post(`${endpoint}/call`, { data: { seat_ids: [maSeat.id] } })).ok()).toBe(true);
+    await expect.poll(async () => {
+      const { events }: { events: { kind: string; author_seat_id: string | null; text: string; detail: { beats?: string[] } }[] } =
+        await (await request.get(`${endpoint}/events`)).json();
+
+      // New events store clean Markdown and no beats.
+      return events
+        .filter((event) => event.author_seat_id === maSeat.id)
+        .map((event) => [event.kind, event.text, event.detail.beats === undefined]);
+    }, { timeout: 20_000 }).toEqual([["action", action, true], ["speech", speech, true]]);
+
+    const story = page.getByRole("region", { name: "这一局的记录" });
+    const tags = /<\/?\s*(?:speech|action)/i;
+
+    await readToLatest(page, gameId);
+    await expect(story.locator(".fs-line__text")).toContainText([action, speech]);
+    await expect(story).not.toContainText(tags);
+
+    await page.reload();
+    await expect(story.locator(".fs-line__text")).toContainText([action, speech]);
+    await expect(story).not.toContainText(tags);
+    expect(errors).toEqual([]);
+  } finally {
+    await request.delete(endpoint);
+  }
+});
+
 test("Clue illustrations stay on the immersive stage and render in every clue panel", async ({ baseURL, browser, page, request }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const errors = watchErrors(page);
@@ -216,6 +258,75 @@ test("Clue illustrations stay on the immersive stage and render in every clue pa
     await guest.screenshot({ path: testInfo.outputPath("player-notebook.png") });
     await openPanel(guest, "私信");
     await loaded(guest.locator(".fs-whisper__reveal").filter({ hasText: "沈宅的风灯" }).locator(".fs-clue-attachment > img"));
+    expect(guestErrors).toEqual([]);
+    expect(errors).toEqual([]);
+  } finally {
+    await guestContext.close();
+    await request.delete(endpoint);
+  }
+});
+
+/** Collect the staged roll with this reason; another queued roll may take the stage right after it. */
+async function collectStagedRoll(page: Page, reason: string) {
+  const staged = page.locator(".fs-roll-stage").filter({ hasText: reason });
+  await expect(staged).toBeVisible();
+  await expect(staged).toHaveAttribute("data-phase", "revealed");
+  await staged.click();
+  await expect(staged).toHaveCount(0);
+}
+
+test("Queued checks are rolled in order: the player's prompt first, then the AI seat's roll, each on the roll stage", async ({ baseURL, browser, page, request }, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const errors = watchErrors(page);
+  const { endpoint, gameId, maSeat, fangSeat } = await openTable(request);
+  const guestContext = await browser.newContext({ baseURL, viewport: { width: 1440, height: 900 } });
+
+  try {
+    const invite: { url: string } = await (await request.post(`${endpoint}/seats/${fangSeat.id}/invites`, { data: {} })).json();
+    const guest = await guestContext.newPage();
+    const guestErrors = watchErrors(guest);
+    await guest.goto(new URL(invite.url).pathname);
+    await guest.getByLabel("你的名字").fill("小满访客");
+    await guest.getByRole("button", { name: "加入对局" }).click();
+    await guest.waitForURL(new RegExp(`/play/${gameId}$`));
+    await page.goto(`/play/${gameId}`);
+    await readToLatest(page, gameId);
+    await readToLatest(guest, gameId);
+
+    // One ruling needs two checks: the player's is asked first and the AI seat's queues behind it.
+    const check = { formula: "1d20+2", target: 13 };
+    expect((await request.post(`${endpoint}/roll-requests`, { data: { ...check, seat_id: fangSeat.id, reason: "潜行" } })).ok()).toBe(true);
+    const second = await request.post(`${endpoint}/roll-requests`, { data: { ...check, seat_id: maSeat.id, reason: "望风" } });
+    expect(second.ok()).toBe(true);
+    const queued: { pending_roll: { seat_id: string } | null } = await second.json();
+    expect(queued.pending_roll?.seat_id).toBe(fangSeat.id);
+
+    // The table offers only the roll at the head of the queue: the player's own prompt, mirrored on the GM's dock.
+    const prompt = guest.getByRole("region", { name: "轮到你掷骰" });
+    const rollButton = prompt.getByRole("button", { name: "掷 1d20+2", exact: true });
+    await expect(rollButton).toBeVisible();
+    await expect(prompt).toContainText("潜行");
+    await expect(page.locator(".fs-roll-prompt--gm")).toContainText("潜行");
+    await expect(page.locator(".fs-roll-prompt")).toHaveCount(1);
+    await guest.screenshot({ path: testInfo.outputPath("queued-roll-player-prompt.png") });
+
+    // The player rolls; the worker then rolls for the AI seat without the GM continuing, and both play in order.
+    await rollButton.click();
+    await Promise.all([collectStagedRoll(guest, "潜行"), collectStagedRoll(page, "潜行")]);
+    await Promise.all([collectStagedRoll(guest, "望风"), collectStagedRoll(page, "望风")]);
+
+    for (const view of [page, guest]) {
+      const cards = view.getByRole("region", { name: "这一局的记录" }).locator(".fs-roll--card");
+      await expect(cards.filter({ hasText: "潜行" })).toBeVisible();
+      await expect(cards.filter({ hasText: "望风" })).toBeVisible();
+      await expect(view.locator(".fs-roll-prompt")).toHaveCount(0);
+    }
+
+    const settled: { pending_roll: unknown } = await (await request.get(endpoint)).json();
+    expect(settled.pending_roll).toBeNull();
+    const record: { events: { kind: string; author_seat_id: string | null }[] } = await (await request.get(`${endpoint}/events`)).json();
+    expect(record.events.filter((event) => event.kind === "roll").map((event) => event.author_seat_id)).toEqual([fangSeat.id, maSeat.id]);
+    await page.screenshot({ path: testInfo.outputPath("queued-rolls-settled.png") });
     expect(guestErrors).toEqual([]);
     expect(errors).toEqual([]);
   } finally {

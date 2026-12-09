@@ -7,7 +7,7 @@ Read the [root AGENTS.md](../AGENTS.md) first. This file describes how `backend/
 | Path | Contents |
 |---|---|
 | `src/fireside/<module>/` | A business module: rules, codecs, configuration, errors, seam protocols, offline responders, prompt resources, and its services in `service/` |
-| `src/fireside/store/` | Persistence: ORM entities, the `<Name>Repository` classes and the `Repositories` set, Alembic migrations (`schema/versions/`), workspace backups and the process lock |
+| `src/fireside/store/` | Persistence: ORM entities, the `<Name>Repository` classes and the `Repositories` set, Alembic migrations (`schema/versions/`), the full-text index over snapshot documents (`document_fts.py`), workspace backups and the process lock |
 | `src/fireside/bootstrap/` | The composition root: configuration (`config.py`), repository and service bindings (`bindings.py`), the application container (`container.py`), infrastructure adapters such as the authoring web search adapter (`web_search.py`) and the workspace health checks (`doctor.py`) |
 | `src/fireside/server/` | FastAPI and WebSocket hosting: routers, HTTP DTOs, the realtime protocol, guards and the server runtime (`container.py`) |
 | `src/fireside/cli/` | The `fireside` command line |
@@ -19,7 +19,7 @@ Read the [root AGENTS.md](../AGENTS.md) first. This file describes how `backend/
 | `libs/fireside-llmkit/` | Model provider plumbing: provider failures and the classification of HTTP and SDK errors, retry backoff, per-provider concurrency limits, pydantic-ai models over the Anthropic and OpenAI SDKs (including DeepSeek's OpenAI-compatible API), and the models.dev catalog with its snapshot document |
 | `libs/fireside-websearch/` | Web search API clients for Brave Search and Wikipedia: bounded JSON requests, `SearchError` failures and plain-text results with safe links |
 | `libs/fireside-dice/` | Dice notation: formulas with keep-highest and keep-lowest pools and constants, target checks, and the `Dice` random source with its `SystemDice` default |
-| `libs/fireside-calc/` | The calculation sandbox: deterministic, resource-bounded Python over read-only JSON inputs, run in Monty |
+| `libs/fireside-calc/` | The calculation sandbox: resource-bounded Python over JSON inputs, run in Monty, which isolates it from the host; it returns the value and the inputs as the code changed them |
 | `tests/` | Integration tests, the architecture and contract gates, and shared test helpers in `tests/support/` |
 
 The business modules are `access`, `agents`, `authoring`, `llm`, `media`, `module`, `play`, `rule`, `samples` and `world`. `models` is not a business module: it holds the data the modules share and has no services.
@@ -59,8 +59,8 @@ Further rules:
 
 - `BaseService` subclasses live only in `fireside/<module>/service/`. `SERVICE_PACKAGES` in `fireside.bootstrap.bindings` lists every one of these packages and imports them so that the container registers the services.
 - Code in a module outside `service/` does not import that module's `service/` package.
-- A seam protocol (a `Protocol` that another part implements, such as `TemplateSource`, `Dice` or `WebSearch`) lives in the module that consumes it, not in `fireside.models`.
-- `fireside.bootstrap.bindings` binds every repository that `Repositories` exposes, plus the clock, transaction scope, event collector, dice and play defaults. A new repository only needs a typed `Repositories` member. `Repositories` and `BlobReferenceRepository` also implement the kernel protocols of the same names, `fireside_kernel.repositories.Repositories` and `fireside_kernel.blobs.BlobReferenceRepository` (used by media garbage collection); the bindings bind each protocol to the same object and name it by module.
+- A seam protocol (a `Protocol` that another part implements, such as `TemplateSource`, `Dice`, `WebSearch` or `DocumentIndex`) lives in the module that consumes it, not in `fireside.models`.
+- `fireside.bootstrap.bindings` binds every repository that `Repositories` exposes, plus the clock, transaction scope, event collector, dice and play defaults. A new repository only needs a typed `Repositories` member. The `DocumentIndex` seam of `fireside.play` is bound to `DocumentIndexRepository`; the snapshot repositories write to it themselves, in the write that stores a snapshot, so no business module indexes anything. `Repositories` and `BlobReferenceRepository` also implement the kernel protocols of the same names, `fireside_kernel.repositories.Repositories` and `fireside_kernel.blobs.BlobReferenceRepository` (used by media garbage collection); the bindings bind each protocol to the same object and name it by module.
 - `fireside.bootstrap.container.Container` is the application every host builds on: the database and its writer lock, the repositories, the model gateway, blob storage, media probes and the infrastructure adapters that services need, such as the `WebSearch` client.
 - Components that exist only while the HTTP server runs belong to `fireside.server.container.ServerContainer`: the task runner, the broadcaster and its frame mapper, the game worker, the authoring reply registry and the request limiters. They depend on the application container, never the reverse.
 - The hosts and `fireside.bootstrap` define no services and do not write to repositories. Business orchestration that writes, such as installing and upgrading bundled samples (`SampleService`), is a service of its module.

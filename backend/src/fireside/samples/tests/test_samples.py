@@ -33,6 +33,51 @@ def test_bundled_adventures_publish_complete_documents_and_rule_sources(name):
     assert len(seats) >= 3
 
 
+def test_spring_pavilion_seats_the_characters_with_their_own_agency_and_leaves_the_rest_to_the_gm():
+    from fireside.world.markdown.module import parse_module_files
+
+    content = parse_module_files(load_play_sample("spring-pavilion").files).content
+    seats = {character.avatar_ref: role for character, role in content.seated}
+    assert seats == {
+        "assets/C01-ma-changshun.png": "player",
+        "assets/C02-fang-xiaoman.png": "player",
+        # Seated NPCs decide for themselves from knowledge the GM's context should not mix in: the innkeeper and
+        # the swordsman of the opening scene, the physician who guards the house, and the merchant who can be turned.
+        "assets/C03-feng-erniang.png": "npc",
+        "assets/C04-he-qi.png": "npc",
+        "assets/C05-jin-degui.png": "npc",
+        "assets/C06-jiang-wenxiu.png": "npc",
+    }
+    # Everyone else is an extra the GM voices: the bedridden swordsman and the hired killer the module scripts for
+    # the GM, the mute servant whose every choice rests with others, the guard and the three hired hands.
+    extras = {doc.avatar_ref for doc in content.entities if doc.doc_type == "character"} - set(seats)
+    assert extras == {
+        "assets/C07-shen-ping.png",
+        "assets/C08-ya-huoji.png",
+        "assets/C09-du-zhili.png",
+        "assets/C10-zhao-si.png",
+        "assets/C11-fur-carter.png",
+    }
+
+
+def test_spring_pavilion_ties_its_heavy_snow_perception_penalty_to_being_out_in_the_snow():
+    from fireside.world.markdown.module import parse_module_files
+    from tests.support.cjk import DISADVANTAGE, HEAVY_SNOW, INDOORS, OUTDOORS, PERCEPTION
+
+    content = parse_module_files(load_play_sample("spring-pavilion").files).content
+    stated = [
+        (doc.name, line)
+        for doc in content.entities
+        for line in doc.body_markdown.splitlines()
+        if HEAVY_SNOW in line and PERCEPTION in line and DISADVANTAGE in line
+    ]
+    # The house rules, the GM manual and the quick reference each state the penalty; every statement keeps the
+    # qualifier the rule depends on, so no summary of it can reach a character sitting indoors.
+    assert len(stated) == 3
+    for name, line in stated:
+        assert OUTDOORS in line and INDOORS in line, name
+
+
 def test_unknown_sample_is_refused():
     with pytest.raises(DomainError):
         load_play_sample("missing")

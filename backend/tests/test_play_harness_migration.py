@@ -155,10 +155,17 @@ async def test_play_harness_migration_converges_populated_games(tmp_path):
             PAUSED: ("paused", "", ""),
             FREE: ("active", "", ""),
         }
-        # Existing history counts as judged and seen by the Director; a game without events starts fresh.
-        assert json.loads(games[PLAYING]["channel_json"]) == {"judged_seq": 6, "director_seq": 6}
-        assert json.loads(games[FREE]["channel_json"]) == {"judged_seq": 1, "director_seq": 1}
+        # Existing history counts as seen by the Director; a game without events starts fresh. No judgment is
+        # owed either: the floor queue marks the one turn the judge must rule on, and none was in flight.
+        assert json.loads(games[PLAYING]["channel_json"]) == {"director_seq": 6}
+        assert json.loads(games[FREE]["channel_json"]) == {"director_seq": 1}
         assert json.loads(games[PAUSED]["channel_json"]) == {}
+        # The queued speaker keeps the floor, ahead of the GM sentinel that closes every active queue.
+        assert {g: json.loads(r["floor_queue_json"]) for g, r in games.items()} == {
+            PLAYING: [{"kind": "speak", "seat_id": MARA}, {"kind": "gm"}],
+            PAUSED: [{"kind": "gm"}],
+            FREE: [{"kind": "gm"}],
+        }
         # Nothing cascaded away while the tables were rebuilt.
         assert conn.execute("SELECT count(*) FROM seats").fetchone()[0] == 6
         cursors = conn.execute("SELECT game_id, principal_id, last_read_seq FROM game_reading_cursors").fetchall()
@@ -226,7 +233,7 @@ async def test_play_harness_migration_converges_populated_games(tmp_path):
             assert (oren.last_read_seq, oren.unread_count) == (3, 0)
             # The table resumes where it stopped, without replayed judgments or a Director backlog.
             assert await games.next_step(PLAYING) == Step(kind="seat", seat_id=MARA)
-            assert await games.next_step(PAUSED, force=True) == Step()
+            assert await games.next_step(PAUSED) == Step()
             assert await director.due(PLAYING) is None
             assert await director.due(FREE) is None
     finally:

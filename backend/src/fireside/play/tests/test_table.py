@@ -4,10 +4,11 @@ from dataclasses import replace
 
 import pytest
 from fireside_kernel.errors import ValidationError
-from fireside.models.play import CalcResult, EventVisibility, Scene, Step
+from fireside.models.play import CalcEdit, EventVisibility, GmAction, RollAction, Scene, SpeakAction, Step
 from fireside.play.service.agent_tools import TurnTools
 from fireside.play.service.replays import ReplayService
-from fireside.play.calculator import APPLY_PATTERN, run_calculation
+from fireside.play.calculator import run_calculation
+from fireside.play.prompts import GM_BASE
 from fireside.play.dice import parse_formula, roll_check
 from tests.support.env import SECRET
 from pydantic_ai.messages import ModelMessagesTypeAdapter
@@ -35,30 +36,35 @@ def test_dice_notation_validated_before_consuming_randomness():
             parse_formula(bad)
 
 
-def test_calculator_has_only_deterministic_inputs():
+def test_calculator_reads_live_inputs_and_has_no_dice():
     assert run_calculation("rolls[-1] + int(docs['Mara']['hp'])", rolls=[7], docs={"Mara": {"hp": 10}}).result == 17
-    for code in ("roll(6)", "dice('2d6')", "import random\nrandom.random()"):
-        assert run_calculation(code).error
+    for code in ("roll(6)", "dice('2d6')"):
+        assert run_calculation(code).error == "RuntimeError: suspension limit 0 exceeded"
 
 
-def test_the_documented_calculation_pattern_is_top_level_python_that_runs():
+def test_the_documented_calculation_examples_run_as_written():
     tool = inspect.getdoc(TurnTools.calculate)
-    hint = run_calculation("rolls.append(1)", rolls=[3]).error
-    assert APPLY_PATTERN in tool and APPLY_PATTERN in hint
-    # Neither text asks for a return statement: the value is the final expression, or the variable result.
-    assert "return" not in tool and "return" not in hint
-    assert "final expression" in tool and "final expression" in hint
-    assert "without imports" in tool and "None clears the runtime value" in tool and "None clears" in hint
-    assert "totals of past rolls" in tool
-    docs, applied = {"Mara": {"hp": 10}}, {"result": 7, "apply": [{"doc": "Mara", "key": "hp", "value": 7}]}
-    for code in (
-        f"ref, key = 'Mara', 'hp'\nvalue = docs[ref][key] - rolls[-1]\n{APPLY_PATTERN}",
-        f"ref, key = 'Mara', 'hp'\nvalue = docs[ref][key] - rolls[-1]\nresult = {APPLY_PATTERN}",
+    # The contract is plain Python that changes docs and state in place; the apply protocol is retired.
+    assert "apply" not in tool and "apply list" not in GM_BASE
+    for phrase in (
+        "in place",
+        "Deleting a key with del, or setting it to None, clears",
+        "frozen attribute",
+        "either all of them are committed or none is",
+        "totals of past rolls, oldest first, read-only",
+        "never random",
+        "final expression or the variable result",
+        "doc, key, previous and value",
     ):
-        compile(code, "<calculation>", "exec")  # Valid module-level Python, unlike a top-level return.
-        assert run_calculation(code, docs=docs, rolls=[3]) == CalcResult(code=code, result=applied)
-    with pytest.raises(SyntaxError, match="'return' outside function"):
-        compile(f"value = 1\nreturn {APPLY_PATTERN}", "<calculation>", "exec")
+        assert phrase in tool, phrase
+    docs = {"Mara": {"hp": 10}}
+    for text, example, edit in (
+        (tool, "docs['Mara']['hp'] -= 5", CalcEdit(doc="Mara", key="hp", value=5)),
+        (tool, "state['alarm'] = True", CalcEdit(key="alarm", value=True)),
+        (GM_BASE, 'docs["Mara"]["hp"] -= 5', CalcEdit(doc="Mara", key="hp", value=5)),
+    ):
+        assert example in text
+        assert run_calculation(example, docs=docs).edits == (edit,), example
 
 
 async def test_scene_visibility_preserves_seen_history_and_hides_private_dice(bench):
@@ -179,21 +185,27 @@ async def test_scene_events_persist_structured_heading_and_legacy_text(bench):
     ]
 
 
-async def test_frozen_state_calculation_and_synchronous_roll(bench):
+async def test_frozen_state_calculation_and_queued_rolls(bench):
     game = await bench.open(bench.me())
     seats = await bench.seats(game.id)
     a, b = seats["Mara"], seats["Quinn"]
     before = await bench.games.version(game)
     async with bench.env.write():
-        first = await bench.table.request_roll(game.id, b.id, "Inspect", formula="2d20kh1+3", target=10)
-        assert first.detail.roll.value == 13
+        asked = await bench.table.request_roll(game.id, b.id, "Inspect", formula="2d20kh1+3", target=10)
         await bench.table.request_roll(game.id, a.id, "Listen", formula="1d6", target=4)
-    assert (await bench.games.next_step(game.id, force=True)).kind == "none"
+    # A request only queues the check, whoever controls the seat: the worker rolls for the AI seat at the head.
+    assert asked.kind == "system" and asked.detail.mechanics["requested_roll"]["formula"] == "2d20kh1+3"
+    assert [e.kind for e in await bench.visible(game.id, None) if e.kind == "roll"] == []
+    assert await bench.games.next_step(game.id) == Step(kind="roll", seat_id=b.id)
+    assert await bench.step(game.id) == "roll"
+    (inspected,) = [e for e in await bench.visible(game.id, None) if e.kind == "roll"]
+    assert (inspected.author_seat_id, inspected.detail.roll.value) == (b.id, 13)
+    # The human's check is next and waits for their own click.
+    assert (await bench.games.next_step(game.id)).kind == "none"
     async with bench.env.write():
         await bench.table.roll(game.id, a.id)
-    calc, seq = await bench.table.prepare_calculation(
-        game.id, "{'apply':[{'doc':'Mara','key':'hp','value':docs['Mara']['hp']-3}]}", "Wound"
-    )
+    assert (await bench.games.next_step(game.id)).kind == "gm"
+    calc, seq = await bench.table.prepare_calculation(game.id, "docs['Mara']['hp'] -= 3", "Wound")
     async with bench.env.write():
         event = await bench.table.record_calculation(game.id, calc, expected_seq=seq, client_key="hit")
         again = await bench.table.record_calculation(game.id, calc, expected_seq=seq, client_key="hit")
@@ -236,7 +248,7 @@ async def test_independent_history_and_incremental_round(bench):
         await bench.table.post(game.id, a.id, speech="I will return.")
         await bench.table.assign(game.id, a.id, a.occupant.model_copy(update={}))
         await bench.table.call_on(game.id, [a.id])
-    assert await bench.step(game.id) == "judge"
+    # The GM re-dealt the floor after that turn, so no judgment stands between it and the next speaker.
     assert await bench.step(game.id) == "seat"
     session = await bench.env.repos.seat_agent_sessions.get(a.id)
     assert "Remember the raven." in session.messages_json and "I will return." in session.messages_json
@@ -253,7 +265,7 @@ async def test_pass_turn_removes_only_the_current_speaker_without_an_event(bench
         with pytest.raises(ValidationError, match="not this seat's turn"):
             await bench.table.pass_turn(game.id, quinn.id)
         passed = await bench.table.pass_turn(game.id, mara.id)
-    assert passed.pending_speakers == (quinn.id,)
+    assert passed.floor_queue == (SpeakAction(seat_id=quinn.id), GmAction())
     assert await bench.visible(game.id, None) == before
     # A pass publishes nothing, so the next AI seat speaks without a channel judgment.
     assert await bench.games.next_step(game.id) == Step(kind="seat", seat_id=quinn.id)
@@ -264,7 +276,7 @@ async def test_pass_turn_removes_only_the_current_speaker_without_an_event(bench
             await bench.table.pass_turn(game.id, mara.id)
 
 
-async def test_human_roll_interrupts_the_queue_and_side_channels_stay_off_stage(bench):
+async def test_a_requested_roll_goes_ahead_of_queued_speakers_and_side_channels_stay_off_stage(bench):
     from pydantic_ai.messages import UserPromptPart
 
     game = await bench.open(bench.me())
@@ -274,19 +286,31 @@ async def test_human_roll_interrupts_the_queue_and_side_channels_stay_off_stage(
     async with bench.env.write():
         await bench.table.call_on(game.id, [next_seat.id])
         await bench.table.request_roll(game.id, human.id, "Listen", formula="1d6")
-    assert (await bench.games.next_step(game.id, force=True)).kind == "none"
+    queued = (await bench.games.game(game.id)).floor_queue
+    assert queued == (
+        RollAction(seat_id=human.id, formula="1d6", reason="Listen"),
+        SpeakAction(seat_id=next_seat.id),
+        GmAction(),
+    )
+    # The queue is consumed strictly in order: nothing runs while the human at its head owes the roll.
+    assert (await bench.games.next_step(game.id)).kind == "none"
+    with pytest.raises(ValidationError, match="Wait until the GM gives this seat the floor"):
+        async with bench.env.write():
+            await bench.table.post(game.id, next_seat.id, speech="Out of turn.")
     async with bench.env.write():
         await bench.table.roll(game.id, human.id)
         await bench.table.table_talk(game.id, "Take a short break.", sender=human.id)
         await bench.table.whisper(game.id, human.id, "Psst, the bell.", sender=human.id)
-    assert (await bench.games.next_step(game.id)).kind == "gm"
+    assert await bench.games.next_step(game.id) == Step(kind="seat", seat_id=next_seat.id)
+    assert await bench.step(game.id) == "seat"
+    assert await bench.games.next_step(game.id) == Step(kind="gm", seat_id=gm.id)
     await bench.turns.run(game.id, gm.id)
     session = await bench.env.repos.seat_agent_sessions.get(gm.id)
     messages = ModelMessagesTypeAdapter.validate_json(session.messages_json)
     payload = json.loads([p.content for m in messages for p in m.parts if isinstance(p, UserPromptPart)][-1])
-    assert [e["kind"] for e in payload["events"]] == ["system", "roll"]
+    assert [e["kind"] for e in payload["events"]][:2] == ["system", "roll"]
+    assert {e["kind"] for e in payload["events"][2:]} <= {"speech", "action"} and len(payload["events"]) > 2
     assert "Take a short break." not in session.messages_json and "Psst, the bell." not in session.messages_json
-    assert (await bench.games.next_step(game.id)).seat_id == next_seat.id
 
 
 async def test_compaction_restores_private_records_to_their_own_seat(bench):
@@ -297,8 +321,7 @@ async def test_compaction_restores_private_records_to_their_own_seat(bench):
     mara, quinn = seats["Mara"], seats["Quinn"]
     async with bench.env.write():
         await bench.table.call_on(game.id, [mara.id, quinn.id])
-    await bench.turns.run(game.id, mara.id)
-    await bench.turns.run(game.id, quinn.id)
+    assert [await bench.step(game.id) for _ in range(3)] == ["seat", "judge", "seat"]
     async with bench.env.write():
         await bench.table.reveal(game.id, seats=[mara.id], title="Cipher", text="The private bell number is 712.")
         await bench.table.write_note(game.id, mara.id, "Privately promised the ferryman a silver piece.")
@@ -390,14 +413,14 @@ async def test_gm_retries_missing_handoff_and_only_selected_initiative_seat_acts
         if len(requests) == 1:
             return "Quinn acts first. What do you do?"
         if len(requests) == 2:
-            assert "call_on" in last
-            return json.dumps({"tool_name": "call_on", "arguments": {"seats": ["Quinn"]}})
+            assert "Call handoff once before you finish" in last
+            return json.dumps({"tool_name": "handoff", "arguments": {"kind": "speak", "seats": ["Quinn"]}})
         return "Quinn, what do you do?"
 
     TestProviderControl.register_responder(Purpose.gm_turn, respond)
     await bench.turns.run(game.id, seats["GM"].id)
     assert len(requests) == 3
-    assert (await bench.games.game(game.id)).pending_speakers == (seats["Quinn"].id,)
+    assert (await bench.games.game(game.id)).floor_queue == (SpeakAction(seat_id=seats["Quinn"].id), GmAction())
     assert (await bench.games.next_step(game.id)).seat_id == seats["Quinn"].id
     events = await bench.visible(game.id, seats["Mara"].id)
     assert [e.text for e in events if e.kind == "narration"] == ["Quinn, what do you do?"]
@@ -406,38 +429,40 @@ async def test_gm_retries_missing_handoff_and_only_selected_initiative_seat_acts
 
 
 @pytest.mark.parametrize(
-    "code",
+    ("code", "result", "edits"),
     [
-        "state['seats']['Mara']['spell_slots'] = '2/4'; state['seats']['Mara']['spell_slots']",
-        "state['game']['sentinel_hp'] = 7 - rolls[-1]; state['game']['sentinel_hp']",
-        "doc = docs['Mara']; doc.update({'hp': 1}); doc['hp']",
-        "turns = rolls; turns.append(42); turns[-1]",
+        (
+            "state['seats']['Mara']['spell_slots'] = '2/4'; state['seats']['Mara']['spell_slots']",
+            "2/4",
+            (CalcEdit(key="seats", value={"Mara": {"spell_slots": "2/4"}}),),
+        ),
+        (
+            "state['game']['sentinel_hp'] = 7 - rolls[-1]; state['game']['sentinel_hp']",
+            -2,
+            (CalcEdit(key="game", value={"sentinel_hp": -2}),),
+        ),
+        ("doc = docs['Mara']; doc.update({'hp': 1}); doc['hp']", 1, (CalcEdit(doc="Mara", key="hp", value=1),)),
+        ("turns = rolls; turns.append(42); turns[-1]", 42, ()),
     ],
 )
-def test_calculator_reports_attempted_input_writes_and_how_to_commit(code):
+def test_calculator_reports_what_the_code_changed_in_place(code, result, edits):
     documents, shared, past = {"Mara": {"hp": 7}}, {"seats": {"Mara": {"spell_slots": "3/4"}}, "game": {}}, [9]
     answer = run_calculation(code, docs=documents, state=shared, rolls=past)
-    assert answer.result is None and "read-only inputs" in answer.error and "'apply'" in answer.error
+    assert (answer.result, answer.edits, answer.error) == (result, edits, "")
+    # The caller's live values stay as they were: only the table commits edits.
     assert documents["Mara"]["hp"] == 7 and shared == {"seats": {"Mara": {"spell_slots": "3/4"}}, "game": {}}
     assert past == [9]
     assert run_calculation("docs['Mara'].setdefault('hp', 0)", docs=documents).result == 7
 
 
-async def test_calculator_accepts_local_mutations_and_reports_committed_edits(bench):
+async def test_calculator_commits_changes_made_in_place_and_reports_them(bench):
     game = await bench.open()
     seats = await bench.seats(game.id)
     mara = seats["Mara"]
-    seq = await bench.env.repos.game_events.last_seq(game.id)
-    with pytest.raises(ValidationError, match="read-only inputs"):
-        await bench.table.prepare_calculation(game.id, "state['sentinel_hp'] = -2; -2", "Apply damage")
-    assert await bench.env.repos.game_events.last_seq(game.id) == seq
     for code, expected in (
         ("temp = docs['Mara'].copy(); temp['hp'] = 8; temp['hp']", []),
         (
-            """hp = 7 - 9
-edits = [{'doc':'Mara','key':'spell_slots','value':'2/4'}]
-edits.append({'key':'sentinel_hp','value':hp})
-{'result':hp, 'apply':edits}""",
+            "hp = 7 - 9\ndocs['Mara']['spell_slots'] = '2/4'\nstate['sentinel_hp'] = hp\nhp",
             [
                 {"doc": "Mara", "key": "spell_slots", "previous": None, "value": "2/4"},
                 {"key": "sentinel_hp", "previous": None, "value": -2},
@@ -465,7 +490,7 @@ async def test_private_delivery_receipts_identify_both_audiences_without_echoing
         [
             {"tool_name": "give_clue", "arguments": {"seats": ["Mara"], "title": "Code word", "text": "A red key."}},
             {"tool_name": "give_clue", "arguments": {"title": "Gate sign", "text": "Closed at dusk."}},
-            {"tool_name": "call_on", "arguments": {"seats": ["Quinn"]}},
+            {"tool_name": "handoff", "arguments": {"kind": "speak", "seats": ["Quinn"]}},
             "The gate is quiet.",
         ]
     )
@@ -519,7 +544,7 @@ async def test_gm_tools_use_the_shared_scene_and_reject_a_party_group(bench):
                 "arguments": {"title": "Belfry", "add_members": ["Oren"], "remove_members": ["Mara"]},
             },
             {"tool_name": "read_doc", "arguments": {"ref": "Mara"}},
-            {"tool_name": "call_on", "arguments": {"seats": ["Oren"]}},
+            {"tool_name": "handoff", "arguments": {"kind": "speak", "seats": ["Oren"]}},
             "Oren waits by the bell.",
         ]
     )
@@ -538,7 +563,7 @@ async def test_gm_tools_use_the_shared_scene_and_reject_a_party_group(bench):
     assert "Unknown argument group" in prompts[1]
     assert "entered: Oren" in prompts[2] and "left: Mara" in prompts[2]
     game = await bench.games.game(game.id)
-    assert game.scene == Scene(title="Belfry") and game.pending_speakers == (oren.id,)
+    assert game.scene == Scene(title="Belfry") and game.floor_queue == (SpeakAction(seat_id=oren.id), GmAction())
     assert [s.on_scene for s in (await bench.seats(game.id)).values()] == [True, False, True, True]
     session = await bench.env.repos.seat_agent_sessions.get(gm.id)
     returns = {
@@ -552,3 +577,130 @@ async def test_gm_tools_use_the_shared_scene_and_reject_a_party_group(bench):
     assert narration.text == "Oren waits by the bell."
     assert narration.visibility == EventVisibility(kind="scene", seat_ids=(gm.id, seats["Quinn"].id, oren.id))
     assert [e for e in await bench.visible(game.id, None) if e.kind == "scene"][-1].text == "Belfry"
+
+
+async def test_an_active_floor_queue_ends_with_the_gm_and_only_ending_empties_it(bench):
+    from fireside_kernel.errors import DomainError, ErrorCode
+    from fireside.models.play import Game
+
+    game = await bench.open(bench.me())
+    seat = (await bench.seats(game.id))["Mara"].id
+    assert game.floor_queue == (GmAction(),) and game.floor_head == GmAction() and game.waiting == ()
+    # Neither a validated model nor a copy can hold a queue without the trailing sentinel.
+    for bad in ((), (SpeakAction(seat_id=seat),), (GmAction(), SpeakAction(seat_id=seat)), (GmAction(), GmAction())):
+        with pytest.raises(ValueError, match="floor queue ends with its only GM action"):
+            game.model_copy(update={"floor_queue": bad})
+        with pytest.raises(ValueError, match="floor queue ends with its only GM action"):
+            Game.model_validate(game.model_dump() | {"floor_queue": bad})
+    with pytest.raises(ValueError, match="An ended game has no floor queue"):
+        game.model_copy(update={"status": "ended"})
+    # The store refuses the same faults from a writer that bypasses the model.
+    speak = json.dumps([{"kind": "speak", "seat_id": seat}])
+    for queue, status in (("[]", "active"), (speak, "active"), ('[{"kind":"gm"}]', "ended"), ("oops", "active")):
+        async with bench.env.write():
+            with pytest.raises(DomainError) as refused:
+                await bench.env.sql(
+                    "UPDATE games SET floor_queue_json = ?, status = ? WHERE id = ?", (queue, status, game.id)
+                )
+            assert refused.value.code == ErrorCode.E_VALIDATION
+    async with bench.env.write():
+        await bench.table.call_on(game.id, [seat])
+        await bench.table.request_roll(game.id, seat, "Listen", formula="1d6")
+        ended = await bench.table.end(game.id, outcome="The bell falls silent.")
+    assert (ended.status, ended.floor_queue, ended.floor_head) == ("ended", (), None)
+    assert (await bench.games.game(game.id)).floor_queue == ()
+    assert (await bench.games.next_step(game.id)).kind == "none"
+    view = await bench.games.view(game.id, None)
+    assert view.pending_roll is None and view.pending_speakers == ()
+
+
+async def test_a_human_gm_deals_calls_and_rolls_onto_the_same_queue(bench):
+    game = await bench.open(bench.human_gm(), bench.me("Mara"))
+    seats = await bench.seats(game.id)
+    mara, quinn = seats["Mara"], seats["Quinn"]
+
+    async def queue() -> list[tuple[str, str]]:
+        names = {seat.id: seat.name for seat in seats.values()}
+        return [
+            (action.kind, "" if isinstance(action, GmAction) else names[action.seat_id])
+            for action in (await bench.games.game(game.id)).floor_queue
+        ]
+
+    async with bench.env.write():
+        await bench.table.call_on(game.id, [mara.id, quinn.id])
+        first = await bench.table.request_roll(game.id, quinn.id, "Climb", formula="1d20", client_key="climb")
+        await bench.table.request_roll(game.id, mara.id, "Listen", formula="1d6", target=4)
+        # A retried request is the same request, not a second check.
+        assert await bench.table.request_roll(game.id, quinn.id, "Climb", formula="1d20", client_key="climb") == first
+    # Checks join the rolls already owed in request order, ahead of every queued speaker.
+    assert await queue() == [("roll", "Quinn"), ("roll", "Mara"), ("speak", "Mara"), ("speak", "Quinn"), ("gm", "")]
+    view = await bench.games.view(game.id, mara)
+    # The table shows only the roll at the head; the next one appears when its turn comes.
+    assert view.pending_roll is not None and view.pending_roll.seat_id == quinn.id
+    assert view.pending_speakers == (mara.id, quinn.id)
+    with pytest.raises(ValidationError, match="Another action comes before this seat's roll"):
+        async with bench.env.write():
+            await bench.table.roll(game.id, mara.id)
+    with pytest.raises(ValidationError, match="waiting for a roll"):
+        async with bench.env.write():
+            await bench.table.pass_turn(game.id, mara.id)
+    async with bench.env.write():
+        # Calling on new speakers keeps the rolls still owed and replaces only the speakers.
+        await bench.table.call_on(game.id, [quinn.id])
+    assert await queue() == [("roll", "Quinn"), ("roll", "Mara"), ("speak", "Quinn"), ("gm", "")]
+    # The AI seat's roll is the worker's to resolve even at a human GM's table; nothing else is.
+    assert await bench.games.next_step(game.id) == Step(kind="roll", seat_id=quinn.id)
+    assert await bench.step(game.id) == "roll"
+    assert (await bench.games.view(game.id, mara)).pending_roll.seat_id == mara.id
+    assert (await bench.games.next_step(game.id)).kind == "none"
+    async with bench.env.write():
+        cancelled = await bench.table.cancel_roll(game.id)
+    assert cancelled.floor_queue == (SpeakAction(seat_id=quinn.id), GmAction())
+    with pytest.raises(ValidationError, match="No roll is pending for this seat"):
+        async with bench.env.write():
+            await bench.table.roll(game.id, mara.id)
+    async with bench.env.write():
+        assert await bench.table.cancel_roll(game.id) == cancelled
+    # A human GM is never judged, so the queue runs straight through and then simply waits for them.
+    assert [await bench.step(game.id) for _ in range(2)] == ["seat", "none"]
+    final = await bench.games.game(game.id)
+    assert final.floor_queue == (GmAction(),) and final.channel.unjudged_seq == 0
+    system = [e.text for e in await bench.visible(game.id, None) if e.kind == "system"]
+    assert system == ["Quinn: Climb (1d20)", "Mara: Listen (1d6)", "The roll request was cancelled."]
+
+
+async def test_a_seat_that_leaves_the_scene_loses_its_queued_and_suspended_actions(bench):
+    game = await bench.open()
+    seats = await bench.seats(game.id)
+    mara, quinn, oren = seats["Mara"], seats["Quinn"], seats["Oren"]
+    async with bench.env.write():
+        await bench.table.set_scene(game.id, add_members=[oren.id])
+        await bench.table.call_on(game.id, [mara.id, quinn.id, oren.id])
+        await bench.table.request_roll(game.id, quinn.id, "Hold the door", formula="1d20")
+        await bench.table.request_roll(game.id, oren.id, "Slip away", formula="1d20")
+        pruned = await bench.table.set_scene(game.id, remove_members=[quinn.id])
+    assert pruned.floor_queue == (
+        RollAction(seat_id=oren.id, formula="1d20", reason="Slip away"),
+        SpeakAction(seat_id=mara.id),
+        SpeakAction(seat_id=oren.id),
+        GmAction(),
+    )
+    assert await bench.step(game.id) == "roll"
+    # Mara speaks while Oren still waits, the judge steps in, and the rest of the queue is suspended as typed actions.
+    from fireside.models.llm import Purpose
+    from fireside.llm.testing import TestProviderControl
+
+    TestProviderControl.register_responder(
+        Purpose.channel_judge,
+        lambda messages, seed: json.dumps({"decision": "gm_intervene", "reason": "Oren is cornered."}),
+    )
+    assert [await bench.step(game.id) for _ in range(2)] == ["seat", "judge"]
+    parked = await bench.games.game(game.id)
+    assert parked.floor_queue == (GmAction(),)
+    assert parked.channel.paused_queue == (SpeakAction(seat_id=oren.id),)
+    assert parked.channel.judge_reason == "Oren is cornered."
+    async with bench.env.write():
+        left = await bench.table.set_scene(game.id, remove_members=[oren.id])
+    # The suspended seat left as well, so nothing is parked and no reason is carried into the GM's beat.
+    assert left.channel.paused_queue == () and left.channel.judge_reason == ""
+    assert left.floor_queue == (GmAction(),)

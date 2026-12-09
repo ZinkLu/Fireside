@@ -129,7 +129,7 @@ def test_spring_pavilion_install_renditions_zip_round_trip_and_strict_validation
             assert media["role"] == "portrait"
             assert media["provenance"]["kind"] == "sample"
             width, height = media["width"], media["height"]
-            assert (width, height) == ((1774, 887) if path == PATIENT_PORTRAIT else (1086, 1448))
+            assert (width, height) == ((1152, 1536) if path == PATIENT_PORTRAIT else (1086, 1448))
             assert media["focus"] is not None
             box = media["focus"]
             assert 0 <= box["x"] and 0 <= box["y"] and box["x"] + box["s"] <= width and box["y"] + box["s"] <= height
@@ -157,12 +157,14 @@ def test_spring_pavilion_install_renditions_zip_round_trip_and_strict_validation
                     assert frame is not None
                     variants.append("stage-{x}-{y}-{width}-{height}".format(**frame))
                     if path == PATIENT_PORTRAIT:
-                        # The seated figure and both ends of his mattress fit inside the speaker frame.
+                        # The standing master has clear margins. The dialogue crop keeps the face and both sleeves.
                         left, top, right, bottom = (
                             master.getchannel("A").point(lambda a: 255 if a > 127 else 0).getbbox()
                         )
+                        assert 0 < left < right < width and 0 < top < bottom < height
                         assert frame["x"] < left < right < frame["x"] + frame["width"]
-                        assert frame["y"] < top < bottom < frame["y"] + frame["height"]
+                        stage_bottom = frame["y"] + frame["height"]
+                        assert frame["y"] <= box["y"] < top < box["y"] + box["s"] < stage_bottom < bottom
                 for variant in variants:
                     rendition = src.get(f"{API}/media/img/{media['key']}/{variant}.webp")
                     assert rendition.status_code == 200
@@ -217,7 +219,7 @@ def test_spring_pavilion_install_renditions_zip_round_trip_and_strict_validation
         for path in ("assets/C09-du-zhili.png", "assets/C11-fur-carter.png"):
             assert char_names[path] not in lobby["seed"]
         assert workspace["module"]["seed"] != page["body_markdown"]
-        assert len(lobby["seats"]) == 7
+        assert len(lobby["seats"]) == 6
         for seat in lobby["seats"]:
             assert seat["avatar"] is not None
             assert seat["avatar"]["face"] == portrait_faces[seat["name"]]
@@ -616,7 +618,7 @@ def test_v9_title_page_upgrade_preserves_drafts_and_played_editions(tmp_path, mo
             assert host.get(f"{API}/entities/{page_id}").json()["body_markdown"] == new_lobby["seed"]
 
 
-def test_v10_game_keeps_its_speaker_art_after_the_factory_upgrade(tmp_path, monkeypatch):
+def test_v12_game_keeps_its_speaker_art_after_the_factory_upgrade(tmp_path, monkeypatch):
     from fireside.samples.service import installs as samples
     from tests.test_game_routes import open_game
 
@@ -644,7 +646,7 @@ def test_v10_game_keeps_its_speaker_art_after_the_factory_upgrade(tmp_path, monk
         return game["id"], patient, reply.json()["images"][patient]
 
     with monkeypatch.context() as old:
-        old.setattr(samples, "SAMPLE_VERSION", "10")
+        old.setattr(samples, "SAMPLE_VERSION", "12")
         old.setattr(samples, "load_play_sample", lambda name: previous)
         with client_for(tmp_path) as host:
             installed = host.post(f"{API}/play/samples/spring-pavilion").json()

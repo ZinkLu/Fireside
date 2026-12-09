@@ -1,4 +1,4 @@
-import type { GameDetail, GameDraft, GameEvent, SeatDetail } from "@fireside/api-client";
+import type { GameDetail, GameEvent, SeatDetail } from "@fireside/api-client";
 import { paceLabels, presentSeatCount, seatNameOf, workingLabel } from "@fireside/domain";
 import type { ModuleThemeSpec } from "@fireside/theme";
 import {
@@ -35,6 +35,7 @@ import { CastList } from "./CastList";
 import { EndedDockBar, EndedSummary } from "./EndedSummary";
 import { ImmersiveStage } from "./ImmersiveStage";
 import { immersiveFocus, isFocus, offStage, type ImmersiveFocus } from "./immersiveStory";
+import type { LiveDraft } from "./liveDrafts";
 import type { MessageSubTab } from "./MessagesPanel";
 import {
   PANEL_ICONS,
@@ -110,7 +111,7 @@ export interface TableCtx {
   historicalEvents: readonly GameEvent[];
   playback: StoryPlaybackController<LivePlaybackEvent>;
   onDraftProgress: (seatId: string, shown: number) => void;
-  drafts: GameDraft[];
+  drafts: readonly LiveDraft[];
   thinking: string | null;
   earlier: { available: boolean; load: { isPending: boolean; mutate: () => void } };
   isRollStaging: (eventId: string) => boolean;
@@ -281,7 +282,7 @@ function FeedLines({ ctx, focus }: { ctx: TableCtx; focus: ImmersiveFocus }) {
         <>
           {drafts.map((draft) => (
             <GameDraftLine
-              key={`${draft.seat_id}:${draft.field}`}
+              key={`${draft.seat_id}:${String(draft.part)}`}
               draft={draft}
               seats={game.seats}
               images={game.images}

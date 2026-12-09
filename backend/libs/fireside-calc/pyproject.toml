@@ -1,7 +1,7 @@
 [project]
 name = "fireside-calc"
 version = "0.2.0"
-description = "Deterministic, resource-bounded Python calculations over read-only JSON inputs"
+description = "Resource-bounded Python calculations over JSON inputs, run in the Monty sandbox"
 license = "Apache-2.0"
 requires-python = ">=3.12"
 dependencies = [

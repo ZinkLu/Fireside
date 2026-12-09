@@ -29,9 +29,9 @@ from fireside.world.service.worlds import WorldService
 
 logger = logging.getLogger(__name__)
 
-SAMPLE_VERSION = "11"
+SAMPLE_VERSION = "13"
 # Only Spring Pavilion changed after the last shared catalog edition.
-_SHARED_VERSION = "10"
+_SHARED_VERSION = "12"
 # Only replace an editable rule that still matches a distributed edition.
 _PREVIOUS_DND_RULES = {
     "9f991b82dc00bad596d2f9e8674f2ac42a9e70803a8295fc7098bc9f633a402d",  # v2
@@ -45,7 +45,7 @@ _PREVIOUS_DND_WORLDS = {
 }
 #: Bundled adventures whose installations from these earlier sample versions upgrade on service start.
 _UPGRADABLE = ("sunken-belfry", "spring-pavilion")
-_UPGRADE_FROM = frozenset({"2", "3", "4", "5", "6", "7", "8", "9", "10"})
+_UPGRADE_FROM = frozenset({"2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"})
 
 
 def _sample_version(name: str) -> str:

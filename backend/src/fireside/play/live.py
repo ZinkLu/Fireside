@@ -76,9 +76,11 @@ def module_doc_refs(content: ModuleContent) -> dict[str, Entity]:
 
 
 def calculation_docs(content: ModuleContent, rows: Sequence[StateItem]) -> dict[str, dict[str, JsonValue]]:
-    """Live attributes of module documents keyed by every unambiguous reference."""
+    """Live attributes of module documents keyed by every unambiguous reference, paths first. All references to one
+    document share its one dict, so a calculation sees and changes the same attributes through any of them."""
     overlay = state_overlay(rows)
-    return {ref: live_attributes(entity, overlay) for ref, entity in module_doc_refs(content).items()}
+    documents = {entity.id: live_attributes(entity, overlay) for entity in content.entities}
+    return {ref: documents[entity.id] for ref, entity in module_doc_refs(content).items()}
 
 
 __all__ = [

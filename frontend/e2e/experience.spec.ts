@@ -313,9 +313,9 @@ test("Single-focus playback dock advances multi-beat narration and preserves dra
     await joinFriend(host, friend);
     const friendErrors = watchErrors(friend);
 
-    // Push a two-beat GM narration (beats split at a standalone `///` line) while the player is idle -> dock switches to single-focus playback card.
+    // Push a two-beat GM narration (reading beats split at a blank line) while the player is idle -> dock switches to single-focus playback card.
     const firstBatch = await request.post(`${API}/games/${gameId}/narration`, {
-      data: { text: "第一段雪落无声。\n///\n第二段檐铃轻晃。", client_key: "dock-batch-1" },
+      data: { text: "第一段雪落无声。\n\n第二段檐铃轻晃。", client_key: "dock-batch-1" },
     });
 
     expect(firstBatch.ok()).toBe(true);
@@ -342,7 +342,7 @@ test("Single-focus playback dock advances multi-beat narration and preserves dra
     await speechBox.fill("先别推门");
 
     const secondBatch = await request.post(`${API}/games/${gameId}/narration`, {
-      data: { text: "第三段寒风入户。\n///\n第四段火光微摇。", client_key: "dock-batch-2" },
+      data: { text: "第三段寒风入户。\n\n第四段火光微摇。", client_key: "dock-batch-2" },
     });
 
     expect(secondBatch.ok()).toBe(true);

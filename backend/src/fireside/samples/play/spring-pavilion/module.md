@@ -129,10 +129,10 @@ assets:
     mime: image/png
     role: portrait
     focus:
-      x: 1010
-      y: 0
-      s: 318
-    stage_frame: {x: 0, y: 0, width: 1774, height: 887}
+      x: 435
+      y: 43
+      s: 272
+    stage_frame: {x: 225, y: 39, width: 712, height: 930}
   assets/C08-ya-huoji.png:
     name: C08-ya-huoji.png
     mime: image/png
