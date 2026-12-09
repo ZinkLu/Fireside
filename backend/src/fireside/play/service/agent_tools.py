@@ -418,10 +418,11 @@ class TurnTools:
         and rolls the totals of past rolls, oldest first, read-only. Change values in place, for example
         docs['Mara']['hp'] -= 5 or state['alarm'] = True. Deleting a key with del, or setting it to None, clears
         its runtime value back to the frozen attribute. Every change is checked against the rule's attribute
-        types, and either all of them are committed or none is. Pure modules such as math import normally, but
-        dice are rolled with roll_dice, never random. The result is the final expression or the variable result,
-        and may be None. committed_edits lists each committed change with its doc, key, previous and value. Keep
-        secret true for private inputs.
+        types, and either all of them are committed or none is. Pure modules such as math import normally. Never use
+        random to roll dice or decide actions and checks on a player's behalf: delegate seated characters' checks via
+        handoff(kind='roll') and use roll_dice for unseated characters, damage and hidden rolls. The result is the final
+        expression or the variable result, and may be None. committed_edits lists each committed change with its doc,
+        key, previous and value. Keep secret true for private inputs.
         """
         key = self.key("calculate", [code, reason, secret])
         calc, seq = await self.tables.prepare_calculation(self.game.id, code, reason)

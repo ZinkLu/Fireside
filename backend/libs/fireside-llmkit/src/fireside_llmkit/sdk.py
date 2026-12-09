@@ -7,7 +7,7 @@ into a provider failure, and the caller decides whether to retry with ``fireside
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING, Any, override
 
 import httpx
 import httpx2
@@ -126,7 +126,7 @@ def anthropic_model(
 def openai_chat_model(
     model_name: str,
     *,
-    api_key: str,
+    api_key: str | None,
     base_url: str | None,
     http_client: httpx2.AsyncClient,
     compatible: bool = False,
@@ -134,13 +134,29 @@ def openai_chat_model(
     """Build an OpenAI Chat Completions model; ``base_url`` None means OpenAI's API.
 
     ``compatible`` marks a third-party OpenAI-compatible endpoint: its client sends no OpenAI organization or project
-    headers, and an endpoint on DeepSeek's API host gets DeepSeek's provider and profile (``deepseek_chat_model``).
+    headers, sends no Authorization header when no ``api_key`` is configured, and an endpoint on DeepSeek's API host
+    gets DeepSeek's provider and profile (``deepseek_chat_model``).
     """
     from openai import AsyncOpenAI
     from pydantic_ai.models.openai import OpenAIChatModel
     from pydantic_ai.providers.openai import OpenAIProvider
 
-    client = AsyncOpenAI(api_key=api_key, base_url=base_url, http_client=http_client, max_retries=0)
+    if compatible and not api_key:
+
+        class _KeylessAsyncOpenAI(AsyncOpenAI):
+            @override
+            def _validate_headers(self, headers: Any, custom_headers: Any) -> None:
+                return
+
+        client: AsyncOpenAI = _KeylessAsyncOpenAI(
+            api_key="",
+            base_url=base_url,
+            http_client=http_client,
+            max_retries=0,
+            _enforce_credentials=False,
+        )
+    else:
+        client = AsyncOpenAI(api_key=api_key, base_url=base_url, http_client=http_client, max_retries=0)
     if compatible:
         # Keep OpenAI organization and project headers off third-party compatible hosts.
         client.organization = None

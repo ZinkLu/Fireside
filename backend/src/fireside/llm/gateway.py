@@ -105,15 +105,19 @@ class AdapterRegistry:
         if provider == "test":
             return TestAdapter()
         if provider == "anthropic":
-            return AnthropicAdapter(
-                self.config.providers.anthropic, lambda: self.secrets.get("anthropic"), transport=self.transport
-            )
+            ep = self.config.providers.anthropic
+            if ep.timeout_s is None:
+                ep = ep.model_copy(update={"timeout_s": self.config.timeout_s})
+            return AnthropicAdapter(ep, lambda: self.secrets.get("anthropic"), transport=self.transport)
         if provider == "openai":
-            return OpenAIAdapter(
-                self.config.providers.openai, lambda: self.secrets.get("openai"), transport=self.transport
-            )
+            ep = self.config.providers.openai
+            if ep.timeout_s is None:
+                ep = ep.model_copy(update={"timeout_s": self.config.timeout_s})
+            return OpenAIAdapter(ep, lambda: self.secrets.get("openai"), transport=self.transport)
         endpoint = self.compatible_endpoint(provider)
         if endpoint is not None:
+            if endpoint.timeout_s is None:
+                endpoint = endpoint.model_copy(update={"timeout_s": self.config.timeout_s})
             return OpenAICompatibleAdapter(
                 endpoint, lambda n=endpoint.name: self.secrets.get(n), transport=self.transport
             )

@@ -16,7 +16,7 @@ from collections.abc import Sequence
 from functools import partial
 from typing import TYPE_CHECKING, Literal, Protocol
 
-from fireside_kernel.errors import DomainError
+from fireside_kernel.errors import DomainError, ErrorCode
 
 from fireside.models.ids import GameId, SeatId
 from fireside.models.play import EventVisibility, Seat, StepKind
@@ -262,11 +262,29 @@ class GameWorker:
         self._runner.submit("director", partial(self._maintain, game_id), ref_type="game", ref_id=game_id)
 
     def cancel(self, game_id: GameId) -> None:
-        """Pausing stops in-flight AI work immediately: the main stage, the Director and compaction."""
+        """Pausing or deleting stops in-flight AI work immediately: the main stage, the Director and compaction."""
         self._requested.discard(game_id)
         self._recheck.discard(game_id)
+        self._errors.pop(game_id, None)
+        self._failed.pop(game_id, None)
         compactions = [handle for (game, _), handle in self._compactions.items() if game == game_id]
         for handle in (self._handles.get(game_id), self._directors.get(game_id), *compactions):
+            if handle is not None and handle.task is not None and not handle.task.done():
+                handle.task.cancel()
+
+    def on_seat_changed(self, game_id: GameId, seat_id: SeatId) -> None:
+        """React cleanly to a user-initiated occupant or model switch without surfacing an error banner.
+
+        If this seat's turn is currently in flight, stop that stale turn and queue a fresh pass on the new state.
+        If another seat is running, let it finish and re-evaluate afterwards.
+        """
+        self._errors.pop(game_id, None)
+        self._failed.pop(game_id, None)
+        if game_id not in self._active:
+            return
+        self._requested.add(game_id)
+        if self._current.get(game_id) == seat_id:
+            handle = self._handles.get(game_id)
             if handle is not None and handle.task is not None and not handle.task.done():
                 handle.task.cancel()
 
@@ -296,6 +314,8 @@ class GameWorker:
         # write transaction left the ambient session invalid.
         await close_current_session()
         seats = await self._c.repos.seats.for_game(game_id)
+        if not seats:
+            return
         by_id = {s.id: s for s in seats}
         privileged = frozenset(i for i in (gm_id, worker) if i)
         if self.busy(game_id):
@@ -330,21 +350,61 @@ class GameWorker:
             )
         self._drafts.update(game_id, seat_id, field, text, vis)
 
+    async def _handle_domain_error(self, game_id: GameId, worker: SeatId | None, exc: DomainError) -> None:
+        if exc.code in (ErrorCode.E_INTERRUPTED, ErrorCode.E_CANCELLED):
+            logger.info("Table beat superseded for %s: %s", game_id, exc.message)
+            if exc.code == ErrorCode.E_INTERRUPTED:
+                await close_current_session()
+                game = await self._c.repos.games.get(game_id)
+                if game is not None and game.status == "active" and game.pace == "active":
+                    # Re-run cleanly on the updated seat/model state instead of showing an error banner.
+                    self._requested.add(game_id)
+            return
+        if exc.code == ErrorCode.E_NOT_FOUND:
+            await close_current_session()
+            if await self._c.repos.games.get(game_id) is None:
+                logger.info("Table beat stopped because game %s was deleted", game_id)
+                return
+        self._errors[game_id] = exc.message
+        if worker:
+            self._failed[game_id] = worker
+        logger.warning("Table beat failed for %s: %s", game_id, exc)
+
+    async def _finish_run(self, game_id: GameId, gm_id: SeatId | None, worker: SeatId | None) -> None:
+        rerun = game_id in self._requested
+        self._active.discard(game_id)
+        self._requested.discard(game_id)
+        self._current.pop(game_id, None)
+        self._phase.pop(game_id, None)
+        self._audience.pop(game_id, None)
+        self._drafts.end(game_id)
+        if gm_id:
+            await self._announce(game_id, gm_id, worker)
+            await self._maintain(game_id)
+        await close_current_session()
+        if rerun and game_id not in self._active:
+            self.kick(game_id)
+
     async def _run(self, game_id: GameId) -> int:
         steps = 0
         gm_id: SeatId | None = None
-        worker = None
+        worker: SeatId | None = None
         try:
             games = await self._c.load(GameService)
             seats = await self._c.repos.seats.for_game(game_id)
+            if not seats:
+                return 0
             gm_id = gm_seat(seats).id
             guards = step_guards(self._c.config.play.max_ai_steps, seats)
             while True:
                 await close_current_session()
                 if game_id in self._requested:
-                    # A new trigger arrived during the last step; it starts a fresh round.
+                    # A new trigger or seat change arrived during the last step; refresh cast and start a fresh round.
                     self._requested.discard(game_id)
-                    guards.reset()
+                    seats = await self._c.repos.seats.for_game(game_id)
+                    if not seats:
+                        break
+                    guards = step_guards(self._c.config.play.max_ai_steps, seats)
                 step = await games.next_step(game_id)
                 if not step.seat_id or not guards.allows(step.kind):
                     break
@@ -354,10 +414,7 @@ class GameWorker:
                 steps += 1
             return steps
         except DomainError as exc:
-            self._errors[game_id] = exc.message
-            if worker:
-                self._failed[game_id] = worker
-            logger.warning("Table beat failed for %s: %s", game_id, exc)
+            await self._handle_domain_error(game_id, worker, exc)
             return steps
         except Exception:
             self._errors[game_id] = PUBLIC_TURN_ERROR
@@ -366,19 +423,7 @@ class GameWorker:
             logger.exception("Table beat crashed for %s", game_id)
             return steps
         finally:
-            rerun = game_id in self._requested
-            self._active.discard(game_id)
-            self._requested.discard(game_id)
-            self._current.pop(game_id, None)
-            self._phase.pop(game_id, None)
-            self._audience.pop(game_id, None)
-            self._drafts.end(game_id)
-            if gm_id:
-                await self._announce(game_id, gm_id, worker)
-                await self._maintain(game_id)
-            await close_current_session()
-            if rerun and game_id not in self._active:
-                self.kick(game_id)
+            await self._finish_run(game_id, gm_id, worker)
 
     async def _step(self, game_id: GameId, gm_id: SeatId, kind: StepKind, worker: SeatId) -> None:
         if kind == "gm":
@@ -387,7 +432,14 @@ class GameWorker:
                 # The AI GM opens from the Director's brief, so the table waits for it.
                 self._phase[game_id] = "preparing"
                 await self._announce(game_id, gm_id, worker)
-                await director.run(game_id, trigger)
+                try:
+                    await director.run(game_id, trigger)
+                except DomainError as exc:
+                    if exc.code in (ErrorCode.E_CANCELLED, ErrorCode.E_INTERRUPTED):
+                        raise
+                    logger.warning("Opening Director failed for %s: %s", game_id, exc)
+                except Exception:
+                    logger.warning("Opening Director crashed for %s", game_id, exc_info=True)
                 await close_current_session()
         self._phase[game_id] = "thinking"
         await self._announce(game_id, gm_id, worker)
@@ -426,8 +478,14 @@ class GameWorker:
                 self._recheck.add(game_id)
             elif (trigger := await director.due(game_id)) is not None:
                 gm = gm_seat(await self._c.repos.seats.for_game(game_id))
-                # The opening of an AI GM is prepared on the main stage before its first beat.
-                if trigger.reason != "open" or not gm.is_ai:
+                # The opening of an AI GM is prepared on the main stage before its first beat;
+                # if that run failed and play has already begun, retry it in the background.
+                opened = (
+                    trigger.reason != "open"
+                    or not gm.is_ai
+                    or bool(await self._c.repos.game_events.visible(game_id, None, kinds=("narration",), limit=1))
+                )
+                if opened:
                     self._start_director(game_id, gm.id, trigger)
         except Exception:
             logger.warning("Could not schedule background play work for %s", game_id, exc_info=True)

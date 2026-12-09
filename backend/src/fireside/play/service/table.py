@@ -42,6 +42,19 @@ from fireside.models.play import (
 from fireside.models.world import Entity
 from fireside.play.calculator import run_calculation
 from fireside.play.dice import parse_formula, roll_check
+from fireside.play.limits import (
+    MAX_ACTOR_NAME_CHARS,
+    MAX_CALC_REASON_CHARS,
+    MAX_CLUE_TITLE_CHARS,
+    MAX_DIRECTOR_INSTRUCTION_CHARS,
+    MAX_GM_PERSONA_CHARS,
+    MAX_NOTE_CHARS,
+    MAX_PROSE_CHARS,
+    MAX_ROLL_BASIS_CHARS,
+    MAX_ROLL_REASON_CHARS,
+    MAX_SCENE_FIELD_CHARS,
+    MAX_STATE_KEY_CHARS,
+)
 from fireside.play.live import calculation_docs, checked_attribute, module_doc_refs, shared_state, state_overlay
 from fireside.play.overlay import Library, LibraryDoc, library, module_docs
 from fireside.play.seat_output import Segment
@@ -67,14 +80,21 @@ def user_key(owner: str, client_key: str | None, operation: str) -> str | None:
     return f"u:{owner}:{operation}:{client_key}" if client_key else None
 
 
-def _text(value: str, limit: int = 32000) -> str:
+def _text(value: str, limit: int = MAX_PROSE_CHARS) -> str:
     value = value.strip()
     if not value or len(value) > limit:
         raise ValidationError(f"Supply text between 1 and {limit} characters.")
     return value
 
 
-def prose(value: str, limit: int = 32000) -> str:
+def _optional_text(value: str, limit: int, label: str = "Text") -> str:
+    cleaned = value.strip()
+    if len(cleaned) > limit:
+        raise ValidationError(f"{label} must be at most {limit} characters.")
+    return cleaned
+
+
+def prose(value: str, limit: int = MAX_PROSE_CHARS) -> str:
     """Validate prose and return it as the Markdown an event stores.
 
     Readers take prose one beat at a time, split at its blank lines when the story plays it back; the text itself
@@ -126,6 +146,8 @@ def seated_speaker_hint(seat: Seat) -> str:
 
 #: The channel judge rules between two queued actions; until it has, the next seat cannot take its turn.
 JUDGING = "The GM is deciding whether to step in first. Try again in a moment."
+#: Events that change the live inputs a calculation reads (document attributes, shared state, or rolls).
+_CALCULATION_INPUT_KINDS: tuple[EventKind, ...] = ("state", "roll")
 
 
 def _with_floor(game: Game, waiting: Sequence[SeatAction], channel: ChannelState | None = None) -> Game:
@@ -493,7 +515,7 @@ class TableService(BaseService):
     ) -> tuple[GameEvent, ...]:
         game = await self._active(game_id)
         seats = await self.seats.for_game(game_id)
-        name = _text(name, 100)
+        name = _text(name, MAX_ACTOR_NAME_CHARS)
         seated = next(
             (s for s in seats if s.role != "gm" and name.casefold() in {n.casefold() for n in (s.name, *s.aliases)}),
             None,
@@ -598,8 +620,10 @@ class TableService(BaseService):
                     s.model_copy(update={"on_scene": s.id in present, "updated_at": self.clock.now()})
                 )
         scene = Scene(
-            title=title.strip() if title is not None else game.scene.title,
-            time=time.strip() if time is not None else game.scene.time,
+            title=_optional_text(title, MAX_SCENE_FIELD_CHARS, "Scene title")
+            if title is not None
+            else game.scene.title,
+            time=_optional_text(time, MAX_SCENE_FIELD_CHARS, "Scene time") if time is not None else game.scene.time,
             place=next_place,
             image=next_image,
         )
@@ -660,7 +684,7 @@ class TableService(BaseService):
             return game
         channel = game.channel.model_copy(update={"unjudged_seq": 0})
         if intervene and game.waiting:
-            channel = channel.model_copy(update={"paused_queue": game.waiting, "judge_reason": reason.strip()[:500]})
+            channel = channel.model_copy(update={"paused_queue": game.waiting, "judge_reason": reason.strip()})
             return await self._save(_with_floor(game, (), channel))
         return await self._save(game.model_copy(update={"channel": channel}))
 
@@ -685,11 +709,11 @@ class TableService(BaseService):
             raise ValidationError("Choose an on-scene player or NPC.")
         return RollAction(
             seat_id=seat.id,
-            reason=_text(reason, 500),
+            reason=_text(reason, MAX_ROLL_REASON_CHARS),
             formula=formula,
             target=target,
             comparator=comparator,
-            basis=basis.strip()[:500],
+            basis=_optional_text(basis, MAX_ROLL_BASIS_CHARS, "Roll basis"),
         )
 
     async def request_roll(
@@ -809,11 +833,13 @@ class TableService(BaseService):
         if client_key and (hit := await self.game_events.by_client_key(game_id, client_key)):
             return hit
         gm = gm_seat(await self.seats.for_game(game.id))
-        actor_name = _text(actor, 100)
+        actor_name = _text(actor, MAX_ACTOR_NAME_CHARS)
+        clean_reason = _optional_text(reason, MAX_ROLL_REASON_CHARS, "Roll reason")
+        clean_basis = _optional_text(basis, MAX_ROLL_BASIS_CHARS, "Roll basis")
         doc = await self._character_doc(game, actor_name)
         outcome = roll_check(
-            self.dice, reason, target, formula=formula, comparator=comparator, actor=actor_name, secret=secret
-        ).model_copy(update={"basis": basis.strip()[:500]})
+            self.dice, clean_reason, target, formula=formula, comparator=comparator, actor=actor_name, secret=secret
+        ).model_copy(update={"basis": clean_basis})
         vis = await self.scene_visibility(game)
         if secret:
             await self._append(
@@ -892,7 +918,7 @@ class TableService(BaseService):
         by_id = {s.id: s for s in all_seats}
         if any(i not in by_id or by_id[i].role == "gm" for i in readers):
             raise ValidationError("Give a clue to character seats.")
-        heading = title.strip()[:160]
+        heading = _optional_text(title, MAX_CLUE_TITLE_CHARS, "Clue title")
         body = _text(text) if text.strip() else (heading or label)
         vis = await self._private(game, *readers) if readers else await self.scene_visibility(game)
         return await self._append(
@@ -906,6 +932,8 @@ class TableService(BaseService):
         )
 
     async def write_note(self, game_id: GameId, seat_id: SeatId, markdown: str) -> Seat:
+        if len(markdown) > MAX_NOTE_CHARS:
+            raise ValidationError(f"Notebook must be at most {MAX_NOTE_CHARS} characters.")
         game = await self.game_service.game(game_id)
         seat = await self.game_service.seat(game.id, seat_id)
         if seat.note == markdown:
@@ -946,7 +974,7 @@ class TableService(BaseService):
         """Queue guidance for the backstage Director without blocking the table."""
         game = await self._active(game_id)
         gm = gm_seat(await self.seats.for_game(game.id))
-        body = _text(instruction, 2000)
+        body = _text(instruction, MAX_DIRECTOR_INSTRUCTION_CHARS)
         return await self._append(
             game,
             "note",
@@ -960,8 +988,8 @@ class TableService(BaseService):
     async def set_gm_persona(self, game_id: GameId, persona: str) -> Game:
         game = await self.game_service.game(game_id)
         persona = persona.strip()
-        if len(persona) > 4000:
-            raise ValidationError("Keep the GM persona within 4000 characters.")
+        if len(persona) > MAX_GM_PERSONA_CHARS:
+            raise ValidationError(f"Keep the GM persona within {MAX_GM_PERSONA_CHARS} characters.")
         if persona == game.gm_persona:
             return game
         return await self._save(game.model_copy(update={"gm_persona": persona}))
@@ -1009,7 +1037,7 @@ class TableService(BaseService):
     async def _set_state(
         self, game: Game, doc: str | None, key: str, value: JsonValue
     ) -> tuple[GameEvent, StateChange]:
-        key = _text(key, 120)
+        key = _text(key, MAX_STATE_KEY_CHARS)
         entity = await self._state_doc(game, doc)
         seats = await self.seats.for_game(game.id)
         holder = next((s for s in seats if entity is not None and s.entity_id == entity.id), None)
@@ -1076,14 +1104,16 @@ class TableService(BaseService):
         return chosen.entity
 
     async def prepare_calculation(self, game_id: GameId, code: str, reason: str) -> tuple[CalcResult, int]:
-        """Run a calculation over the live table, outside any write, and return it with the last sequence it read.
+        """Run a calculation over the live table, outside any write, and return it with the last state/roll sequence
+        it read.
 
         The code changes module documents through docs and shared values through state in place, and the result's
         edits are what it changed. Each edit names its document by ID, whichever reference the code changed it
         through.
         """
         game = await self._active(game_id)
-        events = await self.game_events.visible(game_id, None)
+        clean_reason = _optional_text(reason, MAX_CALC_REASON_CHARS, "Calculation reason")
+        events = await self.game_events.visible(game_id, None, kinds=_CALCULATION_INPUT_KINDS)
         rows = await self.game_state.for_game(game_id)
         content = (await self.game_service.version(game)).content
         calc = await asyncio.to_thread(
@@ -1092,7 +1122,7 @@ class TableService(BaseService):
             docs=calculation_docs(content, rows),
             state=shared_state(state_overlay(rows)),
             rolls=[e.detail.roll.value for e in events if e.detail.roll],
-            reason=reason,
+            reason=clean_reason,
         )
         if calc.error:
             raise ValidationError(calc.error)
@@ -1109,8 +1139,9 @@ class TableService(BaseService):
         client_key: str | None = None,
         secret: bool = False,
     ) -> GameEvent:
-        """Commit a prepared calculation unless the table moved on since it was prepared.
+        """Commit a prepared calculation unless state or rolls changed since it was prepared.
 
+        Non-state events (OOC messages, whispers, Director notes, narration, etc.) never reject a calculation.
         Every edit is checked before any is written, so one invalid edit rejects them all. Each edit then writes its
         runtime value with its own state event, and a GM-only calculation event records the code, the reason, the
         result and the committed edits.
@@ -1118,12 +1149,14 @@ class TableService(BaseService):
         game = await self._active(game_id)
         if client_key and (hit := await self.game_events.by_client_key(game_id, client_key)):
             return hit
-        if await self.game_events.last_seq(game.id) != expected_seq:
+        if await self.game_events.visible(
+            game.id, None, after_seq=expected_seq, kinds=_CALCULATION_INPUT_KINDS, limit=1
+        ):
             raise ValidationError("State changed during calculation. Read the latest values and calculate again.")
         snapshot = await self.rule_snapshots.get(game.rule_snapshot_id) if game.rule_snapshot_id else None
         stored: set[tuple[str, str]] = set()
         for edit in calc.edits:
-            key = _text(edit.key, 120)
+            key = _text(edit.key, MAX_STATE_KEY_CHARS)
             entity = await self._state_doc(game, edit.doc)
             if entity is not None:
                 key = checked_attribute(snapshot, entity, key, edit.value)

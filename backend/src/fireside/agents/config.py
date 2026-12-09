@@ -27,4 +27,3 @@ class AgentsConfig(BaseModel):
     keep_thinking: bool = Field(True, description="Include reasoning in owner-only agent traces")
     trace_retention_days: int = Field(30, ge=1, description="Trace retention in days")
     tool_result_preview_chars: int = Field(200, ge=20, description="Maximum length of tool-result previews in traces")
-    tool_timeout_s: float = Field(300.0, gt=0, description="Maximum time for a tool call in seconds")

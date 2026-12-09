@@ -62,9 +62,10 @@ def tool_response(model: str, name: str, arguments: dict, call_id: str) -> dict:
     }
 
 
-def compatible_gateway(make_gateway, base_url, model_name, handler, context_window=None):
+def compatible_gateway(make_gateway, base_url, model_name, handler, context_window=None, *, thinking=None):
     model_id = f"custom-cloud:{model_name}"
     config = LlmConfig(
+        thinking=thinking,
         providers=ProvidersConfig(
             compatible=[CompatibleEndpoint(name="custom-cloud", base_url=base_url, discover=False)]
         ),
@@ -122,26 +123,44 @@ async def test_deepseek_wire_fields_on_every_tool_round(make_gateway, model_name
         agent = Agent(metering.model, output_type=metering.output_spec(Reply), tools=[lookup_setting])
         settings = {
             **metering.settings,
-            "extra_body": {"client_tag": "preserved", "thinking": {"type": "enabled"}},
+            "extra_body": {"client_tag": "preserved"},
         }
         result = await agent.run("Check the door and report its condition.", model_settings=settings)
 
     assert result.output == Reply(speech="The door is locked.")
     assert tool_calls == ["lookup_setting"]
     assert len(requests) == 2
-    assert settings["extra_body"]["thinking"] == {"type": "enabled"}
     for request, body in requests:
         assert str(request.url) == f"{base_url}/chat/completions"
         assert request.headers["authorization"] == "Bearer dummy-deepseek-test-key"
         assert body["model"] == model_name
         assert body["max_tokens"] == 257
         assert "max_completion_tokens" not in body
-        assert body["thinking"] == {"type": "disabled"}
+        assert "thinking" not in body
         assert "reasoning_effort" not in body
+        assert "prompt_cache_key" not in body
         assert body["client_tag"] == "preserved"
         assert all("strict" not in tool["function"] for tool in body["tools"])
         assert "response_format" not in body
     assert any(message["role"] == "tool" for message in requests[1][1]["messages"])
+
+
+async def test_deepseek_forwards_thinking_only_when_explicitly_configured(make_gateway):
+    bodies = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        bodies.append(body)
+        tool = body["tools"][0]["function"]["name"]
+        return httpx.Response(200, json=tool_response("deepseek-flash", tool, {"speech": "Locked."}, "reply-1"))
+
+    gateway = compatible_gateway(make_gateway, "https://api.deepseek.com/v1", "deepseek-flash", handler, thinking=False)
+    output, _ = await gateway.call(
+        Purpose.seat_turn, [Message(role="user", content="Check the door.")], ctx=CallContext(), output_schema=Reply
+    )
+    assert output == Reply(speech="Locked.")
+    assert bodies[0]["thinking"] == {"type": "disabled"}
+    assert "max_tokens" not in bodies[0] and "max_completion_tokens" not in bodies[0]
 
 
 def schema_nodes(value):
@@ -251,7 +270,7 @@ async def test_deepseek_beta_all_tools_strict_with_nested_output(make_gateway, b
     for request, body in requests:
         assert str(request.url) == f"{base_url.rstrip('/')}/chat/completions"
         assert body["max_tokens"] == 257 and "max_completion_tokens" not in body
-        assert body["thinking"] == {"type": "disabled"}
+        assert "thinking" not in body
         assert "reasoning_effort" not in body and "response_format" not in body
         functions = {tool["function"]["name"]: tool["function"] for tool in body["tools"]}
         assert set(functions) == {"lookup_setting", "final_result"}

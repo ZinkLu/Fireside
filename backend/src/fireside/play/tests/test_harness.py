@@ -354,17 +354,50 @@ async def test_gm_intervention_suspends_the_queue_until_the_gm_answers(bench):
     assert (resumed.channel.paused_queue, resumed.channel.judge_reason) == ((), "")
 
 
-async def test_failed_judgment_keeps_the_queue_moving(bench):
+async def test_failed_judgment_hands_the_floor_to_the_gm_and_surfaces_the_failure(bench):
     game = await bench.open()
-    quinn = (await bench.seats(game.id))["Quinn"]
+    seats = await bench.seats(game.id)
+    quinn = seats["Quinn"]
     assert await bench.step(game.id) == "gm"
     TestProviderControl.register_responder(Purpose.channel_judge, lambda messages, seed: "I cannot decide.")
     assert await bench.step(game.id) == "seat"
     assert await bench.step(game.id) == "judge"
     after = await bench.games.game(game.id)
-    assert after.floor_queue == (*_speak(quinn), GM) and after.channel.paused_queue == ()
+    assert after.floor_queue == (GM,)
+    assert after.channel.paused_queue == _speak(quinn)
     assert after.channel.unjudged_seq == 0
+    assert "channel judge failed" in after.channel.judge_reason.lower()
+    prompts: list[dict] = []
+
+    def gm(messages, seed):
+        if messages[-1].content.startswith('{"beat"'):
+            prompts.append(json.loads(messages[-1].content))
+        if len(prompts) == 1 and "paused_queue" in messages[-1].content:
+            return json.dumps(_handoff("speak", seats=["Quinn"]))
+        return "The GM steps in after the judge failure."
+
+    TestProviderControl.register_responder(Purpose.gm_turn, gm)
+    assert await bench.step(game.id) == "gm"
+    assert prompts[0]["paused_queue"] == ["Quinn"]
+    assert "channel judge failed" in prompts[0]["judge_reason"].lower()
+
+
+async def test_judge_reason_over_500_chars_is_accepted_without_schema_failure_or_truncation(bench):
+    game = await bench.open()
+    quinn = (await bench.seats(game.id))["Quinn"]
+    assert await bench.step(game.id) == "gm"
+    long_reason = "Mara drew steel and confronted the watchman at the barred pier gate. " * 10
+    assert len(long_reason) > 500
+    TestProviderControl.register_responder(
+        Purpose.channel_judge,
+        lambda messages, seed: json.dumps({"decision": "gm_intervene", "reason": long_reason}),
+    )
     assert await bench.step(game.id) == "seat"
+    assert await bench.step(game.id) == "judge"
+    after = await bench.games.game(game.id)
+    assert after.floor_queue == (GM,)
+    assert after.channel.paused_queue == _speak(quinn)
+    assert after.channel.judge_reason == long_reason.strip()
 
 
 async def test_a_pass_publishes_nothing_and_is_never_judged(bench):
@@ -775,7 +808,7 @@ async def test_the_director_reads_private_clues_with_their_recipients_and_the_li
     assert prompt["instruction"] == "Plan the chase."
     live = {"shared": {"alarm": 3}, "documents": {"Mara": {"hp": 7}, "Tavern": {"open": True}}}
     assert prompt["live_state"] == live
-    # The live state stays current after its changes have scrolled out of the recent events.
+    # The Director receives every backstage event since its last director_seq watermark, without a 40-event cap.
     async with bench.env.write():
         for beat in range(45):
             await bench.table.narrate(game.id, f"Beat {beat}.")
@@ -784,6 +817,7 @@ async def test_the_director_reads_private_clues_with_their_recipients_and_the_li
     await director.run(game.id, trigger)
     late = prompts[-1]
     assert {e["kind"] for e in late["recent_events"]} == {"narration"}
+    assert [e["text"] for e in late["recent_events"]] == [f"Beat {beat}." for beat in range(45)]
     assert late["live_state"] == live
 
 
@@ -934,9 +968,9 @@ async def test_read_doc_returns_live_attributes_and_seat_presence(bench):
     assert json.loads(await tools.read_doc(deps, "Oren"))["seat"] == {"on_scene": False, "controller": "ai"}
     assert "seat" not in json.loads(await tools.read_doc(deps, "Tavern"))
     assert (mara["doc_type"], mara["has_avatar"]) == ("character", False)
-    # A reference no bound document answers to is refused as unknown, with or without an old qualifier.
+    # A reference no bound document answers to (including legacy qualifiers) is refused as unknown.
     for ref in ("rule:Combat", "Combat"):
-        with pytest.raises(ValidationError, match="No document of this game matches 'Combat'"):
+        with pytest.raises(ValidationError, match=f"No document of this game matches {ref!r}"):
             await tools.read_doc(deps, ref)
 
 
@@ -1317,11 +1351,11 @@ async def test_runtime_state_belongs_to_module_documents_for_writes_reads_and_th
     seats = await bench.seats(game.id)
     tools = await _tools(bench, game.id)
     deps = _deps(game.id, seats["GM"].id)
-    assert json.loads(await tools.read_doc(deps, "world:Sea Serpent"))["attributes"] == {"hp": 30}
-    assert json.loads(await tools.read_doc(deps, "rule:Combat"))["attributes"] == {"round": 1}
+    assert json.loads(await tools.read_doc(deps, "Sea Serpent"))["attributes"] == {"hp": 30}
+    assert json.loads(await tools.read_doc(deps, "Combat"))["attributes"] == {"round": 1}
     # Bound rule and world documents are read-only: set_state refuses them before writing anything, and calculate's
     # docs holds module documents only, so it can neither reach nor add one.
-    for ref in ("world:Sea Serpent", f"world:{source.name}/Sea Serpent", "Sea Serpent", "rule:Combat", serpent.id):
+    for ref in (f"{source.name}/Sea Serpent", "Sea Serpent", "Combat", serpent.id):
         with pytest.raises(ValidationError, match="bound rule or world material") as refused:
             async with bench.env.write():
                 await bench.table.set_state(game.id, ref, "hp", 25)
@@ -1331,12 +1365,12 @@ async def test_runtime_state_belongs_to_module_documents_for_writes_reads_and_th
         with pytest.raises(ValidationError, match="changes only the attributes of existing module documents"):
             await tools.calculate(deps, f"docs['Mara']['hp'] = 5\ndocs[{ref!r}] = {{'hp': 25}}", "Strike")
     assert await bench.env.repos.game_state.for_game(game.id) == ()
-    # A module rewrite of a world document is a module document: set_state reaches it under its world reference or
+    # A module rewrite of a world document is a module document: set_state reaches it under its world path or
     # its own name, and calculate under its own name.
     lit = json.loads(await tools.calculate(deps, "docs['Beacon']['lit'] = True", "Light"))
     assert lit["committed_edits"] == [{"doc": "Beacon", "key": "lit", "previous": False, "value": True}]
     async with bench.env.write():
-        dimmed = await bench.table.set_state(game.id, f"world:{source.name}/Beacon", "lit", None)
+        dimmed = await bench.table.set_state(game.id, f"{source.name}/Beacon", "lit", None)
     assert (dimmed.detail.state.doc_name, dimmed.detail.state.value) == ("Beacon", False)
     lit = json.loads(await tools.calculate(deps, "docs['Beacon']['lit'] = True", "Light"))
     assert lit["committed_edits"] == [{"doc": "Beacon", "key": "lit", "previous": False, "value": True}]
@@ -1346,7 +1380,7 @@ async def test_runtime_state_belongs_to_module_documents_for_writes_reads_and_th
         await tools.calculate(deps, "[sorted(docs), docs['Beacon']['lit'], docs['Tavern']['open']]", "Read")
     )
     assert readable["result"] == [["Beacon", "Mara", "Oren", "Quinn", "Tavern", "Title Page"], True, True]
-    assert json.loads(await tools.read_doc(deps, "world:Beacon"))["attributes"] == {"lit": True}
+    assert json.loads(await tools.read_doc(deps, "Beacon"))["attributes"] == {"lit": True}
     # A value an earlier build stored under a world document stays out of every view, as no write can reach it.
     async with bench.env.write() as repos:
         await repos.game_state.put(
@@ -1359,7 +1393,7 @@ async def test_runtime_state_belongs_to_module_documents_for_writes_reads_and_th
         ("Tavern", [("open", True)]),
     ]
     assert not any(d.name.startswith("ent_") for d in desk.documents)
-    assert json.loads(await tools.read_doc(deps, "world:Sea Serpent"))["attributes"] == {"hp": 30}
+    assert json.loads(await tools.read_doc(deps, "Sea Serpent"))["attributes"] == {"hp": 30}
     assert "Sea Serpent" not in json.loads(await tools.calculate(deps, "sorted(docs)", "List"))["result"]
 
 
@@ -1963,6 +1997,8 @@ async def test_background_compaction_keeps_turns_committed_meanwhile(bench, monk
 
 
 async def test_a_summary_of_a_rewritten_history_is_discarded(bench, monkeypatch):
+    traces = _Traces()
+    monkeypatch.setattr(bench.turns, "agent_host", AgentHost(bench.turns.agent_host.gateway, traces=traces))
     game = await bench.open(bench.me())
     gm = (await bench.seats(game.id))["GM"]
     await bench.turns.run(game.id, gm.id)
@@ -1983,6 +2019,37 @@ async def test_a_summary_of_a_rewritten_history_is_discarded(bench, monkeypatch)
     async with bench.env.read() as repos:
         current = await repos.seat_agent_sessions.get(gm.id)
     assert (current.model_id, current.messages_json) == ("other:model", "[]")
+    # Discarded compactions record compaction=False in their trace instead of claiming success.
+    compact_traces = [t for t in traces.recorded if t.purpose == "compact"]
+    assert len(compact_traces) == 1 and compact_traces[0].output == {"compaction": False}
+
+
+async def test_non_shrinking_compaction_stays_message_count_based_and_records_discarded_trace(bench, monkeypatch):
+    from fireside.agents.compaction import CompactedSession
+
+    # shrinks remains strictly message-count based, even if the replacement is shorter in characters.
+    assert not CompactedSession(
+        snapshot_json=json.dumps([{"kind": "request", "parts": [{"content": "x" * 500}]}]),
+        messages_json=json.dumps([{"kind": "request", "parts": [{"content": "y"}]}]),
+    ).shrinks
+    assert CompactedSession(
+        snapshot_json=json.dumps([{"a": 1}, {"a": 2}]),
+        messages_json=json.dumps([{"a": 1}]),
+    ).shrinks
+
+    traces = _Traces()
+    monkeypatch.setattr(bench.turns, "agent_host", AgentHost(bench.turns.agent_host.gateway, traces=traces))
+    game = await bench.open(bench.me())
+    gm = (await bench.seats(game.id))["GM"]
+    await bench.turns.run(game.id, gm.id)
+    before = await bench.env.repos.seat_agent_sessions.get(gm.id)
+    assert before is not None
+    # A short session whose summary does not reduce message count is discarded and traced as compaction=False.
+    assert not await bench.turns.compact(game.id, gm.id)
+    after = await bench.env.repos.seat_agent_sessions.get(gm.id)
+    assert after == before
+    compact_traces = [t for t in traces.recorded if t.purpose == "compact"]
+    assert len(compact_traces) == 1 and compact_traces[0].output == {"compaction": False}
 
 
 class _Traces:

@@ -19,7 +19,7 @@ class CompletionRequest:
     messages: tuple[Message, ...]
     purpose: Purpose
     ctx: CallContext
-    max_tokens: int
+    max_tokens: int | None = None
     temperature: float | None = None
     timeout_s: float = 120.0
     json_schema: dict[str, Any] | None = None

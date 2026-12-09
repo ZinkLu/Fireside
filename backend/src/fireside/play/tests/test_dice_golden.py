@@ -15,7 +15,10 @@ from fireside.models.play import RollOutcome
 
 FORMULA = "Supply a dice formula such as 2d6+3 or 2d20kh1."
 JOIN = "Join dice terms with + or -."
-LIMITS = "Invalid dice count, die size or keep count."
+LIMITS = (
+    "Invalid dice count, die size, or keep count: use at most 100 dice total, 2-1000 sides per die, "
+    "and keep between 1 and the pool's dice count."
+)
 COMPARATOR = "Unknown roll comparator."
 
 #: Accepted formulas and their terms: (sign, dice count or constant, die size or 0 for a constant, keep, dice kept).
@@ -41,6 +44,8 @@ PARSED = {
     "2d6kh2": [(1, 2, 6, "h", 2)],
     "10d10kl10": [(1, 10, 10, "l", 10)],
     "99d2": [(1, 99, 2, "", 99)],
+    "100d6": [(1, 100, 6, "", 100)],
+    "100d6kh100": [(1, 100, 6, "h", 100)],
     "50d6+50d6": [(1, 50, 6, "", 50), (1, 50, 6, "", 50)],
     "1d2": [(1, 1, 2, "", 1)],
     "1d1000": [(1, 1, 1000, "", 1)],
@@ -79,10 +84,12 @@ REJECTED = {
     "1d6+" + "1" * 77: FORMULA,
     "d20d20": JOIN,
     "1d6 1d6": JOIN,
-    "100d6": JOIN,
-    "123d6": JOIN,
     "1d6+100000": JOIN,
     "1d6+" + "1" * 76: JOIN,
+    "101d6": LIMITS,
+    "123d6": LIMITS,
+    "1000d6": LIMITS,
+    "100d6kh101": LIMITS,
     "2d0": LIMITS,
     "00d6": LIMITS,
     "0d6": LIMITS,

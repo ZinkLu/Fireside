@@ -196,7 +196,7 @@ class Metering:
     ctx: CallContext
     spec: ModelSpec
     output_model: type[BaseModel] | None
-    max_tokens: int
+    max_tokens: int | None
     temperature: float | None
     timeout_s: float
     n: int
@@ -236,9 +236,13 @@ class Metering:
 
     @property
     def settings(self) -> ModelSettings:
-        s: ModelSettings = {"max_tokens": self.max_tokens, "timeout": self.timeout_s, "thinking": False}
+        s: ModelSettings = {"timeout": self.timeout_s}
+        if self.max_tokens is not None:
+            s["max_tokens"] = self.max_tokens
         if self.temperature is not None:
             s["temperature"] = self.temperature
+        if self.gateway.config.thinking is not None:
+            s["thinking"] = self.gateway.config.thinking
         return s
 
     @overload
@@ -272,13 +276,14 @@ class Metering:
             for t in (*params.function_tools, *params.output_tools)
         )
         est_in = estimate_messages_tokens(flat, self.spec.id) + tool_tokens
-        if est_in + self.max_tokens > self.spec.context_window:
+        reserve = self.max_tokens or 0
+        if est_in + reserve > self.spec.context_window:
             logger.warning(
                 "context overflow purpose=%s model=%s est_in=%d out=%d window=%d",
                 self.purpose,
                 self.spec.id,
                 est_in,
-                self.max_tokens,
+                reserve,
                 self.spec.context_window,
             )
             raise ValidationError(
@@ -301,7 +306,7 @@ class Metering:
         # Read it from the provider details to bill cached input at the correct rate.
         usage = resp.usage
         self.tokens_cache_read += usage.cache_read_tokens or usage.details.get("prompt_cache_hit_tokens", 0)
-        if any(isinstance(p, ThinkingPart) for p in resp.parts):
+        if self.gateway.config.thinking is False and any(isinstance(p, ThinkingPart) for p in resp.parts):
             logger.info("model returned thinking parts for %s; they are dropped (thinking is disabled)", self.purpose)
         self.outputs.append(response_text(resp))
 
@@ -427,9 +432,12 @@ class MeteredModel(WrapperModel):
         from pydantic_ai.models.anthropic import AnthropicModelSettings
         from pydantic_ai.models.openai import OpenAIChatModelSettings
 
-        settings: ModelSettings = {**(supplied or {}), "thinking": False}
+        settings: ModelSettings = {**(supplied or {})}
+        cfg = self.metering.gateway.config
+        if cfg.thinking is not None and "thinking" not in settings:
+            settings["thinking"] = cfg.thinking
         ctx = self.metering.ctx
-        if ctx.game_id and ctx.seat_id:
+        if cfg.prompt_cache and ctx.game_id and ctx.seat_id:
             if self.metering.spec.provider == "anthropic":
                 anthropic = cast(AnthropicModelSettings, settings)
                 anthropic["anthropic_cache_instructions"] = True
@@ -440,9 +448,12 @@ class MeteredModel(WrapperModel):
             ):
                 openai = cast(OpenAIChatModelSettings, settings)
                 openai["openai_prompt_cache_key"] = prompt_cache_key(ctx, self.metering.purpose)
-        if self.wrapped.system == "deepseek":
+        if self.wrapped.system == "deepseek" and settings.get("thinking") is not None:
             extra = settings.get("extra_body")
-            settings["extra_body"] = {**(extra if isinstance(extra, dict) else {}), "thinking": {"type": "disabled"}}
+            extra_dict = dict(extra) if isinstance(extra, dict) else {}
+            if "thinking" not in extra_dict:
+                extra_dict["thinking"] = {"type": "enabled" if settings["thinking"] else "disabled"}
+                settings["extra_body"] = extra_dict
         return settings
 
     @override
@@ -563,25 +574,40 @@ class _TestModelFunction:
                     yield {index: DeltaToolCall(json_args=args[offset : offset + 12])}
 
 
+def _resolve_timeout(gateway: Gateway, provider: str, override: float | None) -> float:
+    """Resolve the single unified timeout for one logical run (call override > endpoint override > llm.timeout_s)."""
+    if override is not None:
+        return override
+    cfg = gateway.config.providers
+    if provider == "anthropic" and cfg.anthropic.timeout_s is not None:
+        return cfg.anthropic.timeout_s
+    if provider == "openai" and cfg.openai.timeout_s is not None:
+        return cfg.openai.timeout_s
+    if provider.startswith("openai_compatible:"):
+        ep = gateway.adapters.compatible_endpoint(provider)
+        if ep is not None and ep.timeout_s is not None:
+            return ep.timeout_s
+    return gateway.config.timeout_s
+
+
 def _build_openai_model(gateway: Gateway, m: Metering, provider: str) -> Model:
     """Build the provider's chat model and bind its HTTP client lifetime to the call."""
     spec = m.spec
     cfg = gateway.config.providers
     transport = gateway.adapters.transport
     if provider == "openai":
-        key = gateway.secrets.get("openai")
+        key: str | None = gateway.secrets.get("openai")
         if not key:
             raise ProviderUnavailable("openai", "missing api key", reason="missing_key")
         base_url = cfg.openai.base_url or None
-        timeout_s = cfg.openai.timeout_s
     else:
         name = provider.partition(":")[2]
         ep = next((c for c in cfg.compatible if c.name == name), None)
         if ep is None:
             raise ProviderUnavailable(provider, "unknown endpoint", reason="unknown_provider")
-        key = gateway.secrets.get(name) or "local"
-        base_url, timeout_s = ep.base_url, ep.timeout_s
-    http = async_http_client(timeout_s, transport)
+        key = gateway.secrets.get(name)
+        base_url = ep.base_url
+    http = async_http_client(m.timeout_s, transport)
     m._closers.append(http.aclose)
     compatible = provider.startswith("openai_compatible:")
     return openai_chat_model(spec.api_model, api_key=key, base_url=base_url, http_client=http, compatible=compatible)
@@ -600,7 +626,7 @@ def build_raw_model(gateway: Gateway, m: Metering) -> Model:
         key = gateway.secrets.get("anthropic")
         if not key:
             raise ProviderUnavailable("anthropic", "missing api key", reason="missing_key")
-        http = async_http_client(cfg.anthropic.timeout_s, transport)
+        http = async_http_client(m.timeout_s, transport)
         m._closers.append(http.aclose)
         return anthropic_model(spec.api_model, api_key=key, base_url=cfg.anthropic.base_url or None, http_client=http)
     if provider == "openai" or provider.startswith("openai_compatible:"):
@@ -650,10 +676,8 @@ async def metered(
     ensure_outside_write_transaction(purpose.value)
     n = counters.bump()  # Count both failed and successful calls.
     spec = gateway.router.resolve(purpose, ctx)
-    out_tokens = max_tokens or min(
-        spec.max_output_tokens or gateway.config.limits.default_max_output_tokens,
-        gateway.config.limits.default_max_output_tokens,
-    )
+    out_tokens = max_tokens if max_tokens is not None else gateway.config.limits.default_max_output_tokens
+    effective_timeout = _resolve_timeout(gateway, spec.provider, timeout_s)
     m = Metering(
         gateway=gateway,
         purpose=purpose,
@@ -662,7 +686,7 @@ async def metered(
         output_model=output_model,
         max_tokens=out_tokens,
         temperature=temperature,
-        timeout_s=timeout_s or gateway.config.limits.default_timeout_s,
+        timeout_s=effective_timeout,
         n=n,
     )
     logger.info(
@@ -675,25 +699,22 @@ async def metered(
         ctx.seat_id,
     )
     outcome: Outcome = "failed"
-    # The total deadline covers tools, queues, retries and backoff.
-    # Keep it at least as long as the individual request timeout.
-    round_budget = max(gateway.config.deadline_s, m.timeout_s)
-    deadline = asyncio.timeout(round_budget)
+    # One unified timeout governs the entire logical run (model requests, retries, and tools).
+    deadline = asyncio.timeout(m.timeout_s)
     try:
         try:
             m.model = MeteredModel(build_raw_model(gateway, m), m)
         except ProviderFailure as exc:
             raise to_domain_error(exc, model=spec.id, purpose=purpose.value) from exc
-        # Streaming heartbeats reset read timeouts, so a separate deadline bounds the full call.
         async with deadline:
             yield m
         outcome = "repaired" if m.repaired else "ok"
     except TimeoutError as exc:
         if not deadline.expired():
             raise
-        logger.warning("llm call #%d exceeded %.1fs total deadline", n, round_budget)
+        logger.warning("llm call #%d exceeded %.1fs timeout", n, m.timeout_s)
         raise to_domain_error(
-            ProviderTransient(spec.provider, "model turn deadline exceeded", kind="timeout"),
+            ProviderTransient(spec.provider, "model turn timeout exceeded", kind="timeout"),
             model=spec.id,
             purpose=purpose.value,
         ) from exc

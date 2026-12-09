@@ -35,6 +35,20 @@ from fireside.models.play import (
     SeatRole,
 )
 from fireside.models.world import Entity, LibraryEntry, TreeNode, WorldSource
+from fireside.play.limits import (
+    MAX_ACTOR_NAME_CHARS,
+    MAX_CALC_REASON_CHARS,
+    MAX_CLUE_TITLE_CHARS,
+    MAX_DIRECTOR_INSTRUCTION_CHARS,
+    MAX_GAME_TITLE_CHARS,
+    MAX_GM_PERSONA_CHARS,
+    MAX_NOTE_CHARS,
+    MAX_PROSE_CHARS,
+    MAX_ROLL_BASIS_CHARS,
+    MAX_ROLL_REASON_CHARS,
+    MAX_SCENE_FIELD_CHARS,
+    MAX_STATE_KEY_CHARS,
+)
 from fireside.play.recap import transcript_filenames
 from fireside.play.service.games import gm_seat
 from fireside.play.service.table import user_key
@@ -254,10 +268,12 @@ class SeatPlanIn(BaseModel):
 
 
 class GameIn(BaseModel):
-    title: str = Field(default="", max_length=200)
+    title: str = Field(default="", max_length=MAX_GAME_TITLE_CHARS)
     seats: list[SeatPlanIn] = Field(default_factory=list)
     gm_persona: str = Field(
-        default="", max_length=4000, description="How the GM speaks and runs the table; empty uses the default."
+        default="",
+        max_length=MAX_GM_PERSONA_CHARS,
+        description="How the GM speaks and runs the table; empty uses the default.",
     )
     client_key: str | None = Field(default=None, max_length=64, description="Idempotency key for game creation.")
 
@@ -457,8 +473,10 @@ async def get_game(
 async def delete_game(
     game_id: GameId, c: ServerContainer = Depends(get_container), games: GameService = Depends(game_service)
 ) -> Response:
+    c.games.cancel(game_id)
     async with write(c):
         await games.delete(game_id)
+    c.games.cancel(game_id)
     return Response(status_code=204)
 
 
@@ -543,15 +561,15 @@ async def transcript(
 
 
 class PostIn(BaseModel):
-    speech: str = Field(default="", max_length=2000)
-    action: str = Field(default="", max_length=2000)
+    speech: str = Field(default="", max_length=MAX_PROSE_CHARS)
+    action: str = Field(default="", max_length=MAX_PROSE_CHARS)
     kind: Literal["story", "ooc"] = "story"
     client_key: str | None = Field(default=None, max_length=64)
 
 
 class WhisperIn(BaseModel):
     seat_id: SeatId | None = None
-    text: str = Field(min_length=1, max_length=2000)
+    text: str = Field(min_length=1, max_length=MAX_PROSE_CHARS)
     client_key: str | None = Field(default=None, max_length=64)
 
 
@@ -655,7 +673,7 @@ async def resume(
 
 # ------------------------------------------------------------------ GM
 class NarrationIn(BaseModel):
-    text: str = Field(default="", max_length=2000)
+    text: str = Field(default="", max_length=MAX_PROSE_CHARS)
     doc: str | None = Field(default=None, max_length=240)
     image: str | None = Field(default=None, max_length=240)
     source_snapshot_id: str | None = Field(default=None, max_length=120)
@@ -665,15 +683,15 @@ class NarrationIn(BaseModel):
 class NpcLineIn(BaseModel):
     """Speech and action for an unseated character."""
 
-    name: str = Field(min_length=1, max_length=24)
-    speech: str = Field(default="", max_length=2000)
-    action: str = Field(default="", max_length=2000)
+    name: str = Field(min_length=1, max_length=MAX_ACTOR_NAME_CHARS)
+    speech: str = Field(default="", max_length=MAX_PROSE_CHARS)
+    action: str = Field(default="", max_length=MAX_PROSE_CHARS)
     client_key: str | None = Field(default=None, max_length=64)
 
 
 class SceneIn(BaseModel):
-    title: str | None = None
-    time: str | None = None
+    title: str | None = Field(default=None, max_length=MAX_SCENE_FIELD_CHARS)
+    time: str | None = Field(default=None, max_length=MAX_SCENE_FIELD_CHARS)
     place: str | None = Field(default=None, max_length=240)
     image: str | None = Field(default=None, max_length=240)
     source_snapshot_id: str | None = Field(default=None, max_length=120)
@@ -693,11 +711,13 @@ class CallIn(BaseModel):
 
 class RollRequestIn(BaseModel):
     seat_id: SeatId
-    reason: str = Field(min_length=1, max_length=500)
+    reason: str = Field(min_length=1, max_length=MAX_ROLL_REASON_CHARS)
     formula: str = Field(min_length=1, max_length=80)
     comparator: RollComparator = ">="
     target: int | None = None
-    basis: str = Field(default="", max_length=500, description="How the formula and target were derived.")
+    basis: str = Field(
+        default="", max_length=MAX_ROLL_BASIS_CHARS, description="How the formula and target were derived."
+    )
     client_key: str | None = Field(default=None, max_length=64)
 
 
@@ -708,8 +728,8 @@ class RevealIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     seats: list[SeatId] = Field(default_factory=list, max_length=8, description="Recipients; empty shows the scene.")
-    title: str = Field(default="", max_length=80)
-    text: str = Field(default="", max_length=2000)
+    title: str = Field(default="", max_length=MAX_CLUE_TITLE_CHARS)
+    text: str = Field(default="", max_length=MAX_PROSE_CHARS)
     doc: str | None = Field(default=None, max_length=240)
     image: str | None = Field(default=None, max_length=240)
     source_snapshot_id: str | None = Field(default=None, max_length=120)
@@ -724,22 +744,24 @@ class StateIn(BaseModel):
 
     doc: str | None = Field(default=None, max_length=240, description="Document path, name or ID.")
     seat_id: SeatId | None = Field(default=None, description="Shorthand for the seat's character document.")
-    key: str = Field(min_length=1, max_length=80)
+    key: str = Field(min_length=1, max_length=MAX_STATE_KEY_CHARS)
     value: JsonValue
 
 
 class GmNotesIn(BaseModel):
     """The GM's scratchpad."""
 
-    notes: str | None = Field(default=None, max_length=8000)
+    notes: str | None = Field(default=None, max_length=MAX_NOTE_CHARS)
 
 
 class GmPersonaIn(BaseModel):
-    persona: str = Field(max_length=4000, description="How the GM speaks and runs the table; empty uses the default.")
+    persona: str = Field(
+        max_length=MAX_GM_PERSONA_CHARS, description="How the GM speaks and runs the table; empty uses the default."
+    )
 
 
 class DirectorRequestIn(BaseModel):
-    instruction: str = Field(min_length=1, max_length=2000)
+    instruction: str = Field(min_length=1, max_length=MAX_DIRECTOR_INSTRUCTION_CHARS)
     client_key: str | None = Field(default=None, max_length=64)
 
 
@@ -1118,7 +1140,7 @@ class RuleTextOut(BaseModel):
 
 class CalculateIn(BaseModel):
     code: str = Field(min_length=1, max_length=MAX_CODE_CHARS)
-    reason: str = Field(default="", max_length=200)
+    reason: str = Field(default="", max_length=MAX_CALC_REASON_CHARS)
     secret: bool = True
     client_key: str = Field(min_length=1, max_length=64)
 
@@ -1194,6 +1216,8 @@ async def assign_seat(
             from fireside.access.service.invites import InviteService
 
             await (await c.load(InviteService)).revoke_sessions(before)
+    if previous is None or previous.occupant != occupant:
+        c.games.on_seat_changed(game_id, seat_id)
     return await _detail(c, games, game_id, principal)
 
 
@@ -1213,13 +1237,16 @@ async def set_model(
 ) -> GameDetail:
     if not table.principal.is_owner:
         table.require_gm()
+    previous = await c.repos.seats.get(seat_id)
     async with table.write(c, game_id):
         await tables.set_model(game_id, seat_id, body.model_id)
+    if previous is None or previous.model_id != body.model_id:
+        c.games.on_seat_changed(game_id, seat_id)
     return await _detail(c, games, game_id, table.principal)
 
 
 class NotebookIn(BaseModel):
-    markdown: str = Field(max_length=32000)
+    markdown: str = Field(max_length=MAX_NOTE_CHARS)
 
 
 @router.put("/games/{game_id}/seats/{seat_id}/note", operation_id="games_seat_note")
@@ -1240,13 +1267,15 @@ async def write_seat_note(
 
 
 class GmRollIn(BaseModel):
-    actor: str = Field(min_length=1, max_length=100)
+    actor: str = Field(min_length=1, max_length=MAX_ACTOR_NAME_CHARS)
     formula: str = Field(min_length=1, max_length=80)
     comparator: RollComparator = ">="
     target: int | None = None
     secret: bool = False
-    reason: str = ""
-    basis: str = Field(default="", max_length=500, description="How the formula and target were derived.")
+    reason: str = Field(default="", max_length=MAX_ROLL_REASON_CHARS)
+    basis: str = Field(
+        default="", max_length=MAX_ROLL_BASIS_CHARS, description="How the formula and target were derived."
+    )
     client_key: str | None = None
 
 

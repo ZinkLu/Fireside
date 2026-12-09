@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import inspect
 import logging
 import time
@@ -130,7 +129,7 @@ class ToolHost:
             self.on_status(tool.status)
         t0 = time.monotonic()  # 6
         try:
-            result = await asyncio.wait_for(tool.func(deps, **validated), timeout=deps.config.tool_timeout_s)
+            result = await tool.func(deps, **validated)
         except BaseException as exc:  # noqa: BLE001 - propagate fatal errors and cancellation
             ms = int((time.monotonic() - t0) * 1000)  # 7
             record = ToolCallRecord(name=name, args=validated, ms=ms, error=f"{type(exc).__name__}: {exc}")

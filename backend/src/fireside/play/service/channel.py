@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Literal
 from fireside_ioc import BaseService
 from fireside_kernel.errors import DomainError, ErrorCode
 from fireside_kernel.repositories import TransactionScope
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 from fireside.agents.host import AgentHost
 from fireside.models.ids import GameId, SeatId
@@ -31,11 +31,14 @@ logger = logging.getLogger(__name__)
 
 class JudgeDecision(BaseModel):
     decision: Literal["continue_queue", "gm_intervene"]
-    reason: str = Field("", max_length=500)
+    reason: str = ""
 
 
-#: A failed judgment keeps the queue moving; the hard per-kick caps still bound the AI chain.
-FALLBACK = JudgeDecision(decision="continue_queue", reason="The channel judge was unavailable.")
+#: A failed judgment hands the floor to the GM so the failure is surfaced and the GM decides how to proceed.
+FALLBACK = JudgeDecision(
+    decision="gm_intervene",
+    reason="The channel judge failed; handing the floor to the GM.",
+)
 
 
 def _spoken_turn(events: Sequence[GameEvent]) -> tuple[GameEvent, ...]:
@@ -103,10 +106,17 @@ class ChannelService(BaseService):
             if exc.code in (ErrorCode.E_CANCELLED, ErrorCode.E_INTERRUPTED):
                 raise
             logger.warning("channel judge failed for %s: %s", game_id, exc)
-            decision = FALLBACK
-        except Exception:
+            decision = JudgeDecision(
+                decision="gm_intervene",
+                reason=f"The channel judge failed ({exc.message}); handing the floor to the GM.",
+            )
+        except Exception as exc:
             logger.warning("channel judge crashed for %s", game_id, exc_info=True)
-            decision = FALLBACK
+            detail = f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
+            decision = JudgeDecision(
+                decision="gm_intervene",
+                reason=f"The channel judge failed ({detail}); handing the floor to the GM.",
+            )
         async with self.transaction():
             await self.table_service.apply_judgment(
                 game_id,

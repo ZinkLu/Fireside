@@ -7140,7 +7140,7 @@
           },
           "reason": {
             "type": "string",
-            "maxLength": 200,
+            "maxLength": 500,
             "title": "Reason",
             "default": ""
           },
@@ -8737,7 +8737,7 @@
             "anyOf": [
               {
                 "type": "string",
-                "maxLength": 8000
+                "maxLength": 32000
               },
               {
                 "type": "null"
@@ -8808,6 +8808,7 @@
           },
           "reason": {
             "type": "string",
+            "maxLength": 500,
             "title": "Reason",
             "default": ""
           },
@@ -10466,7 +10467,7 @@
         "properties": {
           "text": {
             "type": "string",
-            "maxLength": 2000,
+            "maxLength": 32000,
             "title": "Text",
             "default": ""
           },
@@ -10540,19 +10541,19 @@
         "properties": {
           "name": {
             "type": "string",
-            "maxLength": 24,
+            "maxLength": 100,
             "minLength": 1,
             "title": "Name"
           },
           "speech": {
             "type": "string",
-            "maxLength": 2000,
+            "maxLength": 32000,
             "title": "Speech",
             "default": ""
           },
           "action": {
             "type": "string",
-            "maxLength": 2000,
+            "maxLength": 32000,
             "title": "Action",
             "default": ""
           },
@@ -11079,13 +11080,13 @@
         "properties": {
           "speech": {
             "type": "string",
-            "maxLength": 2000,
+            "maxLength": 32000,
             "title": "Speech",
             "default": ""
           },
           "action": {
             "type": "string",
-            "maxLength": 2000,
+            "maxLength": 32000,
             "title": "Action",
             "default": ""
           },
@@ -11794,13 +11795,13 @@
           },
           "title": {
             "type": "string",
-            "maxLength": 80,
+            "maxLength": 160,
             "title": "Title",
             "default": ""
           },
           "text": {
             "type": "string",
-            "maxLength": 2000,
+            "maxLength": 32000,
             "title": "Text",
             "default": ""
           },
@@ -12312,7 +12313,8 @@
           "title": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 200
               },
               {
                 "type": "null"
@@ -12323,7 +12325,8 @@
           "time": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 200
               },
               {
                 "type": "null"
@@ -12905,7 +12908,7 @@
           },
           "key": {
             "type": "string",
-            "maxLength": 80,
+            "maxLength": 120,
             "minLength": 1,
             "title": "Key"
           },
@@ -13099,7 +13102,7 @@
           },
           "text": {
             "type": "string",
-            "maxLength": 2000,
+            "maxLength": 32000,
             "minLength": 1,
             "title": "Text"
           },

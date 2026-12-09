@@ -128,7 +128,8 @@ def test_a_module_document_that_stands_for_a_world_document_answers_to_both_and_
     world_refs = ("Beacon", "Lighthouse", "Harbor Lore/Beacon", "wsn_lore/ent_w_beacon", "ent_w_beacon")
     for ref in ("Old Beacon", "Harbor Lore/Old Beacon", "ent_old_beacon", *world_refs):
         assert read(docs, ref) == ("module", "Old Beacon"), ref
-    assert read(docs, "world:Beacon") == read(docs, "world:Harbor Lore/Beacon") == ("module", "Old Beacon")
+    # Legacy layer qualifiers are not supported.
+    assert refused(docs, "world:Beacon").message.startswith("No document of this game matches 'world:Beacon'.")
     # The world document itself is not in the library, so nothing finds or reads it beside the module document.
     assert docs.get(SnapshotRef(kind="world", id=LORE.snapshot_id), "ent_w_beacon") is None
     assert [doc.name for doc in docs.docs if doc.layer == "world"] == ["Sea Serpent", "Pier"]
@@ -154,14 +155,15 @@ def test_the_path_the_directory_lists_always_reads_the_module_document():
     assert docs.resolve("Pier").layer == "module"
     module_only = Library(module_docs(VERSION, module))
     assert module_only.at("Combat") is not None and module_only.at("combat") is None
-    # The documents under it keep a reference of their own, which a search returns for them.
+    # The documents under it keep a canonical ref of their own, which a search returns for them.
     world, top, nested = (doc for doc in docs.docs if doc.layer != "module")
     assert [docs.exact_ref(doc) for doc in (world, top, nested)] == [
         "Harbor Lore/Pier",
-        "rule:Combat",
+        top.doc_id,
         "Playing the Game/Combat",
     ]
-    assert docs.resolve("rule:Combat") is top and docs.resolve("RULE : combat") is top
+    assert docs.resolve(top.doc_id) is top
+    assert refused(docs, "rule:Combat").message.startswith("No document of this game matches 'rule:Combat'.")
 
 
 def test_a_name_that_unrelated_documents_share_is_refused_with_the_exact_ref_of_each():
@@ -172,11 +174,12 @@ def test_a_name_that_unrelated_documents_share_is_refused_with_the_exact_ref_of_
     )
     world = (row("ent_w_vault", "Vault", "location"), row("ent_w_gate", "Gate"))
     docs = library(VERSION, module, world, rules("Vault", "Gates/Gate"))
+    rule_vault = next(doc for doc in docs.docs if doc.layer == "rule" and doc.name == "Vault")
     error = refused(docs, "Vault")
     choices = [
         {"ref": "Scenes/Vault", "doc_type": "text"},
         {"ref": "Harbor Lore/Vault", "doc_type": "location"},
-        {"ref": "rule:Vault", "doc_type": "rule"},
+        {"ref": rule_vault.doc_id, "doc_type": "rule"},
     ]
     assert error.details == {"candidates": choices}
     assert error.message == (
@@ -223,63 +226,53 @@ def test_every_document_keeps_a_reference_that_reads_it_and_no_other():
         "ent_gate": "Harbor Lore/Gate",
         "ent_combat": "Combat",
         "ent_label": "rule:Combat",
-        # Two documents at one path, and a rule document whose qualified reference a module document took.
+        # Two documents at one path, and cross-layer path/name collisions fall back to document_id.
         "ent_note_a": "ent_note_a",
         "ent_note_b": "ent_note_b",
         "ent_r_0": "ent_r_0",
-        "ent_w_gate": "world:Harbor Lore/Gate",
-        # A world that uses a name twice, and two worlds of one name.
-        "ent_w_guard_a": "wsn_lore/ent_w_guard_a",
-        "ent_w_guard_b": "wsn_lore/ent_w_guard_b",
-        "ent_w_pier": "wsn_lore/ent_w_pier",
-        "ent_t_pier": "wsn_twin/ent_t_pier",
+        "ent_w_gate": "ent_w_gate",
+        # A world that uses a name twice, and two worlds of one name, fall back to document_id.
+        "ent_w_guard_a": "ent_w_guard_a",
+        "ent_w_guard_b": "ent_w_guard_b",
+        "ent_w_pier": "ent_w_pier",
+        "ent_t_pier": "ent_t_pier",
         "ent_w_serpent": "Harbor Lore/Sea Serpent",
         "ent_r_1": "Playing/Combat",
-        "ent_r_2": "rule:Harbor Lore/Sea Serpent",
-        "ent_r_3": "rule:Note",
+        "ent_r_2": "ent_r_2",
+        "ent_r_3": "ent_r_3",
     }
-    # A reference several documents share names them by those references.
+    # A reference several documents share names them by those canonical references.
     assert refused(docs, "Note").details == {
         "candidates": [
             {"ref": "ent_note_a", "doc_type": "text"},
             {"ref": "ent_note_b", "doc_type": "text"},
-            {"ref": "rule:Note", "doc_type": "rule"},
+            {"ref": "ent_r_3", "doc_type": "rule"},
         ]
     }
 
 
-def test_a_translated_or_invented_prefix_is_called_a_prefix_and_never_a_missing_document():
+def test_legacy_qualifiers_and_prefixes_are_rejected_as_unknown_documents():
     docs = table()
-    for label, name in (
-        (RULE_LABEL + WIDE_COLON, "D20 Tests"),
-        (WORLD_LABEL + WIDE_COLON, "Sea Serpent"),
-        (RULE_LABEL + ": ", "Kraken"),
-        ("module:", "Tavern"),
-        ("Doc : ", "Cast/Mara"),
+    for ref in (
+        "rule:Combat",
+        "RULE: combat",
+        "Rule:Playing the Game/D20 Tests",
+        "rule:Tavern",
+        "world:Sea Serpent",
+        "world:Harbor Lore/Sea Serpent",
+        "world:D20 Tests",
+        RULE_LABEL + WIDE_COLON + "D20 Tests",
+        WORLD_LABEL + WIDE_COLON + "Sea Serpent",
+        "module:Tavern",
+        "Doc : Cast/Mara",
     ):
-        error = refused(docs, label + name)
+        error = refused(docs, ref)
         assert error.message == (
-            f"Document references take no prefix, and {label + name!r} begins with one "
-            f"({label.strip(' :' + WIDE_COLON)!r}). Pass the plain name or path instead, "
-            f'"{name}", or find the document with search_docs("{name}", doc_type=...).'
-        )
-        assert "No document" not in error.message
-    # Words before a colon are no prefix, and neither is a path.
-    assert refused(docs, "Act 9: Nothing").message.startswith("No document of this game matches 'Act 9: Nothing'.")
-    assert refused(docs, "Cast/Nobody: x").message.startswith("No document of this game matches")
-
-
-def test_the_qualifiers_of_earlier_builds_still_read_and_fall_back_to_every_layer():
-    docs = table()
-    for ref in ("rule:Combat", "RULE: combat", "Rule:Playing the Game/D20 Tests", "rule:/Combat/", "[[rule:Combat]]"):
-        assert docs.resolve(ref).layer == "rule", ref
-    for ref in ("world:Sea Serpent", "world:Harbor Lore/Sea Serpent", "World : harbor lore/sea serpent", "world:Wyrm"):
-        assert read(docs, ref) == ("world", "Sea Serpent"), ref
-    # A qualifier that names the wrong layer still reads the one document that goes by the name.
-    assert read(docs, "rule:Tavern") == ("module", "Tavern")
-    assert docs.resolve("world:D20 Tests").layer == "rule"
-    assert refused(docs, "rule:Kraken").message.startswith("No document of this game matches 'Kraken'.")
-    for empty in ("", "  ", "/", "rule:", "world: /", "[[ ]]"):
+            f"No document of this game matches {ref!r}. Find it with search_docs(query), narrowing with one of "
+            "available_doc_types when you know its type, then read it by the ref that search returns."
+        ), ref
+        assert error.details == {}
+    for empty in ("", "  ", "/", "[[ ]]"):
         assert refused(docs, empty).message == "Supply a document path or name.", empty
 
 

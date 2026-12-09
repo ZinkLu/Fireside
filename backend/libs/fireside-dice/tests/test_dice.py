@@ -32,22 +32,28 @@ def test_terms_carry_sign_count_sides_selector_and_kept_dice():
 
 def test_notation_errors_name_the_problem():
     assert issubclass(DiceError, ValueError)
-    assert {formula: _error(formula) for formula in ("", "12", "1d20*2", "1d6kh", "x" * 81, "d6d6", "100d6")} == {
+    assert {formula: _error(formula) for formula in ("", "12", "1d20*2", "1d6kh", "x" * 81, "d6d6")} == {
         "": "Supply a dice formula such as 2d6+3 or 2d20kh1.",
         "12": "Supply a dice formula such as 2d6+3 or 2d20kh1.",
         "1d20*2": "Supply a dice formula such as 2d6+3 or 2d20kh1.",
         "1d6kh": "Supply a dice formula such as 2d6+3 or 2d20kh1.",
         "x" * 81: "Supply a dice formula such as 2d6+3 or 2d20kh1.",
         "d6d6": "Join dice terms with + or -.",
-        "100d6": "Join dice terms with + or -.",
     }
 
 
 def test_limits_cover_dice_count_die_size_and_keep_count():
+    assert parse_formula("100d6") == [Term(1, 100, 6, "", 100)]
+    assert parse_formula("100d6kh100") == [Term(1, 100, 6, "h", 100)]
+    assert parse_formula("100d6kl1") == [Term(1, 100, 6, "l", 1)]
     assert parse_formula("1d2+1d1000+49d6+49d6kl49")[-1] == Term(1, 49, 6, "l", 49)
     assert parse_formula("1d6" + " " * 77) == [Term(1, 1, 6, "", 1)]
-    for formula in ("0d6", "1d1", "1d1001", "2d6kh0", "2d6kl3", "50d6+51d6"):
-        assert _error(formula) == "Invalid dice count, die size or keep count.", formula
+    expected = (
+        "Invalid dice count, die size, or keep count: use at most 100 dice total, 2-1000 sides per die, "
+        "and keep between 1 and the pool's dice count."
+    )
+    for formula in ("0d6", "101d6", "123d6", "1000d6", "1d1", "1d1001", "2d6kh0", "2d6kl3", "100d6kh101", "50d6+51d6"):
+        assert _error(formula) == expected, formula
 
 
 def test_roll_keeps_the_selected_dice_and_reports_every_face_in_order():
