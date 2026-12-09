@@ -2,23 +2,55 @@
 
 from __future__ import annotations
 
+import re
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+
 import pytest
 from fireside.agents.host import AgentHost
 from fireside.agents.config import AgentsConfig
 from fireside.agents.service.templates import AgentTemplateService, RepoTemplateSource
-from fireside.agents.loops.pydantic_ai import TurnSpillStore, bind_tools, build_capabilities
+from fireside.agents.loops import pydantic_ai as generic_loop
+from fireside.agents.loops.pydantic_ai import (
+    DEFAULT_SUMMARY_FOCUS,
+    SUMMARY_PROMPT,
+    TurnSpillStore,
+    bind_tools,
+    build_capabilities,
+)
 from fireside.models.agents import AgentTemplate, HarnessSettings
 from fireside.agents.defaults import default_template
 from fireside.agents.tool_host import ToolHost
 from fireside.agents.tools import TurnDeps, define_tool
+from fireside.llm.config import LlmConfig, ModelOverride
+from fireside.llm.gateway import build_gateway
+from fireside.llm.secrets import InMemorySecretsStore
+from fireside.llm.testing import OfflineResponder, TestProviderControl
+from fireside.store.orm.transaction import transaction_scope
 from fireside_kernel.errors import DomainError
-from fireside.models.llm import CallContext
+from fireside.models.llm import CallContext, Purpose
 from tests.support.env import make_env
 from pydantic_ai import Agent
-from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse, TextPart, ToolCallPart, ToolReturnPart
+from pydantic_ai.messages import (
+    CompactionPart,
+    ModelMessage,
+    ModelMessagesTypeAdapter,
+    ModelRequest,
+    ModelResponse,
+    TextPart,
+    ToolCallPart,
+    ToolReturnPart,
+    UserPromptPart,
+)
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai_harness.compaction import TieredCompaction
 from pydantic_ai_harness.tool_output_limits import GREP_TOOL_NAME, READ_TOOL_NAME, ToolOutputLimits
+
+#: Every summary request opens with this line, whatever its focus.
+SUMMARY_OPENING = SUMMARY_PROMPT.split("\n", 1)[0]
+#: A caller's focus; its braces must reach the summarizer as written.
+FOCUS = "Keep every {ledger} total exactly, and who holds the tower key."
 
 
 @pytest.fixture
@@ -166,24 +198,34 @@ async def test_terminal_tool_accepts_a_seat_action_without_a_second_request():
     assert result.all_messages()[-1].parts[0].tool_name == "act"
 
 
-@pytest.mark.parametrize("role,focus", [("gm", "who knows each secret"), ("player", "witnessed events")])
-async def test_window_compaction_persists_role_summary_and_recent_turns(role, focus):
-    from pydantic_ai.messages import CompactionPart, ModelMessagesTypeAdapter, UserPromptPart
-
-    history = []
-    for turn in range(12):
+def _long_history(beats: int = 12) -> list[ModelMessage]:
+    history: list[ModelMessage] = []
+    for turn in range(beats):
         history.extend(
             [
                 ModelRequest(parts=[UserPromptPart(f"Recorded beat {turn}. " + "Distant tower. " * 80)]),
                 ModelResponse(parts=[TextPart(f"Decision {turn}.")]),
             ]
         )
-    seen_prompts = []
+    return history
+
+
+def _assert_summarized_with(focus: str, request: str) -> None:
+    """The caller's focus reached the summarizer as written, braces included; without one, the generic default did."""
+    assert request.startswith(SUMMARY_OPENING)
+    assert (focus or DEFAULT_SUMMARY_FOCUS) in request
+    assert (DEFAULT_SUMMARY_FOCUS in request) is not bool(focus)
+
+
+@pytest.mark.parametrize("focus", ["", FOCUS])
+async def test_window_compaction_summarizes_with_the_callers_focus_and_keeps_recent_turns(focus):
+    history = _long_history()
+    summary_requests: list[str] = []
 
     def model(messages, info):
-        prompts = [p.content for m in messages for p in m.parts if isinstance(p, UserPromptPart)]
-        seen_prompts.extend(prompts)
-        if any(focus in str(prompt) for prompt in prompts):
+        prompts = [str(p.content) for m in messages for p in m.parts if isinstance(p, UserPromptPart)]
+        if requests := [p for p in prompts if p.startswith(SUMMARY_OPENING)]:
+            summary_requests.extend(requests)
             return ModelResponse(parts=[TextPart("A quiet tower. The cast has reached the gate.")])
         return ModelResponse(parts=[TextPart("Continue at the gate.")])
 
@@ -191,15 +233,126 @@ async def test_window_compaction_persists_role_summary_and_recent_turns(role, fo
         HarnessSettings(compact_target_fraction=0.5, compact_keep_messages=2),
         context_window=2048,
         has_tools=False,
-        role=role,
+        compaction_focus=focus,
     )
     agent = Agent(FunctionModel(model), capabilities=caps)
     result = await agent.run("Latest beat.", message_history=history)
     restored = ModelMessagesTypeAdapter.validate_json(result.all_messages_json())
     assert len(restored) < len(history)
     assert any(isinstance(part, CompactionPart) and "quiet tower" in part.content for m in restored for part in m.parts)
-    assert any(focus in str(p) for p in seen_prompts)
+    [request] = summary_requests
+    _assert_summarized_with(focus, request)
     assert "Latest beat." in result.all_messages_json().decode()
+
+
+@contextmanager
+def _answering(purpose: Purpose, respond: OfflineResponder) -> Iterator[None]:
+    """Answer the offline provider's requests for one purpose with `respond`, then restore the earlier responder."""
+    earlier = TestProviderControl.responder(purpose)
+    TestProviderControl.register_responder(purpose, respond)
+    try:
+        yield
+    finally:
+        if earlier is None:
+            TestProviderControl.unregister_responder(purpose)
+        else:
+            TestProviderControl.register_responder(purpose, earlier)
+
+
+def _gateway(env, *, context_window: int = 128_000):
+    """The offline provider behind one test model with the given context window, for every purpose."""
+    return build_gateway(
+        LlmConfig(
+            model="test:window", models={"test:window": ModelOverride(provider="test", context_window=context_window)}
+        ),
+        repos=env.repos,
+        transaction=transaction_scope,
+        clock=env.clock,
+        secrets=InMemorySecretsStore(),
+    )
+
+
+@pytest.mark.parametrize("focus", ["", FOCUS])
+async def test_an_overflowing_run_summarizes_its_history_with_the_compaction_focus(env, focus):
+    requests: list[str] = []
+
+    def respond(messages, seed):
+        requests.append(messages[-1].content)
+        return "A quiet tower." if messages[-1].content.startswith(SUMMARY_OPENING) else "Continue at the gate."
+
+    # The role picks no wording of its own: a GM run without a focus gets the generic default.
+    gm = await AgentHost(_gateway(env, context_window=4_096)).instance("gm", Purpose.gm_turn.value)
+    with _answering(Purpose.gm_turn, respond):
+        result = await gm.run(
+            prompt="Latest beat.",
+            instructions="Continue the conversation.",
+            output_type=str,
+            ctx=CallContext(),
+            # Just past the overflow guard at 95% of the window, so the part it summarizes still fits the window.
+            history_json=ModelMessagesTypeAdapter.dump_json(_long_history(14)).decode(),
+            compaction_focus=focus,
+        )
+    [request] = [r for r in requests if r.startswith(SUMMARY_OPENING)]
+    _assert_summarized_with(focus, request)
+    assert result.output == "Continue at the gate."
+
+
+@pytest.mark.parametrize("focus", ["", FOCUS])
+async def test_background_compaction_summarizes_with_the_focus_and_appends_the_private_records(env, focus):
+    requests: list[str] = []
+    records = '{"notebook": "Keep the {ledger} as written."}'
+
+    def summarize(messages, seed):
+        requests.append(messages[-1].content)
+        return "A quiet tower."
+
+    async def private_records() -> str:
+        return records
+
+    agent = await AgentHost(_gateway(env)).instance("npc", Purpose.compact.value)
+    with _answering(Purpose.compact, summarize):
+        run = await agent.compact(
+            session_json=ModelMessagesTypeAdapter.dump_json(_long_history()).decode(),
+            ctx=CallContext(),
+            private_records=private_records,
+            compaction_focus=focus,
+        )
+    [request] = requests
+    _assert_summarized_with(focus, request)
+    restored = ModelMessagesTypeAdapter.validate_json(run.messages_json)
+    [summary] = [p.content for m in restored for p in m.parts if isinstance(p, CompactionPart)]
+    assert summary == f"A quiet tower.\n\nCurrent private records\n{records}"
+
+
+#: Words that belong to the tabletop callers, never to the generic loop's prose.
+TABLETOP_WORDS = {
+    "adventure",
+    "alliances",
+    "clue",
+    "clues",
+    "director",
+    "game",
+    "gm",
+    "notebook",
+    "npc",
+    "player",
+    "players",
+    "ruling",
+    "rulings",
+    "scene",
+    "seat",
+    "seats",
+    "secret",
+    "table",
+    "tabletop",
+    "witnessed",
+}
+
+
+def test_the_generic_loop_carries_no_tabletop_wording():
+    """Callers supply any domain focus; the loop's summary request, default focus and comments name no table role."""
+    words = set(re.findall(r"\b[a-z]+\b", Path(generic_loop.__file__).read_text("utf-8").lower()))
+    assert not words & TABLETOP_WORDS
 
 
 def test_model_switch_keeps_dialogue_and_tool_pairs_without_provider_artifacts():

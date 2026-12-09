@@ -98,6 +98,8 @@ class LoopRequest(Generic[OutT]):
     previous_model: str | None = None
     max_tokens: int | None = None
     tool_choice: ToolChoice = "auto"
+    # What a summary must keep if this run's history would overflow the context window; empty for the loop's default.
+    compaction_focus: str = ""
     # Cumulative output for display. This callback never writes table state.
     on_output: Callable[[str], None] | None = None
     # A tool can report progress before its work completes.
@@ -114,6 +116,8 @@ class CompactionRequest:
     ctx: CallContext
     deps: TurnDeps
     session_json: str
+    # What the summary must keep, passed to the summarizer as written; empty for the loop's default.
+    compaction_focus: str = ""
 
 
 @dataclass(frozen=True)

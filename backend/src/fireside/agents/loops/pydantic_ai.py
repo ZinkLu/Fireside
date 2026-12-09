@@ -48,12 +48,19 @@ logger = logging.getLogger(__name__)
 #: Background compaction keeps sessions below the configured threshold; in-run compaction only prevents an overflow.
 OVERFLOW_FRACTION = 0.95
 
-SUMMARY_PROMPT = """Summarize the ongoing session for its controller. Retain concrete decisions, unresolved actions,
-rules and names in the language of the table. {focus}
+#: The summary request: `{focus}` says what the summary must keep, then the transcript follows.
+SUMMARY_PROMPT = """Summarize the conversation so far for the agent that continues it.
+
+{focus}
 
 <messages>
 {messages}
 </messages>"""
+
+#: What a summary keeps when its caller names no compaction focus.
+DEFAULT_SUMMARY_FOCUS = (
+    "Retain concrete decisions, unresolved actions, constraints and exact names, in the language of the conversation."
+)
 
 
 class TurnSpillStore:
@@ -78,7 +85,7 @@ class TurnSpillStore:
 
 
 class SessionSummary(SummarizingCompaction[TurnDeps]):
-    """Restore the seat's exact durable records alongside the native history summary."""
+    """Attach the caller's current private records, verbatim, after the native history summary."""
 
     @override
     async def compact(self, messages: list[ModelMessage], ctx: RunContext[TurnDeps]) -> list[ModelMessage]:
@@ -100,18 +107,21 @@ class SessionSummary(SummarizingCompaction[TurnDeps]):
         return compacted
 
 
+def _summary_prompt(focus: str) -> str:
+    """The summary request with the caller's focus as written, or with the generic default when it names none.
+
+    The summarizer formats the prompt with the transcript, so braces in the focus are doubled to reach the model as
+    written.
+    """
+    text = focus if focus.strip() else DEFAULT_SUMMARY_FOCUS
+    return SUMMARY_PROMPT.replace("{focus}", text.replace("{", "{{").replace("}", "}}"))
+
+
 def _summarizer(
-    config: HarnessSettings, tokenizer: Callable[[str], int] | None, role: str
+    config: HarnessSettings, tokenizer: Callable[[str], int] | None, focus: str
 ) -> SummarizingCompaction[TurnDeps]:
     return SessionSummary(
-        keep_messages=config.compact_keep_messages,
-        summary_prompt=SUMMARY_PROMPT.replace(
-            "{focus}",
-            "Track who knows each secret and preserve rulings."
-            if role == "gm"
-            else "Track your own witnessed events, beliefs, alliances and intentions.",
-        ),
-        tokenizer=tokenizer,
+        keep_messages=config.compact_keep_messages, summary_prompt=_summary_prompt(focus), tokenizer=tokenizer
     )
 
 
@@ -122,12 +132,12 @@ def build_capabilities(
     has_tools: bool = True,
     spill_store: TurnSpillStore | None = None,
     tokenizer: Callable[[str], int] | None = estimate_tokens,
-    role: str = "gm",
+    compaction_focus: str = "",
 ) -> list[AbstractCapability[TurnDeps]]:
     """Configure spill and an overflow guard for the selected model's real context window.
 
     Regular compaction runs in the background between turns; the in-run tiers only fire when a single turn would
-    otherwise overflow the context window.
+    otherwise overflow the context window, and summarize with the caller's compaction focus.
     """
     caps: list[AbstractCapability[TurnDeps]] = []
     if has_tools and config.spill:
@@ -139,7 +149,7 @@ def build_capabilities(
             TieredCompaction(
                 tiers=[
                     ClearToolResults(keep_pairs=config.compact_keep_tool_pairs, tokenizer=tokenizer),
-                    _summarizer(config, tokenizer, role),
+                    _summarizer(config, tokenizer, compaction_focus),
                 ],
                 target_fraction=max(config.compact_target_fraction, OVERFLOW_FRACTION),
                 context_window=context_window,
@@ -277,7 +287,7 @@ class PydanticAiLoop:
                         context_window=m.spec.context_window,
                         has_tools=has_tools,
                         spill_store=spill_store,
-                        role=deps.role,
+                        compaction_focus=request.compaction_focus,
                     )
                     terminal = [terminal_output(host, t) for t in host.tools if t.terminal]
                     if terminal:
@@ -346,7 +356,7 @@ class PydanticAiLoop:
         return estimate_context_tokens(history, estimate_tokens)
 
     async def compact(self, request: CompactionRequest, capture: LoopCapture) -> str:
-        "Summarize a stored session with the role's summarizer, outside any write transaction."
+        "Summarize a stored session with the request's compaction focus, outside any write transaction."
         ensure_outside_write_transaction(request.purpose)
         meter: Metering | None = None
         try:
@@ -354,7 +364,7 @@ class PydanticAiLoop:
                 meter = m
                 history = ModelMessagesTypeAdapter.validate_json(request.session_json)
                 compacted = await compact_now(
-                    _summarizer(request.harness, estimate_tokens, request.deps.role),
+                    _summarizer(request.harness, estimate_tokens, request.compaction_focus),
                     history,
                     model=m.model,
                     deps=request.deps,
@@ -384,6 +394,7 @@ async def _stream_output(request: LoopRequest[Any], events: AsyncIterable[AgentS
 
 
 __all__ = [
+    "DEFAULT_SUMMARY_FOCUS",
     "SUMMARY_PROMPT",
     "PydanticAiLoop",
     "TurnSpillStore",

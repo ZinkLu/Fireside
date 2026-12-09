@@ -16,6 +16,7 @@ from fireside.agents.config import AgentsConfig
 from fireside.agents.defaults import default_template
 from fireside.agents.host import AgentHost
 from fireside.agents.instance import AgentInstance
+from fireside.agents.loops.pydantic_ai import SUMMARY_PROMPT
 from fireside.agents.tools import ENOUGH, TurnDeps
 from fireside.llm.config import LlmConfig, ModelDefaults, ModelOverride
 from fireside.llm.gateway import build_gateway
@@ -30,6 +31,7 @@ from fireside.models.play import (
     EventVisibility,
     GmAction,
     RollAction,
+    SeatAgentSession,
     SpeakAction,
     StateItem,
     Step,
@@ -39,7 +41,14 @@ from fireside.models.rule import DocumentTypeSchema, PropertySchema, RuleSnapsho
 from fireside.models.world import CharacterMeta, TreeNode
 from fireside.module.service.modules import ModuleService
 from fireside.play.config import PlayConfig
-from fireside.play.prompts import CHANNEL_JUDGE_BASE, DIRECTOR_BASE, GM_BASE, VOICE_TASK
+from fireside.play.prompts import (
+    CHANNEL_JUDGE_BASE,
+    DIRECTOR_BASE,
+    GM_BASE,
+    GM_COMPACTION_FOCUS,
+    SEAT_COMPACTION_FOCUS,
+    VOICE_TASK,
+)
 from fireside.play.reading import reading_beats
 from fireside.play.service.agent_tools import RollSpec, TurnTools, documents_by_path
 from fireside.play.service.director import DirectorService, DirectorTrigger
@@ -2232,3 +2241,116 @@ async def test_background_compaction_is_metered_and_traced_as_compact_on_the_sea
     billed, trace = await compact("test:seat")
     assert billed == [(Purpose.compact, "test:seat")]
     assert (trace.purpose, trace.requested_model, trace.model) == ("compact", "test:seat", "test:seat")
+
+
+#: Every summary request opens with this line, whatever its focus.
+SUMMARY_OPENING = SUMMARY_PROMPT.split("\n", 1)[0]
+
+
+async def _summary(repos, seat_id) -> str:
+    """The one summary in the seat's stored conversation."""
+    session = await repos.seat_agent_sessions.get(seat_id)
+    restored = ModelMessagesTypeAdapter.validate_json(session.messages_json)
+    [summary] = [p.content for m in restored for p in m.parts if isinstance(p, CompactionPart)]
+    return summary
+
+
+def _assert_role_focus(request: str, *, gm: bool) -> None:
+    """The summary request carries the focus of its role and not the other one."""
+    own, other = (GM_COMPACTION_FOCUS, SEAT_COMPACTION_FOCUS) if gm else (SEAT_COMPACTION_FOCUS, GM_COMPACTION_FOCUS)
+    assert request.startswith(SUMMARY_OPENING) and own in request and other not in request
+
+
+def test_the_gm_and_seat_compaction_focus_keep_what_each_role_needs():
+    assert GM_COMPACTION_FOCUS != SEAT_COMPACTION_FOCUS
+    for focus in (GM_COMPACTION_FOCUS, SEAT_COMPACTION_FOCUS):
+        # Both write in the table's language and leave the records restored after the summary to that restoration.
+        assert "Simplified Chinese" in focus and "verbatim" in focus and focus.count("\n## ") == 4
+    # Only the GM's records hold the Director brief; a seat keeps its own first-person memory.
+    assert "Director brief" in GM_COMPACTION_FOCUS and "Director" not in SEAT_COMPACTION_FOCUS
+    assert "first person" in SEAT_COMPACTION_FOCUS
+
+
+async def test_background_compaction_summarizes_the_gm_and_a_seat_with_their_own_focus(bench):
+    game = await bench.open()
+    seats = await bench.seats(game.id)
+    gm, mara = seats["GM"], seats["Mara"]
+    async with bench.env.write():
+        await bench.table.call_on(game.id, [mara.id])
+        await bench.table.reveal(game.id, seats=[mara.id], title="Cipher", text="The private bell number is 712.")
+    # The GM's beat follows the Director's opening brief, which the GM's records then hold.
+    assert [await bench.step(game.id) for _ in range(2)] == ["seat", "gm"]
+    requests: list[str] = []
+
+    def summarize(messages, seed):
+        requests.append(messages[-1].content)
+        return "The bell rang twice."
+
+    TestProviderControl.register_responder(Purpose.compact, summarize)
+    try:
+        for seat in (gm, mara):
+            await _inflate(bench, seat.id)
+            assert await bench.turns.compact(game.id, seat.id)
+    finally:
+        TestProviderControl.unregister_responder(Purpose.compact)
+    gm_request, seat_request = requests
+    _assert_role_focus(gm_request, gm=True)
+    _assert_role_focus(seat_request, gm=False)
+    # Each summary is followed by its own seat's current records, verbatim.
+    async with bench.env.read() as repos:
+        for seat, held in ((gm, "director_brief"), (mara, "The private bell number is 712.")):
+            records = await bench.turns.private_records(seat)
+            assert held in records
+            assert await _summary(repos, seat.id) == f"The bell rang twice.\n\nCurrent private records\n{records}"
+
+
+async def test_an_overflowing_turn_summarizes_with_the_focus_of_its_role(bench, monkeypatch):
+    window = ModelOverride(provider="test", context_window=12_288, capabilities=["tools"])
+    gateway = build_gateway(
+        LlmConfig(model="test:window", models={"test:window": window}),
+        repos=bench.env.repos,
+        transaction=transaction_scope,
+        clock=bench.env.clock,
+        secrets=InMemorySecretsStore(),
+    )
+    # A long verbatim tail leaves a wide band of history sizes that pass the guard yet summarize within the window.
+    templates = _Templates(HarnessSettings(compact_keep_messages=20))
+    monkeypatch.setattr(bench.turns, "agent_host", AgentHost(gateway, templates=templates))
+    requests: dict[Purpose, list[str]] = {Purpose.gm_turn: [], Purpose.seat_turn: []}
+    for purpose, seen in requests.items():
+
+        def respond(messages, seed, *, play=TestProviderControl.responder(purpose), seen=seen):
+            # The in-run summary goes out on the turn's own purpose, ahead of the turn's request.
+            if messages[-1].content.startswith(SUMMARY_OPENING):
+                seen.append(messages[-1].content)
+                return "The bell rang twice."
+            return play(messages, seed)
+
+        TestProviderControl.register_responder(purpose, respond)
+    game = await bench.open()
+    seats = await bench.seats(game.id)
+    gm, mara = seats["GM"], seats["Mara"]
+    async with bench.env.write():
+        # Each conversation is past its turns' overflow guard at 95% of the window, while the part it summarizes
+        # still fits the window; the GM's longer prefix needs fewer beats.
+        for seat in (gm, mara):
+            await bench.env.repos.seat_agent_sessions.put(
+                SeatAgentSession(seat_id=seat.id, model_id="test:window", last_synced_seq=0, messages_json="[]")
+            )
+    await _inflate(bench, gm.id, beats=34)
+    await _inflate(bench, mara.id, beats=38)
+    async with bench.env.write():
+        await bench.table.call_on(game.id, [mara.id])
+        await bench.table.reveal(game.id, seats=[mara.id], title="Cipher", text="The private bell number is 712.")
+    await bench.turns.run(game.id, mara.id)
+    await bench.turns.run(game.id, gm.id)
+    [gm_request] = requests[Purpose.gm_turn]
+    [seat_request] = requests[Purpose.seat_turn]
+    _assert_role_focus(gm_request, gm=True)
+    _assert_role_focus(seat_request, gm=False)
+    # The turn stores its summarized history, the summary followed by the seat's own current records, verbatim.
+    async with bench.env.read() as repos:
+        for seat in (gm, mara):
+            records = await bench.turns.private_records(seat)
+            assert "The private bell number is 712." in records
+            assert await _summary(repos, seat.id) == f"The bell rang twice.\n\nCurrent private records\n{records}"
