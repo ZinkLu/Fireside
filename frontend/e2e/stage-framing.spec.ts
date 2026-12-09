@@ -43,11 +43,15 @@ test("An editor's stage frame reaches character selection and the Story Table", 
   const location = findDoc("春风亭");
   const readAsset = async (doc: Entity): Promise<MediaAsset> => (await request.get(`${API}/media/${String(doc.avatar_ref)}`)).json();
   const before = await readAsset(ma);
+  const shenFrame = (await readAsset(findDoc("沈平"))).stage_frame;
+
+  if (!shenFrame) throw new Error("Expected Shen Ping's bundled dialogue frame");
+  const shenVariant = `stage-${shenFrame.x}-${shenFrame.y}-${shenFrame.width}-${shenFrame.height}.webp`;
   const place = await readAsset(location);
   const gameIds: string[] = [];
 
   try {
-    // Make the seated and prop-holding NPCs selectable in this imported copy.
+    // Give these NPCs player seats in the imported copy so they can speak at the table.
     for (const name of ["沈平", "杜知礼"]) {
       expect((await request.patch(`${API}/entities/${findDoc(name).id}`, { data: { meta: { seat: "player" } } })).ok()).toBe(true);
     }
@@ -115,14 +119,18 @@ test("An editor's stage frame reaches character selection and the Story Table", 
     for (const size of [desktop, mobile]) {
       await page.setViewportSize(size);
 
-      for (const [name, label] of [["马长顺", "standing-manual"], ["沈平", "seated-auto"], ["杜知礼", "prop-auto"]]) {
+      for (const [name, label, rendition] of [
+        ["马长顺", "standing-manual", variant],
+        ["沈平", "shen-standing", shenVariant],
+        ["杜知礼", "prop-auto", "/stage-"],
+      ]) {
         await page.getByRole("button", { name: `查看 ${name}`, exact: true }).click();
         const art = page.locator(".fs-spotlight__portrait");
         await expect.poll(() => art.evaluate((el) => el instanceof HTMLImageElement && el.complete && el.naturalWidth > 0)).toBe(true);
         await expect(page.locator(".fs-spotlight__visual")).toHaveCSS("opacity", "1");
         await expect(art).toBeInViewport();
         const src = await art.getAttribute("src");
-        expect(src).toContain(name === "马长顺" ? variant : "/stage-");
+        expect(src).toContain(rendition);
         variants.set(name, src!);
         await page.screenshot({ path: info.outputPath(`select-${size.width}-${label}.png`) });
       }
@@ -165,7 +173,7 @@ test("An editor's stage frame reaches character selection and the Story Table", 
 
     for (const [name, speech, label] of [
       ["马长顺", "雪封了路，马还能走。", "standing-manual"],
-      ["沈平", "坐下喝盏热茶。", "seated-auto"],
+      ["沈平", "坐下喝盏热茶。", "shen-standing"],
       ["杜知礼", "药箱里还有半包药。", "prop-auto"],
     ]) {
       await speak(name, speech);
