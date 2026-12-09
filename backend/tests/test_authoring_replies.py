@@ -4,7 +4,6 @@ import asyncio
 import threading
 import time
 
-import pytest
 
 from fireside.agents.loop import LoopResult
 from fireside.agents.loops.pydantic_ai import PydanticAiLoop
@@ -13,9 +12,6 @@ from fireside_kernel.errors import ValidationError
 from fireside.server.authoring_replies import ReplyStream
 
 API = "/api/v1"
-
-
-pytestmark = pytest.mark.usefixtures("authoring_strategy")
 
 
 def new_session(client):
@@ -142,7 +138,7 @@ def test_partial_json_preserves_escapes_and_ignores_nonanswer_material():
     emitted = []
     stream = ReplyStream(lambda name, payload, durable: emitted.append((name, payload, durable)))
     stream.output('{"thinking":"Hidden material"}')
-    stream.output('{"tool":"read_wiki","arguments":{"answer":"Hidden material"}}')
+    stream.output('{"tool":"read_document","arguments":{"answer":"Hidden material"}}')
     stream.output('{"answer":"Quote: \\"Hello\\"\\nSecond line')
     stream.output('{"answer":"Quote: \\"Hello\\"\\nSecond line","operations":[{"action":')
     assert emitted == [("reply.answer", {"content": 'Quote: "Hello"\nSecond line'}, False)]
@@ -268,7 +264,7 @@ def test_cancel_before_the_background_task_runs_still_ends_the_reply(client):
     assert current["messages"] == []
 
 
-def test_reply_status_frames_carry_codes_and_document_args_with_message_compat(client, realtime, authoring_strategy):
+def test_reply_status_frames_carry_codes_and_document_args_with_message_compat(client, realtime):
     world = client.post(f"{API}/worlds", json={"name": "Status world"}).json()
     doc = client.post(
         f"{API}/worlds/{world['id']}/entities",
@@ -284,15 +280,13 @@ def test_reply_status_frames_carry_codes_and_document_args_with_message_compat(c
     assert all(isinstance(p.get("message"), str) and p["message"] for p in statuses)
     codes = [p.get("code") for p in statuses]
     assert "reading_workspace" in codes and "generating_reply" in codes and "saving_reply" in codes
-    if authoring_strategy == "progressive":
-        assert any(p.get("code") == "reading_document" and p.get("args") == {"name": "Sage"} for p in statuses)
-        assert any(p.get("code") == "editing_document" and p.get("args") == {"name": "Sage"} for p in statuses)
+    assert any(p.get("code") == "reading_document" and p.get("args") == {"name": "Sage"} for p in statuses)
+    assert any(p.get("code") == "editing_document" and p.get("args") == {"name": "Sage"} for p in statuses)
 
 
 def test_reconnect_snapshot_and_session_detail_preserve_status_code_and_doc_args(client, realtime, monkeypatch):
     from fireside.agents.tool_host import ToolHost
 
-    client.container.config.authoring.context_strategy = "progressive"
     world = client.post(f"{API}/worlds", json={"name": "Reconnect status world"}).json()
     doc = client.post(
         f"{API}/worlds/{world['id']}/entities",

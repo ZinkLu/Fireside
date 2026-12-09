@@ -1,58 +1,66 @@
-"""Deterministic drafts and citations from the offline authoring model."""
+"""Deterministic tool calls, drafts and citations from the offline authoring model."""
 
-from fireside.models.authoring import AuthoringOutput, Citation, GenerationRequest
+import json
+
+from fireside.models.authoring import AuthoringAnswer, Citation
 from fireside.authoring.service.prompts import ENTRY_PROMPT
-from fireside.models.authoring import AuthoringTarget
 from fireside.authoring.offline import install, respond
 from fireside.models.llm import Message, Purpose
 from fireside.llm.testing import TestProviderControl
 
+NO_MATCHES = '[find_documents] {"total":0,"next_offset":null,"items":[]}'
 
-def _messages(*, module_id=None, entity_id=None, **request) -> list[Message]:
-    target = AuthoringTarget(
-        world_id="wld_1", module_id=module_id, name="Northlands", revision="r", entity_id=entity_id
-    )
-    body = GenerationRequest(target=target, **request).model_dump_json()
+
+def _brief(*, kind: str = "world", mode: str = "edit", **fields: object) -> Message:
+    workspace = {"id": "mod_1" if kind == "module" else "wld_1", "kind": kind, "name": "Northlands", "description": ""}
+    return Message(role="user", content=json.dumps({"mode": mode, "workspace": workspace, **fields}))
+
+
+def _searched(query: str) -> list[Message]:
     return [
-        Message(role="system", content="System"),
-        Message(role="user", content="A previous plain-text message."),
-        Message(role="user", content=body),
+        Message(role="assistant", content=f"[call find_documents] {json.dumps({'query': query})}"),
+        Message(role="user", content=NO_MATCHES),
     ]
 
 
 def test_new_character_has_a_deterministic_draft():
-    edit = _messages(mode="edit", prompt=ENTRY_PROMPT)
-    assert respond(edit, 3) == respond(edit, 3)
-    entry = AuthoringOutput.model_validate_json(respond(edit, 3))
-    created = entry.operations[0]
-    assert created.action == "create_entity" and created.doc_type == "character"
-    assert created.name in created.body_markdown
-    assert "missing clue" in created.body_markdown
+    messages = [
+        Message(role="system", content="System"),
+        Message(role="user", content="A previous plain-text message."),
+        _brief(prompt=ENTRY_PROMPT),
+    ]
+    assert respond(messages, 3) == respond(messages, 3)
+    search = json.loads(respond(messages, 3))
+    assert search["tool_name"] == "find_documents"
+    name = search["arguments"]["query"]
+    created = json.loads(respond([*messages, *_searched(name)], 3))
+    arguments = created["arguments"]
+    assert created["tool_name"] == "create_document" and arguments["doc_type"] == "character"
+    assert arguments["name"] == name and name in arguments["content"] and "missing clue" in arguments["content"]
 
 
-def test_ask_lists_sources_and_proposes_nothing():
-    world = Citation(kind="entity", id="ent_1", label="Lighthouse", excerpt="By the sea.")
-    ask = AuthoringOutput.model_validate_json(
-        respond(_messages(mode="ask", prompt="What is here?", sources=(world,)), 3)
-    )
-    assert ask.operations == () and "Lighthouse" in ask.answer and ask.citation_ids == ("ent_1",)
-
-
-def test_target_entity_keeps_its_body():
-    prose = "    Indented code\n\nThe original text refers to [[Harbor]]."
-    source = Citation(kind="entity", id="ent_1", label="Lighthouse", excerpt="Type: text\nBody:\n" + prose)
-    out = AuthoringOutput.model_validate_json(
-        respond(_messages(mode="edit", prompt="Expand this.", entity_id="ent_1", sources=(source,)), 3)
-    )
-    assert out.operations[0].action == "update_entity" and out.operations[0].body_markdown.startswith(prose)
+def test_ask_searches_the_workspace_and_cites_what_it_found():
+    web = Citation(kind="web", id="web_1", label="Harbor records", excerpt="Tides.", url="https://example.com/a")
+    messages = [_brief(mode="ask", prompt="What is here?", web_results=[web.model_dump(mode="json")])]
+    assert json.loads(respond(messages, 3)) == {"tool_name": "search_text", "arguments": {"query": "What is here?"}}
+    found = {"items": [{"id": "ent_1", "name": "Lighthouse", "snippets": [{"text": "By the sea."}]}]}
+    messages.append(Message(role="user", content="[search_text] " + json.dumps(found)))
+    answer = AuthoringAnswer.model_validate_json(respond(messages, 3))
+    assert "Lighthouse" in answer.answer and answer.citation_ids == ("wld_1", "web_1", "ent_1")
 
 
 def test_module_target_drafts_the_opening():
-    out = AuthoringOutput.model_validate_json(
-        respond(_messages(mode="edit", prompt="Opening scene", module_id="mod_1"), 3)
-    )
-    assert out.operations[0].action == "create_entity" and out.operations[0].doc_type == "text"
-    assert out.operations[0].name == "First Meeting" and out.operations[0].body_markdown
+    messages = [_brief(kind="module", prompt="Opening scene")]
+    assert json.loads(respond(messages, 3)) == {"tool_name": "find_documents", "arguments": {"query": "First Meeting"}}
+    created = json.loads(respond([*messages, *_searched("First Meeting")], 3))
+    arguments = created["arguments"]
+    assert created["tool_name"] == "create_document" and arguments["doc_type"] == "text"
+    assert arguments["name"] == "First Meeting" and arguments["content"]
+
+
+def test_without_a_brief_the_responder_answers_and_calls_no_tool():
+    answer = AuthoringAnswer.model_validate_json(respond([Message(role="user", content="Hello")], 3))
+    assert answer.answer.startswith("No authoring request found.") and not answer.citation_ids
 
 
 def test_install_registers_both_authoring_purposes():
@@ -64,9 +72,6 @@ def test_install_registers_both_authoring_purposes():
 
 
 def test_progressive_offline_responder_drives_write_tools_and_returns_answer_only():
-    import json
-    from fireside.models.authoring import AuthoringAnswer
-
     brief = json.dumps(
         {
             "mode": "edit",
@@ -93,9 +98,6 @@ def test_progressive_offline_responder_drives_write_tools_and_returns_answer_onl
 
 
 def test_progressive_offline_responder_creates_document_via_tool_call():
-    import json
-    from fireside.models.authoring import AuthoringAnswer
-
     brief = json.dumps(
         {
             "mode": "edit",

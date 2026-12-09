@@ -432,6 +432,9 @@ async def open_game(
     games: GameService = Depends(game_service),
     principal: Principal = Depends(owner_only),
 ) -> GameDetail:
+    for seat in body.seats:
+        if seat.model_id:
+            c.gateway.require_tool_model(seat.model_id)  # AI seats run on tools; refuse a tool-less model upfront.
     key = user_key(principal.id, body.client_key, f"open:{version_id}")
     async with write(c):
         existing = await c.repos.games.by_client_key(key) if key else None
@@ -1237,6 +1240,8 @@ async def set_model(
 ) -> GameDetail:
     if not table.principal.is_owner:
         table.require_gm()
+    if body.model_id:
+        c.gateway.require_tool_model(body.model_id)  # AI seats run on tools; refuse a tool-less model upfront.
     previous = await c.repos.seats.get(seat_id)
     async with table.write(c, game_id):
         await tables.set_model(game_id, seat_id, body.model_id)

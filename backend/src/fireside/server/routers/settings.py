@@ -126,9 +126,10 @@ async def get_model_defaults(c: ServerContainer = Depends(get_container)) -> Mod
 
 @router.put("/settings/model-defaults", operation_id="settings_model_defaults_update")
 async def put_model_defaults(body: ModelDefaults, c: ServerContainer = Depends(get_container)) -> ModelDefaultsOut:
-    for model_id in (body.default, body.cheap):
-        if model_id:
-            c.gateway.catalog.require(model_id)  # Unrecognized model identifiers produce E_VALIDATION.
+    if body.default:
+        c.gateway.require_tool_model(body.default)  # AI hosting and authoring run on the default slot's tools.
+    if body.cheap:
+        c.gateway.catalog.require(body.cheap)  # Judgments and summaries call no tools.
     async with write(c):
         await (await c.load(WorkspaceSettingsService)).save(MODEL_DEFAULTS_KEY, body)
     c.gateway.router.set_defaults(body)

@@ -73,14 +73,12 @@ async def test_host_builds_instances_from_template(env):
 
 # ---------------------------------------------------------------- harness
 def test_build_capabilities_respects_settings():
-    caps = build_capabilities(HarnessSettings(), context_window=200_000, supports_tools=True, has_tools=True)
+    caps = build_capabilities(HarnessSettings(), context_window=200_000, has_tools=True)
     assert [type(c) for c in caps] == [ToolOutputLimits, TieredCompaction]
-    no_tools = build_capabilities(HarnessSettings(), context_window=200_000, supports_tools=False, has_tools=True)
-    assert [type(c) for c in no_tools] == [TieredCompaction]
-    empty_catalog = build_capabilities(HarnessSettings(), context_window=200_000, supports_tools=True, has_tools=False)
+    empty_catalog = build_capabilities(HarnessSettings(), context_window=200_000, has_tools=False)
     assert [type(c) for c in empty_catalog] == [TieredCompaction]
     off = HarnessSettings(spill=False, compact=False)
-    assert build_capabilities(off, context_window=1, supports_tools=True, has_tools=True) == []
+    assert build_capabilities(off, context_window=1, has_tools=True) == []
 
 
 async def test_turn_spill_store_is_scoped_to_one_turn():
@@ -118,7 +116,6 @@ async def test_harness_capabilities_reach_the_model_and_keep_spill_readers_after
     caps = build_capabilities(
         HarnessSettings(spill_over_chars=1_000, spill_preview_chars=200),
         context_window=200_000,
-        supports_tools=True,
         has_tools=True,
         spill_store=store,
     )
@@ -137,7 +134,7 @@ async def test_harness_capabilities_reach_the_model_and_keep_spill_readers_after
 
 
 async def test_terminal_tool_accepts_a_seat_action_without_a_second_request():
-    from fireside.agents.loops.pydantic_ai import terminal_output
+    from fireside.agents.loops.pydantic_ai import terminal_output, terminal_schemas
 
     published = []
 
@@ -151,6 +148,8 @@ async def test_terminal_tool_accepts_a_seat_action_without_a_second_request():
 
     def model(messages, info):
         assert [t.name for t in info.output_tools] == ["act"]
+        # The output tool advertises the argument model's schema, not its output function's open signature.
+        assert info.output_tools[0].parameters_json_schema == host.tools[0].parameters
         assert not published
         return ModelResponse(parts=[ToolCallPart("act", {"action": "Listen."})])
 
@@ -158,6 +157,7 @@ async def test_terminal_tool_accepts_a_seat_action_without_a_second_request():
         FunctionModel(model),
         output_type=[str, terminal_output(host, host.tools[0])],
         tools=bind_tools(host),
+        capabilities=[terminal_schemas(host.tools)],
         end_strategy="exhaustive",
     )
     result = await agent.run("Your turn.")
@@ -190,7 +190,7 @@ async def test_window_compaction_persists_role_summary_and_recent_turns(role, fo
     caps = build_capabilities(
         HarnessSettings(compact_target_fraction=0.5, compact_keep_messages=2),
         context_window=2048,
-        supports_tools=False,
+        has_tools=False,
         role=role,
     )
     agent = Agent(FunctionModel(model), capabilities=caps)

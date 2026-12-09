@@ -8,8 +8,6 @@ import hashlib
 import json
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass
-from enum import StrEnum
 from typing import TYPE_CHECKING
 
 from fireside_docs.collaboration import initial_body_state
@@ -23,7 +21,7 @@ from fireside.agents.host import AgentHost
 from fireside.agents.instance import AgentInstance
 from fireside.agents.tools import ToolOutputBudget
 from fireside.authoring.config import AuthoringConfig
-from fireside.authoring.service.context import progressive_context, static_context
+from fireside.authoring.service.context import progressive_context
 from fireside.authoring.service.merge import PlannedOperation, plan_merge, reconcile_file_tree, replay_tree_ops
 from fireside.authoring.service.prompts import ENTRY_PROMPT, FRAMEWORK_PROMPT, system_prompt
 from fireside.authoring.service.tools import AuthoringTools
@@ -36,12 +34,9 @@ from fireside.models.authoring import (
     AuthoringAnswer,
     AuthoringMessage,
     AuthoringMode,
-    AuthoringOutput,
     AuthoringSession,
     AuthoringTarget,
-    BeforeState,
     Citation,
-    DraftOperation,
     MessageResult,
     Operation,
     OperationResolution,
@@ -59,13 +54,12 @@ from fireside.models.ids import (
     ModuleId,
     WorldId,
     new_authoring_message_id,
-    new_authoring_proposal_id,
     new_authoring_session_id,
 )
 from fireside.models.llm import CallContext
 from fireside.models.module import Module
 from fireside.models.rule import RuleDocumentSchema
-from fireside.models.world import CharacterSeat, TreeNode, document_paths
+from fireside.models.world import TreeNode, document_paths
 from fireside.store.repos.authoring import (
     AuthoringMessageRepository,
     AuthoringProposalRepository,
@@ -88,29 +82,6 @@ logger = logging.getLogger(__name__)
 TEMPLATE_ROLE = "authoring_assistant"
 PROGRESSIVE_EDIT_MAX_TOOL_CALLS = 40
 DEFAULT_MAX_TOOL_CALLS = 12
-STATIC_PROMPT_RESERVE_CHARS = 2000
-
-
-class ContextStrategy(StrEnum):
-    """Effective context strategy for one generation request."""
-
-    PROGRESSIVE = "progressive"
-    STATIC = "static"
-    STATIC_FALLBACK = "static(fallback)"
-
-    @property
-    def is_progressive(self) -> bool:
-        return self is ContextStrategy.PROGRESSIVE
-
-    @property
-    def tools_available(self) -> bool:
-        return self is not ContextStrategy.STATIC_FALLBACK
-
-
-@dataclass(frozen=True, kw_only=True)
-class _ResolvedStrategy:
-    strategy: ContextStrategy
-    ctx: CallContext
 
 
 def _conflict(message: str) -> PreconditionFailed:
@@ -163,36 +134,6 @@ def _check_dependencies(proposal: Proposal, indexes: tuple[int, ...]) -> None:
             "Selected operations depend on unselected items. Also select: " + ", ".join(descriptions),
             {"missing_indexes": sorted(missing_indexes), "missing_dependencies": missing_deps},
         )
-
-
-def _before_seat(snapshot: Snapshot, op: DraftOperation) -> CharacterSeat | None:
-    if op.action != "update_entity":
-        return None
-    entity = next((e for e in snapshot.entities if e.id == op.entity_id), None)
-    return entity.seat if entity is not None else None
-
-
-def _before(snapshot: Snapshot, op: DraftOperation) -> BeforeState | None:
-    if op.action == "update_entity":
-        entity = next((e for e in snapshot.entities if e.id == op.entity_id), None)
-        if entity is None:
-            return None
-        return BeforeState(
-            name=entity.name,
-            doc_type=entity.doc_type,
-            summary=entity.summary,
-            attributes=entity.attributes,
-            aliases=entity.aliases,
-            body_markdown=entity.body_markdown,
-        )
-    if op.action == "replace_tree":
-        return BeforeState(file_tree=snapshot.world.file_tree)
-    if op.action == "update_world":
-        return BeforeState(name=snapshot.world.name, description=snapshot.world.description)
-    if op.action == "update_module" and snapshot.module is not None:
-        module = snapshot.module
-        return BeforeState(name=module.title, description=module.seed)
-    return None
 
 
 class AuthoringService(BaseService):
@@ -340,20 +281,17 @@ class AuthoringService(BaseService):
             )
             return None
 
-    def _resolve_strategy(
-        self,
-        instance: AgentInstance,
-        purpose: str,
-        target: AuthoringTarget,
-    ) -> _ResolvedStrategy:
-        ctx = CallContext(world_id=target.world_id)
-        if self.config.context_strategy == "progressive":
-            model = self.agent_host.context_model(instance.template, purpose, ctx)
-            ctx = ctx.model_copy(update={"model_override": model.id})
-            if not instance.gateway.supports_tools(model):
-                return _ResolvedStrategy(strategy=ContextStrategy.STATIC_FALLBACK, ctx=ctx)
-            return _ResolvedStrategy(strategy=ContextStrategy.PROGRESSIVE, ctx=ctx)
-        return _ResolvedStrategy(strategy=ContextStrategy.STATIC, ctx=ctx)
+    async def _assistant(self, mode: AuthoringMode, world_id: WorldId) -> tuple[AgentInstance, CallContext]:
+        """The assistant and the call context pinning its model, refused upfront when that model has no tools.
+
+        The assistant reads and edits only through tools, so a model without native tool calling is rejected before
+        the workspace is captured, any source is searched or any model request is made.
+        """
+        purpose = "authoring_chat" if mode == "ask" else "authoring_generate"
+        instance = await self.agent_host.instance(TEMPLATE_ROLE, purpose)
+        ctx = CallContext(world_id=world_id)
+        model = instance.gateway.require_tools(self.agent_host.context_model(instance.template, purpose, ctx))
+        return instance, ctx.model_copy(update={"model_override": model.id})
 
     @staticmethod
     def _resolve_citations(
@@ -365,159 +303,10 @@ class AuthoringService(BaseService):
             logger.warning("authoring ignored unknown model citations world=%s", snapshot.world.id)
         return ledger.citations(citation_ids)
 
-    async def _run_progressive(
-        self,
-        instance: AgentInstance,
-        resolved: _ResolvedStrategy,
-        snapshot: Snapshot,
-        *,
-        schema: RuleDocumentSchema,
-        view: WorkspaceView,
-        ledger: ReadLedger,
-        budget: ToolOutputBudget,
-        system: str,
-        prompt: str,
-        mode: AuthoringMode,
-        target: AuthoringTarget,
-        sources: tuple[Citation, ...],
-        history: tuple[AuthoringMessage, ...],
-        session_id: AuthoringSessionId | None,
-        on_output: Callable[[str], None] | None,
-        on_status: StatusCallback | None,
-    ) -> tuple[AuthoringOutput, tuple[Citation, ...], Proposal | None]:
-        progressive_edit = mode == "edit"
-        context = progressive_context(
-            view, ledger, target, prompt, mode, sources, history[-self.config.max_history_messages :], schema
-        )
-        staging = (
-            StagingArea(
-                view=view,
-                schema=schema,
-                load_body=self.document_bodies.load_body,
-                reply_origin=f"authoring:{session_id or 'generate'}",
-            )
-            if progressive_edit
-            else None
-        )
-        tools = AuthoringTools(view=view, ledger=ledger, budget=budget, staging=staging, on_status=on_status)
-        logger.info(
-            "authoring generate world=%s mode=%s context_strategy=%s brief_chars=%d",
-            snapshot.world.id,
-            mode,
-            resolved.strategy.value,
-            len(context.prompt),
-        )
-        emit_status(on_status, "generating_reply")
-        trace_context: dict[str, str | int] = {
-            "context_strategy": resolved.strategy.value,
-            "brief_chars": len(context.prompt),
-            "history_chars": sum(len(m.content) for m in context.history),
-        }
-        timeout_s = self.config.progressive_edit_timeout_s if progressive_edit else self.config.timeout_s
-        async with asyncio.timeout(timeout_s):
-            prog_run = await instance.run(
-                prompt=context.prompt,
-                history=context.history,
-                trace_context=trace_context,
-                output_budget=budget,
-                instructions=system,
-                output_type=AuthoringAnswer,
-                ctx=resolved.ctx,
-                tools=tools.library(edit=progressive_edit),
-                max_tool_calls=PROGRESSIVE_EDIT_MAX_TOOL_CALLS if progressive_edit else DEFAULT_MAX_TOOL_CALLS,
-                max_tokens=self.config.max_output_tokens,
-                on_output=on_output,
-                on_tool_status=tool_status_adapter(on_status),
-                completion_check=staging.completion_check(ledger) if staging is not None else None,
-            )
-        answer = prog_run.output
-        citations = self._resolve_citations(snapshot, ledger, answer.citation_ids)
-        proposal = self._compile_staged_proposal(
-            staging,
-            snapshot,
-            answer=answer.answer,
-            target=target,
-            citations=citations,
-            session_id=session_id,
-        )
-        return AuthoringOutput(answer=answer.answer, citation_ids=answer.citation_ids), citations, proposal
-
-    async def _run_static(
-        self,
-        instance: AgentInstance,
-        resolved: _ResolvedStrategy,
-        snapshot: Snapshot,
-        *,
-        schema: RuleDocumentSchema,
-        captured: tuple[Proposal, ...],
-        view: WorkspaceView,
-        ledger: ReadLedger,
-        budget: ToolOutputBudget,
-        system: str,
-        prompt: str,
-        mode: AuthoringMode,
-        target: AuthoringTarget,
-        sources: tuple[Citation, ...],
-        history: tuple[AuthoringMessage, ...],
-        session_id: AuthoringSessionId | None,
-        on_output: Callable[[str], None] | None,
-        on_status: StatusCallback | None,
-    ) -> tuple[AuthoringOutput, tuple[Citation, ...], Proposal | None]:
-        # max_context_chars applies only to the static / static(fallback) prefilled context path.
-        prompt_limit = (
-            self.config.max_context_chars - len(instance.template.instructions(system)) - STATIC_PROMPT_RESERVE_CHARS
-        )
-        context = static_context(
-            snapshot,
-            ledger,
-            target,
-            prompt,
-            mode,
-            sources,
-            history,
-            captured if session_id is not None else (),
-            schema,
-            prompt_limit,
-            self.config.max_history_messages,
-        )
-        tools = AuthoringTools(view=view, ledger=ledger, budget=budget, on_status=on_status)
-        logger.info(
-            "authoring generate world=%s mode=%s context_strategy=%s brief_chars=%d",
-            snapshot.world.id,
-            mode,
-            resolved.strategy.value,
-            len(context.prompt),
-        )
-        emit_status(on_status, "generating_reply")
-        trace_context: dict[str, str | int] = {
-            "context_strategy": resolved.strategy.value,
-            "brief_chars": len(context.prompt),
-            "history_chars": sum(len(m.content) for m in context.history),
-        }
-        async with asyncio.timeout(self.config.timeout_s):
-            static_run = await instance.run(
-                prompt=context.prompt,
-                history=context.history,
-                trace_context=trace_context,
-                output_budget=budget,
-                instructions=system,
-                output_type=AuthoringOutput,
-                ctx=resolved.ctx,
-                tools=tools.library(legacy=True) if resolved.strategy.tools_available else (),
-                max_tool_calls=DEFAULT_MAX_TOOL_CALLS,
-                max_tokens=self.config.max_output_tokens,
-                on_output=on_output,
-                on_tool_status=tool_status_adapter(on_status),
-            )
-        result = static_run.output
-        if mode == "ask":
-            result = result.model_copy(update={"operations": ()})
-        citations = self._resolve_citations(snapshot, ledger, result.citation_ids)
-        proposal = self._proposal(snapshot, result, target, citations, session_id) if result.operations else None
-        return result, citations, proposal
-
     async def _generate(
         self,
+        instance: AgentInstance,
+        ctx: CallContext,
         snapshot: Snapshot,
         *,
         schema: RuleDocumentSchema,
@@ -531,61 +320,63 @@ class AuthoringService(BaseService):
         session_id: AuthoringSessionId | None = None,
         on_output: Callable[[str], None] | None = None,
         on_status: StatusCallback | None = None,
-    ) -> tuple[AuthoringOutput, tuple[Citation, ...], Proposal | None]:
-        purpose = "authoring_chat" if mode == "ask" else "authoring_generate"
-        instance = await self.agent_host.instance(TEMPLATE_ROLE, purpose)
-        resolved = self._resolve_strategy(instance, purpose, target)
-        system = system_prompt(
-            instance.loop.tool_names,
-            module=snapshot.module is not None,
-            progressive=resolved.strategy.is_progressive,
-            tools_available=resolved.strategy.tools_available,
-            mode=mode,
-        )
+    ) -> tuple[AuthoringAnswer, tuple[Citation, ...], Proposal | None]:
+        system = system_prompt(instance.loop.tool_names, module=snapshot.module is not None, mode=mode)
         view = WorkspaceView(snapshot, captured, archived=archived, load_archived=self.authoring_proposals.get)
         ledger = ReadLedger()
         budget = ToolOutputBudget(
             page_chars=min(self.config.tool_page_chars, instance.template.harness.spill_over_chars - 1),
             remaining=self.config.tool_output_chars,
         )
-        if resolved.strategy.is_progressive:
-            return await self._run_progressive(
-                instance,
-                resolved,
-                snapshot,
-                schema=schema,
-                view=view,
-                ledger=ledger,
-                budget=budget,
-                system=system,
-                prompt=prompt,
-                mode=mode,
-                target=target,
-                sources=sources,
-                history=history,
-                session_id=session_id,
-                on_output=on_output,
-                on_status=on_status,
-            )
-        return await self._run_static(
-            instance,
-            resolved,
-            snapshot,
-            schema=schema,
-            captured=captured,
-            view=view,
-            ledger=ledger,
-            budget=budget,
-            system=system,
-            prompt=prompt,
-            mode=mode,
-            target=target,
-            sources=sources,
-            history=history,
-            session_id=session_id,
-            on_output=on_output,
-            on_status=on_status,
+        editing = mode == "edit"
+        context = progressive_context(
+            view, ledger, target, prompt, mode, sources, history[-self.config.max_history_messages :], schema
         )
+        staging = (
+            StagingArea(
+                view=view,
+                schema=schema,
+                load_body=self.document_bodies.load_body,
+                reply_origin=f"authoring:{session_id or 'generate'}",
+            )
+            if editing
+            else None
+        )
+        tools = AuthoringTools(view=view, ledger=ledger, budget=budget, staging=staging, on_status=on_status)
+        logger.info("authoring generate world=%s mode=%s brief_chars=%d", snapshot.world.id, mode, len(context.prompt))
+        emit_status(on_status, "generating_reply")
+        trace_context: dict[str, str | int] = {
+            "brief_chars": len(context.prompt),
+            "history_chars": sum(len(m.content) for m in context.history),
+        }
+        timeout_s = self.config.progressive_edit_timeout_s if editing else self.config.timeout_s
+        async with asyncio.timeout(timeout_s):
+            run = await instance.run(
+                prompt=context.prompt,
+                history=context.history,
+                trace_context=trace_context,
+                output_budget=budget,
+                instructions=system,
+                output_type=AuthoringAnswer,
+                ctx=ctx,
+                tools=tools.library(edit=editing),
+                max_tool_calls=PROGRESSIVE_EDIT_MAX_TOOL_CALLS if editing else DEFAULT_MAX_TOOL_CALLS,
+                max_tokens=self.config.max_output_tokens,
+                on_output=on_output,
+                on_tool_status=tool_status_adapter(on_status),
+                completion_check=staging.completion_check(ledger) if staging is not None else None,
+            )
+        answer = run.output
+        citations = self._resolve_citations(snapshot, ledger, answer.citation_ids)
+        proposal = self._compile_staged_proposal(
+            staging,
+            snapshot,
+            answer=answer.answer,
+            target=target,
+            citations=citations,
+            session_id=session_id,
+        )
+        return answer, citations, proposal
 
     @staticmethod
     def _target(snapshot: Snapshot, entity_id: EntityId | None, selected_text: str) -> AuthoringTarget:
@@ -601,37 +392,6 @@ class AuthoringService(BaseService):
             selected_text=selected_text,
         )
 
-    def _proposal(
-        self,
-        snapshot: Snapshot,
-        output: AuthoringOutput,
-        target: AuthoringTarget,
-        citations: tuple[Citation, ...],
-        session_id: AuthoringSessionId | None,
-    ) -> Proposal:
-        operations = tuple(
-            Operation(
-                **op.model_dump(include=set(DraftOperation.model_fields)),
-                before=_before(snapshot, op),
-                before_seat=_before_seat(snapshot, op),
-            )
-            for op in output.operations
-        )
-        validate_operations(snapshot, operations)
-        return Proposal(
-            id=new_authoring_proposal_id(),
-            world_id=snapshot.world.id,
-            module_id=snapshot.module.id if snapshot.module else None,
-            target=target,
-            session_id=session_id,
-            status="pending",
-            summary=output.answer,
-            operations=operations,
-            citations=citations,
-            base_revision=snapshot.revision,
-            created_at=self.clock.now(),
-        )
-
     async def generate(
         self,
         world_id: WorldId | None,
@@ -645,15 +405,17 @@ class AuthoringService(BaseService):
     ) -> Proposal:
         """Draft a proposal against the current revision. The caller persists it separately.
 
-        Under progressive strategy, standalone generate() sees workspace-scoped recent proposals in
-        its brief and get_proposal history (unlike static standalone generate(), which omits them).
+        Standalone generate() sees workspace-scoped recent proposals in its brief and get_proposal history.
         """
         target_world, target_module = await self._target_of(world_id, module_id)
+        instance, ctx = await self._assistant("edit", target_world)
         snapshot, schema, captured, archived, _ = await self._capture_workspace(target_world, target_module, None)
         target = self._target(snapshot, entity_id, selected_text)
         sources = await self._sources(web_search=web_search, search_query=search_query)
         default_prompt = FRAMEWORK_PROMPT if entity_id is None and not selected_text else ENTRY_PROMPT
         _, _, proposal = await self._generate(
+            instance,
+            ctx,
             snapshot,
             schema=schema,
             captured=captured,
@@ -684,6 +446,7 @@ class AuthoringService(BaseService):
         if not content.strip():
             raise ValidationError("Enter a question or editing request")
         session = await self.get_session(session_id)
+        instance, ctx = await self._assistant(mode, session.world_id)
         emit_status(on_status, "reading_workspace")
         snapshot, schema, captured, archived, history = await self._capture_workspace(
             session.world_id, session.module_id, session_id
@@ -693,6 +456,8 @@ class AuthoringService(BaseService):
             emit_status(on_status, "searching_sources")
         sources = await self._sources(web_search=web_search, search_query=search_query)
         output, citations, proposal = await self._generate(
+            instance,
+            ctx,
             snapshot,
             schema=schema,
             captured=captured,

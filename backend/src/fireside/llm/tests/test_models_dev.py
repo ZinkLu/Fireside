@@ -288,11 +288,26 @@ async def test_cloud_compatible_endpoint_gets_models_dev_prices() -> None:
     assert (cloud.price_in, cloud.price_out) == (150_000, 600_000) and not cloud.local and not cloud.free
     assert cloud.tier == "standard" and cloud.context_window == 400_000 and "local" not in cloud.capabilities
     assert cloud.info is not None and cloud.info.source == "deepseek"
-    assert "tools" not in cloud.capabilities
+    # models.dev tool_call survives enrichment, so the endpoint's model can host and author.
+    assert "tools" in cloud.capabilities
     unknown = cat.require("ds:mystery-1")
     assert not unknown.local and not unknown.free and not unknown.price_known and unknown.info is None
     local = cat.require("deepseek:deepseek-flash")
     assert local.local and local.price_in == 0 and local.info is None
+
+
+async def test_an_endpoint_declares_tool_calling_over_models_dev() -> None:
+    cat = compat_catalog(
+        CompatibleEndpoint(name="ds", base_url="https://api.deepseek.com/v1", tools=False),
+        CompatibleEndpoint(name="lan", base_url="http://127.0.0.1:8080/v1", tools=True),
+        CompatibleEndpoint(name="box", base_url="http://127.0.0.1:9090/v1"),
+    )
+    await cat.refresh_availability()
+    # An explicit declaration wins over the matched models.dev entry, in both directions.
+    assert "tools" not in cat.require("ds:deepseek-flash").capabilities
+    assert "tools" in cat.require("lan:mystery-1").capabilities
+    # Without metadata or a declaration a model has no tool calling.
+    assert "tools" not in cat.require("box:mystery-1").capabilities
 
 
 async def test_explicit_endpoint_limits_win_and_refresh_rematches() -> None:

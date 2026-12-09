@@ -8,6 +8,7 @@ from fireside.models.agents import LoopStatus
 from fireside_kernel.errors import ValidationError
 from fireside.models.llm import Availability
 from fireside.bootstrap.config import load_settings
+from tests.support.models import tool_less_model
 
 API = "/api/v1"
 PROVIDERS = f"{API}/settings/providers"
@@ -73,6 +74,23 @@ def test_model_defaults_have_two_slots(client):
     assert client.put(f"{API}/settings/model-defaults", json={"default": "nobody:x"}).status_code == 400
     saved = client.put(f"{API}/settings/model-defaults", json={"default": "test:default", "cheap": ""})
     assert saved.status_code == 200 and saved.json()["configured"]["default"] == "test:default"
+
+
+def test_ai_hosting_model_selections_refuse_models_without_tool_calling(client):
+    plain = tool_less_model(client)
+    selections = [(f"{API}/settings/model-defaults", {"default": plain})]
+    selections += [(f"{API}/agent-templates/{role}", {"model": plain}) for role in ("gm", "player", "npc")]
+    selections += [(f"{API}/agent-templates/authoring_assistant", {"model": plain})]
+    for path, body in selections:
+        refused = client.put(path, json=body)
+        assert refused.status_code == 400, refused.text
+        assert refused.json()["details"] == {"reason": "tools_unsupported", "model": plain, "capability": "tools"}
+    assert client.get(f"{API}/settings/model-defaults").json()["configured"] == {"default": "", "cheap": ""}
+    assert all(template["model"] is None for template in client.get(f"{API}/agent-templates").json())
+    # Judgments and summaries call no tools, so the cheap slot may name such a model.
+    saved = client.put(f"{API}/settings/model-defaults", json={"default": "test:default", "cheap": plain})
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["configured"] == {"default": "test:default", "cheap": plain}
 
 
 def test_agent_templates_cover_every_table_role(client):

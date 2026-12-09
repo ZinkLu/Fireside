@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import json
 from dataclasses import replace
 
 import pytest
@@ -73,7 +74,6 @@ def entities(client, world_id):
 
 @pytest.fixture()
 def staged(client, monkeypatch):
-    client.container.config.authoring.context_strategy = "progressive"
     state: dict[str, object] = {"answer": "Review the proposed edits.", "writes": [], "citation_ids": [], "replies": []}
 
     async def run(self, request, capture):
@@ -305,7 +305,7 @@ def test_merge_apply_metadata_fields_disjoint_merge_and_same_field_conflict(clie
     # Disjoint field + attribute edits merge cleanly.
     staged["writes"] = [
         ("read_document", {"doc": doc["id"], "start_line": 1}),
-        ("set_document_fields", {"doc": doc["id"], "summary": "AI summary", "attributes": {"hp": 14}}),
+        ("set_document_fields", {"doc": doc["id"], "summary": "AI summary", "attributes": json.dumps({"hp": 14})}),
     ]
     prop1 = generate(client, w["id"], entity_id=doc["id"], prompt="Update summary and hp.")
     patch_live = client.patch(
@@ -323,7 +323,7 @@ def test_merge_apply_metadata_fields_disjoint_merge_and_same_field_conflict(clie
     # Same field + same attribute key modified by both sides -> needs_review conflict!
     staged["writes"] = [
         ("read_document", {"doc": doc["id"], "start_line": 1}),
-        ("set_document_fields", {"doc": doc["id"], "summary": "AI v2", "attributes": {"hp": 20}}),
+        ("set_document_fields", {"doc": doc["id"], "summary": "AI v2", "attributes": json.dumps({"hp": 20})}),
     ]
     prop2 = generate(client, w["id"], entity_id=doc["id"], prompt="Update summary and hp again.")
     assert (
@@ -593,7 +593,6 @@ def test_srd_1163_progressive_edit_concurrent_human_edit_and_merge_apply_e2e(cli
     sage_id = next(doc["id"] for doc in directory if doc["name"] == "Sage")
     acolyte_id = next(doc["id"] for doc in directory if doc["name"] == "Acolyte")
 
-    client.container.config.authoring.context_strategy = "progressive"
     client.container.config.authoring.apply_strategy = "strict"
 
     # Offline responder runs real progressive tools (read_document -> insert_text -> edit_document) on Sage!

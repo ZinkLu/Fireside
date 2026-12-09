@@ -13,7 +13,7 @@ from typing import Annotated, Literal
 from fireside_docs.body_images import extract_body_images, project_images_for_play
 from fireside_kernel.errors import DomainError, ErrorCode, ValidationError
 from fireside_kernel.repositories import TransactionScope
-from pydantic import BaseModel, ConfigDict, Field, WithJsonSchema
+from pydantic import BaseModel, ConfigDict, Field
 
 from fireside.agents.loop import LoopTool
 from fireside.agents.tools import TurnDeps, define_tool
@@ -71,22 +71,6 @@ class RollSpec(BaseModel):
         ),
     )
     comparator: RollComparator = Field(default=">=", description="How the total is compared with the target.")
-
-
-def _rolls_schema() -> dict[str, object]:
-    """An inline schema for the checks of a roll handoff, so no provider has to resolve nested definitions."""
-    item = RollSpec.model_json_schema()
-    item.pop("title", None)
-    for prop in item["properties"].values():
-        prop.pop("title", None)
-    return {
-        "anyOf": [{"type": "array", "items": item}, {"type": "null"}],
-        "default": None,
-        "description": "For roll: every check this beat needs, in the order the seats roll.",
-    }
-
-
-_ROLLS_SCHEMA = _rolls_schema()
 
 
 @dataclass(frozen=True)
@@ -643,7 +627,10 @@ class TurnTools:
                 )
             ),
         ] = None,
-        rolls: Annotated[list[RollSpec] | None, WithJsonSchema(_ROLLS_SCHEMA)] = None,
+        rolls: Annotated[
+            list[RollSpec] | None,
+            Field(description="For roll: every check this beat needs, in the order the seats roll."),
+        ] = None,
         outcome: Annotated[
             str | None,
             Field(description="For end: the closing lines of the story, published after your final narration."),
@@ -682,8 +669,7 @@ class TurnTools:
                 plan = Handoff(kind="speak", seats=await self.tables.validate_speakers(game, [s.id for s in called]))
                 names = list(dict.fromkeys(s.name for s in called))
             elif kind == "roll":
-                # Tool arguments arrive as plain data, so each check is read back into its specification.
-                specs = [RollSpec.model_validate(r) for r in rolls or ()]
+                specs = rolls or []
                 rollers = [await self.resolve_seat(spec.seat, "roll") for spec in specs]
                 self._require_on_scene(rollers)
                 checks = [

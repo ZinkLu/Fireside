@@ -1,15 +1,13 @@
-"""Unit tests for unified operation validation (⑤), pure staging edit helpers (④),
-body merge convergence (⑦), and context strategy resolution (③).
+"""Unit tests for unified operation validation (⑤), pure staging edit helpers (④)
+and body merge convergence (⑦).
 """
 
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from types import SimpleNamespace
 
 import pytest
 from fireside.authoring.service.merge import resolve_body_ours
-from fireside.authoring.service.authoring import AuthoringService, ContextStrategy
 from fireside.authoring.staging.area import StagingArea
 from fireside.authoring.staging.edit import (
     TextEdit,
@@ -22,8 +20,7 @@ from fireside.authoring.staging.edit import (
     validate_doc_name_and_aliases,
 )
 from fireside.authoring.workspace import ReadLedger, WorkspaceView
-from fireside.authoring.config import AuthoringConfig
-from fireside.models.authoring import MAX_PROPOSAL_OPERATIONS, AuthoringOutput, AuthoringTarget, Operation, Snapshot
+from fireside.models.authoring import MAX_PROPOSAL_OPERATIONS, AuthoringTarget, Operation, Snapshot
 from fireside.authoring.validation import validate_operations
 from fireside_docs.collaboration import export_snapshot, open_body, write_document
 from fireside_docs.document import document_from_markdown
@@ -105,7 +102,7 @@ def test_validate_operations_allow_deleted_and_module_scope_symmetry():
         validate_operations(MODULE_SNAP, (Operation(action="update_world", name="Wrong"),))
 
 
-def test_staging_and_service_share_identical_validation_rules():
+def test_staged_proposals_pass_the_unified_operation_validation():
     schema = RuleDocumentSchema(system="s", title="S", doc_types=(DocumentTypeSchema(key="text", label="Text"),))
     view = WorkspaceView(WORLD_SNAP, ())
     staging = StagingArea(view=view, schema=schema)
@@ -122,13 +119,6 @@ def test_staging_and_service_share_identical_validation_rules():
     staging.creations["new:1"].name = "   "
     with pytest.raises(ValidationError, match="name cannot be blank"):
         staging.to_proposal(WORLD_SNAP, answer="Done", target=target, citations=(), session_id=None, created_at=NOW)
-
-    # Service._proposal uses the same unified validator and rejects blank names identically.
-    svc = object.__new__(AuthoringService)
-    svc.clock = SimpleNamespace(now=lambda: NOW)  # type: ignore[assignment]
-    bad_output = AuthoringOutput(answer="Bad", operations=(Operation(action="create_entity", name="   "),))
-    with pytest.raises(ValidationError, match="name cannot be blank"):
-        svc._proposal(WORLD_SNAP, bad_output, target, (), None)
 
 
 # ---------------------------------------------------------------------------
@@ -208,43 +198,3 @@ def test_resolve_body_ours_routes_crdt_markdown_fallback_and_ours_only():
     md_ours, src_ours = resolve_body_ours(None, ours, theirs)
     assert src_ours == "ours_only"
     assert md_ours == ours
-
-
-# ---------------------------------------------------------------------------
-# Item ③: Strategy resolution enum tests
-# ---------------------------------------------------------------------------
-
-
-def test_resolve_strategy_enum_covers_progressive_static_and_fallback():
-    target = AuthoringTarget(world_id=WORLD.id, name=WORLD.name, revision=WORLD_SNAP.revision)
-    svc = object.__new__(AuthoringService)
-    svc.config = AuthoringConfig(context_strategy="progressive")
-    svc.agent_host = SimpleNamespace(
-        context_model=lambda template, purpose, ctx: SimpleNamespace(id="model:a"),
-    )  # type: ignore[assignment]
-
-    inst_tools = SimpleNamespace(
-        template="tpl",
-        gateway=SimpleNamespace(supports_tools=lambda m: True),
-    )
-    resolved_prog = svc._resolve_strategy(inst_tools, "authoring_generate", target)  # type: ignore[arg-type]
-    assert resolved_prog.strategy is ContextStrategy.PROGRESSIVE
-    assert resolved_prog.strategy.value == "progressive"
-    assert resolved_prog.strategy.is_progressive and resolved_prog.strategy.tools_available
-    assert resolved_prog.ctx.model_override == "model:a"
-
-    inst_no_tools = SimpleNamespace(
-        template="tpl",
-        gateway=SimpleNamespace(supports_tools=lambda m: False),
-    )
-    resolved_fb = svc._resolve_strategy(inst_no_tools, "authoring_generate", target)  # type: ignore[arg-type]
-    assert resolved_fb.strategy is ContextStrategy.STATIC_FALLBACK
-    assert resolved_fb.strategy.value == "static(fallback)"
-    assert not resolved_fb.strategy.is_progressive and not resolved_fb.strategy.tools_available
-
-    svc.config = AuthoringConfig(context_strategy="static")
-    resolved_static = svc._resolve_strategy(inst_no_tools, "authoring_generate", target)  # type: ignore[arg-type]
-    assert resolved_static.strategy is ContextStrategy.STATIC
-    assert resolved_static.strategy.value == "static"
-    assert not resolved_static.strategy.is_progressive and resolved_static.strategy.tools_available
-    assert resolved_static.ctx.model_override is None

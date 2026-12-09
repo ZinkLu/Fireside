@@ -571,15 +571,18 @@ _SYSTEM_SPECIFIC = re.compile(
 )
 
 
-def _described(schema: dict, path: str) -> list[str]:
+def _described(schema: dict, path: str, root: dict | None = None) -> list[str]:
     """The parameters of a tool schema, nested ones included, that say nothing about themselves."""
+    root = schema if root is None else root
+    if "$ref" in schema:
+        schema = root["$defs"][schema["$ref"].removeprefix("#/$defs/")]
     missing = []
     for name, prop in schema.get("properties", {}).items():
         if not str(prop.get("description", "")).strip():
             missing.append(f"{path}.{name}")
         for nested in (prop, *prop.get("anyOf", ())):
             if isinstance(nested.get("items"), dict):
-                missing += _described(nested["items"], f"{path}.{name}[]")
+                missing += _described(nested["items"], f"{path}.{name}[]", root)
     return missing
 
 

@@ -9,7 +9,6 @@ from pydantic_core import core_schema
 
 from fireside.models.base import FrozenModel
 from fireside.models.ids import AuthoringMessageId, AuthoringProposalId, AuthoringSessionId, EntityId, ModuleId, WorldId
-from fireside.models.llm import Message
 from fireside.models.module import Module
 from fireside.models.world import CharacterSeat, Entity, TreeNode, World
 
@@ -18,8 +17,6 @@ MessageRole = Literal["user", "assistant"]
 ProposalStatus = Literal["pending", "applied", "rejected"]
 MergeStatus = Literal["clean", "needs_review"]
 ConflictResolutionChoice = Literal["use_proposal", "keep_current", "manual"]
-# Static fallback marker used only when static_context clips prefilled excerpts to max_context_chars.
-EXCERPT_TRUNCATED = "\n\n[Excerpt truncated. Continue with read_wiki.]"
 MAX_PROPOSAL_OPERATIONS = 30
 
 
@@ -54,13 +51,6 @@ class BeforeState(BaseModel):
     aliases: tuple[str, ...] | None = None
     description: str | None = None
     file_tree: tuple[TreeNode, ...] | None = None
-
-
-class DraftOperation(BeforeState):
-    """A proposed change within the current container."""
-
-    action: Literal["create_entity", "update_entity", "update_world", "update_module", "replace_tree"]
-    entity_id: EntityId | None = None
 
 
 _SERVER_ONLY_OPERATION_FIELDS = frozenset(
@@ -98,7 +88,9 @@ class OperationResolution(BaseModel):
     file_tree: tuple[TreeNode, ...] | None = None
 
 
-class Operation(DraftOperation):
+class Operation(BeforeState):
+    action: Literal["create_entity", "update_entity", "update_world", "update_module", "replace_tree"]
+    entity_id: EntityId | None = None
     before: BeforeState | None = None
     merge_status: MergeStatus | None = None
     conflict: OperationConflict | None = None
@@ -136,25 +128,6 @@ class Operation(DraftOperation):
         return data
 
 
-class GenerationRequest(BaseModel):
-    """Static fallback payload sent when context_strategy='static' or supports_tools=False.
-
-    Progressive requests build a fixed-size brief instead and never serialize file_tree or prefilled sources.
-    """
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-    target: AuthoringTarget
-    mode: AuthoringMode
-    prompt: str
-    sources: tuple[Citation, ...] = ()
-    history: tuple[Message, ...] = ()
-    proposal_history: str = ""
-    document_types: dict[str, tuple[str, ...]] = Field(default_factory=dict)
-    # Retained strictly for the static fallback path (used by _fit_file_tree and static replace_tree prompts).
-    file_tree: tuple[TreeNode, ...] = ()
-    file_tree_truncated: bool = False
-
-
 class SearchCapabilities(BaseModel):
     """Search provider availability and display metadata."""
 
@@ -170,15 +143,6 @@ class AuthoringAnswer(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     answer: str = Field(min_length=1, max_length=30000)
-    citation_ids: tuple[str, ...] = ()
-
-
-class AuthoringOutput(BaseModel):
-    """Proposed operations and the source IDs supporting the answer."""
-
-    model_config = ConfigDict(extra="forbid")
-    answer: str = Field(min_length=1, max_length=30000)
-    operations: tuple[DraftOperation, ...] = Field(default=(), max_length=MAX_PROPOSAL_OPERATIONS)
     citation_ids: tuple[str, ...] = ()
 
 
@@ -235,7 +199,7 @@ class MessageResult(FrozenModel):
 class PreparedReply(FrozenModel):
     session: AuthoringSession
     content: str
-    output: AuthoringOutput
+    output: AuthoringAnswer
     proposal: Proposal | None
     citations: tuple[Citation, ...]
     last_message_id: AuthoringMessageId | None

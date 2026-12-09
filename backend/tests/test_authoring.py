@@ -6,7 +6,6 @@ import pytest
 from fireside.agents.loop import LoopResult
 from fireside.agents.loops.pydantic_ai import PydanticAiLoop
 from fireside.agents.tool_host import ToolHost
-from fireside.authoring.config import AuthoringConfig
 from fireside.models.authoring import AuthoringAnswer
 from fireside_docs import document_from_markdown, document_markdown
 from fireside_kernel.context import write_transaction
@@ -15,7 +14,6 @@ from fireside.models.llm import Message
 from fireside.llm.testing import TestProviderControl
 
 API = "/api/v1"
-pytestmark = pytest.mark.usefixtures("authoring_strategy")
 
 
 def world(client, name="North"):
@@ -79,8 +77,8 @@ def reset_test_model():
     TestProviderControl.reset()
 
 
-async def _stage_legacy_operations(host: ToolHost, operations: list[dict], *, has_write_tools: bool) -> None:
-    """Translate legacy scripted operations into real staging tool calls for dual-strategy HTTP tests."""
+async def _stage_operations(host: ToolHost, operations: list[dict], *, has_write_tools: bool) -> None:
+    """Stage scripted proposal operations through the assistant's own write tools."""
     if not has_write_tools:
         return
     for op in operations:
@@ -91,9 +89,11 @@ async def _stage_legacy_operations(host: ToolHost, operations: list[dict], *, ha
                 "doc_type": op.get("doc_type") or "text",
                 "content": op.get("body_markdown") or "",
             }
-            for key in ("summary", "aliases", "attributes"):
+            for key in ("summary", "aliases"):
                 if op.get(key) is not None:
                     args[key] = op[key]
+            if op.get("attributes") is not None:
+                args["attributes"] = json.dumps(op["attributes"])
             await host.call("create_document", args)
         elif action == "update_entity":
             doc_id = op["entity_id"]
@@ -102,11 +102,9 @@ async def _stage_legacy_operations(host: ToolHost, operations: list[dict], *, ha
                 continue
             if op.get("body_markdown") is not None:
                 await host.call("write_document", {"doc": doc_id, "content": op["body_markdown"]})
-            field_args = {
-                key: op[key]
-                for key in ("name", "doc_type", "summary", "aliases", "attributes")
-                if op.get(key) is not None
-            }
+            field_args = {key: op[key] for key in ("name", "doc_type", "summary", "aliases") if op.get(key) is not None}
+            if op.get("attributes") is not None:
+                field_args["attributes"] = json.dumps(op["attributes"])
             if field_args:
                 await host.call("set_document_fields", {"doc": doc_id, **field_args})
         elif action in ("update_world", "update_module"):
@@ -130,10 +128,8 @@ def scripted(client, monkeypatch):
         tool_names = {t.name for t in request.tools}
         reads = [await host.call(name, args) for name, args in state.get("reads", ())]
         writes = [await host.call(name, args) for name, args in state.get("writes", ())]
-        if request.output_type is AuthoringAnswer and not state.get("writes"):
-            await _stage_legacy_operations(
-                host, state.get("operations", ()), has_write_tools="edit_document" in tool_names
-            )
+        if not state.get("writes"):
+            await _stage_operations(host, state.get("operations", ()), has_write_tools="edit_document" in tool_names)
         state["calls"].append(
             {
                 "purpose": request.purpose,
@@ -144,11 +140,7 @@ def scripted(client, monkeypatch):
                 "tools": tool_names,
             }
         )
-        if request.output_type is AuthoringAnswer:
-            output = AuthoringAnswer(answer=state["answer"], citation_ids=tuple(state["citation_ids"]))
-        else:
-            payload = {key: state[key] for key in ("answer", "operations", "citation_ids")}
-            output = request.output_type.model_validate(payload)
+        output = AuthoringAnswer(answer=state["answer"], citation_ids=tuple(state["citation_ids"]))
         return LoopResult(output=output, requests=1, usage=None, messages_json=None)
 
     monkeypatch.setattr(PydanticAiLoop, "run", run)
@@ -170,39 +162,34 @@ def test_test_provider_generates_reviewable_entry_and_apply_is_idempotent(client
     assert entities(client, w["id"]) == after
 
 
-def test_srd_world_generates_workspace_and_document_proposals_within_default_budget(
-    client, monkeypatch, authoring_strategy
-):
+def test_srd_world_generates_workspace_and_document_proposals_within_default_budget(client, monkeypatch):
     run = PydanticAiLoop.run
     observed_tool_arg_chars: list[int] = []
 
     async def check_prompt(self, request, capture):
-        assert len(request.instructions) + len(request.prompt) <= AuthoringConfig().max_context_chars
-        if authoring_strategy == "progressive":
-            assert len(request.prompt) < 8000
-            brief = json.loads(request.prompt)
-            assert brief["workspace"]["stats"]["documents"] == 1163
-            assert not {"file_tree", "sources", "history", "proposal_history"}.intersection(brief)
-            assert request.output_type is AuthoringAnswer
-            assert {t.name for t in request.tools} == {
-                "list_folder",
-                "find_documents",
-                "read_document",
-                "search_text",
-                "get_proposal",
-                "edit_document",
-                "insert_text",
-                "write_document",
-                "create_document",
-                "set_document_fields",
-                "edit_tree",
-                "set_workspace_fields",
-                "view_changes",
-                "discard_changes",
-            }
+        assert len(request.prompt) < 8000
+        brief = json.loads(request.prompt)
+        assert brief["workspace"]["stats"]["documents"] == 1163
+        assert not {"file_tree", "sources", "history", "proposal_history"}.intersection(brief)
+        assert request.output_type is AuthoringAnswer
+        assert {t.name for t in request.tools} == {
+            "list_folder",
+            "find_documents",
+            "read_document",
+            "search_text",
+            "get_proposal",
+            "edit_document",
+            "insert_text",
+            "write_document",
+            "create_document",
+            "set_document_fields",
+            "edit_tree",
+            "set_workspace_fields",
+            "view_changes",
+            "discard_changes",
+        }
         result = await run(self, request, capture)
-        if authoring_strategy == "progressive":
-            observed_tool_arg_chars.append(sum(len(json.dumps(c.args)) for c in request.deps.tool_calls))
+        observed_tool_arg_chars.append(sum(len(json.dumps(c.args)) for c in request.deps.tool_calls))
         return result
 
     monkeypatch.setattr(PydanticAiLoop, "run", check_prompt)
@@ -226,43 +213,36 @@ def test_srd_world_generates_workspace_and_document_proposals_within_default_bud
     assert reply.status_code == 200, reply.text
     edit = reply.json()["proposal"]
     op = edit["operations"][0]
-    expected_prefix = (
-        document_markdown(document_from_markdown(original)) if authoring_strategy == "progressive" else original
+    assert op["entity_id"] == sage and op["body_markdown"].startswith(
+        document_markdown(document_from_markdown(original))
     )
-    assert op["entity_id"] == sage and op["body_markdown"].startswith(expected_prefix)
     assert "body_base" not in op and "body_update" not in op
     assert {p["id"] for p in client.get(f"{path}/authoring/proposals").json()} == {proposal["id"], edit["id"]}
     assert apply(client, edit["id"]).status_code == 200
     saved = client.get(f"{API}/entities/{sage}").json()["body_markdown"]
     assert document_from_markdown(saved) == document_from_markdown(op["body_markdown"])
-    if authoring_strategy == "progressive":
-        # The real Warlock exceeds this static budget. Targeted staging tools only pass the delta, not the 23.6k body.
-        client.container.config.authoring.max_context_chars = 4000
-        warlock = next(doc["id"] for doc in directory if doc["name"] == "Warlock")
-        original = client.get(f"{API}/entities/{warlock}").json()["body_markdown"]
-        canonical_warlock = document_markdown(document_from_markdown(original))
-        assert len(original) > 20000
-        response = client.post(
-            f"{path}/authoring/generate", json={"prompt": "Expand the ending.", "entity_id": warlock}
-        )
-        assert response.status_code == 201, response.text
-        edit = response.json()
-        assert edit["operations"][0]["body_markdown"].startswith(canonical_warlock)
-        assert [c["excerpt"] for c in edit["citations"] if c["id"] == warlock] == [canonical_warlock[:200]]
-        assert observed_tool_arg_chars[-1] < 1000
+    # The real Warlock body runs past 20k characters. Targeted staging tools pass only the delta, not the body.
+    warlock = next(doc["id"] for doc in directory if doc["name"] == "Warlock")
+    original = client.get(f"{API}/entities/{warlock}").json()["body_markdown"]
+    canonical_warlock = document_markdown(document_from_markdown(original))
+    assert len(original) > 20000
+    response = client.post(f"{path}/authoring/generate", json={"prompt": "Expand the ending.", "entity_id": warlock})
+    assert response.status_code == 201, response.text
+    edit = response.json()
+    assert edit["operations"][0]["body_markdown"].startswith(canonical_warlock)
+    assert [c["excerpt"] for c in edit["citations"] if c["id"] == warlock] == [canonical_warlock[:200]]
+    assert observed_tool_arg_chars[-1] < 1000
 
 
-def test_body_is_only_written_after_review_and_wiki_links_survive(client, scripted, authoring_strategy):
+def test_body_is_only_written_after_review_and_wiki_links_survive(client, scripted):
     w = world(client)
     original = "The [[Lighthouse]] opens and its lamp is lit nightly."
     item = entity(client, w["id"], body_markdown=original)
     changed = original + "\n\nThe oil comes from the [[North Shore]]."
     scripted["operations"] = [{"action": "update_entity", "entity_id": item["id"], "body_markdown": changed}]
-    if authoring_strategy == "progressive":
-        scripted["reads"] = [("read_document", {"doc": item["id"]})]
+    scripted["reads"] = [("read_document", {"doc": item["id"]})]
     proposal = generate(client, w["id"], entity_id=item["id"], prompt="Describe the source of the lamp oil")
-    if authoring_strategy == "progressive":
-        assert "lit nightly" not in scripted["calls"][-1]["messages"][-1].content
+    assert "lit nightly" not in scripted["calls"][-1]["messages"][-1].content
     assert "lit nightly" in str(scripted["calls"])
     assert proposal["operations"][0]["before"]["body_markdown"] == original
     assert entities(client, w["id"])[0]["body_markdown"] == original
@@ -411,8 +391,6 @@ def test_world_deletion_cascades_authoring_state(client, scripted):
     assert apply(client, proposal["id"]).status_code == 404
 
 
-# Permission gates reject guests before any context strategy runs; one strategy is enough.
-@pytest.mark.parametrize("authoring_strategy", ["static"], indirect=True)
 def test_guest_cannot_reach_authoring_routes(client, scripted):
     version = client.post(f"{API}/play/samples/spring-pavilion").json()["module_version_id"]
     lobby = client.get(f"{API}/module-versions/{version}/lobby").json()
@@ -533,7 +511,7 @@ def test_proposals_survive_reload_and_are_scoped_to_the_world(client, scripted):
     assert restored["operations"] == proposal["operations"] and restored["status"] == "pending"
 
 
-def test_followup_sees_previous_proposal_and_its_review_status(client, scripted, authoring_strategy):
+def test_followup_sees_previous_proposal_and_its_review_status(client, scripted):
     w = world(client)
     s = session(client, w["id"])
     scripted["operations"] = [create_op("Proposal-only fog tower", body_markdown="A tidal-powered lighthouse")]
@@ -549,15 +527,12 @@ def test_followup_sees_previous_proposal_and_its_review_status(client, scripted,
     previous = scripted["calls"][-1]["messages"][-1].content
     assert "Proposal-only fog tower" in previous and "rejected" in previous
     assert "A tidal-powered lighthouse" in scripted["calls"][-1]["reads"][0].text
-    if authoring_strategy == "progressive":
-        assert "A tidal-powered lighthouse" not in previous
-        messages = scripted["calls"][-1]["messages"]
-        assert [(m.role, m.content) for m in messages[1:-1]] == [
-            ("user", "Design a lighthouse"),
-            ("assistant", first.json()["message"]["content"]),
-        ]
-    else:
-        assert "A tidal-powered lighthouse" in previous
+    assert "A tidal-powered lighthouse" not in previous
+    messages = scripted["calls"][-1]["messages"]
+    assert [(m.role, m.content) for m in messages[1:-1]] == [
+        ("user", "Design a lighthouse"),
+        ("assistant", first.json()["message"]["content"]),
+    ]
 
 
 def test_module_assistant_applies_opening_as_a_text_document(client):
@@ -578,7 +553,6 @@ def test_module_assistant_applies_opening_as_a_text_document(client):
     ]
 
 
-@pytest.mark.parametrize("authoring_strategy", ["static"], indirect=True)
 def test_written_config_template_can_be_loaded_on_next_start(tmp_path, monkeypatch):
     from fireside.bootstrap.config import load_settings, write_template
 
@@ -617,7 +591,7 @@ def test_reviewed_proposal_and_live_editor_share_the_same_document(client, scrip
     assert client.get(url).json()["body_markdown"] == "Seaside White lighthouse"
 
 
-def test_citations_only_cover_this_rounds_sources(client, scripted, authoring_strategy):
+def test_citations_only_cover_this_rounds_sources(client, scripted):
     w = world(client)
     first = entity(client, w["id"], "Pilot", body_markdown="Intro\n\nRead this exact line.")
     second = entity(client, w["id"], "Log", body_markdown="The red signal")
@@ -638,50 +612,14 @@ def test_citations_only_cover_this_rounds_sources(client, scripted, authoring_st
     assert len(citations) == len({c["id"] for c in citations}) and all(len(c["excerpt"]) <= 200 for c in citations)
     cited = {c["id"]: c["excerpt"] for c in citations}
     assert {w["id"], first["id"], second["id"]} <= cited.keys() and "ent_foreign" not in cited
-    if authoring_strategy == "progressive":
-        assert third["id"] not in cited and cited[first["id"]] == "Read this exact line."
-        scripted["reads"] = []
-        response = client.post(path, json={"content": "Check the charts.", "entity_id": first["id"], "mode": "ask"})
-        assert response.status_code == 200, response.text
-        assert [c["id"] for c in response.json()["message"]["citations"]] == [w["id"]]
+    assert third["id"] not in cited and cited[first["id"]] == "Read this exact line."
+    scripted["reads"] = []
+    response = client.post(path, json={"content": "Check the charts.", "entity_id": first["id"], "mode": "ask"})
+    assert response.status_code == 200, response.text
+    assert [c["id"] for c in response.json()["message"]["citations"]] == [w["id"]]
 
 
-def test_model_without_tools_uses_static_context_and_records_the_effective_strategy(
-    client, authoring_strategy, monkeypatch
-):
-    from dataclasses import replace
-    from fireside.agents.instance import AgentInstance
-
-    router = client.container.gateway.router
-    resolve = router.resolve
-    monkeypatch.setattr(
-        router, "resolve", lambda *args: resolve(*args).model_copy(update={"capabilities": frozenset()})
-    )
-    traces = []
-    record = AgentInstance._record
-
-    async def capture(self, trace):
-        traces.append(trace)
-        await record(self, trace)
-
-    monkeypatch.setattr(AgentInstance, "_record", capture)
-    w = world(client)
-    item = entity(client, w["id"], body_markdown="Fallback retains this body.")
-    response = client.post(
-        f"{API}/worlds/{w['id']}/authoring/generate", json={"prompt": "Expand this document", "entity_id": item["id"]}
-    )
-    assert response.status_code == 201, response.text
-    assert response.json()["operations"][0]["body_markdown"].startswith("Fallback retains this body.")
-    [trace] = traces
-    detail = client.get(f"{API}/agent-traces/{trace.id}").json()
-    assert detail["tool_calls"] == []
-    assert detail["output"]["_context"]["context_strategy"] == (
-        "static(fallback)" if authoring_strategy == "progressive" else "static"
-    )
-    assert detail["output"]["_context"]["brief_chars"] > 0
-
-
-def test_small_harness_spill_threshold_preserves_visible_read_evidence(client, authoring_strategy):
+def test_small_harness_spill_threshold_preserves_visible_read_evidence(client):
     response = client.put(
         f"{API}/agent-templates/authoring_assistant",
         json={"harness": {"spill_over_chars": 500, "spill_preview_chars": 100}},
@@ -692,7 +630,6 @@ def test_small_harness_spill_threshold_preserves_visible_read_evidence(client, a
     doc = entity(client, w["id"], "Chronicle", body_markdown=original)
     # Drive the real harness with a deliberately curious test responder. Its second request inspects what
     # actually survived the spill capability instead of trusting the application's tool return value.
-    from fireside.models.authoring import AuthoringAnswer, AuthoringOutput
     from fireside.authoring.offline import respond
     from fireside.models.llm import Purpose
 
@@ -705,8 +642,7 @@ def test_small_harness_spill_threshold_preserves_visible_read_evidence(client, a
         if not returned:
             return json.dumps({"tool_name": "read_document", "arguments": {"doc": doc["id"]}})
         page.append(returned[-1])
-        model_cls = AuthoringAnswer if authoring_strategy == "progressive" else AuthoringOutput
-        return model_cls(answer="Read the first page.", citation_ids=(doc["id"],)).model_dump_json()
+        return AuthoringAnswer(answer="Read the first page.", citation_ids=(doc["id"],)).model_dump_json()
 
     sid = session(client, w["id"])["id"]
     TestProviderControl.register_responder(Purpose.authoring_chat, reader)
@@ -743,10 +679,7 @@ def test_standalone_reads_prior_proposals_beyond_the_recent_summaries(client, sc
     assert outside.is_error
 
 
-@pytest.mark.parametrize("authoring_strategy", ["progressive"], indirect=True)
-def test_progressive_ask_mode_exposes_no_write_tools(client, scripted, authoring_strategy):
-    if authoring_strategy != "progressive":
-        return
+def test_progressive_ask_mode_exposes_no_write_tools(client, scripted):
     w = world(client)
     s = session(client, w["id"])
     response = client.post(
@@ -763,15 +696,10 @@ def test_progressive_ask_mode_exposes_no_write_tools(client, scripted, authoring
     }
 
 
-@pytest.mark.parametrize("authoring_strategy", ["progressive"], indirect=True)
-def test_progressive_read_before_write_and_anchor_retry_then_patch_recomputes_delta(
-    client, scripted, authoring_strategy
-):
+def test_progressive_read_before_write_and_anchor_retry_then_patch_recomputes_delta(client, scripted):
     import base64
     from fireside_docs.fork import import_update_and_project
 
-    if authoring_strategy != "progressive":
-        return
     w = world(client)
     doc = entity(client, w["id"], "Sage", body_markdown="# Sage\n\nA scholar of sealed scrolls.")
     scripted["writes"] = [
@@ -826,10 +754,7 @@ def test_progressive_read_before_write_and_anchor_retry_then_patch_recomputes_de
     assert client.get(f"{API}/entities/{doc['id']}").json()["body_markdown"] == "# Sage\n\nA scholar of harbor charts."
 
 
-@pytest.mark.parametrize("authoring_strategy", ["progressive"], indirect=True)
-def test_progressive_edit_tree_and_partial_apply_dependencies_and_b1_conflict(client, scripted, authoring_strategy):
-    if authoring_strategy != "progressive":
-        return
+def test_progressive_edit_tree_and_partial_apply_dependencies_and_b1_conflict(client, scripted):
     w = world(client)
     a = entity(client, w["id"], "Alpha", body_markdown="Intro.")
     b = entity(client, w["id"], "Beta", body_markdown="Other doc.")
@@ -890,12 +815,7 @@ def test_progressive_edit_tree_and_partial_apply_dependencies_and_b1_conflict(cl
     assert conflict.status_code == 409 and conflict.json()["code"] == "E_AUTHORING_CONFLICT"
 
 
-@pytest.mark.parametrize("authoring_strategy", ["progressive"], indirect=True)
-def test_progressive_error_mid_turn_discards_staging_and_leaves_live_doc_untouched(
-    client, monkeypatch, authoring_strategy
-):
-    if authoring_strategy != "progressive":
-        return
+def test_progressive_error_mid_turn_discards_staging_and_leaves_live_doc_untouched(client, monkeypatch):
     w = world(client)
     doc = entity(client, w["id"], "Watchtower", body_markdown="Original stones.")
 

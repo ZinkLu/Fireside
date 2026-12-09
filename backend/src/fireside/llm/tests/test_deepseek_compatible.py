@@ -200,7 +200,8 @@ async def test_deepseek_native_schema_setting_still_uses_supported_tool_protocol
         transport=httpx.MockTransport(handler),
     )
     async with gateway.metered(Purpose.gm_turn, CallContext(), output_model=Reply) as metering:
-        assert metering.supports_tools
+        # Tool capability comes from the model's catalog entry alone; the DeepSeek host grants none of its own.
+        assert not gateway.supports_tools(metering.spec)
         agent = Agent(metering.model, output_type=metering.output_spec(Reply))
         result = await agent.run("Check the door.", model_settings=metering.settings)
     assert result.output.speech == "The door is locked."

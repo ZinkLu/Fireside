@@ -80,17 +80,6 @@ def selection(body: str, text: str) -> dict[str, object]:
     return result
 
 
-def legacy_excerpt(entity: Entity) -> str:
-    """Static fallback and legacy search_wiki/read_wiki excerpt serialization."""
-    metadata = {
-        "type": entity.doc_type,
-        "aliases": entity.aliases,
-        "summary": entity.summary,
-        "attributes": entity.attributes,
-    }
-    return json.dumps(metadata, ensure_ascii=False, sort_keys=True) + "\nBody:\n" + entity.body_markdown
-
-
 class WorkspaceView:
     """Resolve all tool reads against the workspace and proposal history captured at submission."""
 

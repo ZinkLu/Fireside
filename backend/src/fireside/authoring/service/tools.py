@@ -6,10 +6,10 @@ import difflib
 import re
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Annotated, Any
 
 from fireside_kernel.errors import ValidationError
-from pydantic import JsonValue
+from pydantic import Field, Json, JsonValue
 
 from fireside.agents.loop import LoopTool
 from fireside.agents.tools import ToolOutputBudget, TurnDeps, check_tool_names, define_tool
@@ -24,11 +24,10 @@ from fireside.authoring.workspace import (
     clip,
     compact,
     fit_metadata,
-    legacy_excerpt,
     limited_items,
     outline,
 )
-from fireside.models.authoring import Citation, Operation
+from fireside.models.authoring import Operation
 from fireside.models.world import Entity
 
 Row = dict[str, Any]
@@ -498,7 +497,7 @@ class AuthoringTools:
         if edits is not None:
             if old_string is not None or new_string is not None:
                 raise ValidationError("Supply either old_string/new_string or edits, not both.")
-            batch = [e if isinstance(e, TextEdit) else TextEdit.model_validate(e) for e in edits]
+            batch = edits
         else:
             if old_string is None or new_string is None:
                 raise ValidationError("Supply old_string and new_string, or an edits list.")
@@ -526,7 +525,10 @@ class AuthoringTools:
         folder: str = "",
         summary: str = "",
         aliases: list[str] | None = None,
-        attributes: dict[str, JsonValue] | None = None,
+        attributes: Annotated[
+            Json[dict[str, JsonValue]] | None,
+            Field(description='Attribute values as the text of one JSON object, for example {"hp": 12, "tags": []}.'),
+        ] = None,
     ) -> str:
         """Create a staged document and return its temporary ID (new:N) for follow-up edits or links."""
         staging = self._require_staging()
@@ -552,7 +554,15 @@ class AuthoringTools:
         doc_type: str | None = None,
         summary: str | None = None,
         aliases: list[str] | None = None,
-        attributes: dict[str, JsonValue] | None = None,
+        attributes: Annotated[
+            Json[dict[str, JsonValue]] | None,
+            Field(
+                description=(
+                    "Attribute changes as the text of one JSON object, merged into the current attributes; "
+                    'null removes a key, for example {"hp": 9, "notes": null}.'
+                )
+            ),
+        ] = None,
     ) -> str:
         """Update document metadata or merge-patch attributes (set a key to null to remove it)."""
         staging = self._require_staging()
@@ -571,10 +581,7 @@ class AuthoringTools:
     async def edit_tree(self, deps: TurnDeps, operations: list[TreeOperationInput]) -> str:
         """Atomically create, rename or delete empty folders and move inspected items in the staged directory."""
         staging = self._require_staging()
-        parsed = [
-            op if isinstance(op, TreeOperationInput) else TreeOperationInput.model_validate(op) for op in operations
-        ]
-        return staging.edit_tree(parsed, ledger=self.ledger, page_limit=self.budget.page_limit)
+        return staging.edit_tree(operations, ledger=self.ledger, page_limit=self.budget.page_limit)
 
     async def set_workspace_fields(
         self, deps: TurnDeps, name: str | None = None, description: str | None = None
@@ -596,63 +603,7 @@ class AuthoringTools:
         self._emit_doc_status("discarding_changes", doc)
         return staging.discard_changes(doc, ledger=self.ledger)
 
-    # ------------------------------------------------------------------
-    # Legacy static compatibility tools (retained per design §3.7 for
-    # explicit context_strategy="static"; never exposed in progressive mode).
-    # ------------------------------------------------------------------
-
-    async def search_wiki(self, deps: TurnDeps, query: str = "", offset: int = 0) -> str:
-        """Compatibility search for static prompts. Offset counts results."""
-        needle = query.strip().casefold()
-        items = [e for e in self.view.entities.values() if needle in (e.name + legacy_excerpt(e)).casefold()]
-
-        def row(e: Entity, size: int) -> Row:
-            record = fit_metadata({"id": e.id, "kind": "entity", "label": clip(e.name, 120)}, size // 2)
-            record["excerpt"] = _prefix(legacy_excerpt(e)[:600], size - len(compact(record)) - 15)
-            return record
-
-        page = _page(items, offset, 20, self.budget.page_limit - 55, row)
-        for item in page["items"]:
-            e = self.view.entities[item["id"]]
-            text = item["excerpt"].partition("\nBody:\n")[2]
-            if text:
-                self.ledger.document(e, text, ReadRange(1, 0, text.count("\n") + 1, len(text.rsplit("\n", 1)[-1])))
-        more = (
-            f"Total matches: {page['total']}. Next offset={page['next_offset']}."
-            if page["next_offset"] is not None
-            else "End of list."
-        )
-        return compact(page["items"]) + "\n" + more
-
-    async def read_wiki(self, deps: TurnDeps, id: str, offset: int = 0) -> str:
-        """Compatibility read by ID and character offset in the static source."""
-        if offset < 0:
-            raise ValidationError("Offset must be nonnegative")
-        e = self.view.document(id)
-        source = legacy_excerpt(e)
-        citation = Citation(id=e.id, label=clip(e.name, 80), kind="entity", excerpt="")
-        packet = fit_metadata(citation.model_dump(), self.budget.page_limit // 2)
-        excerpt = _prefix(
-            source[offset : offset + self.budget.page_limit], self.budget.page_limit - len(compact(packet)) - 64
-        )
-        end = offset + len(excerpt)
-        start_body = len(source) - len(e.body_markdown)
-        if end > max(start_body, offset):
-            text = source[max(start_body, offset) : end]
-            start = max(start_body, offset) - start_body
-            n = 1 + e.body_markdown.count("\n", 0, start)
-            col = start - (e.body_markdown.rfind("\n", 0, start) + 1)
-            self.ledger.document(
-                e,
-                text,
-                ReadRange(
-                    n, col, n + text.count("\n"), len(text.rsplit("\n", 1)[-1]) if "\n" in text else col + len(text)
-                ),
-            )
-        more = f"Continue at offset={end}." if end < len(source) else "End of document."
-        return compact({**packet, "excerpt": excerpt}) + "\n" + more
-
-    def library(self, *, legacy: bool = False, edit: bool = False) -> tuple[LoopTool, ...]:
+    def library(self, *, edit: bool = False) -> tuple[LoopTool, ...]:
         tools: list[LoopTool] = [
             define_tool(self.list_folder, status=status_message("finding_documents")),
             define_tool(self.find_documents, status=status_message("finding_documents")),
@@ -672,13 +623,6 @@ class AuthoringTools:
                     define_tool(self.set_workspace_fields, status=status_message("updating_workspace")),
                     define_tool(self.view_changes, status=status_message("reviewing_changes")),
                     define_tool(self.discard_changes, status=status_message("discarding_changes")),
-                )
-            )
-        if legacy:
-            tools.extend(
-                (
-                    define_tool(self.search_wiki, status=status_message("finding_documents")),
-                    define_tool(self.read_wiki, status=status_message("reading_document")),
                 )
             )
         return tuple(tools)
@@ -701,7 +645,5 @@ TOOL_NAMES = check_tool_names(
         AuthoringTools.set_workspace_fields,
         AuthoringTools.view_changes,
         AuthoringTools.discard_changes,
-        AuthoringTools.search_wiki,
-        AuthoringTools.read_wiki,
     )
 )

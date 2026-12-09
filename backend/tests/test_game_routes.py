@@ -7,6 +7,7 @@ from fireside.server.app import create_app
 from fireside.bootstrap.config import load_settings
 
 from tests.conftest import settle
+from tests.support.models import tool_less_model
 
 API = "/api/v1"
 
@@ -73,6 +74,24 @@ def test_spectator_and_controller_have_separate_permissions(client):
     assert client.post(base + "/posts", json={"kind": "ooc", "speech": "Tea?"}).status_code == 200
     assert [e["text"] for e in client.get(base + "/events?channel=ooc").json()["events"]] == ["Tea?"]
     assert all(e["kind"] != "ooc" for e in client.get(base + "/events").json()["events"])
+
+
+def test_seat_models_without_tool_calling_are_refused_before_the_table_changes(client):
+    plain = tool_less_model(client)
+    version = install(client)
+    seats = [{"role": "gm", "occupant": "ai", "model_id": plain}]
+    refused = client.post(f"{API}/module-versions/{version}/games", json={"seats": seats, "client_key": "plain"})
+    assert refused.status_code == 400 and refused.json()["details"]["reason"] == "tools_unsupported", refused.text
+    assert client.get(f"{API}/games").json()["items"] == []
+    gid = open_game(client, version)["id"]
+    seat = next(s for s in settle(client, gid)["seats"] if s["role"] != "gm")
+    url = f"{API}/games/{gid}/seats/{seat['id']}/model"
+    refused = client.put(url, json={"model_id": plain})
+    assert refused.status_code == 400 and refused.json()["details"]["reason"] == "tools_unsupported", refused.text
+    assert (
+        next(s for s in client.get(f"{API}/games/{gid}").json()["seats"] if s["id"] == seat["id"])["model_id"] is None
+    )
+    assert client.put(url, json={"model_id": "test:default"}).status_code == 200
 
 
 def test_human_gm_dice_retries_and_notebook_handoff(client):

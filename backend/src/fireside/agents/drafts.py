@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Sequence
 from typing import Any
 
-from pydantic import BaseModel, TypeAdapter, create_model
+from pydantic import BaseModel, TypeAdapter
 from pydantic import ValidationError as PydanticValidationError
 
 # Withhold an incomplete escape at the end of a partial JSON string.
@@ -31,23 +30,4 @@ def parse_partial[M: BaseModel](text: str, model: type[M]) -> M | None:
     return parsed if isinstance(parsed, model) else None
 
 
-def field_projector(fields: Sequence[str], on_update: Callable[[str, str], None]) -> Callable[[str], None]:
-    "Notify the observer when a selected string field changes."
-    spec: dict[str, Any] = dict.fromkeys(fields, (str | None, None))
-    partial = create_model("PartialOutput", **spec)
-    last: dict[str, str] = {}
-
-    def project(raw: str) -> None:
-        parsed = parse_partial(raw, partial)
-        if parsed is None:
-            return
-        for name in fields:
-            text = getattr(parsed, name)
-            if text and text != last.get(name):
-                last[name] = text
-                on_update(name, text)
-
-    return project
-
-
-__all__ = ["field_projector", "parse_partial"]
+__all__ = ["parse_partial"]

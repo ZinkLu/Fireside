@@ -32,7 +32,7 @@ from fireside.module.service.modules import ModuleService
 from fireside.play.config import PlayConfig
 from fireside.play.prompts import DIRECTOR_BASE, GM_BASE
 from fireside.play.reading import reading_beats
-from fireside.play.service.agent_tools import TurnTools, documents_by_path
+from fireside.play.service.agent_tools import RollSpec, TurnTools, documents_by_path
 from fireside.play.service.director import DirectorService, DirectorTrigger
 from fireside.store.orm.session import close_current_session, get_current_session
 from fireside.store.orm.transaction import transaction_scope
@@ -66,6 +66,11 @@ def _handoff(kind: str, **arguments) -> dict:
 def _check(seat: str, reason: str, *, formula: str = "1d20", **fields) -> dict:
     """One check of a roll handoff; every check states how its modifier was derived."""
     return {"seat": seat, "formula": formula, "reason": reason, "basis": "No modifier applies.", **fields}
+
+
+def _spec(seat: str, reason: str, **fields) -> RollSpec:
+    """The same check as the typed value a direct tool call receives."""
+    return RollSpec.model_validate(_check(seat, reason, **fields))
 
 
 def _deps(game_id, seat_id) -> TurnDeps:
@@ -873,11 +878,12 @@ async def test_catalogues_match_the_settled_tool_surface(bench):
     assert handoff.parameters["required"] == ["kind"]
     assert handoff.parameters["properties"]["kind"]["enum"] == ["speak", "roll", "end"]
     (checks, _) = handoff.parameters["properties"]["rolls"]["anyOf"]
+    # Each check is the RollSpec model, defined once in the root $defs its reference names.
+    assert checks["items"] == {"$ref": "#/$defs/RollSpec"}
+    spec = handoff.parameters["$defs"]["RollSpec"]
     # Every check names its roller, formula, stakes and the derivation of its modifier.
-    assert checks["items"]["required"] == ["seat", "formula", "reason", "basis"]
-    assert set(checks["items"]["properties"]) == {"seat", "formula", "reason", "basis", "target", "comparator"}
-    # Providers resolve no nested schema definitions.
-    assert "$ref" not in json.dumps(handoff.parameters) and "$defs" not in json.dumps(handoff.parameters)
+    assert spec["required"] == ["seat", "formula", "reason", "basis"]
+    assert set(spec["properties"]) == {"seat", "formula", "reason", "basis", "target", "comparator"}
     # An AI seat speaks and acts in its reply text; its tools only keep its notebook or yield the floor.
     assert [(t.name, t.terminal) for t in seat_tools.catalogue()] == [
         ("read_note", False),
@@ -1037,8 +1043,8 @@ async def test_rolls_record_their_basis(bench):
         deps,
         "roll",
         rolls=[
-            {"seat": "Quinn", "formula": "1d20+1", "reason": "Climb", "basis": "STR 12 (+1)", "target": 10},
-            {"seat": "Mara", "formula": "1d20", "reason": "Listen", "basis": "WIS 10 (+0)"},
+            RollSpec(seat="Quinn", formula="1d20+1", reason="Climb", basis="STR 12 (+1)", target=10),
+            RollSpec(seat="Mara", formula="1d20", reason="Listen", basis="WIS 10 (+0)"),
         ],
     )
     async with bench.env.write():
@@ -1502,7 +1508,7 @@ async def _table_with_extras(bench, *plans):
 
 def _seat_uses(tools, deps, name: str):
     """Every tool argument that takes a seated character, with what its refusal recommends for an extra."""
-    check = _check(name, "Ring the bell")
+    check = _spec(name, "Ring the bell")
     scene = "Leave it out of add_members and remove_members: narrate its entrance or exit and voice its speech"
     return (
         (lambda: tools.update_scene(deps, add_members=[name]), scene),
@@ -1572,7 +1578,7 @@ async def test_a_handoff_to_an_off_scene_seat_says_to_bring_it_on_scene_first(be
         "them physically present, call update_scene(add_members=['Oren']) first and then call handoff again; "
         "otherwise hand the floor only to seats already on scene."
     )
-    rolls = [_check(name, "Hear the bell") for name in ("Asha", "Mara", "Oren", "Asha")]
+    rolls = [_spec(name, "Hear the bell") for name in ("Asha", "Mara", "Oren", "Asha")]
     with pytest.raises(ValidationError) as several:
         await tools.handoff(deps, "roll", rolls=rolls)
     assert several.value.message.startswith("Asha, Oren are seated characters currently off scene")
@@ -1725,7 +1731,7 @@ async def test_a_beat_has_one_mutually_exclusive_handoff(bench):
     mara, quinn = seats["Mara"], seats["Quinn"]
     tools = await _tools(bench, game.id)
     deps = _deps(game.id, seats["GM"].id)
-    check = _check("Mara", "Listen at the door")
+    check = _spec("Mara", "Listen at the door")
     # Speak, roll and end exclude each other, and each needs its own argument.
     for kind, arguments, fault in (
         ("speak", {"seats": ["Mara"], "rolls": [check]}, "kind speak takes only seats, not rolls"),
@@ -1739,8 +1745,12 @@ async def test_a_beat_has_one_mutually_exclusive_handoff(bench):
         ("end", {"outcome": "x" * 32001}, "Supply text"),
         ("speak", {"seats": ["Oren"]}, "Oren is a seated character currently off scene"),
         ("speak", {"seats": ["Nobody"]}, "No seated character is named 'Nobody'"),
-        ("roll", {"rolls": [check | {"formula": "a pile of dice"}]}, "formula"),
-        ("roll", {"rolls": [check | {"seat": "Oren"}]}, "Oren is a seated character currently off scene"),
+        ("roll", {"rolls": [check.model_copy(update={"formula": "a pile of dice"})]}, "formula"),
+        (
+            "roll",
+            {"rolls": [check.model_copy(update={"seat": "Oren"})]},
+            "Oren is a seated character currently off scene",
+        ),
     ):
         with pytest.raises(ValidationError, match=fault):
             await tools.handoff(deps, kind, **arguments)
@@ -1777,7 +1787,7 @@ async def test_a_seat_that_leaves_the_scene_drops_out_of_the_declared_handoff(be
     assert await tools.check_handoff() is None
     await tools.update_scene(deps, add_members=["Oren"])
     assert "Call handoff once" in await tools.check_handoff()
-    await tools.handoff(deps, "roll", rolls=[_check("Oren", "Spot the tail")])
+    await tools.handoff(deps, "roll", rolls=[_spec("Oren", "Spot the tail")])
     assert [r.seat_id for r in tools.handoff_plan.rolls] == [seats["Oren"].id]
 
 
@@ -1785,7 +1795,7 @@ async def test_a_declared_handoff_is_checked_again_when_the_beat_is_published(be
     game = await bench.open()
     seats = await bench.seats(game.id)
     for arguments in (
-        {"kind": "roll", "rolls": [_check("Quinn", "Leap the gap")]},
+        {"kind": "roll", "rolls": [_spec("Quinn", "Leap the gap")]},
         {"kind": "speak", "seats": ["Quinn"]},
     ):
         async with bench.env.write():
@@ -1924,6 +1934,36 @@ async def test_a_queue_where_everyone_passes_returns_the_floor_to_the_gm(bench):
     assert await bench.visible(game.id, None) == before
     assert (await bench.games.game(game.id)).floor_queue == (GM,)
     assert await bench.games.next_step(game.id) == Step(kind="gm", seat_id=gm.id)
+
+
+async def test_a_busy_beat_still_hands_off_within_the_ordinary_tool_budget(bench, monkeypatch):
+    # The ordinary budget is generous: a beat that reads at length still reaches its handoff. The handoff is counted
+    # like any other call, with no slot or exemption of its own.
+    assert PlayConfig().max_tool_calls == 64
+    game = await bench.open()
+    seats = await bench.seats(game.id)
+    traces = _Traces()
+    monkeypatch.setattr(bench.turns, "agent_host", AgentHost(bench.turns.agent_host.gateway, traces=traces))
+    reads = 40
+    script = _reply(
+        *[{"tool_name": "read_doc", "arguments": {"ref": "Mara"}}] * reads,
+        _handoff("speak", seats=["Mara"]),
+        "The harbor bell rings twice.",
+    )
+    replies: list[str] = []
+
+    def gm_turn(messages, seed):
+        replies.append(messages[-1].content)
+        return script(messages, seed)
+
+    TestProviderControl.register_responder(Purpose.gm_turn, gm_turn)
+    await bench.turns.run(game.id, seats["GM"].id)
+    assert len(replies) == reads + 2 and not any(ENOUGH in reply for reply in replies)
+    [trace] = traces.recorded
+    assert [call.name for call in trace.tool_calls] == ["read_doc"] * reads + ["handoff"]
+    assert not any(call.error for call in trace.tool_calls)
+    async with bench.env.read():
+        assert (await bench.games.game(game.id)).floor_queue == (*_speak(seats["Mara"]), GM)
 
 
 # ---------------------------------------------------------------- background compaction
