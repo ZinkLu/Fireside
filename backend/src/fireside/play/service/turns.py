@@ -27,7 +27,14 @@ from fireside.models.play import EventVisibility, Game, GameEvent, Seat, SeatAge
 from fireside.play.config import PlayConfig
 from fireside.play.drafts import DraftField, LiveDraft
 from fireside.play.live import live_attributes, state_overlay
-from fireside.play.prompts import DIRECTOR_BASE, GM_BASE, SEAT_BASE, VOICE_TASK
+from fireside.play.prompts import (
+    DIRECTOR_BASE,
+    GM_BASE,
+    GM_COMPACTION_FOCUS,
+    SEAT_BASE,
+    SEAT_COMPACTION_FOCUS,
+    VOICE_TASK,
+)
 from fireside.play.seat_output import parse_seat_output
 from fireside.play.service.agent_tools import TurnTools, available_sources, documents_by_path, private_records
 from fireside.play.service.games import gm_seat
@@ -94,6 +101,14 @@ def on_stage(event: GameEvent) -> bool:
 def stage_events(events: Sequence[GameEvent]) -> list[GameEvent]:
     """Main-stage events for agents: side-channel whispers and table talk are not part of the stage."""
     return [e for e in events if on_stage(e)]
+
+
+def compaction_focus(seat: Seat) -> str:
+    """What a summary of the seat's conversation keeps: the GM's record of the game or a character's own memory.
+
+    Both the in-run overflow guard of its turns and its background compaction summarize with it.
+    """
+    return GM_COMPACTION_FOCUS if seat.role == "gm" else SEAT_COMPACTION_FOCUS
 
 
 def scene_view(game: Game, seats: Sequence[Seat], content: ModuleContent) -> dict[str, object]:
@@ -329,6 +344,7 @@ class TurnService(BaseService):
             private_records=lambda: self.private_records(seat),
             completion_check=tools.check_handoff if gm else None,
             on_output=stream if on_draft is not None else None,
+            compaction_focus=compaction_focus(seat),
         )
         if not result.session_json:
             raise RuntimeError("The agent harness did not return a durable message history.")
@@ -476,8 +492,9 @@ class TurnService(BaseService):
     async def compact(self, game_id: GameId, seat_id: SeatId) -> bool:
         """Summarize a snapshot of the seat's session and splice it in, keeping turns committed meanwhile.
 
-        The summary is metered and traced as `compact`, apart from the turns. It runs on the model the seat's turns
-        use: the seat's own model, else its role template's, else the default slot that turns share.
+        The summary keeps what the seat's role focus names. It is metered and traced as `compact`, apart from the
+        turns, and runs on the model the seat's turns use: the seat's own model, else its role template's, else the
+        default slot that turns share.
         """
         seat = await self.game_service.seat(game_id, seat_id)
         snapshot = await self.seat_agent_sessions.get(seat_id)
@@ -486,7 +503,10 @@ class TurnService(BaseService):
         instance = await self.agent_host.instance(seat.role, Purpose.compact.value)
         ctx = CallContext(game_id=game_id, seat_id=seat_id, model_override=seat.model_id)
         run = await instance.compact(
-            session_json=snapshot.messages_json, ctx=ctx, private_records=lambda: self.private_records(seat)
+            session_json=snapshot.messages_json,
+            ctx=ctx,
+            private_records=lambda: self.private_records(seat),
+            compaction_focus=compaction_focus(seat),
         )
         applied = False
         try:

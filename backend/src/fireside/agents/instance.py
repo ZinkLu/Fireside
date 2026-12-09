@@ -92,10 +92,13 @@ class AgentInstance:
         private_records: Callable[[], Awaitable[str]] | None = None,
         completion_check: Callable[[], Awaitable[str | None]] | None = None,
         tool_choice: ToolChoice = "auto",
+        compaction_focus: str = "",
     ) -> InstanceResult[OutT]:
         """Run the agent and record the trace, including failures.
 
-        With `tool_choice="none"` the tools stay advertised but the model is asked for text only.
+        With `tool_choice="none"` the tools stay advertised but the model is asked for text only. Should the history
+        overflow the context window during the run, its summary keeps what `compaction_focus` names; empty leaves the
+        loop's generic default.
         """
         started = self._now()
         capture = LoopCapture()
@@ -131,6 +134,7 @@ class AgentInstance:
             on_output=on_output,
             on_tool_status=on_tool_status,
             tool_choice=tool_choice,
+            compaction_focus=compaction_focus,
         )
         result: LoopResult[OutT] | None = None
         output: OutT | None = None
@@ -180,8 +184,13 @@ class AgentInstance:
         session_json: str,
         ctx: CallContext,
         private_records: Callable[[], Awaitable[str]] | None = None,
+        compaction_focus: str = "",
     ) -> CompactionRun:
-        """Summarize a stored session in the background; caller records the trace once applied or discarded."""
+        """Summarize a stored session in the background; caller records the trace once applied or discarded.
+
+        The summary keeps what `compaction_focus` names, or the loop's generic default when it is empty, and the
+        private records follow it verbatim.
+        """
         started = self._now()
         capture = LoopCapture()
         call_ctx = (
@@ -197,6 +206,7 @@ class AgentInstance:
             ctx=call_ctx,
             deps=deps,
             session_json=session_json,
+            compaction_focus=compaction_focus,
         )
         outcome: TraceOutcome = "failed"
         error: str | None = None
