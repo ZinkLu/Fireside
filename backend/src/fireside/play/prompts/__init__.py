@@ -1,24 +1,36 @@
 from collections.abc import Mapping
 from importlib.resources import files
-from typing import Final
+from typing import Final, Literal
 
 
 def _read(name: str) -> str:
     return files(__package__).joinpath(name).read_text("utf-8").strip()
 
 
-#: The kernel the front-stage GM and the backstage Director share: how the two sides divide the story tree, which
-#: instruction block prevails, the output language, the sources, grounding, the two tiers of the cast and the two
-#: forms that cite conditional material.
+#: The kernel the front-stage GM and the backstage Director share: their roles and which instruction block prevails;
+#: the hard invariants of the output language, grounding and the two tiers of the cast; and the operational protocols
+#: of reading the sources and of the two forms that cite conditional material.
 GM_SHARED = _read("gm_shared.md")
-#: What only the front-stage GM does.
+#: What only the front-stage GM does: its own hard invariants, operational protocols and presentation contract.
 GM_FRONT = _read("gm_front.md")
-#: What only the backstage Director does.
+#: What only the backstage Director does: orchestrate the story tree, read, cite and write the brief.
 DIRECTOR = _read("director.md")
 #: M1-GM, the front-stage GM's engine kernel: the shared kernel, then its own part.
 GM_BASE = f"{GM_SHARED}\n\n{GM_FRONT}"
 #: M1-Director, the backstage Director's engine kernel: the shared kernel, then its own part.
 DIRECTOR_BASE = f"{GM_SHARED}\n\n{DIRECTOR}"
+#: The voice of a game that names no GM persona: five traits the front stage and the Director share, as every custom
+#: persona is shared. It is fixed for a release, so a game's persona never changes during play.
+DEFAULT_GM_PERSONA = _read("gm_persona.md")
+#: How the front stage adjudicates, by the rules a game binds: a rulebook whose core chapters it holds, a rulebook
+#: that marks no core chapter, or none at all.
+RuleMode = Literal["core", "browse", "freeform"]
+#: The rule mode's own adjudication, which closes the front-stage engine kernel of a game in that mode.
+RULE_MODES: Final[Mapping[RuleMode, str]] = {
+    "core": _read("rule_mode_core.md"),
+    "browse": _read("rule_mode_browse.md"),
+    "freeform": _read("rule_mode_freeform.md"),
+}
 #: An AI seat's base stays apart from the GM's kernel: a seat shares none of its mechanics.
 SEAT_BASE = _read("seat.md")
 #: What an AI seat's character is at the table, by seat role: a companion of the human players or an independent NPC.

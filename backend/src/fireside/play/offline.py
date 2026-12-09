@@ -27,8 +27,9 @@ VOICE_REPLY = "<action>Looks up from the shadows.</action>\n<speech>You are not 
 def install() -> None:
     replies = {
         Purpose.gm_prep: (
+            "## Persistent Module Guardrails & Core Clocks\nKeep to what the module establishes.\n\n"
             "## Now\nOpen in the first scene.\n\n## Cast and knowledge\nCall on the present characters.\n\n"
-            "## Threads\nIntroduce the first obstacle.\n\n## Cues\nOffer the cast a choice."
+            "## Branches and foreshadowing\nIntroduce the first obstacle.\n\n## Cues\nOffer the cast a choice."
         ),
         Purpose.seat_turn: (
             "<action>Raises the lantern toward the passage.</action>\n"

@@ -628,7 +628,7 @@ async def test_human_gm_director_is_advisory(bench):
     before = await bench.games.game(game.id)
     await director.run(game.id, trigger)
     after = await bench.games.game(game.id)
-    assert after.director_brief.startswith("## Now")
+    assert after.director_brief.startswith("## Persistent Module Guardrails & Core Clocks\n")
     assert (after.scene, after.floor_queue, after.pace) == (before.scene, before.floor_queue, before.pace)
     async with bench.env.write():
         await bench.table.write_note(game.id, seats["GM"].id, "My own plan.")

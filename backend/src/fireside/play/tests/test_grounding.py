@@ -23,7 +23,7 @@ from fireside.models.media import MediaAsset, MediaProvenance
 from fireside.models.play import Game, Seat
 from fireside.models.world import CharacterMeta
 from fireside.module.service.modules import ModuleService
-from fireside.play.prompts import DIRECTOR_BASE, GM_BASE
+from fireside.play.prompts import DIRECTOR_BASE, GM_BASE, RULE_MODES
 from fireside.play.service.agent_tools import TurnTools
 from fireside.play.service.replays import ReplayService
 from fireside.world.service.entities import EntityService
@@ -78,11 +78,8 @@ def test_the_gm_improvises_flavor_freely_and_takes_every_canonical_fact_from_its
         "however high the roll, report an honest local finding or what it rules out",
         "never invent a clue for it, or move one here from another document, place or discovery whose condition "
         "has not been met.",
-        # The clue tool keeps its two audiences and its source link.
-        "A module clue names the document it comes from as doc, and its text says only what this discovery "
-        "reveals; a handout of flavor you improvised needs no doc.",
-        "with seats only those characters receive it and decide whether to share it, so a finding only one "
-        "character could make goes to that character alone.",
+        # A finding goes to exactly its audience; how give_clue links its source is the tool's own schema, below.
+        "Give discoveries with give_clue, and a finding only one character could make to that character alone.",
         "Public narration may use a private fact only after its holder has disclosed it in the scene.",
     ):
         assert rule in GM_BASE
@@ -91,22 +88,25 @@ def test_the_gm_improvises_flavor_freely_and_takes_every_canonical_fact_from_its
 def test_the_gm_checks_each_qualifier_against_the_scene_and_prefers_the_checks_the_module_sets():
     for rule in (
         "When the fiction matches a check the module sets for this situation, use that check and target as written; "
-        "choose them yourself from the bound rules only when the module is silent.",
+        "otherwise rule as the rule mode below says.",
         "Apply a situational modifier only when its condition holds in the current scene: check where the character "
         "actually is, when it happens and whom or what it concerns, so that a rule for those out in a storm never "
         "reaches someone sitting indoors.",
-        "Always fill in basis with that derivation and each situational modifier with the scene fact that triggers it",
+        "Always fill in basis with how you set the roll and each situational modifier with the scene fact that "
+        "triggers it",
         "Treat the brief as your plan and as an index to the material, not as text to read aloud and not as the "
         "rules themselves.",
         "It lists situational modifiers and module checks as [trigger] → effect (ref): apply one only after "
         "checking its trigger against the current scene, and when a line lacks its trigger or exact wording, read "
         "its ref with read_doc before you rule, or find the rule with search_docs when it cites none.",
-        "a reason saying what success or failure means, its basis and, when a number decides it, its target.",
     ):
         assert rule in GM_BASE
-    # A recorded total is used once and an untrained skill gains nothing, in words no one rule system owns.
-    assert "A recorded total already includes its bonuses, so use it as it stands;" in GM_BASE
-    assert "adding a bonus only where the character qualifies for it, such as a trained skill." in GM_BASE
+    # A recorded total is used once and an untrained skill gains nothing, in words no one rule system owns. Both
+    # derive a modifier from bound rules, so they belong to the rule modes of a game that binds a rulebook.
+    for mode in ("core", "browse"):
+        assert "A recorded total already includes its bonuses, so use it as it stands;" in RULE_MODES[mode]
+        assert "adding a bonus only where the character qualifies for it, such as a trained skill." in RULE_MODES[mode]
+    assert "recorded total" not in GM_BASE + RULE_MODES["freeform"]
     for retired in ("proficiency", "Investigation", "INT 10", "DEX", "Dexterity"):
         assert retired not in GM_BASE
 
@@ -131,7 +131,7 @@ def test_the_director_brief_indexes_each_conditional_rule_with_its_exact_trigger
         assert rule in DIRECTOR_BASE
     # Every worked example keeps a qualifier, an effect and a readable source together.
     assert re.findall(r"\[[^\]]+\] → [^(\n]+\(ref: [^)]+\)", DIRECTOR_BASE) == [
-        "[outdoors in the blizzard] → perception checks at a penalty (ref: House Rules)",
+        "[outdoors in the blizzard] → checks to see or hear at a penalty (ref: House Rules)",
         "[threatening the gatekeeper] → intimidation check, target 12 (ref: People/Gatekeeper)",
     ]
 
@@ -144,14 +144,29 @@ async def test_the_clue_and_roll_schemas_ask_for_a_verified_source_without_requi
     assert clue.parameters.get("required", []) == []
     assert (
         "read that document with read_doc, check that the fiction meets its discovery condition, then pass it as "
-        "doc and write only what this discovery reveals." in _flat(clue.description)
+        "doc." in _flat(clue.description)
     )
     assert "needs no doc" in clue.description
     described = {name: prop["description"] for name, prop in clue.parameters["properties"].items()}
-    assert "after you have read it with read_doc; leave it out only for flavor you improvised" in described["doc"]
+    assert "It attributes the clue and supplies its image." in described["doc"]
     assert "only what this discovery reveals" in described["text"]
+    assert "Players never see the document's own text" in described["text"]
     assert "add no named figure, secret or key item that no document you have read places here" in described["text"]
+    assert "each decide whether to share it" in described["seats"]
     assert "omit it to show the whole scene" in described["seats"]
+    # Each part of the contract is stated once: the steps in the description, each argument's meaning in its own.
+    manual = _flat(" ".join([clue.description, *described.values()]))
+    for fact in (
+        "read that document with read_doc",
+        "discovery condition",
+        "only what this discovery reveals",
+        "needs no doc",
+        "own text",
+        "attributes the clue",
+        "whole scene",
+        "decide whether to share",
+    ):
+        assert manual.count(fact) == 1, fact
     handoff = tools["handoff"]
     assert (
         "When the fiction matches a check the module sets, use its check and target as written; set them from the "

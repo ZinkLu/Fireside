@@ -18,7 +18,7 @@ from fireside.models.play import GmAction, RollAction, SpeakAction, Step, VoiceA
 from fireside.models.world import TreeNode
 from fireside.module.service.modules import ModuleService
 from fireside.play.offline import VOICE_REPLY
-from fireside.play.prompts import DIRECTOR_BASE, GM_BASE, VOICE_TASK
+from fireside.play.prompts import DEFAULT_GM_PERSONA, DIRECTOR_BASE, GM_BASE, RULE_MODES, VOICE_TASK
 from fireside.play.service.agent_tools import documents_by_path
 from fireside.world.service.entities import EntityService
 from fireside.world.service.worlds import WorldService
@@ -325,12 +325,17 @@ async def test_the_owners_gm_prompt_ends_the_beat_and_its_fork_and_never_reaches
     # The owner's prompt is the GM's last block, below everything it may not override.
     gm = blocks(fork.info.instructions)
     assert list(gm) == ["engine_kernel", "frozen_reference", "gm_persona", "user_preferences"]
-    assert (gm["engine_kernel"], gm["user_preferences"]) == (GM_BASE, "Keep every scene short.")
+    # This game binds no rules, so the front stage's kernel closes with the freeform rule mode.
+    assert (gm["engine_kernel"], gm["user_preferences"]) == (
+        f"{GM_BASE}\n\n{RULE_MODES['freeform']}",
+        "Keep every scene short.",
+    )
     assert fork.info.instructions.endswith("<user_preferences>\nKeep every scene short.\n</user_preferences>")
     # The Director runs on the GM role's model but shares only the kernel and the persona: no front-stage prompt.
     director = blocks(prep.info.instructions)
     assert list(director) == ["engine_kernel", "frozen_reference", "gm_persona"]
     assert (director["engine_kernel"], director["gm_persona"]) == (DIRECTOR_BASE, gm["gm_persona"])
+    assert gm["gm_persona"] == DEFAULT_GM_PERSONA
     assert "Keep every scene short." not in prep.info.instructions
 
 
