@@ -181,7 +181,7 @@ class Game(FrozenModel):
     )
     #: Written only by the backstage Director; the front-stage GM reads it.
     director_brief: str = ""
-    #: The one GM voice shared by the front-stage GM and the backstage Director.
+    #: The one GM voice shared by the front-stage GM and the backstage Director, fixed when the game opens.
     gm_persona: str = ""
     channel: ChannelState = ChannelState()
     client_key: str | None = None
@@ -436,8 +436,8 @@ class GameView(FrozenModel):
     my_seat_id: SeatId | None
     me: SeatDetail | None
     gm: GmDesk | None
-    #: The persona shared by the front-stage GM and the backstage Director. Only the GM and the workspace owner,
-    #: who may tune it from any seat, see it; it is null for everyone else.
+    #: The persona shared by the front-stage GM and the backstage Director, fixed when the game opens and read-only
+    #: here. Only the GM and the workspace owner, from any seat, see it; it is null for everyone else.
     gm_persona: str | None
     last_seq: int
     last_read_seq: int

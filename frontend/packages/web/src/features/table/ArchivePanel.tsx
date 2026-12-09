@@ -23,8 +23,7 @@ export function ArchivePanel({ game, seats }: { game: GameDetail; seats: readonl
       {game.gm ? (
         <>
           <DirectorBriefSection game={game} />
-          {/* The owner may tune the shared GM voice while the game runs. */}
-          <GmPersonaSection game={game} editable={game.status === "active"} />
+          <GmPersonaSection game={game} />
         </>
       ) : null}
 

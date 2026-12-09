@@ -309,7 +309,7 @@ function SeatRow({
 
 /**
  * Clean grouped seating roster where choosing "留给朋友" automatically opens the invite link popup.
- * An owner seated as a character has no GM desk, so the GM persona is tuned here, below the GM seat.
+ * An owner seated as a character has no GM desk, so the GM persona fixed at the opening shows here, below the GM seat.
  */
 export function SeatsPanel({ game }: { game: GameDetail }) {
   const live = game.status === "active";
@@ -335,7 +335,7 @@ export function SeatsPanel({ game }: { game: GameDetail }) {
   );
 
   const inviteSeat = inviteSeatId ? game.seats.find((seat) => seat.id === inviteSeatId) ?? null : null;
-  const tunesPersona = game.gm === null && game.gm_persona !== null;
+  const showsPersona = game.gm === null && game.gm_persona !== null;
 
   return (
     <SeatsRosterLayout
@@ -347,7 +347,7 @@ export function SeatsPanel({ game }: { game: GameDetail }) {
           onOpenInvite={(target) => { setInviteSeatId(target.id); }}
         />
       ) : undefined}
-      gmDetail={tunesPersona ? <GmPersonaSection game={game} editable={live} /> : undefined}
+      gmDetail={showsPersona ? <GmPersonaSection game={game} /> : undefined}
       playerCount={playerSeats.length}
       playerRows={playerSeats.map((seat) => (
         <SeatRow

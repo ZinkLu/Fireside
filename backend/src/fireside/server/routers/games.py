@@ -273,7 +273,7 @@ class GameIn(BaseModel):
     gm_persona: str = Field(
         default="",
         max_length=MAX_GM_PERSONA_CHARS,
-        description="How the GM speaks and runs the table; empty uses the default.",
+        description="How the GM speaks and runs the table, fixed for the whole game; empty uses the default.",
     )
     client_key: str | None = Field(default=None, max_length=64, description="Idempotency key for game creation.")
 
@@ -757,12 +757,6 @@ class GmNotesIn(BaseModel):
     notes: str | None = Field(default=None, max_length=MAX_NOTE_CHARS)
 
 
-class GmPersonaIn(BaseModel):
-    persona: str = Field(
-        max_length=MAX_GM_PERSONA_CHARS, description="How the GM speaks and runs the table; empty uses the default."
-    )
-
-
 class DirectorRequestIn(BaseModel):
     instruction: str = Field(min_length=1, max_length=MAX_DIRECTOR_INSTRUCTION_CHARS)
     client_key: str | None = Field(default=None, max_length=64)
@@ -1013,23 +1007,6 @@ async def save_gm_notes(
     async with table.write(c, game_id):
         if body.notes is not None:
             await tables.write_note(game_id, table.own_seat().id, body.notes)
-    return await _detail(c, games, game_id, table.principal)
-
-
-@router.put("/games/{game_id}/gm-persona", operation_id="games_gm_persona")
-async def save_gm_persona(
-    game_id: GameId,
-    body: GmPersonaIn,
-    c: ServerContainer = Depends(get_container),
-    games: GameService = Depends(game_service),
-    tables: TableService = Depends(table_service),
-    table: TableView = Depends(table_view),
-) -> GameDetail:
-    """Set the persona shared by the front-stage GM and the backstage Director."""
-    if not table.principal.is_owner:
-        table.require_gm()
-    async with table.write(c, game_id):
-        await tables.set_gm_persona(game_id, body.persona)
     return await _detail(c, games, game_id, table.principal)
 
 
