@@ -190,10 +190,14 @@ def document_paths(tree: Sequence[TreeNode], *, kind: TreeNodeKind = "file") -> 
 
 
 class StoredBody(FrozenModel):
-    """Persisted Loro snapshot plus any uncompacted incremental updates in arrival order."""
+    """Persisted Loro snapshot plus any uncompacted incremental updates in arrival order.
+
+    `through_id` is the highest update row the body includes, the watermark below which compaction may delete rows.
+    """
 
     snapshot: bytes
     updates: tuple[bytes, ...] = ()
+    through_id: int = 0
 
 
 EntryAction = Literal["create", "replace", "skip"]

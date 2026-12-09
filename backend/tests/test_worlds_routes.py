@@ -1,6 +1,9 @@
 import io
 import zipfile
-from fireside_docs.collaboration import apply_update, export_updates, open_body, project, replace_markdown
+
+from fireside_docs.collaboration import project, read_document
+
+from tests.support.collab import doc_socket, read_body
 
 API = "/api/v1"
 
@@ -62,28 +65,19 @@ def test_folder_scoped_names_entity_id_links_rename_isolation_and_fork_remap(cli
     assert client.patch(f"{API}/worlds/{wid}", json={"file_tree": bad_tree}).status_code == 400
 
     # Verify both wikiReferences bound their exact entityIds in Loro.
-    headers = {"host": "localhost", "origin": "http://localhost"}
-    with client.websocket_connect(f"{API}/entities/{journal_id}/body", headers=headers) as ws:
-        ws.send_json({"type": "auth"})
-        from fireside_docs.collaboration import read_document
-
-        doc = open_body(ws.receive_bytes())
-        refs = [n for n in read_document(doc).content[0].content if n.type == "wikiReference"]
-        assert [r.attr("entityId") for r in refs] == [ch1_id, ch2_id]
+    doc = read_body(client, journal_id)
+    refs = [n for n in read_document(doc).content[0].content if n.type == "wikiReference"]
+    assert [r.attr("entityId") for r in refs] == [ch1_id, ch2_id]
 
     # Forking remaps bound entityIds in Loro to the forked world's entity IDs.
     fork = client.post(f"{API}/worlds/{wid}/fork", json={"name": "Archipelago Fork"}).json()
     fork_entities = client.get(f"{API}/worlds/{fork['id']}/entities").json()
     fork_journal = next(e for e in fork_entities if e["name"] == "Journal")
     fork_map_ids = {e["id"] for e in fork_entities if e["name"] == "Map"}
-    with client.websocket_connect(f"{API}/entities/{fork_journal['id']}/body", headers=headers) as ws:
-        ws.send_json({"type": "auth"})
-        from fireside_docs.collaboration import read_document
-
-        fork_doc = open_body(ws.receive_bytes())
-        fork_refs = [n for n in read_document(fork_doc).content[0].content if n.type == "wikiReference"]
-        assert {r.attr("entityId") for r in fork_refs} == fork_map_ids
-        assert fork_map_ids.isdisjoint({ch1_id, ch2_id})
+    fork_doc = read_body(client, fork_journal["id"])
+    fork_refs = [n for n in read_document(fork_doc).content[0].content if n.type == "wikiReference"]
+    assert {r.attr("entityId") for r in fork_refs} == fork_map_ids
+    assert fork_map_ids.isdisjoint({ch1_id, ch2_id})
 
     # Renaming Chapter 1/Map -> Chart only rewrites ent_ch1 link, leaving Chapter 2/Map untouched.
     assert client.patch(f"{API}/entities/{ch1_id}", json={"name": "Chart"}).status_code == 200
@@ -106,30 +100,18 @@ def test_markdown_import_export_and_rename_push_updates_to_two_editors(client):
     result = client.post(route, json=files)
     assert result.status_code == 200, result.text
     eid = result.json()["created"][0]
-    headers = {"host": "localhost", "origin": "http://localhost"}
-    with (
-        client.websocket_connect(f"{API}/entities/{eid}/body", headers=headers) as first,
-        client.websocket_connect(f"{API}/entities/{eid}/body", headers=headers) as second,
-    ):
-        clients = []
-        for ws in (first, second):
-            ws.send_json({"type": "auth"})
-            doc = open_body(ws.receive_bytes())
-            clients.append(doc)
-            assert project(doc) == "Under [[Bell|the tower]]."
-        doc = clients[0]
-        vector = doc.oplog_vv
-        replace_markdown(doc, "Under [[Bell|the tower]]. A key!")
-        update = export_updates(doc, vector)
-        first.send_bytes(update)
-        assert first.receive_bytes() == update
-        apply_update(clients[1], second.receive_bytes())
-        assert project(clients[1]).endswith("A key!")
+    with doc_socket(client) as first, doc_socket(client) as second:
+        for socket in (first, second):
+            assert project(socket.subscribe(eid)) == "Under [[Bell|the tower]]."
+        assert first.edit("doc", "Under [[Bell|the tower]]. A key!")["type"] == "doc.ack"
+        second.change("doc")
+        assert second.markdown().endswith("A key!")
         assert client.patch(f"{API}/entities/{target['id']}", json={"name": "Belfry"}).status_code == 200
-        for doc, ws in zip(clients, (first, second), strict=True):
-            apply_update(doc, ws.receive_bytes())
-            assert project(doc) == "Under [[Belfry|the tower]]. A key!"
-    assert client.get(f"{API}/entities/{eid}").json()["body_markdown"] == project(clients[0])
+        for socket in (first, second):
+            socket.change("doc")
+            assert socket.markdown() == "Under [[Belfry|the tower]]. A key!"
+        final = first.markdown()
+    assert client.get(f"{API}/entities/{eid}").json()["body_markdown"] == final
     exported = client.get(route + ".zip")
     with zipfile.ZipFile(io.BytesIO(exported.content)) as archive:
         assert "[[Belfry|the tower]]" in archive.read("Crypt.md").decode()

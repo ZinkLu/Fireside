@@ -21,10 +21,11 @@ from fireside.models.authoring import (
 from fireside.models.ids import AuthoringProposalId, AuthoringSessionId, EntityId, ModuleId, WorldId
 from fireside.server.authoring_replies import AuthoringMessageIn, ReplyState, SearchIn
 from fireside.server.container import ServerContainer
-from fireside.server.deps import authoring_service, get_container, owner_only, write
+from fireside.server.deps import authoring_service, document_collab, get_container, owner_only, write
 
 if TYPE_CHECKING:
     from fireside.authoring.service.authoring import AuthoringService
+    from fireside.world.collab import DocumentCollab
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["authoring"], dependencies=[Depends(owner_only)])
@@ -157,7 +158,10 @@ async def apply_proposal(
     body: ApplyIn | None = None,
     c: ServerContainer = Depends(get_container),
     svc: AuthoringService = Depends(authoring_service),
+    collab: DocumentCollab = Depends(document_collab),
 ) -> Proposal:
+    # Barrier: the revision and frontier checks see every edit made in live editors.
+    await collab.flush_all()
     async with write(c):
         return await svc.apply(
             proposal_id,

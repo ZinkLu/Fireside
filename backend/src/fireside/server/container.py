@@ -134,13 +134,20 @@ class ServerContainer(Container):
 
     @override
     async def start(self) -> None:
-        """Start the application, then the event mapper that feeds realtime subscribers."""
+        """Start the application, the event mapper that feeds realtime subscribers and the collaboration rooms.
+
+        The rooms first reconcile the documents an unclean shutdown left with uncompacted update rows, then start
+        their periodic sweep.
+        """
         await super().start()
         await self.broadcaster.start()
+        await (await self.document_rooms()).start()
 
     @override
     async def shutdown(self) -> None:
         await self.runner.shutdown(self.config.server.tasks.shutdown_grace_s)
+        # Shutdown barrier: every accepted edit is stored, projected and compacted before the database closes.
+        await (await self.document_rooms()).close()
         await self.broadcaster.stop()
         await super().shutdown()
 

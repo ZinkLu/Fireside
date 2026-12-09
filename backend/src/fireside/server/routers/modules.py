@@ -18,6 +18,7 @@ from fireside.models.world import LibraryEntry, TreeNode, World
 from fireside.module.service.packages import MAX_PACKAGE_BYTES
 from fireside.server.container import ServerContainer
 from fireside.server.deps import (
+    document_collab,
     entity_service,
     game_service,
     get_container,
@@ -35,6 +36,7 @@ if TYPE_CHECKING:
     from fireside.module.service.modules import ModuleService
     from fireside.module.service.packages import ModulePackageService
     from fireside.play.service.games import GameService
+    from fireside.world.collab import DocumentCollab
     from fireside.world.service.entities import EntityService
 
 logger = logging.getLogger(__name__)
@@ -159,7 +161,9 @@ async def preview_front_page(
     c: ServerContainer = Depends(get_container),
     modules: ModuleService = Depends(module_service),
     images: MediaImageService = Depends(media_image_service),
+    collab: DocumentCollab = Depends(document_collab),
 ) -> ModuleFrontPageOut:
+    await collab.flush_all()
     async with read(c):
         workspace = await modules.get(module_id)
         page, card = await modules.draft_front_page(workspace.module)
@@ -182,7 +186,10 @@ async def create_module(
     c: ServerContainer = Depends(get_container),
     modules: ModuleService = Depends(module_service),
     images: MediaImageService = Depends(media_image_service),
+    collab: DocumentCollab = Depends(document_collab),
 ) -> ModuleWorkspaceOut:
+    # Barrier: the world snapshots a new module pins include every edit made in live editors.
+    await collab.flush_all()
     async with write(c):
         workspace = await modules.create(
             title=body.title,
@@ -218,8 +225,12 @@ async def update_module(
     c: ServerContainer = Depends(get_container),
     modules: ModuleService = Depends(module_service),
     images: MediaImageService = Depends(media_image_service),
+    collab: DocumentCollab = Depends(document_collab),
 ) -> ModuleWorkspaceOut:
     clear_cover = body.clear_cover or ("cover_ref" in body.model_fields_set and body.cover_ref is None)
+    if body.library_world_ids is not None or body.rules is not None:
+        # Barrier: the world and rule snapshots the module pins include every edit made in live editors.
+        await collab.flush_all()
     async with write(c):
         workspace = await modules.update(
             module_id,
@@ -264,8 +275,11 @@ async def save_version(
     body: VersionIn,
     c: ServerContainer = Depends(get_container),
     modules: ModuleService = Depends(module_service),
+    collab: DocumentCollab = Depends(document_collab),
 ) -> ModuleVersionOut:
     """Freeze the current content and bound rules."""
+    # Barrier: the frozen version includes every edit made in live editors.
+    await collab.flush_all()
     async with write(c):
         return ModuleVersionOut.of(await modules.save_version(module_id, label=body.label))
 

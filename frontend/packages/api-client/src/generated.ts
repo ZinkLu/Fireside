@@ -4085,20 +4085,139 @@ export interface components {
             type: "authoring.send";
         };
         /** RealtimeClientMessage */
-        RealtimeClientMessage: components["schemas"]["RealtimeAuth"] | components["schemas"]["RealtimeSubscribe"] | components["schemas"]["RealtimeUnsubscribe"] | components["schemas"]["RealtimeAuthoringSend"] | components["schemas"]["RealtimeAuthoringCancel"];
+        RealtimeClientMessage: components["schemas"]["RealtimeAuth"] | components["schemas"]["RealtimeSubscribe"] | components["schemas"]["RealtimeUnsubscribe"] | components["schemas"]["RealtimeAuthoringSend"] | components["schemas"]["RealtimeAuthoringCancel"] | components["schemas"]["RealtimeDocSubscribe"] | components["schemas"]["RealtimeDocUpdate"];
+        /**
+         * RealtimeDocAck
+         * @description Every `doc.update` up to `seq` is stored durably; `version` is the stored version it reached, base64.
+         */
+        RealtimeDocAck: {
+            /** Seq */
+            seq: number;
+            /** Sub */
+            sub: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "doc.ack";
+            /** Version */
+            version: string;
+        };
+        /**
+         * RealtimeDocChange
+         * @description Operations another editor or a server-side write added to the document, base64.
+         */
+        RealtimeDocChange: {
+            /** Sub */
+            sub: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "doc.change";
+            /** Update */
+            update: string;
+        };
+        /**
+         * RealtimeDocReset
+         * @description The stored body was replaced (a module rewrite restored to its original): discard local state and subscribe
+         *     again without a version.
+         */
+        RealtimeDocReset: {
+            /** Sub */
+            sub: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "doc.reset";
+        };
+        /**
+         * RealtimeDocSubscribe
+         * @description Join a document's collaboration room.
+         *
+         *     `version` is the client's encoded Loro version vector, base64; the server answers with `doc.sync` carrying what
+         *     the client lacks. Without a version the client receives a full snapshot. The client then sends, as `doc.update`,
+         *     whatever it has beyond the stored version that `doc.sync` reports.
+         */
+        RealtimeDocSubscribe: {
+            /** Entity Id */
+            entity_id: string;
+            /** Sub */
+            sub: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "doc.subscribe";
+            /**
+             * Version
+             * @default null
+             */
+            version: string | null;
+        };
+        /**
+         * RealtimeDocSync
+         * @description The answer to `doc.subscribe`: the operations the client lacks and the version the server has stored durably,
+         *     both base64.
+         */
+        RealtimeDocSync: {
+            /** Sub */
+            sub: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "doc.sync";
+            /** Update */
+            update: string;
+            /** Version */
+            version: string;
+        };
+        /**
+         * RealtimeDocUpdate
+         * @description A Loro update the client made, base64. `seq` increases per subscription and is echoed by `doc.ack`.
+         */
+        RealtimeDocUpdate: {
+            /** Seq */
+            seq: number;
+            /** Sub */
+            sub: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "doc.update";
+            /** Update */
+            update: string;
+        };
         /**
          * RealtimeError
          * @description A protocol or application error.
+         *
+         *     For document subscriptions `fatal` says whether retrying can succeed: a fatal error ends the subscription and the
+         *     client stops retrying; otherwise the client subscribes again with its version. `seq` names the `doc.update` that
+         *     failed.
          */
         RealtimeError: {
             code: components["schemas"]["ErrorCode"];
             /** Detail */
             detail: string;
             /**
+             * Fatal
+             * @default null
+             */
+            fatal: boolean | null;
+            /**
              * Reply Id
              * @default null
              */
             reply_id: string | null;
+            /**
+             * Seq
+             * @default null
+             */
+            seq: number | null;
             /**
              * Sub
              * @default null
@@ -4174,7 +4293,7 @@ export interface components {
             type: "resync";
         };
         /** RealtimeServerMessage */
-        RealtimeServerMessage: components["schemas"]["RealtimeReady"] | components["schemas"]["RealtimeSubscribed"] | components["schemas"]["RealtimeEvent"] | components["schemas"]["RealtimeResync"] | components["schemas"]["RealtimeAccepted"] | components["schemas"]["RealtimeError"] | components["schemas"]["RealtimeHeartbeat"];
+        RealtimeServerMessage: components["schemas"]["RealtimeReady"] | components["schemas"]["RealtimeSubscribed"] | components["schemas"]["RealtimeEvent"] | components["schemas"]["RealtimeResync"] | components["schemas"]["RealtimeAccepted"] | components["schemas"]["RealtimeDocSync"] | components["schemas"]["RealtimeDocChange"] | components["schemas"]["RealtimeDocAck"] | components["schemas"]["RealtimeDocReset"] | components["schemas"]["RealtimeError"] | components["schemas"]["RealtimeHeartbeat"];
         /**
          * RealtimeSubscribe
          * @description Subscribe to a topic and optionally resume from a cursor.

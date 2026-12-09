@@ -63,3 +63,24 @@ class BodyChanged(DomainEvent):
     name: ClassVar[str] = "document.body"
     entity_id: EntityId
     update: bytes
+
+
+class BodyReset(DomainEvent):
+    """A document body was replaced by a new history, such as a module reference restored to its world original."""
+
+    name: ClassVar[str] = "document.reset"
+    entity_id: EntityId
+
+
+class DocumentRemoved(DomainEvent):
+    """A document was deleted."""
+
+    name: ClassVar[str] = "document.removed"
+    entity_id: EntityId
+
+
+class ContainerRemoved(DomainEvent):
+    """A world, module or rule container was deleted together with its documents."""
+
+    name: ClassVar[str] = "container.removed"
+    world_id: WorldId

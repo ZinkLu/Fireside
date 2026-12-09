@@ -10,6 +10,7 @@ from fireside_docs.collaboration import initial_body_state
 from sqlalchemy import Select, and_, delete, func, insert, select, update
 
 from fireside.models.document_index import SnapshotRef
+from fireside.models.events import BodyReset, ContainerRemoved, DocumentRemoved
 from fireside.models.ids import EntityId, WorldId
 from fireside.models.world import (
     DocumentDirectoryEntry,
@@ -31,9 +32,17 @@ from fireside.store.entities.world import (
     WorldSnapshotEntity,
 )
 from fireside.store.orm.repository import BaseEntityRepository
+from fireside.store.orm.session import collect_event, in_transaction
 from fireside.store.repos.document_index import DocumentIndexRepository
 
 logger = logging.getLogger(__name__)
+
+
+def _announce(event: BodyReset | DocumentRemoved | ContainerRemoved) -> None:
+    """Report a destructive body change after commit; open collaboration rooms depend on hearing it."""
+    if in_transaction():
+        collect_event(event)
+
 
 #: Above this many hits a search loads every document row of its snapshots instead of naming each one.
 _NAMED_ROWS = 500
@@ -175,6 +184,8 @@ class WorldRepository(BaseEntityRepository[WorldEntity]):
 
     async def delete(self, world_id: WorldId) -> None:
         await self._execute(delete(WorldEntity).where(WorldEntity.id == world_id))
+        # The documents go with their container; open collaboration rooms must learn that.
+        _announce(ContainerRemoved(world_id=world_id))
         logger.info("world %s deleted", world_id)
 
     async def list(self, kind: WorldKind = "world") -> Sequence[World]:
@@ -258,6 +269,9 @@ class EntityRepository(BaseEntityRepository[EntityEntity]):
                 await self._execute(
                     delete(DocumentBodyUpdateEntity).where(DocumentBodyUpdateEntity.entity_id == entity.id)
                 )
+                if previous and previous.source and previous.source.overridden:
+                    # The rewrite's history is gone: the body restarts from the world original's seed.
+                    _announce(BodyReset(entity_id=entity.id))
             values.update(
                 overridden=source.overridden,
                 source_snapshot_id=source.snapshot_id,
@@ -350,4 +364,5 @@ class EntityRepository(BaseEntityRepository[EntityEntity]):
         return hits
 
     async def delete(self, entity_id: EntityId) -> None:
-        await self._delete_by_id(entity_id)
+        if await self._delete_by_id(entity_id):
+            _announce(DocumentRemoved(entity_id=entity_id))

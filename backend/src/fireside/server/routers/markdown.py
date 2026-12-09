@@ -10,9 +10,10 @@ from pydantic import BaseModel, Field
 from fireside.models.ids import EntityId, WorldId
 from fireside.models.world import EntryAction, MarkdownFile
 from fireside.server.container import ServerContainer
-from fireside.server.deps import get_container, markdown_import_service, owner_only, read, write
+from fireside.server.deps import document_collab, get_container, markdown_import_service, owner_only, read, write
 
 if TYPE_CHECKING:
+    from fireside.world.collab import DocumentCollab
     from fireside.world.service.markdown_import import MarkdownImportService
 
 router = APIRouter(tags=["worlds"], dependencies=[Depends(owner_only)])
@@ -87,7 +88,9 @@ async def export_markdown(
     world_id: WorldId,
     c: ServerContainer = Depends(get_container),
     importer: MarkdownImportService = Depends(markdown_import_service),
+    collab: DocumentCollab = Depends(document_collab),
 ) -> Response:
+    await collab.flush_container(world_id)
     async with read(c):
         data = await importer.export_zip(world_id)
     return Response(

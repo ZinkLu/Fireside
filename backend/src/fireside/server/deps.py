@@ -34,6 +34,7 @@ if TYPE_CHECKING:
     from fireside.play.service.table import TableService
     from fireside.samples.service.installs import SampleService
     from fireside.server.container import ServerContainer
+    from fireside.world.collab import DocumentCollab
     from fireside.world.service.entities import EntityService
     from fireside.world.service.markdown_import import MarkdownImportService
     from fireside.world.service.worlds import WorldService
@@ -134,6 +135,13 @@ async def write(c: ServerContainer) -> AsyncGenerator[Repositories, None]:
 async def read(c: ServerContainer) -> AsyncGenerator[Repositories, None]:
     """Scope database reads to the request."""
     yield c.repos
+
+
+async def document_collab(c: ServerContainer = Depends(get_container)) -> DocumentCollab:
+    """The live document rooms. Flush them before a transaction that reads or freezes document bodies."""
+    from fireside.world.collab import DocumentCollab
+
+    return await c.resolve(DocumentCollab)
 
 
 async def world_service(c: ServerContainer = Depends(get_container)) -> WorldService:

@@ -1,11 +1,10 @@
-"""Document body service: incremental updates, compaction and change events."""
+"""Document body service: business edits append updates and announce them, and never compact inline."""
 
 from __future__ import annotations
 
 import pytest
 from fireside.models.events import BodyChanged
 from fireside_docs.collaboration import (
-    export_snapshot,
     export_updates,
     initial_body_state,
     open_body,
@@ -18,7 +17,7 @@ from fireside_kernel.events import DomainEvent, EventCollector
 from fireside.models.ids import EntityId
 
 from fireside.store.repos.docs import DocumentBodyRepository
-from fireside.world.service.document_bodies import COMPACT_THRESHOLD, DocumentBodyService
+from fireside.world.service.document_bodies import DocumentBodyService
 from fireside.models.world import StoredBody
 
 
@@ -33,10 +32,9 @@ class _MemoryBodies:
             return None
         return StoredBody(snapshot=self.snapshots[entity_id], updates=tuple(self.updates[entity_id]))
 
-    async def append_update(self, entity_id: EntityId, update: bytes, markdown: str) -> int:
+    async def append_update(self, entity_id: EntityId, update: bytes, markdown: str) -> None:
         self.updates.setdefault(entity_id, []).append(update)
         self.markdown[entity_id] = markdown
-        return len(self.updates[entity_id])
 
     async def save_snapshot(self, entity_id: EntityId, snapshot: bytes, markdown: str) -> None:
         self.snapshots[entity_id] = snapshot
@@ -52,9 +50,10 @@ class _Events:
         self.collected.append(event)
 
 
-async def test_body_service_incremental_updates_and_compaction() -> None:
+async def test_body_service_appends_updates_and_never_compacts_inline() -> None:
     eid = EntityId("ent_demo")
-    repo = _MemoryBodies({eid: (initial_body_state("See [[Old]]"), "See [[Old]]")})
+    seed = initial_body_state("See [[Old]]")
+    repo = _MemoryBodies({eid: (seed, "See [[Old]]")})
     events = _Events()
     container = ApplicationContainer()
     container.bind_instance(DocumentBodyRepository, repo)
@@ -72,7 +71,7 @@ async def test_body_service_incremental_updates_and_compaction() -> None:
     assert len(events.collected) == 1 and isinstance(events.collected[0], BodyChanged)
     assert len(repo.updates[eid]) == 1
 
-    client = open_body(await service.state(eid))
+    client = open_body(repo.snapshots[eid], repo.updates[eid])
     vec = client.oplog_vv
     replace_markdown(client, "See [[Old]] and [[New]] with [[Tower]]")
     applied = await service.apply(eid, export_updates(client, vec))
@@ -81,16 +80,17 @@ async def test_body_service_incremental_updates_and_compaction() -> None:
     assert repo.markdown[eid] == applied.markdown
     assert len(repo.updates[eid]) == 2
 
-    # Compaction triggers once pending delta count reaches COMPACT_THRESHOLD.
-    for i in range(COMPACT_THRESHOLD - 2):
+    # However long the log grows, a business edit appends one row and leaves the snapshot alone: compaction belongs
+    # to the collaboration rooms, which run it in the background under the document's lock.
+    for i in range(80):
         vec = client.oplog_vv
         replace_markdown(client, f"See [[Old]] step {i}")
         await service.apply(eid, export_updates(client, vec))
-    assert repo.updates[eid] == []
-    assert project(open_body(repo.snapshots[eid])) == f"See [[Old]] step {COMPACT_THRESHOLD - 3}"
-
-    # Verify fresh snapshot reads cleanly.
-    assert project(open_body(export_snapshot(open_body(await service.state(eid))))) == repo.markdown[eid]
+    assert len(repo.updates[eid]) == 82
+    assert repo.snapshots[eid] == seed
+    assert project(open_body(repo.snapshots[eid], repo.updates[eid])) == "See [[Old]] step 79"
+    assert repo.markdown[eid] == "See [[Old]] step 79"
+    assert sum(isinstance(event, BodyChanged) for event in events.collected) == 82
 
     with pytest.raises(NotFound):
-        await service.state(EntityId("ent_missing"))
+        await service.read(EntityId("ent_missing"))

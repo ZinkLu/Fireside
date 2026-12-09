@@ -3,9 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 import contextlib
+import itertools
 import json
 import logging
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from fastapi import WebSocket, WebSocketDisconnect
@@ -13,7 +18,7 @@ from fireside_kernel.errors import DomainError, ErrorCode, NotFound, ValidationE
 from pydantic import BaseModel
 from pydantic import ValidationError as PydanticValidationError
 
-from fireside.models.ids import AuthoringSessionId, GameId, WorldId
+from fireside.models.ids import AuthoringSessionId, EntityId, GameId, WorldId
 from fireside.server.broadcaster import Frame, Subscription, Topic, Viewer
 from fireside.server.deps import authenticate, seat_of
 from fireside.server.guards import host_allowed, origin_allowed
@@ -27,6 +32,12 @@ from fireside.server.realtime_protocol import (
     RealtimeAuthoringCancel,
     RealtimeAuthoringSend,
     RealtimeClientMessage,
+    RealtimeDocAck,
+    RealtimeDocChange,
+    RealtimeDocReset,
+    RealtimeDocSubscribe,
+    RealtimeDocSync,
+    RealtimeDocUpdate,
     RealtimeError,
     RealtimeReady,
     RealtimeResync,
@@ -35,18 +46,61 @@ from fireside.server.realtime_protocol import (
     RealtimeUnsubscribe,
 )
 from fireside.store.orm.session import close_current_session
+from fireside.world.collab import DocumentCollab, DocumentOutOfSync
 
 if TYPE_CHECKING:
     from fireside.models.access import Principal
+    from fireside.models.collab import DocumentChange
     from fireside.server.container import ServerContainer
 
 logger = logging.getLogger(__name__)
 
 _Outgoing = tuple[Subscription, Frame] | dict[str, Any]
 
+#: How long a closing connection waits for the edits it already handed to a document room to be stored.
+_DOC_DRAIN_S = 10.0
+
+#: Connection identifiers for document room membership, unique within the process.
+_connection_ids = itertools.count(1)
+
 
 class _Closed(Exception):
     """Connection closure signal."""
+
+
+#: Document errors that retrying cannot fix: malformed requests and payloads, deleted documents and missing rights.
+_FATAL_DOC_ERRORS = frozenset(
+    {
+        ErrorCode.E_VALIDATION,
+        ErrorCode.E_PAYLOAD_TOO_LARGE,
+        ErrorCode.E_NOT_FOUND,
+        ErrorCode.E_VISIBILITY_DENIED,
+        ErrorCode.E_AUTH_REQUIRED,
+    }
+)
+
+
+def _b64(data: bytes) -> str:
+    return base64.b64encode(data).decode("ascii")
+
+
+def _unb64(text: str) -> bytes:
+    try:
+        return base64.b64decode(text, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise ValidationError("Invalid base64 payload") from exc
+
+
+@dataclass(eq=False)
+class _DocSub:
+    """One document subscription: its room membership and the edits it handed to the room."""
+
+    key: str
+    entity_id: EntityId
+    member: str
+    #: Resolved once at subscribe time, so a push reaches the room without suspending first.
+    collab: DocumentCollab
+    inflight: set[asyncio.Task[None]] = field(default_factory=set)
 
 
 class Connection:
@@ -58,8 +112,12 @@ class Connection:
         self.loop = asyncio.get_running_loop()
         self.queue: asyncio.Queue[_Outgoing | None] = asyncio.Queue(maxsize=self.cfg.queue_max)
         self.subs: dict[str, Subscription] = {}
+        self.docs: dict[str, _DocSub] = {}
         self.principal: Principal | None = None
         self.overloaded = False
+        self.id = next(_connection_ids)
+        self._members = itertools.count(1)
+        self._departures: set[asyncio.Task[None]] = set()
 
     # -------------------------------------------------------------- FrameSink
     def push(self, sub: Subscription, frame: Frame) -> None:
@@ -109,6 +167,10 @@ class Connection:
             for sub in self.subs.values():
                 self.c.broadcaster.detach(sub)
             self.subs.clear()
+            for key in list(self.docs):
+                self._drop_doc(key)
+            if self._departures:
+                await asyncio.wait(list(self._departures), timeout=_DOC_DRAIN_S)
             await close_current_session()
             logger.info("realtime connection closed principal=%s", self.principal.id if self.principal else None)
 
@@ -205,6 +267,12 @@ class Connection:
                 continue
             sub = msg.sub if isinstance(msg, (RealtimeSubscribe, RealtimeUnsubscribe)) else None
             reply_id = msg.reply_id if isinstance(msg, (RealtimeAuthoringSend, RealtimeAuthoringCancel)) else None
+            if isinstance(msg, (RealtimeDocSubscribe, RealtimeDocUpdate)):
+                try:
+                    await self._dispatch_doc(msg)
+                finally:
+                    await close_current_session()
+                continue
             try:
                 await self._dispatch(msg)
             except DomainError as exc:
@@ -229,6 +297,7 @@ class Connection:
             old = self.subs.pop(msg.sub, None)
             if old is not None:
                 self.c.broadcaster.detach(old)
+            self._drop_doc(msg.sub)
         elif isinstance(msg, RealtimeAuthoringSend):
             await self._authoring_send(msg)
         elif isinstance(msg, RealtimeAuthoringCancel):
@@ -264,10 +333,15 @@ class Connection:
         await (await self.c.load(AuthoringService)).get_session(AuthoringSessionId(topic_id))
         return Viewer()
 
-    async def _subscribe(self, msg: RealtimeSubscribe) -> None:
-        if msg.sub not in self.subs and len(self.subs) >= self.cfg.max_subscriptions:
+    def _check_subscription_limit(self, key: str) -> None:
+        taken = len(self.subs) + len(self.docs)
+        if key not in self.subs and key not in self.docs and taken >= self.cfg.max_subscriptions:
             raise ValidationError("Subscription limit exceeded", {"limit": self.cfg.max_subscriptions})
+
+    async def _subscribe(self, msg: RealtimeSubscribe) -> None:
+        self._check_subscription_limit(msg.sub)
         view = await self._topic_view(msg)
+        self._drop_doc(msg.sub)
         kind, topic_id = msg.topic.kind, msg.topic.id
         topic: Topic = (kind, topic_id)
         old = self.subs.pop(msg.sub, None)
@@ -307,6 +381,123 @@ class Connection:
                 "payload": state.model_dump(mode="json") if state else None,
             },
         )
+
+    # ------------------------------------------------------------------ document collaboration
+    async def _dispatch_doc(self, msg: RealtimeDocSubscribe | RealtimeDocUpdate) -> None:
+        """Handle a document message; every failure is answered with an error saying whether retrying can help."""
+        seq = msg.seq if isinstance(msg, RealtimeDocUpdate) else None
+        try:
+            if isinstance(msg, RealtimeDocSubscribe):
+                await self._doc_subscribe(msg)
+            else:
+                self._doc_update(msg)
+        except DomainError as exc:
+            self._doc_failed(msg.sub, exc, seq=seq)
+        except Exception:  # noqa: BLE001 - Isolate message failure without exposing internal errors.
+            logger.exception("document message failed type=%s sub=%s", msg.type, msg.sub)
+            self._doc_failed(msg.sub, None, seq=seq)
+
+    def _doc_failed(self, key: str, error: DomainError | None, *, seq: int | None) -> None:
+        code = error.code if error is not None else ErrorCode.E_INTERNAL
+        detail = error.message if error is not None else "Request failed"
+        fatal = code in _FATAL_DOC_ERRORS
+        doc = self.docs.get(key)
+        if fatal:
+            # A fatal error ends the subscription: the client keeps its draft and stops retrying.
+            logger.warning(
+                "document subscription failed fatally sub=%s entity=%s code=%s detail=%s",
+                key,
+                doc.entity_id if doc else None,
+                code.value,
+                detail,
+            )
+            self._drop_doc(key)
+        self.send(RealtimeError(type="error", code=code, detail=detail, sub=key, seq=seq, fatal=fatal))
+
+    async def _doc_subscribe(self, msg: RealtimeDocSubscribe) -> None:
+        self._owner_view()
+        self._check_subscription_limit(msg.sub)
+        version = _unb64(msg.version) if msg.version else None
+        old = self.subs.pop(msg.sub, None)
+        if old is not None:
+            self.c.broadcaster.detach(old)
+        self._drop_doc(msg.sub)
+        collab = await self.c.resolve(DocumentCollab)
+        doc = _DocSub(key=msg.sub, entity_id=msg.entity_id, member=f"ws{self.id}.{next(self._members)}", collab=collab)
+        sync = await collab.join(msg.entity_id, doc.member, self._doc_listener(doc), version=version)
+        # Joining added the member without suspending afterwards, so no change can be queued ahead of this sync.
+        self.docs[msg.sub] = doc
+        self.send(RealtimeDocSync(type="doc.sync", sub=msg.sub, update=_b64(sync.update), version=_b64(sync.version)))
+
+    def _doc_listener(self, doc: _DocSub) -> Callable[[DocumentChange], None]:
+        def deliver(change: DocumentChange) -> None:
+            if self.docs.get(doc.key) is not doc:
+                return
+            if change.kind == "update":
+                self.send(RealtimeDocChange(type="doc.change", sub=doc.key, update=_b64(change.update)))
+            elif change.kind == "reset":
+                # The room closed and dropped this member; the client starts over from the stored body.
+                del self.docs[doc.key]
+                self.send(RealtimeDocReset(type="doc.reset", sub=doc.key))
+            else:
+                del self.docs[doc.key]
+                logger.info("document subscription ended: document removed sub=%s entity=%s", doc.key, doc.entity_id)
+                self.send(
+                    RealtimeError(
+                        type="error",
+                        code=ErrorCode.E_NOT_FOUND,
+                        detail="The document no longer exists",
+                        sub=doc.key,
+                        fatal=True,
+                    )
+                )
+
+        return deliver
+
+    def _doc_update(self, msg: RealtimeDocUpdate) -> None:
+        doc = self.docs.get(msg.sub)
+        if doc is None:
+            raise DocumentOutOfSync
+        update = _unb64(msg.update)
+        # Rooms import an update before their first suspension, so tasks started in arrival order apply edits in
+        # that order while their acknowledgements, which wait for a commit, overlap.
+        task = self.loop.create_task(self._doc_push(doc, msg.seq, update), name="fireside-realtime-doc-push")
+        doc.inflight.add(task)
+        task.add_done_callback(doc.inflight.discard)
+
+    async def _doc_push(self, doc: _DocSub, seq: int, update: bytes) -> None:
+        try:
+            ack = await doc.collab.push(doc.entity_id, update, member=doc.member)
+        except asyncio.CancelledError:
+            raise
+        except DomainError as exc:
+            if self.docs.get(doc.key) is doc:
+                self._doc_failed(doc.key, exc, seq=seq)
+            return
+        except Exception:  # noqa: BLE001 - The client resynchronises; the failure is logged here.
+            logger.exception("document update failed sub=%s entity=%s seq=%d", doc.key, doc.entity_id, seq)
+            if self.docs.get(doc.key) is doc:
+                self._doc_failed(doc.key, None, seq=seq)
+            return
+        if self.docs.get(doc.key) is doc:
+            self.send(RealtimeDocAck(type="doc.ack", sub=doc.key, seq=seq, version=_b64(ack.version)))
+
+    def _drop_doc(self, key: str) -> None:
+        """End a document subscription; the room membership ends once the edits it already accepted are stored."""
+        doc = self.docs.pop(key, None)
+        if doc is None:
+            return
+        task = self.loop.create_task(self._depart(doc), name="fireside-realtime-doc-leave")
+        self._departures.add(task)
+        task.add_done_callback(self._departures.discard)
+
+    async def _depart(self, doc: _DocSub) -> None:
+        if doc.inflight:
+            await asyncio.wait(list(doc.inflight), timeout=_DOC_DRAIN_S)
+        try:
+            await doc.collab.leave(doc.entity_id, doc.member)
+        except Exception:  # noqa: BLE001 - Leaving is best effort; the room's idle sweep cleans up.
+            logger.exception("document leave failed entity=%s member=%s", doc.entity_id, doc.member)
 
     async def _authoring_send(self, msg: RealtimeAuthoringSend) -> None:
         self._owner_view()

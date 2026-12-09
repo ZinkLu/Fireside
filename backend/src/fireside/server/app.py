@@ -275,7 +275,6 @@ def _install_routers(app: FastAPI) -> None:
     for r in (
         health.router,
         worlds.router,
-        worlds.body_router,
         markdown.router,
         modules.router,
         rules.router,

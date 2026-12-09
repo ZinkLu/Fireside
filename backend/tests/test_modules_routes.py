@@ -255,7 +255,9 @@ def test_directory_shows_the_pinned_avatar_of_a_reference(client):
 
 
 def test_document_creation_applies_typed_defaults_and_seeds_collaborative_body(client):
-    from fireside_docs.collaboration import open_body, project
+    from fireside_docs.collaboration import project
+
+    from tests.support.collab import read_body
 
     schema = {
         "title": "Ships",
@@ -285,8 +287,4 @@ def test_document_creation_applies_typed_defaults_and_seeds_collaborative_body(c
     ).json()
     assert created["attributes"] == {"crew": 3, "sails": True, "ports": ["Harbor"], "captain": "Quinn"}
     assert created["body_markdown"] == "# Logbook"
-    headers = {"host": "localhost", "origin": "http://localhost"}
-    with client.websocket_connect(f"{API}/entities/{created['id']}/body", headers=headers) as ws:
-        ws.send_json({"type": "auth"})
-        doc = open_body(ws.receive_bytes())
-        assert project(doc) == created["body_markdown"]
+    assert project(read_body(client, created["id"])) == created["body_markdown"]

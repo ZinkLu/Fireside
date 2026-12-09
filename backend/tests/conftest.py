@@ -8,7 +8,9 @@ from fastapi.testclient import TestClient
 from fireside.server.app import create_app
 from fireside.bootstrap.config import load_settings
 
-_TEST_SETTINGS = {"model": "test", "server": {"realtime": {"heartbeat_s": 0.2}}}
+#: Collaboration rooms store edits after a short window so that acknowledgements stay fast; projection and
+#: compaction keep their defaults, so reads rely on the flush barriers.
+_TEST_SETTINGS = {"model": "test", "server": {"realtime": {"heartbeat_s": 0.2}}, "collab": {"coalesce_s": 0.02}}
 
 
 @pytest.fixture()
