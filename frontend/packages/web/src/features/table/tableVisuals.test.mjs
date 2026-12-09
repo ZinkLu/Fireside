@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { activeBodyImageSelector, activeSpeakerAt, clueImageAlt, clueImageOf, documentImageChoices, eventDocId, sceneImageAt } from "./tableVisuals.ts";
+import { activeBodyImageSelector, activeSpeakerAt, clueImageAlt, clueImageOf, documentImageChoices, draftDocId, eventDocId, sceneImageAt } from "./tableVisuals.ts";
 
 const img = (ch) => ({ key: ch.repeat(64), width: 1024, height: 1024, face: "face-256-64-512" });
 
@@ -89,6 +89,31 @@ test("activeSpeakerAt tracks speaker, clears on scene change or unillustrated sp
     null,
     "An unillustrated live speaker clears the previous speaker's portrait",
   );
+});
+
+test("a figure the GM voices takes the stage while its line streams, under its own name and portrait", () => {
+  const images = { ent_mara: img("c"), ent_npc: img("d") };
+  const events = [ev(1, "speech", { author_seat_id: "seat_mara", detail: { doc: "ent_mara" } })];
+  const keeper = { seat_id: "seat_gm", field: "speech", text: "Halt.", voice: "Old Lantern", doc: "ent_npc" };
+
+  assert.deepEqual(activeSpeakerAt({ seats, images }, events, [keeper]), {
+    docId: "ent_npc",
+    name: "Old Lantern",
+    image: images.ent_npc,
+    color: undefined,
+  });
+  // An improvised figure has no portrait, so the previous speaker's does not linger behind its line.
+  assert.equal(activeSpeakerAt({ seats, images }, events, [{ ...keeper, voice: "a gull", doc: null }]), null);
+  // The GM's own narration draft leaves the stage to the last speaker.
+  assert.equal(activeSpeakerAt({ seats, images }, events, [{ seat_id: "seat_gm", field: "narration", text: "Fog." }])?.name, "Mara");
+});
+
+test("draftDocId reads a voiced figure's document and otherwise the drafting seat's character", () => {
+  assert.equal(draftDocId({ seat_id: "seat_gm", voice: "Old Lantern", doc: "ent_npc" }, seats), "ent_npc");
+  assert.equal(draftDocId({ seat_id: "seat_gm", voice: "a gull", doc: null }, seats), null);
+  assert.equal(draftDocId({ seat_id: "seat_gm", voice: "a gull" }, seats), null);
+  assert.equal(draftDocId({ seat_id: "seat_quinn" }, seats), "ent_quinn");
+  assert.equal(draftDocId({ seat_id: "seat_gm" }, seats), null);
 });
 
 test("eventDocId prefers detail.doc and falls back to seat entity_id", () => {
