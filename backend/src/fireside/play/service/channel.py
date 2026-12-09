@@ -18,7 +18,7 @@ from pydantic import BaseModel
 from fireside.agents.host import AgentHost
 from fireside.models.ids import GameId, SeatId
 from fireside.models.llm import CallContext, Purpose
-from fireside.models.play import GameEvent, Seat, SeatAction
+from fireside.models.play import GameEvent, Seat, VoiceAction, WaitingAction
 from fireside.play.prompts import CHANNEL_JUDGE_BASE
 from fireside.play.service.games import CONTRIBUTION_KINDS, gm_seat, judgment_due
 
@@ -56,10 +56,17 @@ def _cast_member(seat: Seat) -> dict[str, object]:
     return {"name": seat.name, "role": seat.role, **({"aliases": list(seat.aliases)} if seat.aliases else {})}
 
 
-def _queued(action: SeatAction, by_id: dict[SeatId, Seat]) -> dict[str, str]:
-    """One action still waiting on the floor, typed as the queue holds it."""
+def _actor(action: WaitingAction, by_id: dict[SeatId, Seat]) -> str:
+    """Who owes a waiting action: the seated character, or the unseated figure the GM voices."""
+    if isinstance(action, VoiceAction):
+        return action.name
     seat = by_id.get(action.seat_id)
-    return {"kind": action.kind, "seat": seat.name if seat else ""}
+    return seat.name if seat else ""
+
+
+def _queued(action: WaitingAction, by_id: dict[SeatId, Seat]) -> dict[str, str]:
+    """One action still waiting on the floor, typed as the queue holds it."""
+    return {"kind": action.kind, "name" if isinstance(action, VoiceAction) else "seat": _actor(action, by_id)}
 
 
 class ChannelService(BaseService):
@@ -79,16 +86,15 @@ class ChannelService(BaseService):
         turn_seq = game.channel.unjudged_seq
         turn = _spoken_turn(await self.table_service.game_events.visible(game_id, gm.id, after_seq=turn_seq - 1))
         speaker = by_id.get(turn[0].author_seat_id) if turn and turn[0].author_seat_id else None
-        upcoming = by_id.get(game.waiting[0].seat_id)
         # The seated cast on scene tells a seated character from an unseated extra the turn may address, and the
-        # queue shows who still acts before the GM's next beat.
+        # queue shows who still acts before the GM's next beat, the unseated figures the GM voices included.
         prompt = json.dumps(
             {
                 "scene": ", ".join(x for x in (game.scene.title, game.scene.time) if x) or "the current scene",
                 "on_scene": [_cast_member(s) for s in seats if s.role != "gm" and s.on_scene],
                 "speaker": speaker.name if speaker else "",
                 "turn": [f"{e.kind}: {e.text}" for e in turn],
-                "next": upcoming.name if upcoming else "",
+                "next": _actor(game.waiting[0], by_id),
                 "queue": [_queued(action, by_id) for action in game.waiting],
             },
             ensure_ascii=False,

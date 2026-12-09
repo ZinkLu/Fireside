@@ -34,10 +34,11 @@ from fireside.models.play import (
     RollComparator,
     Scene,
     Seat,
-    SeatAction,
     SpeakAction,
     StateChange,
     StateItem,
+    VoiceAction,
+    WaitingAction,
 )
 from fireside.models.world import Entity
 from fireside.play.calculator import run_calculation
@@ -135,12 +136,11 @@ def seated_speaker_hint(seat: Seat) -> str:
         f"{seat.name} is a seated cast member with their own controller ({controller}), not an unseated extra: "
         "only that controller writes their words, decisions and actions."
     )
-    floor = f"handoff(kind='speak', seats=[{seat.name!r}])"
     if seat.on_scene:
-        return f"{lead} {seat.name} is on scene: give them the floor with {floor}."
+        return f"{lead} {seat.name} is on scene: call on them to give them the floor."
     return (
-        f"{lead} {seat.name} is off scene: if the fiction has them physically present, call "
-        f"update_scene(add_members=[{seat.name!r}]) first and then {floor}; otherwise leave them out of this beat."
+        f"{lead} {seat.name} is off scene: if the fiction has them physically present, bring them on scene first and "
+        "then call on them; otherwise leave them out of this beat."
     )
 
 
@@ -150,8 +150,8 @@ JUDGING = "The GM is deciding whether to step in first. Try again in a moment."
 _CALCULATION_INPUT_KINDS: tuple[EventKind, ...] = ("state", "roll")
 
 
-def _with_floor(game: Game, waiting: Sequence[SeatAction], channel: ChannelState | None = None) -> Game:
-    """The game with these seat actions queued in order, closed by the GM sentinel the system maintains.
+def _with_floor(game: Game, waiting: Sequence[WaitingAction], channel: ChannelState | None = None) -> Game:
+    """The game with these actions queued in order, closed by the GM sentinel the system maintains.
 
     No judgment stays due once nothing waits: the GM then holds the floor and reads the turn itself.
     """
@@ -161,7 +161,7 @@ def _with_floor(game: Game, waiting: Sequence[SeatAction], channel: ChannelState
     return game.model_copy(update={"floor_queue": (*waiting, GmAction()), "channel": channel})
 
 
-def _owed_rolls(waiting: Sequence[SeatAction]) -> int:
+def _owed_rolls(waiting: Sequence[WaitingAction]) -> int:
     """How many rolls lead the queue; a new roll request joins them, ahead of any speaker."""
     return next((index for index, action in enumerate(waiting) if not isinstance(action, RollAction)), len(waiting))
 
@@ -329,8 +329,11 @@ class TableService(BaseService):
             return _select_by_label(doc, module_doc_id, selector)
         return _select_default_image(doc, module_doc_id, require_image=require_image)
 
-    async def _character_doc(self, game: Game, name: str) -> EntityId | None:
-        """Resolve a speaker or roll actor name case-insensitively against frozen character names and aliases."""
+    async def character_doc(self, game: Game, name: str) -> EntityId | None:
+        """Resolve a speaker or roll actor name case-insensitively against frozen character names and aliases.
+
+        A name exactly one character carries wins, else an alias exactly one carries; anything else matches none.
+        """
         query = name.strip().casefold()
         if not query:
             return None
@@ -474,6 +477,46 @@ class TableService(BaseService):
             raise PreconditionFailed(ErrorCode.E_NOT_YOUR_TURN, JUDGING)
         return await self._save(_with_floor(game, game.waiting[1:]))
 
+    async def post_voice(
+        self, game_id: GameId, voice: VoiceAction, segments: Sequence[Segment], *, client_key: str | None = None
+    ) -> tuple[GameEvent, ...]:
+        """Publish the line of the unseated figure at the head of the floor queue, then move the floor on once.
+
+        The GM voices the figure, so each segment becomes a GM event in the order written, labelled with the figure's
+        name and its character document. The GM's own voice is never judged, so no channel judgment follows it, and a
+        figure with nothing to say simply yields the floor. With a client key, segment i is stored under
+        `{client_key}:{i}`, so a retried line returns the events it already published.
+        """
+        game = await self._active(game_id)
+        keys = [f"{client_key}:{index}" for index in range(len(segments))] if client_key else []
+        if keys and (await self.game_events.by_client_key(game_id, keys[0])) is not None:
+            found = [await self.game_events.by_client_key(game_id, key) for key in keys]
+            return tuple(event for event in found if event is not None)
+        if game.pace == "paused":
+            raise ValidationError("The GM paused the table.")
+        if game.floor_head != voice:
+            raise ValidationError("The floor has moved on from this figure.")
+        seats = await self.seats.for_game(game.id)
+        gm = gm_seat(seats)
+        if judgment_due(game, gm):
+            raise PreconditionFailed(ErrorCode.E_NOT_YOUR_TURN, JUDGING)
+        bodies = [(kind, prose(text)) for kind, text in segments]
+        vis = await self.scene_visibility(game)
+        events = [
+            await self._append(
+                game,
+                kind,
+                body,
+                vis,
+                author=gm.id,
+                detail=EventDetail(voice=voice.name, doc=voice.doc),
+                key=keys[index] if index < len(keys) else None,
+            )
+            for index, (kind, body) in enumerate(bodies)
+        ]
+        await self._save(_with_floor(game, game.waiting[1:]))
+        return tuple(events)
+
     async def table_talk(
         self, game_id: GameId, text: str, *, sender: SeatId | None = None, client_key: str | None = None
     ) -> GameEvent:
@@ -525,7 +568,7 @@ class TableService(BaseService):
         if not speech.strip() and not action.strip():
             raise ValidationError("Supply speech or action.")
         vis = await self.scene_visibility(game)
-        doc = await self._character_doc(game, name)
+        doc = await self.character_doc(game, name)
         out = []
         pairs: list[tuple[EventKind, str]] = [("speech", speech), ("action", action)]
         for kind, text in pairs:
@@ -627,8 +670,9 @@ class TableService(BaseService):
             place=next_place,
             image=next_image,
         )
-        waiting = [action for action in game.waiting if action.seat_id in present]
-        paused = tuple(action for action in game.channel.paused_queue if action.seat_id in present)
+        # Unseated figures have no presence, so their queued lines stay.
+        waiting = [a for a in game.waiting if isinstance(a, VoiceAction) or a.seat_id in present]
+        paused = tuple(a for a in game.channel.paused_queue if isinstance(a, VoiceAction) or a.seat_id in present)
         channel = game.channel
         if paused != channel.paused_queue:
             channel = channel.model_copy(
@@ -654,24 +698,35 @@ class TableService(BaseService):
             )
         return game
 
-    async def validate_speakers(self, game: Game, seat_ids: Sequence[SeatId]) -> tuple[SeatId, ...]:
+    async def validate_speakers(
+        self, game: Game, speakers: Sequence[SpeakAction | VoiceAction]
+    ) -> tuple[SpeakAction | VoiceAction, ...]:
+        """The speakers in order, each once: seats present in the scene and unseated figures by their names."""
         seats = await self.seats.for_game(game.id)
-        if not seat_ids or set(seat_ids) - {s.id for s in seats if s.role != "gm" and s.on_scene}:
+        present = {s.id for s in seats if s.role != "gm" and s.on_scene}
+        if not speakers or any(isinstance(a, SpeakAction) and a.seat_id not in present for a in speakers):
             raise ValidationError("Call on seats present in the scene.")
-        return tuple(dict.fromkeys(seat_ids))
+        checked = (
+            a.model_copy(update={"name": _text(a.name, MAX_ACTOR_NAME_CHARS)}) if isinstance(a, VoiceAction) else a
+            for a in speakers
+        )
+        return tuple(dict.fromkeys(checked))
 
     async def call_on(self, game_id: GameId, seat_ids: Sequence[SeatId]) -> Game:
-        """Give the floor to these seats in order, after any roll still owed.
+        """Give the floor to these seats in order, after any roll still owed."""
+        return await self.queue_speakers(game_id, [SpeakAction(seat_id=seat_id) for seat_id in seat_ids])
 
-        They replace the speakers still queued, and a queue suspended by the channel judge is closed.
+    async def queue_speakers(self, game_id: GameId, speakers: Sequence[SpeakAction | VoiceAction]) -> Game:
+        """Give the floor to these speakers in order, after any roll still owed.
+
+        Seats speak for themselves; an AI GM voices each unseated figure in turn. They replace the speakers and
+        figures still queued, and a queue suspended by the channel judge is closed.
         """
         game = await self._active(game_id)
-        speakers = await self.validate_speakers(game, seat_ids)
+        queued = await self.validate_speakers(game, speakers)
         rolls = [action for action in game.waiting if isinstance(action, RollAction)]
         channel = game.channel.model_copy(update={"unjudged_seq": 0, "paused_queue": (), "judge_reason": ""})
-        return await self._save(
-            _with_floor(game, (*rolls, *(SpeakAction(seat_id=seat_id) for seat_id in speakers)), channel)
-        )
+        return await self._save(_with_floor(game, (*rolls, *queued), channel))
 
     async def apply_judgment(self, game_id: GameId, *, turn_seq: int, intervene: bool, reason: str) -> Game:
         """Record the channel judge's ruling on the seat turn that began at `turn_seq`.
@@ -836,7 +891,7 @@ class TableService(BaseService):
         actor_name = _text(actor, MAX_ACTOR_NAME_CHARS)
         clean_reason = _optional_text(reason, MAX_ROLL_REASON_CHARS, "Roll reason")
         clean_basis = _optional_text(basis, MAX_ROLL_BASIS_CHARS, "Roll basis")
-        doc = await self._character_doc(game, actor_name)
+        doc = await self.character_doc(game, actor_name)
         outcome = roll_check(
             self.dice, clean_reason, target, formula=formula, comparator=comparator, actor=actor_name, secret=secret
         ).model_copy(update={"basis": clean_basis})

@@ -553,6 +553,54 @@ async def test_openai_transmits_seat_cache_key_only_when_prompt_cache_is_configu
     assert two == prompt_cache_key(CallContext(game_id="gam_table", seat_id="seat_two"), Purpose.gm_turn) != one
 
 
+@pytest.mark.parametrize("provider", ["anthropic", "openai"])
+async def test_a_voice_fork_sends_the_gm_beats_tools_and_cache_identity_with_tool_calls_switched_off(
+    make_gateway, provider
+):
+    from pydantic_ai.messages import ModelRequest, UserPromptPart
+    from pydantic_ai.models import ModelRequestParameters
+    from pydantic_ai.tools import ToolDefinition
+
+    bodies: list[dict] = []
+
+    def respond(req: httpx.Request) -> httpx.Response:
+        body = json.loads(req.content)
+        bodies.append(body)
+        if provider == "openai":
+            return httpx.Response(200, json=openai_completion(body["model"], "<speech>Hm.</speech>", 30, 1))
+        reply = [{"type": "text", "text": "<speech>Hm.</speech>"}]
+        return anthropic_reply(req, anthropic_message(body["model"], reply, {"input_tokens": 30, "output_tokens": 1}))
+
+    model = {"anthropic": "anthropic:claude-sonnet-5-5", "openai": "openai:gpt-4.1-mini"}[provider]
+    gateway = make_gateway(
+        LlmConfig(model=model, prompt_cache=True),
+        secrets=InMemorySecretsStore({provider: "sk-ant-secret-123456"}),
+        transport=httpx.MockTransport(respond),
+    )
+    ctx = CallContext(game_id="gam_table", seat_id="seat_gm")
+    schema = {"type": "object", "properties": {"kind": {"type": "string"}}, "required": ["kind"]}
+    tools = [ToolDefinition(name="handoff", description="Hand the floor over.", parameters_json_schema=schema)]
+    history = [ModelRequest(parts=[UserPromptPart(content="The bell tolls.")], instructions="You are the GM.")]
+    for purpose, choice in ((Purpose.gm_turn, None), (Purpose.gm_voice, "none")):
+        async with gateway.metered(purpose, ctx) as meter:
+            settings = dict(meter.settings or {})
+            if choice:
+                settings["tool_choice"] = choice
+            await meter.model.request(history, settings, ModelRequestParameters(function_tools=tools))
+    beat, voice = bodies
+    # The fork advertises the very same tools under the same system prompt and history; only the choice differs.
+    assert voice["tools"] == beat["tools"] and [t.get("name") or t["function"]["name"] for t in voice["tools"]] == [
+        "handoff"
+    ]
+    assert voice["messages"] == beat["messages"]
+    assert voice.get("system") == beat.get("system")
+    if provider == "openai":
+        assert (beat.get("tool_choice"), voice["tool_choice"]) == ("auto", "none")
+        assert voice["prompt_cache_key"] == beat["prompt_cache_key"] == prompt_cache_key(ctx, Purpose.gm_turn)
+    else:
+        assert (beat.get("tool_choice"), voice["tool_choice"]) == ({"type": "auto"}, {"type": "none"})
+
+
 async def test_each_purpose_of_a_seat_has_its_own_openai_cache_key_within_the_length_limit(make_gateway):
     gateway = make_gateway(
         LlmConfig(model="openai:gpt-4.1-mini", prompt_cache=True), secrets=InMemorySecretsStore({"openai": "test-key"})
@@ -571,3 +619,9 @@ async def test_each_purpose_of_a_seat_has_its_own_openai_cache_key_within_the_le
     assert len(set(keys.values())) == 4
     other_seat = ctx.model_copy(update={"seat_id": new_seat_id()})
     assert prompt_cache_key(other_seat, Purpose.gm_turn) not in keys.values()
+    # A voiced line forks the GM's own session, so it reads the front-stage GM's cache under the same key.
+    async with gateway.metered(Purpose.gm_voice, ctx) as meter:
+        assert isinstance(meter.model, MeteredModel)
+        assert meter.model._request_settings(None)["openai_prompt_cache_key"] == keys[Purpose.gm_turn]
+    assert prompt_cache_key(ctx, Purpose.gm_voice) == keys[Purpose.gm_turn]
+    assert prompt_cache_key(other_seat, Purpose.gm_voice) != keys[Purpose.gm_turn]

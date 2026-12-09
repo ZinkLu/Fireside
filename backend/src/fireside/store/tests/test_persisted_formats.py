@@ -20,6 +20,7 @@ from fireside.models.play import (
     Scene,
     SpeakAction,
     StateChange,
+    VoiceAction,
 )
 from fireside.world.service.entities import entity_fingerprint
 from fireside.models.rule import DocumentTypeSchema, PropertySchema, resolve_rule_schema
@@ -165,6 +166,25 @@ def current_formats() -> dict[str, object]:
                 ChannelState,
                 ChannelState(
                     unjudged_seq=7, paused_queue=(SpeakAction(seat_id=SEAT),), judge_reason="why", director_seq=5
+                ),
+            ),
+            # Unseated figures the AI GM voices share the queue's JSON column with seated turns, before its tail.
+            "floor_queue_with_voices": _column(
+                tuple[FloorAction, ...],
+                (
+                    VoiceAction(name="the ferryman"),
+                    SpeakAction(seat_id=SEAT),
+                    VoiceAction(name="Inn keeper", doc=INN),
+                    GmAction(),
+                ),
+            ),
+            "channel_with_voices": _column(
+                ChannelState,
+                ChannelState(
+                    unjudged_seq=7,
+                    paused_queue=(VoiceAction(name="the ferryman"), SpeakAction(seat_id=SEAT)),
+                    judge_reason="why",
+                    director_seq=5,
                 ),
             ),
             "media_provenance": _column(MediaProvenance, MediaProvenance(kind="uploaded", license_note="mine")),

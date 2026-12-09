@@ -21,6 +21,7 @@ from pydantic_ai.messages import (
     ThinkingPart,
     ToolCallPart,
 )
+from pydantic_ai.settings import ModelSettings
 from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.usage import UsageLimits
 from pydantic_ai_harness.compaction import (
@@ -183,6 +184,14 @@ def _portable(messages: list[ModelMessage]) -> list[ModelMessage]:
     return portable
 
 
+def _run_settings(request: LoopRequest[Any], settings: ModelSettings) -> ModelSettings:
+    """The run's model settings. A tool choice other than auto keeps every tool in the request, so its prefix is
+    unchanged, and only tells the provider how the model may use them."""
+    if request.tool_choice != "auto":
+        settings["tool_choice"] = request.tool_choice
+    return settings
+
+
 def bind_tools(host: ToolHost) -> list[Tool[TurnDeps]]:
     """Bind the turn's tools with their advertised root schemas; the tool host validates each call once."""
 
@@ -308,7 +317,7 @@ class PydanticAiLoop:
                         request.prompt,
                         deps=deps,
                         message_history=history,
-                        model_settings=m.settings,
+                        model_settings=_run_settings(request, m.settings),
                         usage_limits=limits,
                         event_stream_handler=observe if request.on_output is not None else None,
                     )

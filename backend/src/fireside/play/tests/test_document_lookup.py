@@ -617,7 +617,6 @@ async def test_every_tool_parameter_is_described_and_no_tool_speaks_of_one_rule_
         "roll_dice",
         "calculate",
         "update_scene",
-        "act_as",
         "give_clue",
         "handoff",
         "write_note",

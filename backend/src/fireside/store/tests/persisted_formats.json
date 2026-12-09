@@ -102,6 +102,8 @@
     "pending_roll": "{\"seat_id\":\"seat_01J0000000000000000000000F\",\"formula\":\"1d20\",\"reason\":\"r\",\"comparator\":\"<=\",\"target\":12}",
     "floor_queue": "[{\"kind\":\"roll\",\"seat_id\":\"seat_01J0000000000000000000000F\",\"formula\":\"1d20\",\"reason\":\"r\",\"comparator\":\"<=\",\"target\":12,\"basis\":\"DEX +2\"},{\"kind\":\"speak\",\"seat_id\":\"seat_01J0000000000000000000000F\"},{\"kind\":\"gm\"}]",
     "channel": "{\"unjudged_seq\":7,\"paused_queue\":[{\"kind\":\"speak\",\"seat_id\":\"seat_01J0000000000000000000000F\"}],\"judge_reason\":\"why\",\"director_seq\":5}",
+    "floor_queue_with_voices": "[{\"kind\":\"voice\",\"name\":\"the ferryman\",\"doc\":null},{\"kind\":\"speak\",\"seat_id\":\"seat_01J0000000000000000000000F\"},{\"kind\":\"voice\",\"name\":\"Inn keeper\",\"doc\":\"ent_01J0000000000000000000000C\"},{\"kind\":\"gm\"}]",
+    "channel_with_voices": "{\"unjudged_seq\":7,\"paused_queue\":[{\"kind\":\"voice\",\"name\":\"the ferryman\",\"doc\":null},{\"kind\":\"speak\",\"seat_id\":\"seat_01J0000000000000000000000F\"}],\"judge_reason\":\"why\",\"director_seq\":5}",
     "media_provenance": "{\"kind\":\"uploaded\",\"license_note\":\"mine\"}",
     "media_asset_data": "{\"width\":1536,\"height\":2048,\"duration_ms\":null,\"title\":\"Mara\",\"caption\":null,\"tags\":[\"hero\"],\"license_note\":null,\"focus\":{\"x\":384,\"y\":122,\"s\":768}}",
     "tool_calls": "[{\"name\":\"roll\",\"args\":{\"f\":\"1d20\"},\"result_preview\":\"17\",\"result_chars\":2,\"ms\":5,\"error\":null}]",

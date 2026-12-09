@@ -1,9 +1,10 @@
 """Advance the main stage deterministically, one bounded round per explicit trigger.
 
 A kick follows the head of the floor queue until a human holds it or a step guard stops the round. Every table has
-the hard cap on AI turns; a table where nobody human plays a character also stops after one GM beat. The backstage
-Director and session compaction run in their own background lanes, and pausing the table cancels all of them at once.
-A lane holds a task only until it ends, and a Director run looks again for guidance that arrived while it worked.
+the hard cap on AI turns, the lines the GM voices for unseated figures included; a table where nobody human plays a
+character also stops after one GM beat, and a voiced line is not a beat. The backstage Director and session
+compaction run in their own background lanes, and pausing the table cancels all of them at once. A lane holds a task
+only until it ends, and a Director run looks again for guidance that arrived while it worked.
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ from typing import TYPE_CHECKING, Literal, Protocol
 from fireside_kernel.errors import DomainError, ErrorCode
 
 from fireside.models.ids import GameId, SeatId
-from fireside.models.play import EventVisibility, Seat, StepKind
+from fireside.models.play import EventVisibility, Seat, StepKind, VoiceAction
 from fireside.play.drafts import DraftField
 from fireside.play.service.channel import ChannelService
 from fireside.play.service.director import DirectorService, DirectorTrigger
@@ -55,10 +56,19 @@ class GameDrafts:
         self.broadcaster = broadcaster
         self.interval_s = interval_s
         self._last: dict[GameId, float] = {}
-        self._sent: dict[GameId, tuple[SeatId, DraftField, str]] = {}
+        self._sent: dict[GameId, tuple[SeatId, DraftField, str, VoiceAction | None]] = {}
 
-    def update(self, game_id: GameId, seat_id: SeatId, field: DraftField, text: str, vis: EventVisibility) -> None:
-        draft = (seat_id, field, text)
+    def update(
+        self,
+        game_id: GameId,
+        seat_id: SeatId,
+        field: DraftField,
+        text: str,
+        vis: EventVisibility,
+        voice: VoiceAction | None = None,
+    ) -> None:
+        """Send a draft; one the GM writes for an unseated figure also names it, with its character document."""
+        draft = (seat_id, field, text, voice)
         if self._sent.get(game_id) == draft:
             return
         now = time.monotonic()
@@ -66,10 +76,13 @@ class GameDrafts:
             return
         self._last[game_id], self._sent[game_id] = now, draft
         topic = game_topic(game_id)
+        payload: dict[str, object] = {"seat_id": seat_id, "field": field, "text": text}
+        if voice is not None:
+            payload |= {"voice": voice.name, "doc": voice.doc}
         self.broadcaster.emit(
             topic,
             "game.draft",
-            envelope(topic, {"seat_id": seat_id, "field": field, "text": text}),
+            envelope(topic, payload),
             Visibility("event", event=vis),
             durable=False,
         )
@@ -93,13 +106,14 @@ class StepGuard(Protocol):
     def reset(self) -> None: ...
 
 
-#: The steps in which a model authors the story. Rolls the worker resolves for AI seats and channel judgments only
-#: move the floor queue forward and cannot repeat without such a turn, so no guard holds them back.
-_TURNS: frozenset[StepKind] = frozenset({"gm", "seat"})
+#: The steps in which a model authors the story: GM beats, AI seat turns and the lines the GM voices for unseated
+#: figures. Rolls the worker resolves for AI seats and channel judgments only move the floor queue forward and cannot
+#: repeat without such a turn, so no guard holds them back.
+_TURNS: frozenset[StepKind] = frozenset({"gm", "seat", "voice"})
 
 
 class MaxAiSteps:
-    """The hard runaway cap: at most `limit` AI turns in one kick, GM beats and seat turns alike."""
+    """The hard runaway cap: at most `limit` AI turns in one kick, GM beats, seat turns and voiced lines alike."""
 
     def __init__(self, limit: int) -> None:
         self.limit = limit
@@ -119,7 +133,8 @@ class MaxGmBeats:
     """At most `limit` GM beats in one kick, so a table nobody plays at advances one beat per trigger.
 
     A roll the worker resolves for an AI seat earns the beat that adjudicates it: an AI seat's check never stalls
-    until someone asks the table to continue.
+    until someone asks the table to continue. A line the GM voices for an unseated figure is part of the beat that
+    named it, not a beat of its own.
     """
 
     def __init__(self, limit: int = 1) -> None:
@@ -339,7 +354,15 @@ class GameWorker:
         self._frame(topic, {"busy": False, "seat_id": worker, "error": error, "phase": phase}, {gm_id, *privileged})
 
     def _draft(
-        self, game_id: GameId, gm_id: SeatId, seat_id: SeatId, field: DraftField, text: str, vis: EventVisibility
+        self,
+        game_id: GameId,
+        gm_id: SeatId,
+        seat_id: SeatId,
+        field: DraftField,
+        text: str,
+        vis: EventVisibility,
+        voice: VoiceAction | None = None,
+        /,
     ) -> None:
         if self._phase.get(game_id) != "narrating":
             self._phase[game_id] = "narrating"
@@ -348,7 +371,7 @@ class GameWorker:
             self._frame(
                 game_topic(game_id), {"busy": True, "seat_id": seat_id, "error": None, "phase": "narrating"}, audience
             )
-        self._drafts.update(game_id, seat_id, field, text, vis)
+        self._drafts.update(game_id, seat_id, field, text, vis, voice)
 
     async def _handle_domain_error(self, game_id: GameId, worker: SeatId | None, exc: DomainError) -> None:
         if exc.code in (ErrorCode.E_INTERRUPTED, ErrorCode.E_CANCELLED):
@@ -449,6 +472,10 @@ class GameWorker:
                 await tables.roll(game_id, worker)
         elif kind == "judge":
             await (await self._c.load(ChannelService)).judge(game_id)
+        elif kind == "voice":
+            # The GM's session is untouched, so only the Director may have become due.
+            await (await self._c.load(TurnService)).voice(game_id, on_draft=partial(self._draft, game_id, gm_id))
+            await self._maintain(game_id)
         else:
             turns = await self._c.load(TurnService)
             await turns.run(game_id, worker, on_draft=partial(self._draft, game_id, gm_id))

@@ -177,9 +177,9 @@ def _npc_round_trip(beat: dict[str, Any], number: int) -> list[dict[str, Any]]:
     scene = beat["scene"]
     player = next(s["name"] for s in scene["on_scene"] if s["controller"] == "human")
     if number % 2 == 0:
-        return [_tool("handoff", kind="speak", seats=[player])]
+        return [_tool("handoff", kind="speak", speakers=[player])]
     npc = next(s["name"] for s in scene["on_scene"] + scene["off_scene"] if s["role"] == "npc")
-    return [_tool("update_scene", add_members=[npc]), _tool("handoff", kind="speak", seats=[npc])]
+    return [_tool("update_scene", add_members=[npc]), _tool("handoff", kind="speak", speakers=[npc])]
 
 
 def _seat(name: str, role: SeatRole, controller: OccupantKind, *, on_scene: bool = True) -> Seat:
@@ -198,7 +198,7 @@ def _seat(name: str, role: SeatRole, controller: OccupantKind, *, on_scene: bool
 
 def _allowed(guards: StepGuards, kinds: str) -> str:
     """Feed the steps to the guards the way the worker does and return the ones that ran before a refusal."""
-    names: dict[str, StepKind] = {"g": "gm", "s": "seat", "r": "roll", "j": "judge"}
+    names: dict[str, StepKind] = {"g": "gm", "s": "seat", "r": "roll", "j": "judge", "v": "voice"}
     ran = ""
     for kind in kinds:
         if not guards.allows(names[kind]):
@@ -228,6 +228,9 @@ def test_step_guards_cap_ai_turns_at_every_table_and_gm_beats_only_where_nobody_
     assert _allowed(played, "rjrj") == "rjrj" and not played.allows("gm") and not played.allows("seat")
     played.reset()
     assert _allowed(played, "ggggg") == "gggg"
+    # A line the GM voices for an unseated figure is an AI turn of its own and counts against the cap.
+    played.reset()
+    assert _allowed(played, "gvjsvg") == "gvjsv" and not played.allows("voice")
 
     spectated = step_guards(6, [ai_gm, quinn, oren])
     # One GM beat, then seats only; a roll resolved for an AI seat earns the beat that adjudicates it, once.
@@ -241,6 +244,11 @@ def test_step_guards_cap_ai_turns_at_every_table_and_gm_beats_only_where_nobody_
     assert not spectated.allows("seat")
     spectated.reset()
     assert _allowed(spectated, "gs") == "gs"
+    # Voiced lines belong to the beat that named them: they spend the step cap but never the GM beat.
+    spectated.reset()
+    assert _allowed(spectated, "gvsvg") == "gvsv"
+    spectated.reset()
+    assert _allowed(spectated, "gvvvvvv") == "gvvvvv"
 
 
 def test_a_working_actor_is_announced_only_to_the_seats_that_know_it():
@@ -329,29 +337,73 @@ def test_an_unseated_guard_refused_as_a_scene_member_is_voiced_as_an_extra_with_
         player = next(s["name"] for s in beat["scene"]["on_scene"] if s["controller"] == "human")
         return [
             _tool("update_scene", add_members=[guard]),
-            _tool("act_as", name=guard, speech="The house is taken for the night."),
-            _tool("handoff", kind="speak", seats=[player]),
+            _tool("handoff", kind="speak", speakers=[guard, player]),
         ]
 
     TestProviderControl.register_responder(Purpose.gm_turn, _acting_gm(plan, beats, results))
     gid = _open_with_npcs(client, played=True)["id"]
     detail = settle(client, gid)
-    refusal, published, handed = results
-    # The refusal names the actual category and the tool that fits it, and the very next call recovers.
+    refusal, handed = results
+    # The refusal names the actual category and the way that fits it, and the very next call recovers.
     assert f"{guard} is an unseated extra, not a seated character: it has no seat" in refusal
-    assert "voice its speech and actions with act_as" in refusal
-    assert "Published." in published and "will take the floor" in handed
+    assert "name it in a speak handoff" in refusal and "act_as" not in refusal
+    assert f"{guard}, " in handed and "will take the floor" in handed and "You voice" in handed
+    # The GM's beat named the guard ahead of the player; the worker voiced it and the player now holds the floor.
     assert (detail["error"], detail["pending_speakers"]) == (None, [detail["my_seat_id"]])
-    # Nobody entered the scene; the guard spoke through the GM, under its own name and portrait.
+    assert _purposes(gid).count(Purpose.gm_voice) == 1
+    # Nobody entered the scene; the guard spoke through the GM after its narration, under its own name and portrait.
     assert guard not in [s["name"] for s in detail["seats"]]
-    (line,) = _events(client, gid, "speech")
     gm = next(s["id"] for s in detail["seats"] if s["role"] == "gm")
-    assert (line["author_seat_id"], line["detail"]["voice"]) == (gm, guard)
-    assert line["detail"]["doc"] in detail["images"]
+    events = client.get(f"{API}/games/{gid}/events").json()["events"]
+    story = [e for e in events if e["kind"] in ("narration", "speech", "action")]
+    assert [e["kind"] for e in story] == ["narration", "action", "speech"]
+    for line in story[1:]:
+        assert (line["author_seat_id"], line["detail"]["voice"]) == (gm, guard)
+        assert line["detail"]["doc"] in detail["images"]
+
+
+def test_a_voiced_figure_streams_drafts_that_name_it_and_its_portrait(tmp_path, monkeypatch):
+    content = parse_module_files(load_play_sample(NPC_SAMPLE).files).content
+    guard = next(doc.name for doc in content.entities if doc.avatar_ref == "assets/C10-zhao-si.png")
+
+    def plan(beat: dict[str, Any], number: int) -> list[dict[str, Any]]:
+        player = next(s["name"] for s in beat["scene"]["on_scene"] if s["controller"] == "human")
+        return [_tool("handoff", kind="speak", speakers=[guard, player] if number else [player])]
+
+    with _server(tmp_path, monkeypatch) as client:
+        TestProviderControl.register_responder(Purpose.gm_turn, _acting_gm(plan, []))
+        TestProviderControl.register_responder(
+            Purpose.gm_voice, lambda messages, seed: "<speech>Halt.\n\nWho goes there?</speech>"
+        )
+        gid = _open_with_npcs(client, played=True)["id"]
+        gm = next(s["id"] for s in settle(client, gid)["seats"] if s["role"] == "gm")
+        with open_realtime(client) as rt:
+            rt.subscribe("game", gid)
+            assert client.post(f"{API}/games/{gid}/posts", json={"speech": "Open the gate."}).is_success
+            spoken = rt.until(
+                lambda m: (
+                    m["type"] == "event"
+                    and m["event"] == "game.event"
+                    and m["data"]["payload"]["detail"].get("voice") == guard
+                )
+            )["data"]["payload"]
+            rt.until(
+                lambda m: m["type"] == "event" and m["event"] == "game.working" and not m["data"]["payload"]["busy"]
+            )
+    assert (spoken["author_seat_id"], spoken["kind"], spoken["text"]) == (gm, "speech", "Halt.\n\nWho goes there?")
+    drafts = [m["data"]["payload"] for m in rt.events("game.draft")]
+    # The GM's own narration draft keeps the plain frame; the voiced line's draft names the figure and its portrait.
+    assert {tuple(sorted(draft)) for draft in drafts if draft["field"] == "narration"} == {("field", "seat_id", "text")}
+    voiced = [draft for draft in drafts if "voice" in draft]
+    assert voiced and all("Halt.".startswith(draft["text"]) for draft in voiced) and voiced[-1]["text"] == "Halt."
+    assert {(d["seat_id"], d["field"], d["voice"], d["doc"]) for d in voiced} == {
+        (gm, "speech", guard, spoken["detail"]["doc"])
+    }
+    assert spoken["detail"]["doc"]
 
 
 def _one_seat_per_beat(beat: dict[str, Any], number: int) -> list[dict[str, Any]]:
-    return [_tool("handoff", kind="speak", seats=[beat["scene"]["on_scene"][0]["name"]])]
+    return [_tool("handoff", kind="speak", speakers=[beat["scene"]["on_scene"][0]["name"]])]
 
 
 def test_an_all_ai_table_stops_after_one_gm_beat_per_kick(client):
@@ -368,6 +420,25 @@ def test_an_all_ai_table_stops_after_one_gm_beat_per_kick(client):
     settle(client, gid)
     assert _turns(gid) == [Purpose.gm_turn, Purpose.seat_turn] * 2
     assert (len(_events(client, gid, "narration")), len(_events(client, gid, "speech"))) == (2, 2)
+
+
+def test_an_all_ai_table_voices_the_figures_its_one_beat_named_before_the_floor_returns(client):
+    def plan(beat: dict[str, Any], number: int) -> list[dict[str, Any]]:
+        first = beat["scene"]["on_scene"][0]["name"]
+        return [_tool("handoff", kind="speak", speakers=["the porter", first, "the porter's dog"])]
+
+    TestProviderControl.register_responder(Purpose.gm_turn, _acting_gm(plan, []))
+    gid = _open_with_npcs(client, played=False)["id"]
+    detail = settle(client, gid)
+    turns = (Purpose.gm_turn, Purpose.gm_voice, Purpose.seat_turn, Purpose.channel_judge)
+    served = [call["purpose"] for call in TestProviderControl.history() if call["game_id"] == gid]
+    played = [p for i, p in enumerate(served) if p in turns and (i == 0 or served[i - 1] != p)]
+    # The voices belong to the beat that named them: the kick plays the whole handoff, judging the seat's line
+    # because a figure still waited behind it, and only then stops at the GM as every all-AI kick does.
+    assert played == [Purpose.gm_turn, Purpose.gm_voice, Purpose.seat_turn, Purpose.channel_judge, Purpose.gm_voice]
+    assert (detail["error"], detail["pending_speakers"], detail["has_pending_work"]) == (None, [], True)
+    voiced = [e["detail"]["voice"] for e in _events(client, gid, "speech") if e["detail"].get("voice")]
+    assert voiced == ["the porter", "the porter's dog"]
 
 
 @pytest.mark.parametrize("rekick", [False, True])
@@ -681,7 +752,7 @@ def test_an_ai_gm_ending_reaches_the_players_story_feed_and_transcript(client):
         if any(event["kind"] == "speech" for event in beat["events"]):
             return json.dumps({"tool_name": "handoff", "arguments": {"kind": "end", "outcome": epilogue}})
         human = [s["name"] for s in beat["scene"]["on_scene"] if s["controller"] == "human"]
-        return json.dumps({"tool_name": "handoff", "arguments": {"kind": "speak", "seats": human}})
+        return json.dumps({"tool_name": "handoff", "arguments": {"kind": "speak", "speakers": human}})
 
     TestProviderControl.register_responder(Purpose.gm_turn, gm)
     game = _open(client, guest=0)
@@ -758,7 +829,7 @@ def test_an_ai_seats_check_is_rolled_and_adjudicated_in_the_same_kick(tmp_path, 
     def handoff(beat: dict[str, Any]) -> dict[str, Any]:
         roller = beat["scene"]["on_scene"][0]["name"]
         if any(event["kind"] == "roll" for event in beat["events"]):
-            return {"kind": "speak", "seats": [roller]}
+            return {"kind": "speak", "speakers": [roller]}
         check = {"seat": roller, "formula": "1d20+2", "reason": "Force the hatch", "target": 12, "basis": "STR +2"}
         return {"kind": "roll", "rolls": [check]}
 
@@ -789,7 +860,7 @@ def test_two_players_roll_in_turn_before_the_gm_adjudicates_both(client):
     def handoff(beat: dict[str, Any]) -> dict[str, Any]:
         humans = [s["name"] for s in beat["scene"]["on_scene"] if s["controller"] == "human"]
         if any(event["kind"] == "roll" for event in beat["events"]):
-            return {"kind": "speak", "seats": humans[:1]}
+            return {"kind": "speak", "speakers": humans[:1]}
         check = {"formula": "1d20", "reason": "Brace against the swell", "target": 10, "basis": "No modifier applies."}
         return {"kind": "roll", "rolls": [check | {"seat": name} for name in humans]}
 
@@ -845,8 +916,8 @@ def test_a_player_next_in_line_waits_for_the_judgment_the_previous_speaker_owes(
         on_scene = beat["scene"]["on_scene"]
         human = next(s["name"] for s in on_scene if s["controller"] == "human")
         if len(beats) != 2:
-            return {"kind": "speak", "seats": [human]}
-        return {"kind": "speak", "seats": [next(s["name"] for s in on_scene if s["controller"] == "ai"), human]}
+            return {"kind": "speak", "speakers": [human]}
+        return {"kind": "speak", "speakers": [next(s["name"] for s in on_scene if s["controller"] == "ai"), human]}
 
     TestProviderControl.register_responder(Purpose.gm_turn, _scripted_gm(handoff, beats))
     TestProviderControl.register_responder(Purpose.seat_turn, slow_the_next_call)
@@ -886,7 +957,10 @@ def test_a_players_turn_is_judged_before_the_next_player_holds_the_floor(client)
     )
 
     def handoff(beat: dict[str, Any]) -> dict[str, Any]:
-        return {"kind": "speak", "seats": [s["name"] for s in beat["scene"]["on_scene"] if s["controller"] == "human"]}
+        return {
+            "kind": "speak",
+            "speakers": [s["name"] for s in beat["scene"]["on_scene"] if s["controller"] == "human"],
+        }
 
     TestProviderControl.register_responder(Purpose.gm_turn, _scripted_gm(handoff, beats))
     TestProviderControl.register_responder(Purpose.channel_judge, lambda messages, seed: json.dumps(next(rulings)))

@@ -12,7 +12,7 @@ from fireside.agents.tools import TurnDeps
 from fireside.models.ids import EntityId, new_media_asset_id
 from fireside.models.llm import CallContext
 from fireside.models.media import FaceFocus, MediaAsset, MediaProvenance
-from fireside.models.play import EventVisibility, Scene
+from fireside.models.play import EventVisibility, Scene, SpeakAction, VoiceAction
 from fireside.models.world import CharacterMeta, TreeNode
 from fireside.module.service.modules import ModuleService
 from fireside.play.service.agent_tools import TurnTools, documents_by_path
@@ -183,7 +183,7 @@ async def test_runtime_doc_pointers_on_posts_rolls_scene_changes_and_agent_tools
             await tables.roll(game.id, mara.id)
             # Improvised non-character NPC still works with detail.doc=None.
             (stranger,) = await tables.speak_as(game.id, "Passing Sailor", speech="Storm's coming.")
-            # Case-insensitive alias match on speak_as (the GM's act_as) and gm_roll.
+            # Case-insensitive alias match on speak_as (a human GM's /npc-lines) and gm_roll.
             (keeper_line,) = await tables.speak_as(game.id, "OLD LANTERN", speech="Step inside.")
             keeper_roll = await tables.gm_roll(game.id, "bell keeper", formula="1d6")
             # Clearing place emits a scene event with detail.doc=None.
@@ -236,7 +236,7 @@ async def test_runtime_doc_pointers_on_posts_rolls_scene_changes_and_agent_tools
         await env.db.dispose()
 
 
-async def test_act_as_shows_a_portrait_only_for_an_exact_unique_name_or_alias(tmp_path):
+async def test_a_voiced_extra_shows_a_portrait_only_for_an_exact_unique_name_alias_or_path(tmp_path):
     env, games, tables, rules, game, version, seats, docs, _assets = await _fixture(tmp_path)
     try:
         gm, quinn = seats["GM"], seats["Quinn"]
@@ -256,8 +256,15 @@ async def test_act_as_shows_a_portrait_only_for_an_exact_unique_name_or_alias(tm
         deps = TurnDeps(role="gm", ctx=CallContext(game_id=game.id, seat_id=gm.id), config=AgentsConfig())
 
         async def voiced(name: str) -> tuple[str | None, EntityId | None]:
-            """Publish a line under this label and return the speaker label and portrait a player reads."""
-            assert await tools.act_as(deps, name, speech=f"A line from {name}.") == "Published."
+            """Name this figure in a speak handoff, publish its voiced line and return what a player reads."""
+            tools.handoff_plan = None
+            await tools.handoff(deps, "speak", speakers=[name])
+            assert tools.handoff_plan is not None
+            (voice,) = tools.handoff_plan.speakers
+            assert isinstance(voice, VoiceAction)
+            async with env.write():
+                await tables.queue_speakers(game.id, [voice])
+                await tables.post_voice(game.id, voice, [("speech", f"A line from {name}.")])
             async with env.read() as repos:
                 line = (await repos.game_events.visible(game.id, quinn.id, kinds=("speech",)))[-1]
             assert (line.author_seat_id, line.text) == (gm.id, f"A line from {name}.")
@@ -274,6 +281,8 @@ async def test_act_as_shows_a_portrait_only_for_an_exact_unique_name_or_alias(tm
         assert await voiced("Bell Keeper's shadow") == ("Bell Keeper's shadow", None)
         # An alias two characters share identifies neither of them.
         assert await voiced("Twin") == ("Twin", None)
+        # Another document's path reads as its name but is no portrait.
+        assert await voiced("places/harbor tavern") == ("Harbor Tavern", None)
         assert not hidden & await portraits()
         # An exact unique name or alias, in any case, shows that character's portrait under the label given.
         assert await voiced("OLD LANTERN") == ("OLD LANTERN", docs["keeper"])
@@ -281,14 +290,17 @@ async def test_act_as_shows_a_portrait_only_for_an_exact_unique_name_or_alias(tm
         assert await voiced("Ada") == ("Ada", docs["ada"])
         assert hidden & await portraits() == {docs["keeper"], docs["ada"]}
 
-        # Seated cast is never voiced, by name or alias, on scene or off: the refusal says where they are.
+        # Seated cast is never voiced, by name or alias: an on-scene seat takes the floor itself, and an off-scene
+        # one is refused with where it is.
         async with env.read() as repos:
             before = await repos.game_events.last_seq(game.id)
-        for name, presence in (("watch", "Mara is on scene"), ("Scribe", "Oren is off scene"), ("oren", "off scene")):
-            with pytest.raises(ValidationError) as refused:
-                await tools.act_as(deps, name, speech="Not mine to say.")
-            assert "seated cast member with their own controller" in refused.value.message
-            assert presence in refused.value.message
+        tools.handoff_plan = None
+        await tools.handoff(deps, "speak", speakers=["watch"])
+        assert tools.handoff_plan.speakers == (SpeakAction(seat_id=seats["Mara"].id),)
+        for name in ("Scribe", "oren"):
+            tools.handoff_plan = None
+            with pytest.raises(ValidationError, match="Oren is a seated character currently off scene"):
+                await tools.handoff(deps, "speak", speakers=[name])
         async with env.read() as repos:
             assert await repos.game_events.last_seq(game.id) == before
         # The hidden seated NPC's portrait never reached the player through a refused line.

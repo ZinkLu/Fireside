@@ -13,7 +13,15 @@ from pydantic import BaseModel
 
 from fireside.agents.config import AgentsConfig
 from fireside.agents.defaults import default_template
-from fireside.agents.loop import AgentLoop, CompactionRequest, LoopCapture, LoopRequest, LoopResult, LoopTool
+from fireside.agents.loop import (
+    AgentLoop,
+    CompactionRequest,
+    LoopCapture,
+    LoopRequest,
+    LoopResult,
+    LoopTool,
+    ToolChoice,
+)
 from fireside.agents.sources import TraceSink
 from fireside.agents.tools import ToolOutputBudget, TurnDeps
 from fireside.llm.gateway import Gateway
@@ -83,8 +91,12 @@ class AgentInstance:
         previous_model: str | None = None,
         private_records: Callable[[], Awaitable[str]] | None = None,
         completion_check: Callable[[], Awaitable[str | None]] | None = None,
+        tool_choice: ToolChoice = "auto",
     ) -> InstanceResult[OutT]:
-        "Run the agent and record the trace, including failures."
+        """Run the agent and record the trace, including failures.
+
+        With `tool_choice="none"` the tools stay advertised but the model is asked for text only.
+        """
         started = self._now()
         capture = LoopCapture()
         call_ctx = (
@@ -118,6 +130,7 @@ class AgentInstance:
             previous_model=previous_model,
             on_output=on_output,
             on_tool_status=on_tool_status,
+            tool_choice=tool_choice,
         )
         result: LoopResult[OutT] | None = None
         output: OutT | None = None
