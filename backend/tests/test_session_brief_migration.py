@@ -141,7 +141,7 @@ async def test_sessions_start_their_brief_watermark_at_their_horizon(tmp_path):
         turns = await env.load(TurnService)
         beats: dict[GameId, dict] = {}
         for game in (READ, UNREAD):
-            replies = iter([json.dumps({"tool_name": "handoff", "arguments": {"kind": "speak", "seats": ["Mara"]}})])
+            replies = iter([json.dumps({"tool_name": "handoff", "arguments": {"kind": "speak", "speakers": ["Mara"]}})])
 
             def beat(messages, seed, game=game, replies=replies):
                 content = messages[-1].content

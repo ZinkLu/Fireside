@@ -48,6 +48,7 @@ from fireside.models.play import (
     SpeakAction,
     StateItem,
     Step,
+    VoiceAction,
     WhisperThread,
 )
 from fireside.models.world import Entity
@@ -103,7 +104,8 @@ def gm_seat(seats: Sequence[Seat]) -> Seat:
 def judgment_due(game: Game, gm: Seat) -> bool:
     """Whether the channel judge must rule on the last spoken turn before the next queued action proceeds.
 
-    Only an AI GM's table is judged, and only while seat actions still wait behind the turn.
+    Only an AI GM's table is judged, only after a seat spoke, and only while actions still wait behind the turn: an
+    unseated figure queued next is judged for like a seat, so a turn addressed to it can run straight on to its line.
     """
     return gm.is_ai and game.channel.unjudged_seq > 0 and not isinstance(game.floor_head, GmAction)
 
@@ -356,9 +358,10 @@ class GameService(BaseService):
                 director_brief=game.director_brief,
             )
         # The dock shows one floor: the roll at the head of the queue, and the speakers queued in order. While the
-        # channel judge still owes its ruling nobody holds the floor yet, so no speaker is shown as waiting.
+        # channel judge still owes its ruling, or the GM voices an unseated figure at the head, no seat holds the
+        # floor, so no speaker is shown as waiting.
         head = game.floor_head
-        judging = judgment_due(game, gm)
+        judging = judgment_due(game, gm) or isinstance(head, VoiceAction)
         rule = await self.rule_snapshots.get(game.rule_snapshot_id) if game.rule_snapshot_id else None
         cursor = await self.game_reading_cursors.get(game_id, principal_id) if principal_id else None
         progress = _progress(cursor.last_read_seq if cursor else 0, visible)
@@ -497,7 +500,7 @@ class GameService(BaseService):
         Nothing is due while the game is over or paused, or while a human holds the head: a human seat owes the
         action, or a human GM holds the floor. With the GM sentinel at the head an AI GM takes its beat. After a
         seat spoke while others still wait, the channel judge rules before the next action, whoever owes it. An AI
-        seat then rolls or speaks.
+        GM then voices an unseated figure at the head, and an AI seat rolls or speaks.
         """
         game = await self.game(game_id)
         head = game.floor_head
@@ -509,6 +512,9 @@ class GameService(BaseService):
             return Step(kind="gm", seat_id=gm.id) if gm.is_ai else Step()
         if judgment_due(game, gm):
             return Step(kind="judge", seat_id=gm.id)
+        if isinstance(head, VoiceAction):
+            # Only an AI GM forks its session to voice the figure; a human GM holds the floor and calls on others.
+            return Step(kind="voice", seat_id=gm.id) if gm.is_ai else Step()
         seat = next((s for s in seats if s.id == head.seat_id), None)
         if seat is None or not seat.is_ai:
             return Step()

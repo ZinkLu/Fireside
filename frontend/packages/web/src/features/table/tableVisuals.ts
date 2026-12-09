@@ -69,6 +69,16 @@ export function eventDocId(
   return seats.find((seat) => seat.id === event.author_seat_id)?.entity_id ?? null;
 }
 
+/** The document behind a live draft's speaker: the module character a voiced figure is, else the seat's own. */
+export function draftDocId(
+  draft: Pick<GameDraft, "seat_id" | "voice" | "doc">,
+  seats: readonly Pick<SeatPublic, "id" | "entity_id">[],
+): string | null {
+  if (draft.voice) return draft.doc ?? null;
+
+  return seats.find((seat) => seat.id === draft.seat_id)?.entity_id ?? null;
+}
+
 /** A clue's picture wherever it is read: the image chosen from its document, else that document's own art. */
 export function clueImageOf(
   images: Readonly<Record<string, ImageView>> | undefined,
@@ -125,15 +135,15 @@ export function activeSpeakerAt(
     const liveDraft = drafts.find((draft) => draft.field !== "narration");
 
     if (liveDraft) {
-      const seat = game.seats.find((item) => item.id === liveDraft.seat_id);
-      const image = lookupImage(game.images, seat?.entity_id);
+      const docId = draftDocId(liveDraft, game.seats);
+      const image = lookupImage(game.images, docId);
 
-      if (seat?.entity_id && image) {
+      if (docId && image) {
         return {
-          docId: seat.entity_id,
-          name: seat.name,
+          docId,
+          name: liveDraft.voice ?? seatLabel(game.seats, liveDraft.seat_id),
           image,
-          color: seatColor(game.seats, seat.id),
+          color: seatColor(game.seats, liveDraft.seat_id),
         };
       }
 

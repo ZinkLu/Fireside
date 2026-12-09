@@ -1,7 +1,7 @@
 import type { GameDraft, GameEvent, GameWorking } from "@fireside/api-client";
 import { firstReadingBeat } from "@fireside/ui/story-playback";
 
-/** The draft line of one seat: the first reading beat of the reply it is writing. */
+/** The draft line of one seat: the first reading beat of the reply it is writing, or of a figure the GM voices. */
 export interface LiveDraft extends GameDraft {
   /** Identifies the reply part this line shows; a new part restarts the line's reveal. */
   readonly part: number;
@@ -17,7 +17,12 @@ export interface LiveDraftState {
 
 export type LiveDraftAction =
   | { readonly type: "draft"; readonly draft: GameDraft }
-  | { readonly type: "event"; readonly event: Pick<GameEvent, "author_seat_id" | "kind" | "text"> }
+  | {
+    readonly type: "event";
+    readonly event: Pick<GameEvent, "author_seat_id" | "kind" | "text"> & {
+      readonly detail?: Pick<GameEvent["detail"], "voice">;
+    };
+  }
   | { readonly type: "working"; readonly working: Pick<GameWorking, "busy" | "seat_id"> }
   | { readonly type: "progress"; readonly seatId: string; readonly shown: number }
   | { readonly type: "consume"; readonly seatId: string }
@@ -33,6 +38,11 @@ function without<T>(record: Readonly<Record<string, T>>, seatIds: readonly strin
 
 function draftOf(state: LiveDraftState, seatId: string): LiveDraft | undefined {
   return Object.hasOwn(state.drafts, seatId) ? state.drafts[seatId] : undefined;
+}
+
+/** Whether two lines of the same seat are the same speaker's: the seat itself, or one figure the GM voices. */
+function sameSpeaker(draft: Pick<GameDraft, "field" | "voice">, field: string, voice: string | undefined): boolean {
+  return draft.field === field && (draft.voice ?? "") === (voice ?? "");
 }
 
 /** Drop drafts that no committed event will take over, together with what the reader saw of them. */
@@ -59,16 +69,18 @@ export function liveDraftsReducer(state: LiveDraftState, action: LiveDraftAction
       if (!text) return abandon(state, [draft.seat_id]);
 
       const previous = draftOf(state, draft.seat_id);
+      const same = previous !== undefined && sameSpeaker(previous, draft.field, draft.voice);
 
-      if (previous?.field === draft.field && previous.text === text) return state;
+      if (same && previous.text === text) return state;
 
-      // The line grows while the seat writes on; any other text is a new reply part with a fresh reveal.
-      const continues = previous?.field === draft.field && text.startsWith(previous.text);
+      // The line grows while the seat writes on; any other text or voiced figure is a new reply part with a fresh reveal.
+      const continues = same && text.startsWith(previous.text);
       const parts = continues ? state.parts : state.parts + 1;
       const part = continues ? previous.part : parts;
+      const voiced = draft.voice ? { voice: draft.voice, doc: draft.doc ?? null } : {};
 
       return {
-        drafts: { ...state.drafts, [draft.seat_id]: { seat_id: draft.seat_id, field: draft.field, text, part } },
+        drafts: { ...state.drafts, [draft.seat_id]: { seat_id: draft.seat_id, field: draft.field, text, part, ...voiced } },
         shown: continues ? state.shown : without(state.shown, [draft.seat_id]),
         parts,
       };
@@ -80,7 +92,8 @@ export function liveDraftsReducer(state: LiveDraftState, action: LiveDraftAction
 
       if (!seatId || !draft) return state;
 
-      const resumes = draft.field === action.event.kind && firstReadingBeat(action.event.text).startsWith(draft.text);
+      const { kind, text, detail } = action.event;
+      const resumes = sameSpeaker(draft, kind, detail?.voice) && firstReadingBeat(text).startsWith(draft.text);
       const drafts = without(state.drafts, [seatId]);
 
       return { ...state, drafts, shown: resumes ? state.shown : without(state.shown, [seatId]) };

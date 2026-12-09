@@ -83,6 +83,8 @@ class Bench:
                     await director.run(game_id, trigger)
             if step.kind in ("gm", "seat") and step.seat_id:
                 await self.turns.run(game_id, step.seat_id)
+            elif step.kind == "voice":
+                await self.turns.voice(game_id)
             elif step.kind == "judge":
                 await (await self.env.load(ChannelService)).judge(game_id)
             elif step.kind == "roll" and step.seat_id is not None:

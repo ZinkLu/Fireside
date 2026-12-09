@@ -223,7 +223,7 @@ async def test_a_derived_check_keeps_its_skill_ability_and_source_on_the_roll_an
             {"tool_name": "read_doc", "arguments": {"ref": "Bai"}},
             {"tool_name": "handoff", "arguments": {"kind": "roll", "rolls": [check]}},
             "Bai kneels where the drops darken the snow.",
-            {"tool_name": "handoff", "arguments": {"kind": "speak", "seats": ["Bai"]}},
+            {"tool_name": "handoff", "arguments": {"kind": "speak", "speakers": ["Bai"]}},
             "The tracks lead to the sluice gate.",
         ]
     )

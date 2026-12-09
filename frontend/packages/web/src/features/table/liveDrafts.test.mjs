@@ -63,3 +63,31 @@ test("a draft that ends without its event is dropped with the reader's progress"
   assert.equal(liveDraftsReducer(passed, progress("ai1", 7)), passed);
   assert.deepEqual(liveDraftsReducer(drafted, { type: "reset" }), NO_LIVE_DRAFTS);
 });
+
+const voiced = (voice, field, text, doc = null) => ({ type: "draft", draft: { seat_id: "gm", field, text, voice, doc } });
+const spoken = (voice, kind, text) => ({ type: "event", event: { author_seat_id: "gm", kind, text, detail: { voice } } });
+
+test("a figure the GM voices keeps its name and portrait on the GM's line and hands off to its own event", () => {
+  const drafted = run(draft("gm", "narration", "Fog rolls in."), event("gm", "narration", "Fog rolls in."), voiced("the ferryman", "speech", "Hold"), progress("gm", 4));
+
+  assert.deepEqual(drafted.drafts.gm, { seat_id: "gm", field: "speech", text: "Hold", part: 2, voice: "the ferryman", doc: null });
+  const grown = liveDraftsReducer(drafted, voiced("the ferryman", "speech", "Hold the rope.\n\nNo, the other one."));
+  assert.deepEqual([grown.drafts.gm.text, grown.drafts.gm.part, grown.shown.gm], ["Hold the rope.", 2, 4]);
+  // Its committed line, under the same figure, takes over at the reader's place.
+  const taken = liveDraftsReducer(grown, spoken("the ferryman", "speech", "Hold the rope.\n\nNo, the other one."));
+  assert.deepEqual([taken.drafts, taken.shown.gm], [{}, 4]);
+});
+
+test("another figure, or the GM's own line, never continues or resumes a voiced draft", () => {
+  const drafted = run(voiced("Old Lantern", "speech", "Who rang", "ent_keeper"), progress("gm", 3));
+
+  const other = liveDraftsReducer(drafted, voiced("the ferryman", "speech", "Who rang the bell?"));
+  assert.deepEqual([other.drafts.gm.part, other.drafts.gm.voice, other.drafts.gm.doc, other.shown.gm], [2, "the ferryman", null, undefined]);
+  // The same text under another figure is a new line, not an unchanged one.
+  assert.notEqual(liveDraftsReducer(drafted, voiced("the ferryman", "speech", "Who rang")), drafted);
+
+  for (const committed of [spoken("the ferryman", "speech", "Who rang the bell?"), event("gm", "speech", "Who rang the bell?")]) {
+    const after = liveDraftsReducer(drafted, committed);
+    assert.deepEqual([after.drafts, after.shown], [{}, {}]);
+  }
+});

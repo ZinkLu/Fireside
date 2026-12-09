@@ -269,6 +269,7 @@ class Purpose(StrEnum):
     wiki_rewrite = "wiki_rewrite"
     summary_draft = "summary_draft"  # Draft a document summary from the body.
     gm_turn = "gm_turn"  # One AI GM turn.
+    gm_voice = "gm_voice"  # One unseated figure's line, voiced by a discarded fork of the AI GM's session.
     gm_prep = "gm_prep"  # One backstage Director run: opening preparation and later brief refreshes.
     seat_turn = "seat_turn"  # One AI player or NPC turn.
     channel_judge = "channel_judge"  # Decide whether the GM must intervene in a speaking queue.

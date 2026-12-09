@@ -334,7 +334,7 @@ async def test_a_roll_handoff_keeps_each_checks_target_and_basis_on_the_record_t
             [
                 {"tool_name": "handoff", "arguments": {"kind": "roll", "rolls": [listen, threaten]}},
                 "The guard squares up while the wind howls in the yard.",
-                {"tool_name": "handoff", "arguments": {"kind": "speak", "seats": ["Mara"]}},
+                {"tool_name": "handoff", "arguments": {"kind": "speak", "speakers": ["Mara"]}},
                 "The guard steps back.",
             ],
             prompts,
@@ -409,7 +409,7 @@ async def test_a_conditional_brief_line_reaches_the_gm_word_for_word_beside_the_
     async with bench.env.write():
         await bench.table.set_scene(game.id, title="The common room", place="Tavern")
     prompts: list[str] = []
-    opening = [{"tool_name": "handoff", "arguments": {"kind": "speak", "seats": ["Mara"]}}, "Snow ticks."]
+    opening = [{"tool_name": "handoff", "arguments": {"kind": "speak", "speakers": ["Mara"]}}, "Snow ticks."]
     TestProviderControl.register_responder(Purpose.gm_turn, _scripted(opening, prompts))
     assert await bench.step(game.id) == "gm"
     first = json.loads(prompts[0])

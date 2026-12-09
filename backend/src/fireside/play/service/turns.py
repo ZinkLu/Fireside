@@ -1,18 +1,20 @@
 """Prepare, play and persist a seat's incremental agent conversation.
 
 Instructions are a frozen prefix that stays byte-identical for the whole game so providers can cache it; everything
-that changes during play travels in the per-turn prompt.
+that changes during play travels in the per-turn prompt. An unseated figure the AI GM names in a speak handoff is
+voiced by a single-turn fork of the GM's conversation: the same prefix with a short tail, discarded once its line is
+published.
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Sequence
-from typing import TYPE_CHECKING
+from collections.abc import Sequence
+from typing import TYPE_CHECKING, Protocol
 
 from fireside_docs.body_images import project_images_for_play
 from fireside_ioc import BaseService
-from fireside_kernel.errors import ValidationError
+from fireside_kernel.errors import DomainError, ErrorCode, ValidationError
 from fireside_kernel.repositories import TransactionScope
 
 from fireside.agents.compaction import CompactedSession, splice_session
@@ -20,11 +22,11 @@ from fireside.agents.host import AgentHost
 from fireside.models.ids import GameId, SeatId
 from fireside.models.llm import CallContext, Purpose
 from fireside.models.module import ModuleContent
-from fireside.models.play import EventVisibility, Game, GameEvent, Seat, SeatAgentSession
+from fireside.models.play import EventVisibility, Game, GameEvent, Seat, SeatAgentSession, VoiceAction
 from fireside.play.config import PlayConfig
 from fireside.play.drafts import DraftField, LiveDraft
 from fireside.play.live import live_attributes, state_overlay
-from fireside.play.prompts import DIRECTOR_BASE, GM_BASE, SEAT_BASE
+from fireside.play.prompts import DIRECTOR_BASE, GM_BASE, SEAT_BASE, VOICE_TASK
 from fireside.play.seat_output import parse_seat_output
 from fireside.play.service.agent_tools import TurnTools, available_sources, documents_by_path, private_records
 from fireside.play.service.games import gm_seat
@@ -35,8 +37,17 @@ if TYPE_CHECKING:
     from fireside.play.service.rule_tools import RuleToolService
     from fireside.play.service.table import TableService
 
-#: Receives the live draft of the turn in flight: whose it is, what it shows, its text and who may see it.
-DraftSink = Callable[[SeatId, DraftField, str, EventVisibility], None]
+
+class DraftSink(Protocol):
+    """Receives the live draft of the turn in flight: whose it is, what it shows, its text and who may see it.
+
+    A voice fork's draft also names the unseated figure the GM voices; every other draft leaves it out.
+    """
+
+    def __call__(
+        self, seat_id: SeatId, field: DraftField, text: str, vis: EventVisibility, voice: VoiceAction | None = None, /
+    ) -> None: ...
+
 
 #: The voice used when a game sets no GM persona.
 DEFAULT_GM_PERSONA = (
@@ -168,11 +179,43 @@ class TurnService(BaseService):
             "scene": scene_view(game, seats, content),
         }
         if game.channel.paused_queue:
-            delta["paused_queue"] = [names[a.seat_id] for a in game.channel.paused_queue if a.seat_id in names]
+            delta["paused_queue"] = [
+                a.name if isinstance(a, VoiceAction) else names[a.seat_id]
+                for a in game.channel.paused_queue
+                if isinstance(a, VoiceAction) or a.seat_id in names
+            ]
             delta["judge_reason"] = game.channel.judge_reason
         if brief is not None:
             delta["director_brief_update"] = project_images_for_play(brief.text)
         delta["events"] = [event_message(e, names) for e in stage_events(fresh)]
+        return json.dumps(delta, ensure_ascii=False)
+
+    async def _voice_prompt(
+        self,
+        game: Game,
+        seats: Sequence[Seat],
+        content: ModuleContent,
+        voice: VoiceAction,
+        fresh: Sequence[GameEvent],
+        brief: GameEvent | None,
+    ) -> str:
+        """The short tail of a voice fork: who speaks, the latest public stage and brief, its card and the task."""
+        names = {s.id: s.name for s in seats}
+        delta: dict[str, object] = {"voice": voice.name, "scene": scene_view(game, seats, content)}
+        if brief is not None:
+            delta["director_brief_update"] = project_images_for_play(brief.text)
+        delta["events"] = [event_message(e, names) for e in stage_events(fresh)]
+        character = content.entity(voice.doc) if voice.doc is not None else None
+        if character is not None:
+            overlay = state_overlay(await self.table_service.game_state.for_game(game.id))
+            delta["character"] = {
+                "name": character.name,
+                **({"aliases": list(character.aliases)} if character.aliases else {}),
+                "summary": project_images_for_play(character.summary),
+                "attributes": live_attributes(character, overlay),
+                "body": project_images_for_play(character.body_markdown),
+            }
+        delta["task"] = VOICE_TASK
         return json.dumps(delta, ensure_ascii=False)
 
     async def _pending_brief(self, game_id: GameId, gm_id: SeatId, after_seq: int) -> GameEvent | None:
@@ -297,6 +340,76 @@ class TurnService(BaseService):
                 )
             )
 
+    async def voice(self, game_id: GameId, *, on_draft: DraftSink | None = None) -> None:
+        """Voice the unseated figure at the head of the floor queue in a single-turn fork of the AI GM's session.
+
+        The fork sends the GM's frozen instructions, its tool catalogue and its stored history unchanged, so the
+        provider's cached prefix serves it under the GM's own cache key, and adds a short tail scoped to this figure:
+        the stage events since the GM's horizon, any Director brief its conversation has not received, the figure's
+        character card when it has one, and the task. The tools stay advertised but cannot run. The reply is read
+        like an AI seat's and published as the GM's speech and action, labelled with the figure, and the fork is
+        then discarded: the GM's session, its event horizon and its brief watermark stay as they were, so the GM's
+        next beat reads the figure's line as an ordinary stage event.
+        """
+        game = await self.game_service.game(game_id)
+        voice = game.floor_head
+        if not isinstance(voice, VoiceAction):
+            raise ValidationError("No unseated figure holds the floor.")
+        seats = await self.table_service.seats.for_game(game_id)
+        gm = gm_seat(seats)
+        if not gm.is_ai:
+            raise ValidationError("The GM seat has a human controller.")
+        session = await self.seat_agent_sessions.get(gm.id)
+        cursor = session.last_synced_seq if session else 0
+        content = (await self.game_service.version(game)).content
+        visibility = await self.table_service.scene_visibility(game)
+        start_seq = await self.table_service.game_events.last_seq(game_id)
+        tools = TurnTools(
+            game,
+            gm,
+            content,
+            self.table_service,
+            self.rule_tool_service,
+            self.transaction,
+            cursor,
+            visibility,
+            start_seq,
+        )
+        ctx = CallContext(game_id=game_id, seat_id=gm.id, model_override=gm.model_id)
+        instructions = await self.gm_instructions(game, content, seats, GM_BASE)
+        fresh = await self.table_service.game_events.visible(game_id, gm.id, after_seq=cursor)
+        brief = await self._pending_brief(game_id, gm.id, session.brief_seq if session else 0)
+        prompt = await self._voice_prompt(game, seats, content, voice, fresh, brief)
+        instance = await self.agent_host.instance(gm.role, Purpose.gm_voice.value)
+        draft = LiveDraft(seat=True)
+
+        def stream(text: str) -> None:
+            if on_draft is not None and (current := draft.update(text)) is not None:
+                on_draft(gm.id, current.field, current.text, visibility, voice)
+
+        result = await instance.run(
+            prompt=prompt,
+            instructions=instructions,
+            output_type=str,
+            ctx=ctx,
+            tools=tools.catalogue(),
+            max_tool_calls=0,
+            tool_choice="none",
+            history_json=session.messages_json if session else None,
+            previous_model=session.model_id if session else None,
+            on_output=stream if on_draft is not None else None,
+        )
+        # The fork's transcript and reasoning are dropped here: only the figure's published line remains.
+        async with tools.write():
+            current = await self.game_service.game(game_id)
+            if current.status != "active":
+                return
+            if current.floor_head != voice:
+                raise DomainError(ErrorCode.E_INTERRUPTED, "The floor moved on while the GM voiced this figure.")
+            await self.table_service.post_voice(
+                game_id, voice, parse_seat_output(result.output), client_key=f"voice:{gm.id}:{start_seq}"
+            )
+
     async def private_records(self, seat: Seat) -> str:
         """The seat's exact durable records, merged into a compaction summary."""
         records = await private_records(self.table_service, seat.game_id, seat.id)
@@ -318,7 +431,7 @@ class TurnService(BaseService):
             if handoff is None:
                 return
             if handoff.kind == "speak":
-                await self.table_service.call_on(game_id, handoff.seats)
+                await self.table_service.queue_speakers(game_id, handoff.speakers)
             elif handoff.kind == "roll":
                 await self.table_service.request_rolls(game_id, handoff.rolls, client_key=tools.key("handoff", None))
             else:

@@ -435,7 +435,7 @@ async def test_gm_retries_missing_handoff_and_only_selected_initiative_seat_acts
             return "Quinn acts first. What do you do?"
         if len(requests) == 2:
             assert "Call handoff once before you finish" in last
-            return json.dumps({"tool_name": "handoff", "arguments": {"kind": "speak", "seats": ["Quinn"]}})
+            return json.dumps({"tool_name": "handoff", "arguments": {"kind": "speak", "speakers": ["Quinn"]}})
         return "Quinn, what do you do?"
 
     TestProviderControl.register_responder(Purpose.gm_turn, respond)
@@ -511,7 +511,7 @@ async def test_private_delivery_receipts_identify_both_audiences_without_echoing
         [
             {"tool_name": "give_clue", "arguments": {"seats": ["Mara"], "title": "Code word", "text": "A red key."}},
             {"tool_name": "give_clue", "arguments": {"title": "Gate sign", "text": "Closed at dusk."}},
-            {"tool_name": "handoff", "arguments": {"kind": "speak", "seats": ["Quinn"]}},
+            {"tool_name": "handoff", "arguments": {"kind": "speak", "speakers": ["Quinn"]}},
             "The gate is quiet.",
         ]
     )
@@ -565,7 +565,7 @@ async def test_gm_tools_use_the_shared_scene_and_reject_a_party_group(bench):
                 "arguments": {"title": "Belfry", "add_members": ["Oren"], "remove_members": ["Mara"]},
             },
             {"tool_name": "read_doc", "arguments": {"ref": "Mara"}},
-            {"tool_name": "handoff", "arguments": {"kind": "speak", "seats": ["Oren"]}},
+            {"tool_name": "handoff", "arguments": {"kind": "speak", "speakers": ["Oren"]}},
             "Oren waits by the bell.",
         ]
     )

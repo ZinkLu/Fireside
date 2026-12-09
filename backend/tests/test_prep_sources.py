@@ -274,10 +274,10 @@ async def test_the_gm_reads_a_players_card_before_ruling_on_what_the_character_k
     _scripted(
         Purpose.gm_turn,
         [
-            {"tool_name": "handoff", "arguments": {"kind": "speak", "seats": [player.name]}},
+            {"tool_name": "handoff", "arguments": {"kind": "speak", "speakers": [player.name]}},
             "The snow ticks against the shutters.",
             {"tool_name": "read_doc", "arguments": {"ref": path}},
-            {"tool_name": "handoff", "arguments": {"kind": "speak", "seats": [player.name]}},
+            {"tool_name": "handoff", "arguments": {"kind": "speak", "speakers": [player.name]}},
             "The room waits on the next word.",
         ],
     )
@@ -288,7 +288,7 @@ async def test_the_gm_reads_a_players_card_before_ruling_on_what_the_character_k
     # The beat that rules on the claim reads the card first, and the read returns the claimed knowledge verbatim.
     *_, ruling = table.traces.tool_calls(Purpose.gm_turn)
     assert [name for name, _ in ruling] == ["read_doc", "handoff"]
-    assert ruling[0][1] == {"ref": path} and ruling[1][1]["seats"] == [player.name]
+    assert ruling[0][1] == {"ref": path} and ruling[1][1]["speakers"] == [player.name]
     tools, deps = await table.tools(game.id, "gm")
     assert claim in json.loads(await tools.read_doc(deps, path))["body"]
     assert "Do not treat an unread character card as proof of what a character does not know; read it first." in (

@@ -22,6 +22,8 @@ HISTORY_MIN = 5
 # Conservative mean input and output token counts by purpose.
 DEFAULTS: Final[Mapping[Purpose, tuple[int, int]]] = {
     Purpose.gm_turn: (8000, 500),
+    # A voice fork resends the GM's whole prefix and writes one short line.
+    Purpose.gm_voice: (8000, 150),
     Purpose.seat_turn: (4000, 300),
     Purpose.summary_draft: (2000, 150),
     Purpose.channel_judge: (800, 60),

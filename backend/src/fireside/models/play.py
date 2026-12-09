@@ -117,6 +117,18 @@ class RollAction(FrozenModel):
         )
 
 
+class VoiceAction(FrozenModel):
+    """An unseated figure's turn to speak, which an AI GM voices in a single forked turn of its own session.
+
+    `name` is the speaker label everyone on scene reads; `doc` is the module character document the name matched
+    uniquely, which supplies the portrait, and None for an improvised figure.
+    """
+
+    kind: Literal["voice"] = "voice"
+    name: str
+    doc: EntityId | None = None
+
+
 class GmAction(FrozenModel):
     """The GM holds the floor.
 
@@ -126,10 +138,10 @@ class GmAction(FrozenModel):
     kind: Literal["gm"] = "gm"
 
 
-#: What a seated character owes the floor.
-SeatAction = Annotated[SpeakAction | RollAction, Field(discriminator="kind")]
+#: What waits on the floor ahead of the GM: a seated character's turn or check, or an unseated figure's line.
+WaitingAction = Annotated[SpeakAction | RollAction | VoiceAction, Field(discriminator="kind")]
 #: One entry of the floor queue.
-FloorAction = Annotated[SpeakAction | RollAction | GmAction, Field(discriminator="kind")]
+FloorAction = Annotated[SpeakAction | RollAction | VoiceAction | GmAction, Field(discriminator="kind")]
 
 
 class Scene(FrozenModel):
@@ -145,8 +157,8 @@ class ChannelState(FrozenModel):
 
     #: First event of the seat turn the channel judge must rule on before the next queued action; 0 when none is due.
     unjudged_seq: int = 0
-    #: Seat actions suspended when the judge handed the floor back to the GM.
-    paused_queue: tuple[SeatAction, ...] = ()
+    #: Waiting actions suspended when the judge handed the floor back to the GM.
+    paused_queue: tuple[WaitingAction, ...] = ()
     judge_reason: str = ""
     #: Last event sequence the backstage Director has accounted for.
     director_seq: int = 0
@@ -182,8 +194,8 @@ class Game(FrozenModel):
         return self.floor_queue[0] if self.floor_queue else None
 
     @property
-    def waiting(self) -> tuple[SeatAction, ...]:
-        """The seat actions still queued ahead of the GM."""
+    def waiting(self) -> tuple[WaitingAction, ...]:
+        """The actions still queued ahead of the GM."""
         return tuple(action for action in self.floor_queue if not isinstance(action, GmAction))
 
     def _floor_fault(self) -> str | None:
@@ -319,7 +331,9 @@ class SeatPlan(FrozenModel):
     model_id: str | None = None
 
 
-StepKind = Literal["none", "roll", "judge", "gm", "seat"]
+#: The next main-stage step: an AI seat's roll, the channel judge, an AI GM's beat, an AI seat's turn, or an AI GM
+#: voicing the unseated figure at the head of the floor queue.
+StepKind = Literal["none", "roll", "judge", "gm", "seat", "voice"]
 
 
 class Step(FrozenModel):
@@ -415,7 +429,8 @@ class GameView(FrozenModel):
     images: dict[EntityId | MediaAssetId, ImageView]
     #: The roll at the head of the floor queue; rolls queued behind it appear one at a time as each is fulfilled.
     pending_roll: PendingRoll | None
-    #: The seats queued to speak, in order. Empty while the channel judge still decides whether the GM steps in.
+    #: The seats queued to speak, in order. Empty while the channel judge still decides whether the GM steps in, and
+    #: while the GM voices an unseated figure at the head of the queue: no seat holds the floor then.
     pending_speakers: tuple[SeatId, ...]
     seats: tuple[SeatPublic, ...]
     my_seat_id: SeatId | None

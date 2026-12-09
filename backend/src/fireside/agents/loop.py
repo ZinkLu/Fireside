@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Generic, Protocol, TypeAlias, TypeVar, override
+from typing import TYPE_CHECKING, Any, Generic, Literal, Protocol, TypeAlias, TypeVar, override
 
 from pydantic import BaseModel
 from pydantic.json_schema import GenerateJsonSchema, JsonSchemaMode, JsonSchemaValue
@@ -21,6 +21,9 @@ OutT = TypeVar("OutT", bound=BaseModel | str)
 # The first argument receives run dependencies. The remaining keyword arguments are the validated fields of the
 # tool's argument model, passed as typed values.
 ToolFunc: TypeAlias = Callable[..., Awaitable[str | list[str]]]
+#: Whether the model may call the catalogue's tools. `none` still advertises every tool, so a run that repeats
+#: another run's prefix keeps it byte-identical, but asks the provider for a text answer only.
+ToolChoice: TypeAlias = Literal["auto", "none"]
 
 
 class _ArgumentSchema(GenerateJsonSchema):
@@ -86,6 +89,7 @@ class LoopRequest(Generic[OutT]):
     history: tuple[Message, ...] = ()
     previous_model: str | None = None
     max_tokens: int | None = None
+    tool_choice: ToolChoice = "auto"
     # Cumulative output for display. This callback never writes table state.
     on_output: Callable[[str], None] | None = None
     # A tool can report progress before its work completes.
@@ -184,6 +188,7 @@ __all__ = [
     "LoopResult",
     "LoopTool",
     "PrefixedToolNames",
+    "ToolChoice",
     "ToolFunc",
     "ToolNames",
     "argument_schema",

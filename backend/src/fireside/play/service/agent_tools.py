@@ -19,7 +19,7 @@ from fireside.agents.loop import LoopTool
 from fireside.agents.tools import TurnDeps, define_tool
 from fireside.models.ids import GameId, SeatId
 from fireside.models.module import ModuleContent
-from fireside.models.play import EventVisibility, Game, RollAction, RollComparator, Seat
+from fireside.models.play import EventVisibility, Game, RollAction, RollComparator, Seat, SpeakAction, VoiceAction
 from fireside.models.world import Entity, document_paths
 from fireside.play.live import live_attributes, state_overlay
 from fireside.play.overlay import Search
@@ -28,19 +28,19 @@ from fireside.play.service.table import TableService, prose
 
 ToolRole = Literal["gm", "director", "seat"]
 HandoffKind = Literal["speak", "roll", "end"]
-#: What a tool wants a seated character for: scene membership, the floor, a check or a private clue.
-SeatUse = Literal["scene", "floor", "roll", "clue"]
+#: What a tool wants a seated character for: scene membership, a check or a private clue.
+SeatUse = Literal["scene", "roll", "clue"]
+#: Who a speak handoff gives the floor to: a seated character, or an unseated figure the GM voices in turn.
+Speaker = SpeakAction | VoiceAction
 
 #: What the GM does instead when the name it passed belongs to an extra, which has no seat.
 _EXTRA_RECOVERY: dict[SeatUse, str] = {
     "scene": (
-        "Leave it out of add_members and remove_members: narrate its entrance or exit and voice its speech and "
-        "actions with act_as."
+        "Leave it out of add_members and remove_members: narrate its entrance or exit, and name it in a speak "
+        "handoff when it should speak or act."
     ),
-    "floor": "Voice its speech and actions yourself with act_as, and hand the floor to seated characters only.",
     "roll": (
-        "Roll for it yourself with roll_dice and voice the result with act_as; a roll handoff takes seated "
-        "characters only."
+        "Roll for it yourself with roll_dice and narrate the result; a roll handoff takes seated characters only."
     ),
     "clue": (
         "It cannot hold a private clue: name seated characters in seats, or omit seats to show the clue to the "
@@ -78,20 +78,23 @@ class Handoff:
     """Who holds the floor after a GM beat; it takes effect together with the beat's narration."""
 
     kind: HandoffKind
-    seats: tuple[SeatId, ...] = ()
+    speakers: tuple[Speaker, ...] = ()
     rolls: tuple[RollAction, ...] = ()
     outcome: str = ""
 
     def without(self, gone: Collection[SeatId]) -> Handoff | None:
-        """The handoff once these seats left the scene; None when nobody it named remains."""
+        """The handoff once these seats left the scene; None when nobody it named remains.
+
+        Unseated figures have no presence, so they keep their lines.
+        """
         if self.kind == "end":
             return self
         kept = replace(
             self,
-            seats=tuple(i for i in self.seats if i not in gone),
+            speakers=tuple(a for a in self.speakers if not (isinstance(a, SpeakAction) and a.seat_id in gone)),
             rolls=tuple(r for r in self.rolls if r.seat_id not in gone),
         )
-        return kept if kept.seats or kept.rolls else None
+        return kept if kept.speakers or kept.rolls else None
 
 
 def documents_by_path(content: ModuleContent) -> dict[str, Entity]:
@@ -205,43 +208,88 @@ class TurnTools:
                 raise DomainError(ErrorCode.E_INTERRUPTED, "The controller, model or pace changed during this turn.")
             yield
 
+    async def _cast_matches(self, name: str) -> tuple[list[Seat], list[Seat], dict[str, Entity]]:
+        """The character seats, the ones a name refers to and the character documents it names, by path.
+
+        A seat matches by its ID, name or alias, or by the path, name or alias of its character document.
+        """
+        cast = [s for s in await self.tables.seats.for_game(self.game.id) if s.role != "gm"]
+        query = name.strip().casefold()
+        documents = {
+            path: doc
+            for path, doc in documents_by_path(self.content).items()
+            if doc.doc_type == "character" and query in {n.casefold() for n in (path, doc.name, *doc.aliases)}
+        }
+        seated = {s.entity_id: s for s in cast if s.entity_id}
+        matches = {s.id: s for s in cast if query in {n.casefold() for n in (s.id, s.name, *s.aliases)}}
+        matches |= {seated[doc.id].id: seated[doc.id] for doc in documents.values() if doc.id in seated}
+        return cast, list(matches.values()), documents
+
+    @staticmethod
+    def _ambiguous_seat(given: str, cast: Sequence[Seat], matches: Sequence[Seat]) -> ValidationError:
+        on_scene = ", ".join(s.name for s in cast if s.on_scene) or "nobody"
+        off_scene = ", ".join(s.name for s in cast if not s.on_scene) or "nobody"
+        shared = ", ".join(s.name for s in matches)
+        return ValidationError(
+            f"{given!r} matches more than one seated character ({shared}). Use one exact character name. "
+            f"Seated characters on scene: {on_scene}; off scene: {off_scene}."
+        )
+
     async def resolve_seat(self, name: str, use: SeatUse) -> Seat:
         """The one seated character a name refers to: a seat's ID, name or alias, or the path of its document.
 
         Any other name is rejected by what it actually is, with the way forward for this use: an unseated extra,
         a name several seats share, or nobody the table knows.
         """
-        cast = [s for s in await self.tables.seats.for_game(self.game.id) if s.role != "gm"]
         given = name.strip()
-        query = given.casefold()
-        documents = [
-            doc
-            for path, doc in documents_by_path(self.content).items()
-            if doc.doc_type == "character" and query in {n.casefold() for n in (path, doc.name, *doc.aliases)}
-        ]
-        seated = {s.entity_id: s for s in cast if s.entity_id}
-        matches = {s.id: s for s in cast if query in {n.casefold() for n in (s.id, s.name, *s.aliases)}}
-        matches |= {seated[doc.id].id: seated[doc.id] for doc in documents if doc.id in seated}
+        cast, matches, found = await self._cast_matches(given)
+        documents = list(found.values())
         if len(matches) == 1:
-            return next(iter(matches.values()))
+            return matches[0]
+        if matches:
+            raise self._ambiguous_seat(given, cast, matches)
         on_scene = ", ".join(s.name for s in cast if s.on_scene) or "nobody"
         off_scene = ", ".join(s.name for s in cast if not s.on_scene) or "nobody"
         roster = f"Seated characters on scene: {on_scene}; off scene: {off_scene}."
-        if matches:
-            shared = ", ".join(s.name for s in matches.values())
-            raise ValidationError(
-                f"{given!r} matches more than one seated character ({shared}). Use one exact character name. {roster}"
-            )
         if documents:
             extra = documents[0].name if len(documents) == 1 else given
             raise ValidationError(
                 f"{extra} is an unseated extra, not a seated character: it has no seat, so it takes no part in "
-                f"scene membership or the floor queue. {_EXTRA_RECOVERY[use]}"
+                f"scene membership, roll handoffs or private clues. {_EXTRA_RECOVERY[use]}"
             )
         raise ValidationError(
             f"No seated character is named {given!r}. {roster} Any other figure is an unseated extra. "
             f"{_EXTRA_RECOVERY[use]}"
         )
+
+    async def resolve_speaker(self, name: str) -> tuple[Speaker, Seat | None]:
+        """Who a name in a speak handoff gives the floor to, with the seat when a seated character speaks.
+
+        A seated character, by its seat's ID, name or alias or its character document's path, name or alias, speaks
+        for itself. Any other name is an unseated figure the GM voices in turn, labelled as written. A name or alias
+        that one character alone carries shows that character's portrait; an explicit document path reads as the
+        document's name instead, with its portrait when it is a character.
+        """
+        given = name.strip()
+        if not given:
+            raise ValidationError("Name each speaker: a seated character or a figure you voice.")
+        query = given.casefold()
+        gm = next((s for s in await self.tables.seats.for_game(self.game.id) if s.role == "gm"), None)
+        if gm is not None and query in {n.casefold() for n in (gm.id, gm.name, *gm.aliases)}:
+            raise ValidationError(
+                f"{given!r} is you, the GM: the floor returns to you after the speakers anyway. Name only who speaks "
+                "before your next beat."
+            )
+        cast, matches, _ = await self._cast_matches(given)
+        if len(matches) == 1:
+            return SpeakAction(seat_id=matches[0].id), matches[0]
+        if matches:
+            raise self._ambiguous_seat(given, cast, matches)
+        if "/" in given and (
+            doc := next((d for path, d in documents_by_path(self.content).items() if path.casefold() == query), None)
+        ):
+            return VoiceAction(name=doc.name, doc=doc.id if doc.doc_type == "character" else None), None
+        return VoiceAction(name=given, doc=await self.tables.character_doc(self.game, given)), None
 
     @staticmethod
     def _require_on_scene(seats: Sequence[Seat]) -> None:
@@ -508,32 +556,6 @@ class TurnTools:
                 return f"{feedback} Everyone your handoff named has left the scene; call handoff again."
         return feedback
 
-    async def act_as(
-        self,
-        deps: TurnDeps,
-        name: Annotated[
-            str,
-            Field(description="The speaker label everyone on scene reads: what the cast already calls this extra."),
-        ],
-        speech: Annotated[str, Field(description="What the extra says aloud.")] = "",
-        action: Annotated[str, Field(description="What the extra visibly does.")] = "",
-    ) -> str:
-        """Voice an unseated extra's speech or action: a minor character, monster or bystander with no seat.
-        Name is the public speaker label everyone on scene reads, so use what the cast already calls them, such as
-        "the stranger" until the story reveals who they are; an exact character name or alias also shows that
-        character's portrait. Seated characters, players and seated NPCs alike, speak for themselves when a
-        handoff gives them the floor. Use narration for scenery and objects.
-        """
-        async with self.write():
-            await self.tables.speak_as(
-                self.game.id,
-                name,
-                speech=speech,
-                action=action,
-                client_key=self.key("act_as", [name, speech, action]),
-            )
-        return "Published."
-
     async def give_clue(
         self,
         deps: TurnDeps,
@@ -619,11 +641,13 @@ class TurnTools:
         self,
         deps: TurnDeps,
         kind: Annotated[HandoffKind, Field(description="Who acts after this beat: speak, roll or end.")],
-        seats: Annotated[
+        speakers: Annotated[
             list[str] | None,
             Field(
                 description=(
-                    "For speak: the on-scene seated characters, players or seated NPCs, who speak next, in order."
+                    "For speak: who speaks next, in order. An on-scene seated character, player or seated NPC, "
+                    "speaks for itself; any other name is a figure you voice in turn: an unseated module character "
+                    "by its name or alias, or one you improvise by what the cast calls it."
                 )
             ),
         ] = None,
@@ -638,8 +662,9 @@ class TurnTools:
     ) -> str:
         """Hand the floor over. Call it exactly once per beat, before your final narration; it takes effect
         together with that narration, and a second call is rejected.
-        speak: seats take the floor in order; one seat for an immediate decision you adjudicate next, two or
-        three for a short discussion before your next ruling.
+        speak: speakers take the floor in order; one seated character for an immediate decision you adjudicate
+        next, two or three for a short discussion before your next ruling. An extra you name speaks in its own line
+        when its turn comes, which you voice in a separate request; leave its words out of your narration.
         roll: every check this beat needs, in order. When the fiction matches a check the module sets, use its
         check and target as written; set them from the rules only when the module is silent. Read each roller's
         live attributes first. Each roller's controller, human or AI, rolls in turn, and you adjudicate all the
@@ -652,8 +677,8 @@ class TurnTools:
                 f"This beat already hands the floor over ({self.handoff_plan.kind}). A beat has exactly one "
                 "handoff, so it stands: finish with your narration."
             )
-        given = {"seats": bool(seats), "rolls": bool(rolls), "outcome": bool(outcome and outcome.strip())}
-        wanted = {"speak": "seats", "roll": "rolls", "end": "outcome"}[kind]
+        given = {"speakers": bool(speakers), "rolls": bool(rolls), "outcome": bool(outcome and outcome.strip())}
+        wanted = {"speak": "speakers", "roll": "rolls", "end": "outcome"}[kind]
         if extra := sorted(name for name, present in given.items() if present and name != wanted):
             raise ValidationError(
                 f"A handoff of kind {kind} takes only {wanted}, not {', '.join(extra)}. "
@@ -661,13 +686,19 @@ class TurnTools:
             )
         if not given[wanted]:
             raise ValidationError(f"A handoff of kind {kind} needs {wanted}.")
+        voiced: list[str] = []
         async with self.write():
             game = await self.tables.game_service.game(self.game.id)
             if kind == "speak":
-                called = [await self.resolve_seat(s, "floor") for s in seats or ()]
-                self._require_on_scene(called)
-                plan = Handoff(kind="speak", seats=await self.tables.validate_speakers(game, [s.id for s in called]))
-                names = list(dict.fromkeys(s.name for s in called))
+                resolved = [await self.resolve_speaker(name) for name in speakers or ()]
+                seated = {seat.id: seat for _, seat in resolved if seat is not None}
+                self._require_on_scene(list(seated.values()))
+                plan = Handoff(
+                    kind="speak",
+                    speakers=await self.tables.validate_speakers(game, [speaker for speaker, _ in resolved]),
+                )
+                names = [a.name if isinstance(a, VoiceAction) else seated[a.seat_id].name for a in plan.speakers]
+                voiced = [a.name for a in plan.speakers if isinstance(a, VoiceAction)]
             elif kind == "roll":
                 specs = rolls or []
                 rollers = [await self.resolve_seat(spec.seat, "roll") for spec in specs]
@@ -693,7 +724,13 @@ class TurnTools:
                 names = list[str]()
         self.handoff_plan = plan
         if kind == "speak":
-            return f"{', '.join(names)} will take the floor in this order once your narration is published."
+            order = f"{', '.join(names)} will take the floor in this order once your narration is published."
+            if voiced:
+                order += (
+                    f" You voice {', '.join(voiced)} in a separate request when the floor reaches them, so leave "
+                    "their words out of this narration."
+                )
+            return order
         if kind == "roll":
             return (
                 f"These checks are requested in this order once your narration is published: {', '.join(names)}. "
@@ -709,11 +746,11 @@ class TurnTools:
         seats = await self.tables.seats.for_game(self.game.id)
         if any(s.role != "gm" and s.on_scene for s in seats):
             return (
-                "Call handoff once before you finish. Use kind speak with exactly the seats whose decisions are due, "
-                "in the established order; for an individual turn, select only that seat. Use kind roll when the "
-                "beat needs seated characters' checks. If play has reached its agreed conclusion, use kind end with "
-                "the story's closing lines as outcome. Then deliver your narration. "
-                "Your earlier tool actions have already taken effect."
+                "Call handoff once before you finish. Use kind speak with exactly the speakers whose words or "
+                "decisions are due, in the established order, seated characters and the extras you voice alike; for "
+                "an individual turn, name only that one. Use kind roll when the beat needs seated characters' "
+                "checks. If play has reached its agreed conclusion, use kind end with the story's closing lines as "
+                "outcome. Then deliver your narration. Your earlier tool actions have already taken effect."
             )
         return None
 
@@ -780,7 +817,6 @@ class TurnTools:
                 self.roll_dice,
                 self.calculate,
                 self.update_scene,
-                self.act_as,
                 self.give_clue,
                 self.handoff,
                 self.write_note,
@@ -797,6 +833,7 @@ __all__ = [
     "HandoffKind",
     "RollSpec",
     "SeatUse",
+    "Speaker",
     "ToolRole",
     "TurnTools",
     "available_sources",

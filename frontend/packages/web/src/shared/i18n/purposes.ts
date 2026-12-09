@@ -3,6 +3,7 @@ const labels = new Map(Object.entries({
   authoring_chat: "创作对话",
   authoring_generate: "生成创作提案",
   gm_turn: "GM 回应",
+  gm_voice: "GM 代 NPC 发言",
   gm_plan: "GM 本局计划（旧）",
   gm_prep: "幕后准备",
   channel_judge: "发言队列判断",

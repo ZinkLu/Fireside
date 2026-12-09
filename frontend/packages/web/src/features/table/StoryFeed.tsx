@@ -17,7 +17,7 @@ import { bodyImageSrcSet, mediaImageUrl, tableImageOf } from "../../shared/api/m
 import { SeatAvatar } from "./CastList";
 import { seatColorOf } from "./seatColor";
 import { sceneHeadingOf, storyEventAnchorId } from "./tableIndex";
-import { clueImageAlt, clueImageOf, eventDocId } from "./tableVisuals";
+import { clueImageAlt, clueImageOf, draftDocId, eventDocId } from "./tableVisuals";
 
 interface LineProps {
   event: GameEvent;
@@ -323,10 +323,12 @@ export function GameDraftLine({
   onProgress?: (shown: number) => void;
 }) {
   const seatEntry = seats.find((item) => item.id === draft.seat_id);
-  const name = seatNameOf(seats, draft.seat_id);
+  // A figure the GM voices speaks under its own name and portrait, as its committed line will.
+  const name = draft.voice ?? seatNameOf(seats, draft.seat_id);
+  const role: SeatPublic["role"] = draft.voice ? "npc" : (seatEntry?.role ?? "player");
   const seatColor = seatColorOf(seats, draft.seat_id);
-  const image = tableImageOf(images, seatEntry?.entity_id);
-  const speaker = <SpeakerCue name={name} image={image} role={seatEntry?.role ?? "player"} seat={seatColor} />;
+  const image = tableImageOf(images, draftDocId(draft, seats));
+  const speaker = <SpeakerCue name={name} image={image} role={role} seat={seatColor} />;
 
   return (
     <DraftLine

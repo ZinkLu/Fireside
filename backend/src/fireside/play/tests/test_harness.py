@@ -25,12 +25,21 @@ from fireside.llm.testing import TestProviderControl
 from fireside.models.agents import AgentTrace, HarnessSettings
 from fireside.models.ids import EntityId, RuleSnapshotId
 from fireside.models.llm import CHEAP_PURPOSES, CallContext, ModelSlot, Purpose, UsageQuery
-from fireside.models.play import EventDetail, EventVisibility, GmAction, RollAction, SpeakAction, StateItem, Step
+from fireside.models.play import (
+    EventDetail,
+    EventVisibility,
+    GmAction,
+    RollAction,
+    SpeakAction,
+    StateItem,
+    Step,
+    VoiceAction,
+)
 from fireside.models.rule import DocumentTypeSchema, PropertySchema, RuleSnapshot
 from fireside.models.world import CharacterMeta, TreeNode
 from fireside.module.service.modules import ModuleService
 from fireside.play.config import PlayConfig
-from fireside.play.prompts import DIRECTOR_BASE, GM_BASE
+from fireside.play.prompts import CHANNEL_JUDGE_BASE, DIRECTOR_BASE, GM_BASE, VOICE_TASK
 from fireside.play.reading import reading_beats
 from fireside.play.service.agent_tools import RollSpec, TurnTools, documents_by_path
 from fireside.play.service.director import DirectorService, DirectorTrigger
@@ -46,7 +55,6 @@ STAGE_TOOLS = [
     "roll_dice",
     "calculate",
     "update_scene",
-    "act_as",
     "give_clue",
     "handoff",
     "write_note",
@@ -346,7 +354,7 @@ async def test_gm_intervention_suspends_the_queue_until_the_gm_answers(bench):
     def gm(messages, seed):
         prompts.append(messages[-1].content)
         if len(prompts) == 1:
-            return json.dumps(_handoff("speak", seats=["Quinn"]))
+            return json.dumps(_handoff("speak", speakers=["Quinn"]))
         return "The door gives way.\n///\nQuinn, what now?"
 
     TestProviderControl.register_responder(Purpose.gm_turn, gm)
@@ -378,7 +386,7 @@ async def test_failed_judgment_hands_the_floor_to_the_gm_and_surfaces_the_failur
         if messages[-1].content.startswith('{"beat"'):
             prompts.append(json.loads(messages[-1].content))
         if len(prompts) == 1 and "paused_queue" in messages[-1].content:
-            return json.dumps(_handoff("speak", seats=["Quinn"]))
+            return json.dumps(_handoff("speak", speakers=["Quinn"]))
         return "The GM steps in after the judge failure."
 
     TestProviderControl.register_responder(Purpose.gm_turn, gm)
@@ -490,7 +498,7 @@ async def test_a_judged_intervention_parks_a_human_head_until_the_gm_resumes_it(
         _reply(
             _handoff("roll", rolls=[_check("Mara", "Strike first", formula="1d20+2", target=12)]),
             "Steel flashes.",
-            _handoff("speak", seats=["Quinn"]),
+            _handoff("speak", speakers=["Quinn"]),
             "The blade bites. Quinn, what do you do?",
         ),
     )
@@ -574,7 +582,7 @@ async def test_notify_director_queues_a_background_request(bench):
         Purpose.gm_turn,
         _reply(
             {"tool_name": "notify_director", "arguments": {"instruction": "They skipped the harbor; plan the mill."}},
-            _handoff("speak", seats=["Mara"]),
+            _handoff("speak", speakers=["Mara"]),
             "The mill looms over the river.",
         ),
     )
@@ -658,14 +666,14 @@ async def test_a_brief_landing_mid_beat_reaches_the_next_beat_without_holding_th
     TestProviderControl.register_responder(Purpose.gm_prep, lambda messages, seed: next(briefs))
     beats: list[dict] = []
     script = _reply(
-        _handoff("speak", seats=["Mara"]),
+        _handoff("speak", speakers=["Mara"]),
         "The harbor bell rings.",
         {"tool_name": "roll_dice", "arguments": {"formula": "1d20", "actor": "Ferryman", "reason": "Spot the tail"}},
-        _handoff("speak", seats=["Mara"]),
+        _handoff("speak", speakers=["Mara"]),
         "The ferryman squints into the fog.",
-        _handoff("speak", seats=["Mara"]),
+        _handoff("speak", speakers=["Mara"]),
         "A gull cries over the quay.",
-        _handoff("speak", seats=["Mara"]),
+        _handoff("speak", speakers=["Mara"]),
         "The tide turns.",
     )
 
@@ -736,8 +744,8 @@ async def test_a_beat_stopped_midway_leaves_the_brief_to_its_retry(bench):
     TestProviderControl.register_responder(Purpose.gm_prep, lambda messages, seed: "## Now\nOpen at the harbor.")
     roll = {"tool_name": "roll_dice", "arguments": {"formula": "1d20", "actor": "Ferryman", "reason": "Spot the tail"}}
     stop = DomainError(ErrorCode.E_INTERRUPTED, "The server stopped mid-beat.")
-    steps: list[object] = [_handoff("speak", seats=["Mara"]), "The harbor bell rings.", roll, stop, roll]
-    steps += [_handoff("speak", seats=["Mara"]), "The ferryman squints into the fog."]
+    steps: list[object] = [_handoff("speak", speakers=["Mara"]), "The harbor bell rings.", roll, stop, roll]
+    steps += [_handoff("speak", speakers=["Mara"]), "The ferryman squints into the fog."]
     beats: list[dict] = []
 
     def gm_turn(messages, seed):
@@ -871,10 +879,12 @@ async def test_catalogues_match_the_settled_tool_surface(bench):
     gm_tools = await _tools(bench, game.id)
     seat_tools = await _tools(bench, game.id, "Mara")
     assert [t.name for t in gm_tools.catalogue()] == STAGE_TOOLS
-    # The GM's only way to change who holds the floor is the one handoff, applied with its narration.
+    # The GM's only way to change who holds the floor, or to give an extra a line, is the one handoff, applied with
+    # its narration: act_as is gone from the catalogue.
     assert not [t.name for t in gm_tools.catalogue() if t.terminal]
+    assert "act_as" not in [t.name for t in gm_tools.catalogue()]
     handoff = next(t for t in gm_tools.catalogue() if t.name == "handoff")
-    assert set(handoff.parameters["properties"]) == {"kind", "seats", "rolls", "outcome"}
+    assert set(handoff.parameters["properties"]) == {"kind", "speakers", "rolls", "outcome"}
     assert handoff.parameters["required"] == ["kind"]
     assert handoff.parameters["properties"]["kind"]["enum"] == ["speak", "roll", "end"]
     (checks, _) = handoff.parameters["properties"]["rolls"]["anyOf"]
@@ -980,37 +990,41 @@ async def test_read_doc_returns_live_attributes_and_seat_presence(bench):
             await tools.read_doc(deps, ref)
 
 
-async def test_act_as_voices_extras_and_redirects_seated_cast_to_their_own_floor(bench):
-    game = await bench.open(bench.me())
+async def test_a_human_gms_npc_lines_voice_extras_and_redirect_seated_cast_to_their_own_floor(bench):
+    # The AI GM has no act_as any more; a human GM still voices extras directly with speak_as (/npc-lines).
+    game = await bench.open(bench.me(), bench.human_gm())
     seats = await bench.seats(game.id)
-    tools = await _tools(bench, game.id)
-    deps = _deps(game.id, seats["GM"].id)
     before = len(await bench.visible(game.id, None))
     # A seated character is told apart from an extra, with who controls it, where it is and how to give it the floor.
     with pytest.raises(ValidationError) as present:
-        await tools.act_as(deps, "mara", speech="Hello.")
+        async with bench.env.write():
+            await bench.table.speak_as(game.id, "mara", speech="Hello.")
     assert present.value.message == (
         "Mara is a seated cast member with their own controller (a human player), not an unseated extra: only that "
-        "controller writes their words, decisions and actions. Mara is on scene: give them the floor with "
-        "handoff(kind='speak', seats=['Mara'])."
+        "controller writes their words, decisions and actions. Mara is on scene: call on them to give them the floor."
     )
     with pytest.raises(ValidationError) as away:
-        await tools.act_as(deps, "Oren", action="Slips a note under the door.")
+        async with bench.env.write():
+            await bench.table.speak_as(game.id, "Oren", action="Slips a note under the door.")
     assert "their own controller (an AI controller), not an unseated extra" in away.value.message
     assert away.value.message.endswith(
-        "Oren is off scene: if the fiction has them physically present, call update_scene(add_members=['Oren']) "
-        "first and then handoff(kind='speak', seats=['Oren']); otherwise leave them out of this beat."
+        "Oren is off scene: if the fiction has them physically present, bring them on scene first and then call on "
+        "them; otherwise leave them out of this beat."
     )
     # A refusal publishes nothing.
     assert len(await bench.visible(game.id, None)) == before
-    assert await tools.act_as(deps, "Ferryman", speech="All aboard.", action="Casts off the line.") == "Published."
+    async with bench.env.write():
+        await bench.table.speak_as(game.id, "Ferryman", speech="All aboard.", action="Casts off the line.")
     published = (await bench.visible(game.id, None))[before:]
     assert [(e.kind, e.text, e.detail.voice, e.author_seat_id) for e in published] == [
         ("speech", "All aboard.", "Ferryman", seats["GM"].id),
         ("action", "Casts off the line.", "Ferryman", seats["GM"].id),
     ]
+    # The lines take no turn: the floor stays with the GM.
+    assert (await bench.games.game(game.id)).floor_queue == (GM,)
     with pytest.raises(ValidationError, match="Supply speech or action"):
-        await tools.act_as(deps, "Ferryman")
+        async with bench.env.write():
+            await bench.table.speak_as(game.id, "Ferryman")
 
 
 async def test_update_scene_changes_presence_incrementally(bench):
@@ -1507,14 +1521,16 @@ async def _table_with_extras(bench, *plans):
 
 
 def _seat_uses(tools, deps, name: str):
-    """Every tool argument that takes a seated character, with what its refusal recommends for an extra."""
+    """Every tool argument that takes only a seated character, with what its refusal recommends for an extra.
+
+    A speak handoff is not among them: it takes extras too, and the GM voices them.
+    """
     check = _spec(name, "Ring the bell")
-    scene = "Leave it out of add_members and remove_members: narrate its entrance or exit and voice its speech"
+    scene = "Leave it out of add_members and remove_members: narrate its entrance or exit, and name it in a speak"
     return (
         (lambda: tools.update_scene(deps, add_members=[name]), scene),
         (lambda: tools.update_scene(deps, remove_members=[name]), scene),
-        (lambda: tools.handoff(deps, "speak", seats=["Mara", name]), "hand the floor to seated characters only"),
-        (lambda: tools.handoff(deps, "roll", rolls=[check]), "Roll for it yourself with roll_dice and voice the"),
+        (lambda: tools.handoff(deps, "roll", rolls=[check]), "Roll for it yourself with roll_dice and narrate the"),
         (lambda: tools.give_clue(deps, title="Key", text="Brass.", seats=[name]), "It cannot hold a private clue"),
     )
 
@@ -1533,10 +1549,10 @@ async def test_seat_tools_tell_an_extra_from_a_seated_character_and_name_the_way
             message = refused.value.message
             assert message.startswith(
                 "Bell Keeper is an unseated extra, not a seated character: it has no seat, so it takes no part in "
-                "scene membership or the floor queue."
+                "scene membership, roll handoffs or private clues."
             )
             assert recovery in message
-            assert "act_as" in message or "private clue" in recovery
+            assert "act_as" not in message
     # A name nobody answers to lists the seated cast by presence, and says what any other figure is.
     for call, recovery in _seat_uses(tools, deps, "Harbormaster"):
         with pytest.raises(ValidationError) as unknown:
@@ -1562,8 +1578,56 @@ async def test_seat_tools_tell_an_extra_from_a_seated_character_and_name_the_way
     assert {name for name, seat in (await bench.seats(game.id)).items() if seat.on_scene} == {"GM", "Mara", "Quinn"}
     # A seated character answers to the path of its document as well.
     assert "entered: Asha" in await tools.update_scene(deps, add_members=["Cast/Asha"])
-    await tools.handoff(deps, "speak", seats=["cast/asha", "Mara"])
-    assert tools.handoff_plan.seats == (seats["Asha"].id, seats["Mara"].id)
+    await tools.handoff(deps, "speak", speakers=["cast/asha", "Mara"])
+    assert tools.handoff_plan.speakers == _speak(seats["Asha"], seats["Mara"])
+
+
+async def test_a_speak_handoff_seats_the_cast_and_voices_every_other_name_in_order(bench):
+    game = await _table_with_extras(bench)
+    seats = await bench.seats(game.id)
+    tools = await _tools(bench, game.id)
+    deps = _deps(game.id, seats["GM"].id)
+    content = (await bench.games.version(await bench.games.game(game.id))).content
+    keeper = documents_by_path(content)["Cast/Bell Keeper"]
+    before = len(await bench.visible(game.id, None))
+    reply = await tools.handoff(
+        deps, "speak", speakers=["Cast/Bell Keeper", "mara", "the harbormaster", "Quinn", "old lantern", "Mara"]
+    )
+    # Seated characters take SpeakActions; every other name is a voice, in the order the GM gave, each once. A
+    # document path reads as the document's name, and an unseated character's name or alias shows its portrait.
+    assert tools.handoff_plan.speakers == (
+        VoiceAction(name="Bell Keeper", doc=keeper.id),
+        SpeakAction(seat_id=seats["Mara"].id),
+        VoiceAction(name="the harbormaster"),
+        SpeakAction(seat_id=seats["Quinn"].id),
+        VoiceAction(name="old lantern", doc=keeper.id),
+    )
+    assert reply == (
+        "Bell Keeper, Mara, the harbormaster, Quinn, old lantern will take the floor in this order once your "
+        "narration is published. You voice Bell Keeper, the harbormaster, old lantern in a separate request when the "
+        "floor reaches them, so leave their words out of this narration."
+    )
+    # Nothing reaches the table before the narration.
+    assert (await bench.games.game(game.id)).floor_queue == (GM,)
+    assert len(await bench.visible(game.id, None)) == before
+
+
+async def test_a_speak_handoff_refuses_empty_ambiguous_off_scene_and_self_names(bench):
+    game = await _table_with_extras(bench)
+    seats = await bench.seats(game.id)
+    tools = await _tools(bench, game.id)
+    deps = _deps(game.id, seats["GM"].id)
+    for speakers, fault in (
+        (["Mara", "  "], "Name each speaker: a seated character or a figure you voice."),
+        (["sister"], "'sister' matches more than one seated character (Asha, Bera)"),
+        (["Bell Keeper", "Oren"], "Oren is a seated character currently off scene"),
+        (["GM"], "'GM' is you, the GM: the floor returns to you after the speakers anyway."),
+        (["x" * 200], "Supply text between 1 and"),
+    ):
+        with pytest.raises(ValidationError, match=re.escape(fault)):
+            await tools.handoff(deps, "speak", speakers=speakers)
+        assert tools.handoff_plan is None
+    assert (await bench.games.game(game.id)).floor_queue == (GM,)
 
 
 async def test_a_handoff_to_an_off_scene_seat_says_to_bring_it_on_scene_first(bench):
@@ -1572,7 +1636,7 @@ async def test_a_handoff_to_an_off_scene_seat_says_to_bring_it_on_scene_first(be
     tools = await _tools(bench, game.id)
     deps = _deps(game.id, seats["GM"].id)
     with pytest.raises(ValidationError) as one:
-        await tools.handoff(deps, "speak", seats=["Mara", "Oren"])
+        await tools.handoff(deps, "speak", speakers=["Mara", "Oren"])
     assert one.value.message == (
         "Oren is a seated character currently off scene, so the floor cannot go to them yet. If the fiction has "
         "them physically present, call update_scene(add_members=['Oren']) first and then call handoff again; "
@@ -1587,7 +1651,7 @@ async def test_a_handoff_to_an_off_scene_seat_says_to_bring_it_on_scene_first(be
     assert (await bench.games.game(game.id)).floor_queue == (GM,)
     # Following the advice works within the same beat.
     assert "entered: Oren" in await tools.update_scene(deps, add_members=["Oren"])
-    assert (await tools.handoff(deps, "speak", seats=["Oren"])).startswith("Oren will take the floor")
+    assert (await tools.handoff(deps, "speak", speakers=["Oren"])).startswith("Oren will take the floor")
 
 
 def _recording(script, seen: list[str]):
@@ -1600,24 +1664,25 @@ def _recording(script, seen: list[str]):
     return respond
 
 
-async def test_a_refused_act_as_recovers_in_one_step_and_the_seated_npc_speaks_for_itself(bench):
+async def test_a_refused_handoff_to_an_off_scene_npc_recovers_in_one_step_and_the_npc_speaks_for_itself(bench):
     game = await bench.open(bench.me())
     seats = await bench.seats(game.id)
     gm, oren = seats["GM"], seats["Oren"]
     seen: list[str] = []
     script = _reply(
-        {"tool_name": "act_as", "arguments": {"name": "Oren", "speech": "You were not meant to read that."}},
+        _handoff("speak", speakers=["Oren"]),
         {"tool_name": "update_scene", "arguments": {"add_members": ["Oren"]}},
-        _handoff("speak", seats=["Oren"]),
+        _handoff("speak", speakers=["Oren"]),
         "A chair scrapes behind the counter.",
     )
     TestProviderControl.register_responder(Purpose.gm_turn, _recording(script, seen))
     assert await bench.step(game.id) == "gm"
     # The refusal named the category and the way out; each recovery step then succeeded at the first attempt.
     assert len(seen) == 4
-    assert "Oren is a seated cast member with their own controller" in seen[1]
-    assert "call update_scene(add_members=['Oren']) first and then handoff(kind='speak', seats=['Oren'])" in seen[1]
+    assert "Oren is a seated character currently off scene" in seen[1]
+    assert "call update_scene(add_members=['Oren']) first and then call handoff again" in seen[1]
     assert "entered: Oren" in seen[2] and "Oren will take the floor" in seen[3]
+    # A seated NPC named among the speakers is a seat on the floor, never a voice.
     assert (await bench.games.game(game.id)).floor_queue == (*_speak(oren), GM)
     # The floor reaches the seated NPC, whose own agent session takes a real seat turn.
     assert await bench.step(game.id) == "seat"
@@ -1626,35 +1691,40 @@ async def test_a_refused_act_as_recovers_in_one_step_and_the_seated_npc_speaks_f
     (line,) = [e for e in events if e.kind == "speech"]
     assert line.author_seat_id == oren.id
     purposes = [call["purpose"] for call in TestProviderControl.history() if call["game_id"] == game.id]
-    assert purposes.count(Purpose.seat_turn) == 1
+    assert purposes.count(Purpose.seat_turn) == 1 and Purpose.gm_voice not in purposes
     async with bench.env.read() as repos:
         assert await repos.seat_agent_sessions.get(oren.id) is not None
     assert await bench.games.next_step(game.id) == Step(kind="gm", seat_id=gm.id)
 
 
-async def test_a_refused_scene_entry_recovers_in_one_step_by_voicing_the_extra(bench):
+async def test_a_refused_scene_entry_recovers_in_one_step_by_naming_the_extra_among_the_speakers(bench):
     game = await _table_with_extras(bench, bench.me())
     seats = await bench.seats(game.id)
     seen: list[str] = []
     script = _reply(
         {"tool_name": "update_scene", "arguments": {"add_members": ["Old Lantern"]}},
-        {"tool_name": "act_as", "arguments": {"name": "Bell Keeper", "speech": "Mind the third step."}},
-        _handoff("speak", seats=["Mara"]),
+        _handoff("speak", speakers=["Old Lantern", "Mara"]),
         "The stair creaks under the keeper's lamp.",
     )
     TestProviderControl.register_responder(Purpose.gm_turn, _recording(script, seen))
     assert await bench.step(game.id) == "gm"
-    assert len(seen) == 4
-    assert "Bell Keeper is an unseated extra, not a seated character" in seen[1] and "act_as" in seen[1]
-    assert "Published." in seen[2]
-    # The extra never became a scene member or a queue entry; it spoke through the GM, under its own name.
+    assert len(seen) == 3
+    assert "Bell Keeper is an unseated extra, not a seated character" in seen[1]
+    assert "name it in a speak handoff" in seen[1] and "act_as" not in seen[1]
+    assert "Old Lantern, Mara will take the floor" in seen[2]
+    # The extra never became a scene member; it waits on the floor as a voice, ahead of the player it addressed.
     assert {name for name, seat in (await bench.seats(game.id)).items() if seat.on_scene} == {"GM", "Mara", "Quinn"}
     game = await bench.games.game(game.id)
-    assert game.floor_queue == (*_speak(seats["Mara"]), GM)
-    (line,) = [e for e in await bench.visible(game.id, seats["Mara"].id) if e.kind == "speech"]
     content = (await bench.games.version(game)).content
     keeper = documents_by_path(content)["Cast/Bell Keeper"]
-    assert (line.detail.voice, line.detail.doc, line.author_seat_id) == ("Bell Keeper", keeper.id, seats["GM"].id)
+    assert game.floor_queue == (VoiceAction(name="Old Lantern", doc=keeper.id), *_speak(seats["Mara"]), GM)
+    # The narration is published before the extra speaks, and the extra speaks through the GM, under its own name.
+    assert await bench.step(game.id) == "voice"
+    events = [e for e in await bench.visible(game.id, seats["Mara"].id) if e.kind in ("narration", "speech", "action")]
+    assert [e.kind for e in events][-3:] == ["narration", "action", "speech"]
+    line = events[-1]
+    assert (line.detail.voice, line.detail.doc, line.author_seat_id) == ("Old Lantern", keeper.id, seats["GM"].id)
+    assert (await bench.games.game(game.id)).floor_queue == (*_speak(seats["Mara"]), GM)
 
 
 async def test_an_off_scene_seated_npc_stays_hidden_from_the_players_until_it_enters(bench):
@@ -1671,8 +1741,8 @@ async def test_an_off_scene_seated_npc_stays_hidden_from_the_players_until_it_en
 
     script = _reply(
         # The GM tries to give the hidden NPC the floor before bringing it in, then calls on a player instead.
-        _handoff("speak", seats=["Oren"]),
-        _handoff("speak", seats=["Quinn", "Mara"]),
+        _handoff("speak", speakers=["Oren"]),
+        _handoff("speak", speakers=["Quinn", "Mara"]),
         "Rain drums on the shutters.",
     )
     TestProviderControl.register_responder(Purpose.gm_turn, _recording(script, gm_requests))
@@ -1705,9 +1775,14 @@ async def test_an_off_scene_seated_npc_stays_hidden_from_the_players_until_it_en
 def test_the_prompts_and_tool_descriptions_keep_the_two_tiers_and_the_narration_boundary():
     for prompt in (GM_BASE, DIRECTOR_BASE):
         assert "npc_speak" not in prompt
+    for prompt in (GM_BASE, DIRECTOR_BASE, CHANNEL_JUDGE_BASE, VOICE_TASK):
+        assert "act_as" not in prompt and "seats=[" not in prompt
     for rule in (
-        "You voice extras yourself with act_as.",
-        "Extras have no seat: never put them in add_members, remove_members or a handoff.",
+        "You voice extras yourself, through the same speak handoff that gives seated characters the floor",
+        "a separate voice request asks you for that figure's line alone",
+        "Extras have no seat: never put them in add_members, remove_members or a roll handoff.",
+        "An extra's words belong in its own voiced line, not in your narration",
+        'handoff(kind="speak", speakers=["the ferryman", "Mara"])',
         "Never write a seated character's dialogue, decisions, reactions or interactive actions in it",
         "Read-aloud text is material, not a script to recite",
         "end your narration just before it and hand that character the floor first",
@@ -1720,6 +1795,18 @@ def test_the_prompts_and_tool_descriptions_keep_the_two_tiers_and_the_narration_
     assert "off-scene seats stay hidden from the players" in DIRECTOR_BASE
     assert "never as something they have already said or done" in DIRECTOR_BASE
     assert "hand that character the floor first" in DIRECTOR_BASE
+    assert "the front-stage GM voices itself when it names that figure in a speak handoff" in DIRECTOR_BASE
+    # The judge lets a turn addressed to a queued voice run on into its line, and still stops for an unqueued one.
+    assert "a voice entry names, as name, an unseated figure the Game Master voices" in CHANNEL_JUDGE_BASE
+    assert "an unseated NPC who is not queued" in CHANNEL_JUDGE_BASE
+    # The voice tail asks for one figure's tagged line and nothing a beat does.
+    for rule in (
+        "This is a voice request, not a beat.",
+        "<speech>...</speech>",
+        "<action>...</action>",
+        "never speak, decide or act for a seated character, and call no tool",
+    ):
+        assert rule in VOICE_TASK
 
 
 # ---------------------------------------------------------------- the one handoff
@@ -1734,17 +1821,16 @@ async def test_a_beat_has_one_mutually_exclusive_handoff(bench):
     check = _spec("Mara", "Listen at the door")
     # Speak, roll and end exclude each other, and each needs its own argument.
     for kind, arguments, fault in (
-        ("speak", {"seats": ["Mara"], "rolls": [check]}, "kind speak takes only seats, not rolls"),
-        ("roll", {"rolls": [check], "seats": ["Quinn"]}, "kind roll takes only rolls, not seats"),
-        ("end", {"outcome": "The end.", "seats": ["Mara"]}, "kind end takes only outcome, not seats"),
-        ("speak", {"outcome": "The end."}, "kind speak takes only seats, not outcome"),
-        ("speak", {}, "kind speak needs seats"),
-        ("speak", {"seats": []}, "kind speak needs seats"),
+        ("speak", {"speakers": ["Mara"], "rolls": [check]}, "kind speak takes only speakers, not rolls"),
+        ("roll", {"rolls": [check], "speakers": ["Quinn"]}, "kind roll takes only rolls, not speakers"),
+        ("end", {"outcome": "The end.", "speakers": ["Mara"]}, "kind end takes only outcome, not speakers"),
+        ("speak", {"outcome": "The end."}, "kind speak takes only speakers, not outcome"),
+        ("speak", {}, "kind speak needs speakers"),
+        ("speak", {"speakers": []}, "kind speak needs speakers"),
         ("roll", {"rolls": []}, "kind roll needs rolls"),
         ("end", {}, "kind end needs outcome"),
         ("end", {"outcome": "x" * 32001}, "Supply text"),
-        ("speak", {"seats": ["Oren"]}, "Oren is a seated character currently off scene"),
-        ("speak", {"seats": ["Nobody"]}, "No seated character is named 'Nobody'"),
+        ("speak", {"speakers": ["Oren"]}, "Oren is a seated character currently off scene"),
         ("roll", {"rolls": [check.model_copy(update={"formula": "a pile of dice"})]}, "formula"),
         (
             "roll",
@@ -1756,21 +1842,21 @@ async def test_a_beat_has_one_mutually_exclusive_handoff(bench):
             await tools.handoff(deps, kind, **arguments)
         assert tools.handoff_plan is None
     # Empty arguments of the other kinds are how models fill unused parameters, not a second choice.
-    reply = await tools.handoff(deps, "speak", seats=["Mara", "Quinn", "Mara"], rolls=[], outcome="")
-    assert reply.startswith("Mara, Quinn will take the floor in this order")
-    assert tools.handoff_plan.seats == (mara.id, quinn.id)
+    reply = await tools.handoff(deps, "speak", speakers=["Mara", "Quinn", "Mara"], rolls=[], outcome="")
+    assert reply == "Mara, Quinn will take the floor in this order once your narration is published."
+    assert tools.handoff_plan.speakers == _speak(mara, quinn)
     # Nothing changes at the table until the narration is published.
     assert (await bench.games.game(game.id)).floor_queue == (GM,)
     assert await tools.check_handoff() is None
     # A second handoff is rejected instead of overwriting the first.
     for kind, arguments in (
-        ("speak", {"seats": ["Quinn"]}),
+        ("speak", {"speakers": ["Quinn"]}),
         ("roll", {"rolls": [check]}),
         ("end", {"outcome": "The end."}),
     ):
         with pytest.raises(ValidationError, match=r"already hands the floor over \(speak\)"):
             await tools.handoff(deps, kind, **arguments)
-    assert tools.handoff_plan.seats == (mara.id, quinn.id)
+    assert tools.handoff_plan.speakers == _speak(mara, quinn)
 
 
 async def test_a_seat_that_leaves_the_scene_drops_out_of_the_declared_handoff(bench):
@@ -1778,9 +1864,15 @@ async def test_a_seat_that_leaves_the_scene_drops_out_of_the_declared_handoff(be
     seats = await bench.seats(game.id)
     tools = await _tools(bench, game.id)
     deps = _deps(game.id, seats["GM"].id)
-    await tools.handoff(deps, "speak", seats=["Mara", "Quinn"])
+    await tools.handoff(deps, "speak", speakers=["Mara", "the ferryman", "Quinn"])
     assert "left: Quinn" in await tools.update_scene(deps, remove_members=["Quinn"])
-    assert tools.handoff_plan.seats == (seats["Mara"].id,)
+    assert tools.handoff_plan.speakers == (*_speak(seats["Mara"]), VoiceAction(name="the ferryman"))
+    # An unseated figure has no presence, so it keeps its line when the seats around it leave.
+    assert "call handoff again" not in await tools.update_scene(deps, remove_members=["Mara"])
+    assert tools.handoff_plan.speakers == (VoiceAction(name="the ferryman"),)
+    tools.handoff_plan = None
+    await tools.update_scene(deps, add_members=["Mara"])
+    await tools.handoff(deps, "speak", speakers=["Mara"])
     emptied = await tools.update_scene(deps, remove_members=["Mara"])
     assert "call handoff again" in emptied and tools.handoff_plan is None
     # With nobody left on scene the beat needs no handoff; once someone enters, it does again.
@@ -1796,7 +1888,7 @@ async def test_a_declared_handoff_is_checked_again_when_the_beat_is_published(be
     seats = await bench.seats(game.id)
     for arguments in (
         {"kind": "roll", "rolls": [_spec("Quinn", "Leap the gap")]},
-        {"kind": "speak", "seats": ["Quinn"]},
+        {"kind": "speak", "speakers": ["Quinn"]},
     ):
         async with bench.env.write():
             await bench.table.set_scene(game.id, add_members=[seats["Quinn"].id])
@@ -1831,7 +1923,7 @@ async def test_one_beat_gathers_two_human_rolls_before_the_gm_adjudicates_both(b
                 ],
             ),
             "The beam cracks overhead.",
-            _handoff("speak", seats=["Mara"]),
+            _handoff("speak", speakers=["Mara"]),
             "The beam pins Mara while Quinn rolls clear.",
         ]
     )
@@ -1893,7 +1985,7 @@ async def test_a_mixed_roll_handoff_resolves_the_ai_seat_and_waits_for_the_human
                 rolls=[_check("Quinn", "Hold the door"), _check("Mara", "Hold the door")],
             ),
             "The door shudders.",
-            _handoff("speak", seats=["Mara"]),
+            _handoff("speak", speakers=["Mara"]),
             "The door holds.",
         ]
     )
@@ -1947,7 +2039,7 @@ async def test_a_busy_beat_still_hands_off_within_the_ordinary_tool_budget(bench
     reads = 40
     script = _reply(
         *[{"tool_name": "read_doc", "arguments": {"ref": "Mara"}}] * reads,
-        _handoff("speak", seats=["Mara"]),
+        _handoff("speak", speakers=["Mara"]),
         "The harbor bell rings twice.",
     )
     replies: list[str] = []
