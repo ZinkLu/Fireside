@@ -18,7 +18,6 @@ import {
   TextArea,
   TextInput,
 } from "@fireside/ui";
-import { useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { useGameBook } from "../../entities/play";
 import { useClient } from "../../shared/api/client";
@@ -31,7 +30,6 @@ import { useGameAction } from "./api";
 import { SeatCardView, StateList } from "./CardPanel";
 import { SeatAvatar } from "./CastList";
 import { GmTools } from "./GmTools";
-import { GM_PERSONA_MAX_LENGTH, GM_PERSONA_PLACEHOLDER } from "./GmPersonaDialog";
 import { KnowledgePanel, MarkdownText } from "./KnowledgePanel";
 import { seatColorOf } from "./seatColor";
 import { NotePanel } from "./SeatPanels";
@@ -336,38 +334,16 @@ function DirectorRequestDialog({ game, onClose }: { game: GameDetail; onClose: (
   );
 }
 
-/** The one GM voice the table and its backstage share; the owner, from any seat, or the GM may tune it. */
-export function GmPersonaSection({ game, editable }: { game: GameDetail; editable: boolean }) {
-  const client = useClient();
-  const qc = useQueryClient();
-  const [draft, setDraft] = useState<string | null>(null);
+/** The one GM voice the table and its backstage share, chosen in the lobby and fixed once the game opens. */
+export function GmPersonaSection({ game }: { game: GameDetail }) {
   const persona = game.gm_persona?.trim() ?? "";
 
-  const save = useAction(() => client.PUT<GameDetail>(`/games/${game.id}/gm-persona`, { body: { persona: (draft ?? "").trim() } }), {
-    onSuccess: (detail) => { qc.setQueryData(qk.game(game.id), detail); setDraft(null); },
-    onError: () => true,
-  });
-
   return (
-    <PanelSection
-      title="GM 风格"
-      actions={editable && draft === null ? <Button variant="ghost" size="sm" onClick={() => { setDraft(persona); }}>调整风格</Button> : undefined}
-    >
-      {draft === null ? (
-        persona ? (
-          <div className="fs-note-card"><MarkdownText text={persona} /></div>
-        ) : (
-          <p className="fs-field__hint">沿用默认的主持风格。</p>
-        )
+    <PanelSection title="GM 风格" meta="开局时定下">
+      {persona ? (
+        <div className="fs-note-card"><MarkdownText text={persona} /></div>
       ) : (
-        <>
-          <TextArea aria-label="GM 风格" value={draft} onChange={setDraft} rows={5} maxLength={GM_PERSONA_MAX_LENGTH} placeholder={GM_PERSONA_PLACEHOLDER} />
-          <ActionRow align="end">
-            <Button size="sm" onClick={() => { setDraft(null); }}>取消</Button>
-            <Button size="sm" variant="primary" loading={save.isPending} onClick={() => { save.mutate(); }}>保存风格</Button>
-          </ActionRow>
-          {save.error ? <Banner tone="danger">{errorText(save.error)}</Banner> : null}
-        </>
+        <p className="fs-field__hint">沿用默认的主持风格。</p>
       )}
     </PanelSection>
   );
@@ -476,7 +452,7 @@ export function GmPanel({ game, seats }: { game: GameDetail; seats: readonly Sea
 
       <DirectorBriefSection game={game} onAsk={live ? () => { setAsking(true); } : undefined} />
 
-      <GmPersonaSection game={game} editable={live} />
+      <GmPersonaSection game={game} />
 
       <PanelSection
         title="本局状态"

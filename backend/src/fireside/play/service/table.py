@@ -48,7 +48,6 @@ from fireside.play.limits import (
     MAX_CALC_REASON_CHARS,
     MAX_CLUE_TITLE_CHARS,
     MAX_DIRECTOR_INSTRUCTION_CHARS,
-    MAX_GM_PERSONA_CHARS,
     MAX_NOTE_CHARS,
     MAX_PROSE_CHARS,
     MAX_ROLL_BASIS_CHARS,
@@ -1039,15 +1038,6 @@ class TableService(BaseService):
             detail=EventDetail(mechanics={"director_request": body}),
             key=client_key,
         )
-
-    async def set_gm_persona(self, game_id: GameId, persona: str) -> Game:
-        game = await self.game_service.game(game_id)
-        persona = persona.strip()
-        if len(persona) > MAX_GM_PERSONA_CHARS:
-            raise ValidationError(f"Keep the GM persona within {MAX_GM_PERSONA_CHARS} characters.")
-        if persona == game.gm_persona:
-            return game
-        return await self._save(game.model_copy(update={"gm_persona": persona}))
 
     async def assign(self, game_id: GameId, seat_id: SeatId, occupant: Occupant) -> Seat:
         game = await self._active(game_id)

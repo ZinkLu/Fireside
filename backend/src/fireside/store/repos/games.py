@@ -53,6 +53,7 @@ class GameRepository(BaseEntityRepository[GameEntity]):
         await self._add_entity(GameEntity.from_domain(game))
 
     async def save(self, game: Game) -> None:
+        """Store what play changes; the module version, rules and GM persona are written once, when the game opens."""
         await self._execute(
             update(GameEntity)
             .where(GameEntity.id == game.id)
@@ -62,7 +63,6 @@ class GameRepository(BaseEntityRepository[GameEntity]):
                 pace=game.pace,
                 scene=game.scene,
                 director_brief=game.director_brief,
-                gm_persona=game.gm_persona,
                 channel=game.channel,
                 floor_queue=game.floor_queue,
                 updated_at=game.updated_at,

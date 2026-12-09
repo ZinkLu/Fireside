@@ -785,7 +785,7 @@ async def test_table_field_limits_reject_oversized_inputs_without_silent_truncat
         await bench.table.set_scene(game.id, title="S" * MAX_SCENE_FIELD_CHARS, time="D" * MAX_SCENE_FIELD_CHARS)
         await bench.table.set_state(game.id, "", "K" * MAX_STATE_KEY_CHARS, 1)
         await bench.table.request_director(game.id, "I" * MAX_DIRECTOR_INSTRUCTION_CHARS)
-        await bench.table.set_gm_persona(game.id, "P" * MAX_GM_PERSONA_CHARS)
+    assert game.gm_persona == "P" * MAX_GM_PERSONA_CHARS
     assert len(clue.detail.knowledge_title) == MAX_CLUE_TITLE_CHARS
     assert len(req.detail.mechanics["requested_roll"]["basis"]) == MAX_ROLL_BASIS_CHARS
     assert len(rolled.detail.roll.basis) == MAX_ROLL_BASIS_CHARS
@@ -807,7 +807,6 @@ async def test_table_field_limits_reject_oversized_inputs_without_silent_truncat
         lambda: bench.table.set_scene(game.id, time="D" * (MAX_SCENE_FIELD_CHARS + 1)),
         lambda: bench.table.set_state(game.id, "", "K" * (MAX_STATE_KEY_CHARS + 1), 1),
         lambda: bench.table.request_director(game.id, "I" * (MAX_DIRECTOR_INSTRUCTION_CHARS + 1)),
-        lambda: bench.table.set_gm_persona(game.id, "P" * (MAX_GM_PERSONA_CHARS + 1)),
         lambda: bench.table.whisper(game.id, mara.id, "W" * (MAX_PROSE_CHARS + 1), sender=gm.id),
     )
     for call in oversized:
@@ -816,3 +815,53 @@ async def test_table_field_limits_reject_oversized_inputs_without_silent_truncat
                 await call()
     with pytest.raises(ValidationError):
         await bench.table.prepare_calculation(game.id, "1 + 1", "R" * (MAX_CALC_REASON_CHARS + 1))
+
+
+async def test_the_gm_persona_is_written_once_when_the_game_opens(bench):
+    async with bench.env.write():
+        game = await bench.games.open(
+            bench.seeded.version_id, gm_persona="  Dry, brisk and fair.  ", plans=[bench.human_gm(), bench.me()]
+        )
+    assert game.gm_persona == "Dry, brisk and fair."
+    mara = (await bench.seats(game.id))["Mara"]
+    async with bench.env.write() as repos:
+        await bench.table.set_scene(game.id, title="The pier", time="Midnight")
+        await bench.table.set_pace(game.id, "paused")
+        await bench.table.write_director_brief(game.id, "## Now\nThe pier.", through_seq=0)
+        await bench.table.set_state(game.id, "", "bells", 4)
+        await bench.table.write_note(game.id, mara.id, "Watch the ledger.")
+        # Whatever persona a writer's copy of the game carries, saving stores only what play changes.
+        playing = await repos.games.get(game.id)
+        assert playing is not None
+        await repos.games.save(playing.model_copy(update={"gm_persona": "Warm, wry and patient."}))
+        await bench.table.end(game.id, outcome="The harbor sleeps.")
+    async with bench.env.read():
+        ended = await bench.games.game(game.id)
+    assert (ended.status, ended.pace, ended.scene.title) == ("ended", "paused", "The pier")
+    assert ended.gm_persona == "Dry, brisk and fair."
+
+
+async def test_a_stored_gm_persona_reads_back_for_the_gm_and_the_owner_in_play_and_review(bench):
+    game = await bench.open(bench.human_gm(), bench.me())
+    # A game opened by an earlier build may hold a persona its desk rewrote mid-game; the table shows what it stored.
+    stored = "Warm, wry and patient."
+    async with bench.env.write():
+        await bench.env.sql("UPDATE games SET gm_persona = ? WHERE id = ?", (stored, game.id))
+    seats = await bench.seats(game.id)
+    gm, mara = seats["GM"], seats["Mara"]
+
+    async def personas() -> tuple[str | None, ...]:
+        """What the GM, an observing owner, a seated owner and an invited player read."""
+        async with bench.env.read():
+            views = (
+                await bench.games.view(game.id, gm),
+                await bench.games.view(game.id, None),
+                await bench.games.view(game.id, mara, owner=True),
+                await bench.games.view(game.id, mara),
+            )
+        return tuple(view.gm_persona for view in views)
+
+    assert await personas() == (stored, stored, stored, None)
+    async with bench.env.write():
+        await bench.table.end(game.id, outcome="The harbor sleeps.")
+    assert await personas() == (stored, stored, stored, None)

@@ -318,7 +318,7 @@ class GameService(BaseService):
     async def view(
         self, game_id: GameId, seat: Seat | None, principal_id: PrincipalId | None = None, *, owner: bool = False
     ) -> GameView:
-        """Project the table for one viewer; `owner` marks the workspace owner, who may tune the GM persona."""
+        """Project the table for one viewer; `owner` marks the workspace owner, who sees the GM persona in any seat."""
         game = await self.game(game_id)
         seats = tuple(await self.seats.for_game(game_id))
         gm = gm_seat(seats)
@@ -388,7 +388,7 @@ class GameService(BaseService):
             my_seat_id=viewer,
             me=_detail(game, seat, content, rows, seat_images.get(seat.id)) if seat else None,
             gm=desk,
-            # A seated owner sees the persona but not the desk, so tuning the GM spoils nothing.
+            # A seated owner sees the persona chosen in the lobby but not the desk, so reading it spoils nothing.
             gm_persona=game.gm_persona if privileged or owner else None,
             last_seq=visible[-1].seq if visible else 0,
             last_read_seq=progress.last_read_seq,

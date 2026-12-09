@@ -18,6 +18,15 @@ interface GameSeats {
 const story = (page: Page) => page.getByRole("region", { name: "这一局的记录" });
 const seatRow = (page: Page, name: string) => page.locator(".table-seat").filter({ hasText: name });
 const presentSection = (page: Page) => page.locator(".fs-panel-section").filter({ has: page.getByRole("heading", { name: "在场", exact: true }) });
+const personaSection = (page: Page, scope: Page | Locator = page) => scope.locator(".fs-panel-section").filter({ has: page.getByRole("heading", { name: "GM 风格", exact: true }) });
+
+/** The persona chosen when the game opened, shown with no way to change it. */
+async function expectFixedPersona(section: Locator, persona: string) {
+  await expect(section.getByText(persona)).toBeVisible();
+  await expect(section.locator(".fs-panel-section__meta")).toHaveText("开局时定下");
+  await expect(section.getByRole("button")).toHaveCount(0);
+  await expect(section.getByRole("textbox")).toHaveCount(0);
+}
 
 // Exact transform sequence from b7059152. Geometry and timing are deliberately asserted apart.
 const BASELINE_D20_POSES = [
@@ -461,7 +470,7 @@ test("Seat changes clear previous private messages and limit trace access @consu
   await hostContext.close();
 });
 
-test("A GM persona chosen in the lobby reaches the table, where only the seated owner tunes it", async ({ page: friend, browser, request }) => {
+test("A GM persona chosen in the lobby is fixed for the game: the seated owner reads it and guests never see it", async ({ page: friend, browser, request }) => {
   const versionId = await sampleVersion(request);
   const hostContext = await browser.newContext(DESKTOP);
   const host = await hostContext.newPage();
@@ -471,6 +480,7 @@ test("A GM persona chosen in the lobby reaches the table, where only the seated 
   await expect(host.getByText("沿用默认的 GM 风格")).toBeVisible();
   await host.getByRole("button", { name: "调整风格" }).click();
   const lobbyPersona = host.getByRole("dialog", { name: "GM 风格" });
+  await expect(lobbyPersona.getByText(/开局后这一局就一直用它，不能再改。/)).toBeVisible();
   await lobbyPersona.getByLabel("风格说明").fill("冷峻简洁，多写风雪声。");
   await lobbyPersona.getByRole("button", { name: "确定" }).click();
   await expect(lobbyPersona).toHaveCount(0);
@@ -499,14 +509,11 @@ test("A GM persona chosen in the lobby reaches the table, where only the seated 
 
   await openPanel(host, "座位");
   const seats = host.getByRole("dialog", { name: "座位与邀请" });
-  await expect(seats.getByRole("heading", { name: "GM 风格", exact: true })).toBeVisible();
-  await expect(seats.getByText("冷峻简洁，多写风雪声。")).toBeVisible();
-  await seats.getByRole("button", { name: "调整风格" }).click();
-  await seats.getByRole("textbox", { name: "GM 风格" }).fill("温和耐心，多给提示。");
-  await seats.getByRole("button", { name: "保存风格" }).click();
-  await expect(seats.getByText("温和耐心，多给提示。")).toBeVisible();
-  await expect.poll(async () => (await ownerView()).gm_persona).toBe("温和耐心，多给提示。");
-  expect((await ownerView()).gm).toBeNull();
+  await expectFixedPersona(personaSection(host, seats), "冷峻简洁，多写风雪声。");
+  // Nothing changes the persona once the game is open: the route that did is gone.
+  const edit = await request.put(`${API}/games/${gameId}/gm-persona`, { data: { persona: "温和耐心，多给提示。" } });
+  expect(edit.status()).toBe(404);
+  expect(await ownerView()).toMatchObject({ gm: null, gm_persona: "冷峻简洁，多写风雪声。" });
 
   await seatRow(host, "方小满").getByRole("radio", { name: "留给朋友", exact: true }).click();
   await friend.goto(await host.getByLabel("邀请链接").inputValue());
@@ -515,7 +522,7 @@ test("A GM persona chosen in the lobby reaches the table, where only the seated 
   await friend.waitForURL(/\/play\/gam_/);
   await expect(friend.getByRole("textbox", { name: "方小满说" })).toBeVisible();
   await expect(friend.getByRole("button", { name: "座位与邀请" })).toHaveCount(0);
-  await expect(friend.getByText("温和耐心，多给提示。")).toHaveCount(0);
+  await expect(friend.getByText("冷峻简洁，多写风雪声。")).toHaveCount(0);
 
   const guestView = await friend.evaluate(async (id) => {
     const session = Object.values({ ...sessionStorage }).find((value) => value.includes("token"));
@@ -529,6 +536,28 @@ test("A GM persona chosen in the lobby reaches the table, where only the seated 
   expect(guestView).toMatchObject({ gm: null, gm_persona: null });
   expect(errors).toEqual([]);
   await hostContext.close();
+});
+
+test("The GM desk and the ended game's archive show the persona fixed at the opening, read-only", async ({ page, request }) => {
+  const errors = watchErrors(page);
+  const versionId = await sampleVersion(request);
+
+  const opened = await request.post(`${API}/module-versions/${versionId}/games`, {
+    data: { gm_persona: "冷峻简洁，多写风雪声。", seats: [{ occupant: "me", role: "gm" }] },
+  });
+
+  expect(opened.status(), await opened.text()).toBe(201);
+  const { id: gameId }: { id: string } = await opened.json();
+
+  await page.goto(`/play/${gameId}`);
+  await openPanel(page, "GM");
+  await expectFixedPersona(personaSection(page), "冷峻简洁，多写风雪声。");
+
+  expect((await request.post(`${API}/games/${gameId}/end`, { data: {} })).ok()).toBe(true);
+  await page.reload();
+  await openPanel(page, "本局档案");
+  await expectFixedPersona(personaSection(page), "冷峻简洁，多写风雪声。");
+  expect(errors).toEqual([]);
 });
 
 test("The trace list names the purpose of every AI call", async ({ page, request }) => {

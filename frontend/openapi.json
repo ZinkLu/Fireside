@@ -4108,59 +4108,6 @@
         }
       }
     },
-    "/api/v1/games/{game_id}/gm-persona": {
-      "put": {
-        "tags": [
-          "games"
-        ],
-        "summary": "Save Gm Persona",
-        "description": "Set the persona shared by the front-stage GM and the backstage Director.",
-        "operationId": "games_gm_persona",
-        "parameters": [
-          {
-            "name": "game_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Game Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GmPersonaIn"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GameDetail"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/games/{game_id}/director-requests": {
       "post": {
         "tags": [
@@ -8431,7 +8378,7 @@
             "type": "string",
             "maxLength": 4000,
             "title": "Gm Persona",
-            "description": "How the GM speaks and runs the table; empty uses the default.",
+            "description": "How the GM speaks and runs the table, fixed for the whole game; empty uses the default.",
             "default": ""
           },
           "client_key": {
@@ -8749,21 +8696,6 @@
         "type": "object",
         "title": "GmNotesIn",
         "description": "The GM's scratchpad."
-      },
-      "GmPersonaIn": {
-        "properties": {
-          "persona": {
-            "type": "string",
-            "maxLength": 4000,
-            "title": "Persona",
-            "description": "How the GM speaks and runs the table; empty uses the default."
-          }
-        },
-        "type": "object",
-        "required": [
-          "persona"
-        ],
-        "title": "GmPersonaIn"
       },
       "GmRollIn": {
         "properties": {

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import time
 from collections.abc import Callable, Iterator
@@ -12,6 +13,8 @@ from typing import Any, cast
 
 import pytest
 from fastapi.testclient import TestClient
+from fireside_ioc import BaseService
+from fireside.bootstrap.bindings import SERVICE_PACKAGES, register_services
 from fireside.bootstrap.config import load_settings
 from fireside.llm.testing import TestProviderControl
 from fireside.models.ids import GameId, SeatId
@@ -648,7 +651,7 @@ def test_drafts_stream_only_the_first_beat_of_each_ai_turn_and_working_frames_fo
     assert working[-1]["phase"] is None
 
 
-def test_the_gm_desk_steers_the_director_and_persona_but_never_writes_the_brief(client):
+def test_the_gm_desk_steers_the_director_but_never_writes_the_brief(client):
     TestProviderControl.register_responder(Purpose.gm_prep, _echo_instruction)
     game = _open(client, gm=True, guest=0)
     gid = game["id"]
@@ -660,8 +663,6 @@ def test_the_gm_desk_steers_the_director_and_persona_but_never_writes_the_brief(
         return view["gm"]["director_brief"] if view["working_phase"] is None else ""
 
     assert _wait(brief, "the advisory opening brief") == "## Now\nOpening."
-    persona = client.put(base + "/gm-persona", json={"persona": "Dry, brisk and fair."})
-    assert persona.is_success and persona.json()["gm_persona"] == "Dry, brisk and fair."
     notes = client.put(base + "/gm-notes", json={"notes": "Mine.", "director_brief": "Hijacked."})
     assert notes.is_success
     assert (notes.json()["gm"]["notes"], notes.json()["gm"]["director_brief"]) == ("Mine.", "## Now\nOpening.")
@@ -673,7 +674,6 @@ def test_the_gm_desk_steers_the_director_and_persona_but_never_writes_the_brief(
     assert seen["gm"] is None and seen["gm_persona"] is None and seen["working_phase"] is None
     assert "Plan the chase." not in json.dumps(client.get(base + "/events?channel=private", headers=guest).json())
     assert client.post(base + "/director-requests", json={"instruction": "Spoil it."}, headers=guest).status_code == 403
-    assert client.put(base + "/gm-persona", json={"persona": "Mine now."}, headers=guest).status_code == 403
 
 
 def _open_as_player(client: TestClient, *, guest: bool = False, **body: Any) -> dict[str, Any]:
@@ -716,24 +716,71 @@ def test_a_lobby_persona_is_stored_before_the_opening_director_and_gm_beat(clien
     assert settle(client, game["id"])["gm_persona"] == "Dry, brisk and fair."
 
 
-def test_a_seated_owner_tunes_the_gm_persona_without_seeing_the_gm_desk(client):
-    game = _open_as_player(client, guest=True)
+def test_a_seated_owner_reads_the_lobby_persona_that_nobody_changes_mid_game(client):
+    game = _open_as_player(client, guest=True, gm_persona="Warm, wry and patient.")
     gid = game["id"]
     base = f"{API}/games/{gid}"
     _, guest = _guest(client, game)
     mine = settle(client, gid)
-    # The default voice reads as an empty persona.
-    assert (mine["gm"], mine["gm_persona"]) == (None, "")
-    saved = client.put(base + "/gm-persona", json={"persona": "Warm, wry and patient."})
-    assert saved.is_success, saved.text
-    assert (saved.json()["gm"], saved.json()["gm_persona"]) == (None, "Warm, wry and patient.")
-    # The invited player sees neither the persona nor the desk and cannot change the persona.
+    assert (mine["gm"], mine["gm_persona"]) == (None, "Warm, wry and patient.")
+    # The invited player sees neither the persona nor the desk.
     theirs = client.get(base, headers=guest).json()
     assert (theirs["gm"], theirs["gm_persona"]) == (None, None)
-    assert client.put(base + "/gm-persona", json={"persona": "Mine now."}, headers=guest).status_code == 403
+    # The route that changed the persona mid-game is gone, for the owner and anyone else.
+    for headers in ({}, guest):
+        refused = client.put(base + "/gm-persona", json={"persona": "Mine now."}, headers=headers)
+        assert (refused.status_code, refused.json()["code"]) == (404, "E_NOT_FOUND")
     assert client.get(base).json()["gm_persona"] == "Warm, wry and patient."
-    cleared = client.put(base + "/gm-persona", json={"persona": "   "})
-    assert cleared.is_success and cleared.json()["gm_persona"] == ""
+    # A game opened without a persona keeps the default voice, which reads as an empty persona.
+    default = _open_as_player(client)
+    assert (default["gm"], default["gm_persona"]) == (None, "")
+
+
+def test_only_opening_a_game_takes_a_gm_persona(client):
+    """The persona is part of how a game opens: no other operation or service method accepts one."""
+    schema = client.app.openapi()
+    named = schema["components"]["schemas"]
+
+    def fields(node: Any, seen: set[str]) -> Iterator[str]:
+        """Every property name a request body can carry, through references and nesting."""
+        if isinstance(node, list):
+            for item in node:
+                yield from fields(item, seen)
+        elif isinstance(node, dict):
+            if (ref := node.get("$ref")) and ref not in seen:
+                seen.add(ref)
+                yield from fields(named[ref.rsplit("/", 1)[-1]], seen)
+            yield from node.get("properties", {})
+            for value in node.values():
+                yield from fields(value, seen)
+
+    def inputs(operation: dict[str, Any]) -> list[str]:
+        parameters = [parameter["name"] for parameter in operation.get("parameters", [])]
+        return [*parameters, *fields(operation.get("requestBody"), set())]
+
+    accepts = {
+        operation["operationId"]
+        for item in schema["paths"].values()
+        for operation in item.values()
+        if any("persona" in name for name in inputs(operation))
+    }
+    assert accepts == {"play_open"}
+
+    register_services()
+
+    def subclasses(cls: type) -> Iterator[type]:
+        for sub in cls.__subclasses__():
+            yield sub
+            yield from subclasses(sub)
+
+    takes = {
+        f"{service.__name__}.{name}"
+        for service in subclasses(BaseService)
+        if service.__module__.startswith(SERVICE_PACKAGES)
+        for name, method in inspect.getmembers(service, inspect.isfunction)
+        if any("persona" in parameter for parameter in inspect.signature(method).parameters)
+    }
+    assert takes == {"GameService.open"}
 
 
 def test_an_ai_gm_ending_reaches_the_players_story_feed_and_transcript(client):
@@ -1237,7 +1284,10 @@ def test_human_http_routes_share_unified_table_field_limits(client):
         client.post(base + "/scene", json={"title": "S" * (MAX_SCENE_FIELD_CHARS + 1)}),
         client.put(base + f"/seats/{mine['id']}/note", json={"markdown": "N" * (MAX_NOTE_CHARS + 1)}, headers=guest),
         client.put(base + "/gm-notes", json={"notes": "N" * (MAX_NOTE_CHARS + 1)}),
-        client.put(base + "/gm-persona", json={"persona": "G" * (MAX_GM_PERSONA_CHARS + 1)}),
+        client.post(
+            f"{API}/module-versions/{game['module_version_id']}/games",
+            json={"gm_persona": "G" * (MAX_GM_PERSONA_CHARS + 1)},
+        ),
         client.post(base + "/director-requests", json={"instruction": "D" * (MAX_DIRECTOR_INSTRUCTION_CHARS + 1)}),
         client.post(
             base + "/roll-requests",

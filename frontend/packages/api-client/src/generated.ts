@@ -413,26 +413,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/games/{game_id}/gm-persona": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Save Gm Persona
-         * @description Set the persona shared by the front-stage GM and the backstage Director.
-         */
-        put: operations["games_gm_persona"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/games/{game_id}/gm-rolls": {
         parameters: {
             query?: never;
@@ -2806,7 +2786,7 @@ export interface components {
             client_key?: string | null;
             /**
              * Gm Persona
-             * @description How the GM speaks and runs the table; empty uses the default.
+             * @description How the GM speaks and runs the table, fixed for the whole game; empty uses the default.
              * @default
              */
             gm_persona: string;
@@ -2969,14 +2949,6 @@ export interface components {
         GmNotesIn: {
             /** Notes */
             notes?: string | null;
-        };
-        /** GmPersonaIn */
-        GmPersonaIn: {
-            /**
-             * Persona
-             * @description How the GM speaks and runs the table; empty uses the default.
-             */
-            persona: string;
         };
         /** GmRollIn */
         GmRollIn: {
@@ -6049,41 +6021,6 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["GmNotesIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["GameDetail"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    games_gm_persona: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                game_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["GmPersonaIn"];
             };
         };
         responses: {
