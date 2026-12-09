@@ -12,7 +12,7 @@ import { faceImageUrl } from "../../shared/api/mediaImage";
 import { qk } from "../../shared/api/qk";
 import { useAction } from "../../shared/api/useAction";
 import { useWorldStream } from "../../shared/api/realtime";
-import { useWikiDraftIds, wikiDraftKey, wikiUpdates, writeWikiDraft } from "../../shared/drafts";
+import { forgetDocumentDrafts, useWikiDraftIds, wikiDraftKey } from "../../shared/drafts";
 import { readLastDocument, rememberDocument } from "./workspacePosition";
 import { firstReadableDocument, resolveRuleDefaultDocumentId, resolveRuleInitialDocument, ruleVersionPositionKey } from "./workspaceCover";
 import { WorkspaceCover } from "./WorkspaceCover";
@@ -238,8 +238,7 @@ export function DocumentWorkspace({
     edit.mutate(async () => {
       for (const doc of docs.filter(doc => removed.has(doc.id))) {
         await client.DELETE(`/entities/${doc.id}`);
-        const key = wikiDraftKey(containerId, doc.id);
-        wikiUpdates.write(key, null); writeWikiDraft(key, null);
+        forgetDocumentDrafts(wikiDraftKey(containerId, doc.id));
       }
 
       await saveTree(tree.filter(node => !removed.has(node.id)));

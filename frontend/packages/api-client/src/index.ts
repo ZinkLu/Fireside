@@ -12,9 +12,9 @@ export { ApiError, isApiError, SERVER_ERROR_CODES, CLIENT_ERROR_CODES } from "./
 
 export type { ErrorCode, ServerErrorCode, ClientErrorCode, FieldError } from "./errors";
 
-export { createRealtime, realtimeUrl, subscribeGame, subscribeWorld } from "./realtime";
+export { base64ToBytes, bytesToBase64, createRealtime, realtimeUrl, subscribeGame, subscribeWorld } from "./realtime";
 
-export type { ConnectionState, Realtime, RealtimeDelivery, RealtimeOptions, RealtimeTopic, StateInfo, Subscription, SubscriptionState } from "./realtime";
+export type { ConnectionState, DocumentChannel, DocumentHandlers, Realtime, RealtimeDelivery, RealtimeOptions, RealtimeTopic, StateInfo, Subscription, SubscriptionState } from "./realtime";
 
 export { cancelAuthoringReply, followAuthoringReply, newReplyId, readAuthoringSessionAfterDisconnect, streamAuthoringMessage } from "./authoring";
 

@@ -1,10 +1,12 @@
 // Index sessionStorage drafts by tab identity and editing scope.
 // Retain drafts on refresh and navigation. Confirm before closing a tab with unsaved changes.
+// Document bodies keep their unsent edits in the IndexedDB draft store instead (bodyDrafts.ts).
 import type { CharacterMeta } from "@fireside/api-client";
 import { isJsonObject, isString, type JsonObject, type JsonValue } from "@fireside/domain";
 import { useSyncExternalStore } from "react";
 
 import { readGuestSession } from "./api/client";
+import { bodyDrafts } from "./bodyDrafts";
 
 export interface WikiDraft {
   baseline: string;
@@ -62,7 +64,7 @@ function reload() {
 }
 
 function anyDraft(): boolean {
-  return [...entries.values()].some((store) => store.size > 0);
+  return [...entries.values()].some((store) => store.size > 0) || bodyDrafts().unsynced().size > 0;
 }
 
 /** Confirm before closing a tab with unsaved changes in any scope. */
@@ -115,6 +117,9 @@ const subscribe = (listener: () => void) => {
   return () => { listeners.delete(listener); };
 };
 
+// Body edits still on their way to the server also warn before the tab closes.
+bodyDrafts().subscribe(() => { if (bodyDrafts().unsynced().size) guardUnload(); });
+
 // Entity field drafts
 const wikiIdentity = () => readGuestSession()?.principalId ?? "author";
 
@@ -139,17 +144,33 @@ function isWikiDraft(value: unknown): value is WikiDraft {
 
 const wikiStore = storageOf("fireside.document-metadata", isWikiDraft);
 
-export const wikiUpdates = storageOf("fireside.document-body", (value): value is string => typeof value === "string" && /^[A-Za-z0-9+/]+=*$/.test(value));
-
 export const wikiDraftKey = (worldId: string, entityId: string) => `${wikiIdentity()}:${worldId}:${entityId}`;
 export const readWikiDraft = (key: string) => wikiStore.read(key);
 export const writeWikiDraft = (key: string, draft: WikiDraft | null) => { wikiStore.write(key, draft); };
 export const useWikiDraft = (key: string) => wikiStore.useEntry(key);
 
-/** Identify entries with unsaved drafts for their list badges. */
+const underPrefix = (keys: ReadonlySet<string>, prefix: string) => [...keys].flatMap((key) => key.startsWith(prefix) ? [key.slice(prefix.length)] : []);
+
+/** Identify entries with unsaved drafts for their list badges, including body edits this device has not sent yet. */
 export function useWikiDraftIds(worldId: string): ReadonlySet<string> {
   useSyncExternalStore(subscribe, () => entries);
+  const bodies = useSyncExternalStore(bodyDrafts().subscribe, bodyDrafts().keys);
   const prefix = `${wikiIdentity()}:${worldId}:`;
 
-  return new Set([...wikiStore.idsUnderPrefix(prefix), ...wikiUpdates.idsUnderPrefix(prefix)]);
+  return new Set([...wikiStore.idsUnderPrefix(prefix), ...underPrefix(bodies, prefix)]);
+}
+
+/** Identify entries this tab is still saving: unsaved properties, and body edits on their way to the server. */
+export function useUnsavedIds(worldId: string): ReadonlySet<string> {
+  useSyncExternalStore(subscribe, () => entries);
+  const sending = useSyncExternalStore(bodyDrafts().subscribe, bodyDrafts().unsynced);
+  const prefix = `${wikiIdentity()}:${worldId}:`;
+
+  return new Set([...wikiStore.idsUnderPrefix(prefix), ...underPrefix(sending, prefix)]);
+}
+
+/** Forget every draft of a deleted document. */
+export function forgetDocumentDrafts(key: string): void {
+  bodyDrafts().forget(key);
+  wikiStore.write(key, null);
 }
