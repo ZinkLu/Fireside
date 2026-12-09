@@ -12,6 +12,7 @@ from pydantic_ai import Agent, ModelRetry, RunContext, Tool, ToolFailed, ToolOut
 from pydantic_ai.capabilities import AbstractCapability, PrepareOutputTools
 from pydantic_ai.messages import (
     AgentStreamEvent,
+    CachePoint,
     CompactionPart,
     ModelMessage,
     ModelMessagesTypeAdapter,
@@ -20,6 +21,8 @@ from pydantic_ai.messages import (
     TextPart,
     ThinkingPart,
     ToolCallPart,
+    UserContent,
+    UserPromptPart,
 )
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.tools import ToolDefinition
@@ -194,6 +197,35 @@ def _portable(messages: list[ModelMessage]) -> list[ModelMessage]:
     return portable
 
 
+def _user_prompt(request: LoopRequest[Any]) -> str | list[UserContent]:
+    """The run's user prompt. An ephemeral prompt follows the prompt behind a cache point that ends the prompt, so
+    the cached prefix stops before it."""
+    if not request.ephemeral_prompt:
+        return request.prompt
+    return [request.prompt, CachePoint(), request.ephemeral_prompt]
+
+
+def _durable(messages: list[ModelMessage], request: LoopRequest[Any]) -> list[ModelMessage]:
+    """The run's messages as its session keeps them: the user prompt it sent goes back to the bare prompt, without
+    the cache point and the ephemeral prompt after it, so the next run repeats this prompt exactly as it was cached."""
+    sent = _user_prompt(request)
+    if isinstance(sent, str):
+        return messages
+    kept: list[ModelMessage] = []
+    for message in messages:
+        if isinstance(message, ModelRequest):
+            parts = [
+                replace(part, content=request.prompt)
+                if isinstance(part, UserPromptPart) and not isinstance(part.content, str) and list(part.content) == sent
+                else part
+                for part in message.parts
+            ]
+            if parts != message.parts:
+                message = replace(message, parts=parts)
+        kept.append(message)
+    return kept
+
+
 def _run_settings(request: LoopRequest[Any], settings: ModelSettings) -> ModelSettings:
     """The run's model settings. A tool choice other than auto keeps every tool in the request, so its prefix is
     unchanged, and only tells the provider how the model may use them."""
@@ -324,7 +356,7 @@ class PydanticAiLoop:
                     if request.previous_model and request.previous_model != m.spec.id:
                         history = _portable(history)
                     result = await agent.run(
-                        request.prompt,
+                        _user_prompt(request),
                         deps=deps,
                         message_history=history,
                         model_settings=_run_settings(request, m.settings),
@@ -342,12 +374,15 @@ class PydanticAiLoop:
             capture.messages_json = self._serialize(seen)
         if output is None:  # pragma: no cover - failure is raised above
             raise RuntimeError(f"loop {self.name} finished without output")
+        # The trace keeps every request as sent; the session drops the ephemeral prompt.
         return LoopResult(
             output=output,
             requests=capture.requests,
             usage=capture.usage,
             messages_json=capture.messages_json,
-            session_json=ModelMessagesTypeAdapter.dump_json(messages).decode() if request.ctx.seat_id else None,
+            session_json=ModelMessagesTypeAdapter.dump_json(_durable(messages, request)).decode()
+            if request.ctx.seat_id
+            else None,
         )
 
     def session_tokens(self, session_json: str) -> int:

@@ -1,4 +1,6 @@
+from collections.abc import Mapping
 from importlib.resources import files
+from typing import Final
 
 
 def _read(name: str) -> str:
@@ -19,6 +21,8 @@ GM_BASE = f"{GM_SHARED}\n\n{GM_FRONT}"
 DIRECTOR_BASE = f"{GM_SHARED}\n\n{DIRECTOR}"
 #: An AI seat's base stays apart from the GM's kernel: a seat shares none of its mechanics.
 SEAT_BASE = _read("seat.md")
+#: What an AI seat's character is at the table, by seat role: a companion of the human players or an independent NPC.
+SEAT_POSTURES: Final[Mapping[str, str]] = {"player": _read("seat_player.md"), "npc": _read("seat_npc.md")}
 CHANNEL_JUDGE_BASE = _read("channel_judge.md")
 #: The task of a voice fork, sent in its short tail after the GM's unchanged prefix.
 VOICE_TASK = _read("voice.md")

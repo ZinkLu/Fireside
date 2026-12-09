@@ -100,6 +100,9 @@ class LoopRequest(Generic[OutT]):
     tool_choice: ToolChoice = "auto"
     # What a summary must keep if this run's history would overflow the context window; empty for the loop's default.
     compaction_focus: str = ""
+    # Text sent after the prompt, behind a cache boundary that ends the prompt, in this run's requests only. The
+    # session the run returns keeps the prompt without it, so the next run repeats the cached prefix exactly.
+    ephemeral_prompt: str = ""
     # Cumulative output for display. This callback never writes table state.
     on_output: Callable[[str], None] | None = None
     # A tool can report progress before its work completes.
@@ -127,9 +130,9 @@ class LoopResult(Generic[OutT]):
     output: OutT
     requests: int  # Model requests across the tool loop
     usage: Usage | None
-    messages_json: str | None  # Harness transcript
+    messages_json: str | None  # Harness transcript, as every request sent it
 
-    session_json: str | None = None
+    session_json: str | None = None  # The durable history, without the run's ephemeral prompt
 
 
 @dataclass

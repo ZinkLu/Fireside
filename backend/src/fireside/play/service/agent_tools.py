@@ -791,15 +791,6 @@ class TurnTools:
             )
         return None
 
-    async def read_note(self, deps: TurnDeps) -> str:
-        """Read your private notebook and every clue you have seen, on the scene or given to you alone.
-        Read it before you rewrite the notebook with write_note, which replaces it whole.
-        """
-        records = await private_records(self.tables, self.game.id, self.seat.id)
-        return json.dumps(
-            {"notebook": records.get("notebook", ""), "clues": records.get("clues", [])}, ensure_ascii=False
-        )
-
     async def write_note(
         self,
         deps: TurnDeps,
@@ -861,8 +852,9 @@ class TurnTools:
                 self.notify_director,
             )
         else:
-            # An AI seat speaks and acts in its reply; its tools only keep its notebook or yield the floor.
-            functions = (self.read_note, self.write_note, self.pass_turn)
+            # An AI seat speaks and acts in its reply; its tools only keep its notebook or yield the floor. Its
+            # current notebook comes with each turn, so it has nothing to look up.
+            functions = (self.write_note, self.pass_turn)
         # The game's document types are the one enum of doc_type, so every catalogue of the game offers the same.
         doc_types = {"doc_type": self.doc_types}
         typed = (self.search_docs, self.list_docs)

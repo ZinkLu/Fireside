@@ -94,6 +94,7 @@ class AgentInstance:
         tool_choice: ToolChoice = "auto",
         compaction_focus: str = "",
         append_template_prompt: bool = True,
+        ephemeral_prompt: str = "",
     ) -> InstanceResult[OutT]:
         """Run the agent and record the trace, including failures.
 
@@ -101,7 +102,8 @@ class AgentInstance:
         overflow the context window during the run, its summary keeps what `compaction_focus` names; empty leaves the
         loop's generic default. The role template's system prompt follows the instructions unless
         `append_template_prompt` is false: then the instructions are sent as given, because the caller placed that
-        prompt in them itself or left it out.
+        prompt in them itself or left it out. An ephemeral prompt follows the prompt behind a cache boundary in this
+        run's requests: the trace records it as sent, and the returned session leaves it out.
         """
         started = self._now()
         capture = LoopCapture()
@@ -138,6 +140,7 @@ class AgentInstance:
             on_tool_status=on_tool_status,
             tool_choice=tool_choice,
             compaction_focus=compaction_focus,
+            ephemeral_prompt=ephemeral_prompt,
         )
         result: LoopResult[OutT] | None = None
         output: OutT | None = None

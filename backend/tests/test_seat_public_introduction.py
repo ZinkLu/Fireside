@@ -1,11 +1,11 @@
 """AI seats on a bundled adventure (#172): the lobby's front page is their shared public introduction.
 
 Spring Pavilion designates a front page of its own beside its GM premise and its GM-only documents. Played through
-the server and its game worker, every AI seat, a player character or a seated NPC, opens each turn with the title and
-the front page exactly as the lobby shows them to players, pictures reduced to their captions, followed by its own
-card. Nothing from the GM's book of the same game reaches a seat: not the premise, the GM handbook or any other
-module document, nor the bound core rules, the Director's briefs or the GM's notes. A seat's instructions stay
-byte-identical from one of its turns to the next.
+the server and its game worker, every AI seat, a player character or a seated NPC, opens each turn with the seat base
+and the posture of its role (#180), then the title and the front page exactly as the lobby shows them to players,
+pictures reduced to their captions, followed by its own card. Nothing from the GM's book of the same game reaches a
+seat: not the premise, the GM handbook or any other module document, nor the bound core rules, the Director's briefs
+or the GM's notes. A seat's instructions stay byte-identical from one of its turns to the next.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ from fireside_docs.body_images import project_images_for_play
 from fireside.llm.testing import TestProviderControl
 from fireside.models.llm import Purpose
 from fireside.play import offline
-from fireside.play.prompts import SEAT_BASE
+from fireside.play.prompts import SEAT_BASE, SEAT_POSTURES
 from tests.conftest import settle
 from tests.support.cjk import han
 from tests.support.prompts import frozen_reference
@@ -58,7 +58,7 @@ def _system(messages) -> str:
 
 
 def _sections(instructions: str) -> tuple[str, dict[str, str], dict[str, str]]:
-    """The seat base, the decoded adventure introduction and the decoded character reference."""
+    """The seat base with its role's posture, the decoded adventure introduction and the decoded character reference."""
     base, rest = instructions.split("\n\nPublic adventure introduction\n", 1)
     adventure, card = rest.split("\n\nCharacter reference\n", 1)
     return base, json.loads(adventure), json.loads(card)
@@ -123,7 +123,8 @@ def test_ai_seats_read_the_lobby_front_page_and_nothing_from_the_gm_book(client:
     for seat, instructions in ((player, first), (npc, by_npc)):
         seat_base, adventure, card = _sections(instructions)
         own = entries[seat["entity_id"]]
-        assert (seat_base, adventure) == (SEAT_BASE, public)
+        # The shared base and introduction; the posture is the seat role's own.
+        assert (seat_base, adventure) == (f"{SEAT_BASE}\n\n{SEAT_POSTURES[seat['role']]}", public)
         assert card == {
             "name": seat["name"],
             "role": seat["role"],

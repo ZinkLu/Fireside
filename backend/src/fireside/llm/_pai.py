@@ -9,7 +9,7 @@ import logging
 import time
 from collections.abc import AsyncGenerator, Callable, Coroutine, Mapping, Sequence
 from contextlib import AsyncExitStack, asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Final, TypeVar, cast, overload, override
 
 import pydantic_ai
@@ -24,6 +24,7 @@ from pydantic_ai import RunContext
 from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.exceptions import UnexpectedModelBehavior, UsageLimitExceeded
 from pydantic_ai.messages import (
+    CachePoint,
     CapabilityPart,
     CompactionPart,
     ModelMessage,
@@ -31,10 +32,12 @@ from pydantic_ai.messages import (
     ModelResponse,
     RetryFeedbackPart,
     SystemPromptPart,
+    TextContent,
     TextPart,
     ThinkingPart,
     ToolCallPart,
     ToolReturnPart,
+    UserContent,
     UserPromptPart,
     is_retry,
 )
@@ -113,12 +116,58 @@ def _retry_text(part: ToolReturnPart | RetryFeedbackPart) -> str:
     return part.model_response() if isinstance(part, RetryFeedbackPart) else part.model_response_str()
 
 
+def _prompt_text(content: str | Sequence[UserContent]) -> str:
+    """A user prompt as the model reads it: its parts in order, a blank line apart; a cache point adds no text."""
+    if isinstance(content, str):
+        return content
+    return "\n\n".join(
+        item if isinstance(item, str) else item.content if isinstance(item, TextContent) else str(item)
+        for item in content
+        if not isinstance(item, CachePoint)
+    )
+
+
+def _has_cache_point(part: UserPromptPart) -> bool:
+    return not isinstance(part.content, str) and any(isinstance(item, CachePoint) for item in part.content)
+
+
+def _marks_cache_point(messages: Sequence[ModelMessage]) -> bool:
+    """Whether the request's newest user prompt, the one its run started with, marks its own cache point.
+
+    That run places its message breakpoint itself: what follows the point goes with the run's own requests only, so
+    no later conversation could read a cache entry that includes it.
+    """
+    for message in reversed(messages):
+        if isinstance(message, ModelRequest) and (
+            prompts := [part for part in message.parts if isinstance(part, UserPromptPart)]
+        ):
+            return any(_has_cache_point(part) for part in prompts)
+    return False
+
+
+def _without_cache_points(messages: list[ModelMessage]) -> list[ModelMessage]:
+    """The messages with the cache points of their user prompts left out; the text around them stays in order."""
+    kept: list[ModelMessage] = []
+    for message in messages:
+        if isinstance(message, ModelRequest) and any(
+            isinstance(part, UserPromptPart) and _has_cache_point(part) for part in message.parts
+        ):
+            parts = [
+                replace(part, content=[item for item in part.content if not isinstance(item, CachePoint)])
+                if isinstance(part, UserPromptPart) and not isinstance(part.content, str)
+                else part
+                for part in message.parts
+            ]
+            message = replace(message, parts=parts)
+        kept.append(message)
+    return kept
+
+
 def _flatten_request_part(part: object) -> Message | None:
     if isinstance(part, SystemPromptPart):
         return Message(role="system", content=part.content)
     if isinstance(part, UserPromptPart):
-        content = part.content if isinstance(part.content, str) else str(part.content)
-        return Message(role="user", content=content)
+        return Message(role="user", content=_prompt_text(part.content))
     if isinstance(part, ToolReturnPart):
         prefix = f"retry:{part.tool_name}" if part.outcome == "retried" else part.tool_name
         return Message(role="user", content=f"[{prefix}] {part.model_response_str()}")
@@ -431,7 +480,7 @@ class MeteredModel(WrapperModel):
         super().__init__(wrapped)
         self.metering = metering
 
-    def _request_settings(self, supplied: ModelSettings | None) -> ModelSettings:
+    def _request_settings(self, supplied: ModelSettings | None, messages: Sequence[ModelMessage] = ()) -> ModelSettings:
         from pydantic_ai.models.anthropic import AnthropicModelSettings
         from pydantic_ai.models.openai import OpenAIChatModelSettings
 
@@ -440,12 +489,15 @@ class MeteredModel(WrapperModel):
         if cfg.thinking is not None and "thinking" not in settings:
             settings["thinking"] = cfg.thinking
         ctx = self.metering.ctx
-        if cfg.prompt_cache and ctx.game_id and ctx.seat_id:
+        if self._caches_prompts():
             if self.metering.spec.provider == "anthropic":
                 anthropic = cast(AnthropicModelSettings, settings)
                 anthropic["anthropic_cache_instructions"] = True
                 anthropic["anthropic_cache_tool_definitions"] = True
-                anthropic["anthropic_cache_messages"] = True
+                # A prompt's own cache point ends the cached prefix. The automatic breakpoint on the last block
+                # would also cache the text after it, which no later conversation sends again.
+                if not _marks_cache_point(messages):
+                    anthropic["anthropic_cache_messages"] = True
             elif self.metering.spec.provider == "openai" or self.metering.spec.provider.startswith(
                 "openai_compatible:"
             ):
@@ -459,6 +511,22 @@ class MeteredModel(WrapperModel):
                 settings["extra_body"] = extra_dict
         return settings
 
+    def _caches_prompts(self) -> bool:
+        """Whether this request asks its provider to cache the prompt: configured, and for one seat of a game."""
+        ctx = self.metering.ctx
+        return bool(self.metering.gateway.config.prompt_cache and ctx.game_id and ctx.seat_id)
+
+    def _outgoing(self, messages: list[ModelMessage]) -> list[ModelMessage]:
+        """The messages as the provider receives them.
+
+        Anthropic caches nothing a request does not mark, so without prompt caching configured a prompt's own cache
+        points are left out as well and the request carries no cache marker. Other providers keep them: OpenAI caches
+        implicitly either way, and a cache point keeps the boundary its next request reads from.
+        """
+        if self.metering.spec.provider == "anthropic" and not self._caches_prompts():
+            return _without_cache_points(messages)
+        return messages
+
     @override
     async def request(
         self,
@@ -470,8 +538,9 @@ class MeteredModel(WrapperModel):
         if isinstance(self.wrapped, DeepSeekBetaChatModel):
             # Inlining repeats referenced definitions; account for the exact outgoing tool schemas.
             model_request_parameters = self.wrapped.customize_request_parameters(model_request_parameters)
+        messages = self._outgoing(messages)
         m.before_request(messages, model_request_parameters)
-        settings = self._request_settings(model_settings)
+        settings = self._request_settings(model_settings, messages)
         resp = await m.with_retry(lambda: self.wrapped.request(messages, settings, model_request_parameters))
         m.after_response(resp)
         return resp
@@ -488,8 +557,9 @@ class MeteredModel(WrapperModel):
         m = self.metering
         if isinstance(self.wrapped, DeepSeekBetaChatModel):
             model_request_parameters = self.wrapped.customize_request_parameters(model_request_parameters)
+        messages = self._outgoing(messages)
         m.before_request(messages, model_request_parameters)
-        settings = self._request_settings(model_settings)
+        settings = self._request_settings(model_settings, messages)
         async with AsyncExitStack() as stack:
             # Retry only while opening the stream. Replaying an emitted chunk duplicates output and cost.
             stream = await m.with_retry(

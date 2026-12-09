@@ -472,6 +472,39 @@ def test_flatten_v2_71_parts():
     assert any("One step remains." in t for t in texts)
 
 
+def test_a_prompts_own_cache_point_marks_its_run_and_adds_no_text():
+    from pydantic_ai.messages import (
+        CachePoint,
+        ModelRequest,
+        ModelResponse,
+        TextPart,
+        ToolCallPart,
+        ToolReturnPart,
+        UserPromptPart,
+    )
+
+    from fireside.llm._pai import _marks_cache_point, _without_cache_points, flatten
+
+    marked = ModelRequest(parts=[UserPromptPart(content=["Your turn.", CachePoint(), "My note."])])
+    call = ModelResponse(parts=[ToolCallPart("write_note", {"markdown": "New."}, tool_call_id="call_1")])
+    returned = ModelRequest(parts=[ToolReturnPart("write_note", "Notebook saved.", tool_call_id="call_1")])
+    later = ModelRequest(parts=[UserPromptPart(content="Next turn.")])
+    assert _marks_cache_point([marked])
+    # The requests that follow a tool call within the run still belong to the prompt that started it.
+    assert _marks_cache_point([marked, call, returned])
+    # A later run's own prompt decides for that run, and a prompt without a cache point marks nothing.
+    assert not _marks_cache_point([marked, call, returned, ModelResponse(parts=[TextPart("Aye.")]), later])
+    assert not _marks_cache_point([later]) and not _marks_cache_point([])
+    # Leaving the cache points out keeps the text in order and every other message as it was.
+    stripped = _without_cache_points([marked, call, returned, later])
+    assert isinstance(stripped[0], ModelRequest) and [p.content for p in stripped[0].parts] == [
+        ["Your turn.", "My note."]
+    ]
+    assert stripped[1:] == [call, returned, later] and stripped[3] is later
+    # A model reads the prompt's parts a blank line apart; the cache point adds no text.
+    assert [m.content for m in flatten([marked])] == ["Your turn.\n\nMy note."]
+
+
 async def test_anthropic_caches_static_instructions_tools_and_table_history_only_when_configured(make_gateway):
     calls = []
     gateway = make_gateway(
