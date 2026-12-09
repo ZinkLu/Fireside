@@ -44,6 +44,8 @@ class OpenAICompatibleAdapter(OpenAIAdapter):
         caps = {"local"} if is_local else set()
         if self.compat.json_schema:
             caps.add("json_schema")
+        if self.compat.tools:
+            caps.add("tools")
         return ModelSpec(
             id=compatible_model_id(self.compat.name, model),
             provider=self.name,

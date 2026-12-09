@@ -212,6 +212,10 @@ class ModelCatalog:
                 continue
             dev = to_spec(m, model_id=spec.id, provider=provider, source=source.id)
             explicit = endpoint.model_fields_set
+            capabilities = spec.capabilities - {"local"}
+            if endpoint.tools is None and "tools" in dev.capabilities:
+                # models.dev tool_call holds unless the endpoint declares its tool support itself.
+                capabilities |= {"tools"}
             return spec.model_copy(
                 update={
                     "tier": Tier.standard if spec.tier == Tier.local else spec.tier,
@@ -222,7 +226,7 @@ class ModelCatalog:
                     "max_output_tokens": spec.max_output_tokens
                     if "max_output_tokens" in explicit
                     else dev.max_output_tokens,
-                    "capabilities": spec.capabilities - {"local"},
+                    "capabilities": capabilities,
                     "info": dev.info,
                 }
             )

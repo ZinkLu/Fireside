@@ -1,9 +1,8 @@
-"""Default strategy assertions: progressive context default, static(fallback), strict apply, and SRD E2E."""
+"""Authoring defaults: strict apply, retired context settings, tool-less models refused upfront, and the SRD edit."""
 
 from __future__ import annotations
 
 import json
-from dataclasses import replace
 
 from fireside.agents.instance import AgentInstance
 from fireside.agents.loops.pydantic_ai import PydanticAiLoop
@@ -14,45 +13,7 @@ from fireside.bootstrap.config import load_settings
 API = "/api/v1"
 
 
-def test_default_settings_use_progressive_context_and_strict_apply_with_static_override(client, tmp_path, monkeypatch):
-    monkeypatch.delenv("FIRESIDE_CONFIG", raising=False)
-    monkeypatch.delenv("FIRESIDE_AUTHORING__CONTEXT_STRATEGY", raising=False)
-    monkeypatch.delenv("FIRESIDE_AUTHORING__APPLY_STRATEGY", raising=False)
-
-    # Fresh TestClient uses progressive context + strict apply out of the box.
-    assert client.container.config.authoring.context_strategy == "progressive"
-    assert client.container.config.authoring.apply_strategy == "strict"
-
-    default_cfg = load_settings([], home=tmp_path)
-    assert default_cfg.authoring.context_strategy == "progressive"
-    assert default_cfg.authoring.apply_strategy == "strict"
-
-    # Environment variable can override back to static while keeping apply_strategy strict.
-    monkeypatch.setenv("FIRESIDE_AUTHORING__CONTEXT_STRATEGY", "static")
-    env_cfg = load_settings([], home=tmp_path)
-    assert env_cfg.authoring.context_strategy == "static"
-    assert env_cfg.authoring.apply_strategy == "strict"
-    monkeypatch.delenv("FIRESIDE_AUTHORING__CONTEXT_STRATEGY")
-
-    # YAML configuration can also override back to static.
-    yaml_dir = tmp_path / "yaml_override"
-    yaml_dir.mkdir()
-    (yaml_dir / "config.yaml").write_text("authoring:\n  context_strategy: static\n", encoding="utf-8")
-    yaml_cfg = load_settings(home=yaml_dir)
-    assert yaml_cfg.authoring.context_strategy == "static"
-    assert yaml_cfg.authoring.apply_strategy == "strict"
-
-
-def test_default_progressive_falls_back_to_static_when_model_does_not_support_tools(client, monkeypatch):
-    assert client.container.config.authoring.context_strategy == "progressive"
-    assert client.container.config.authoring.apply_strategy == "strict"
-
-    router = client.container.gateway.router
-    resolve = router.resolve
-    monkeypatch.setattr(
-        router, "resolve", lambda *args: resolve(*args).model_copy(update={"capabilities": frozenset()})
-    )
-
+def _capture_traces(monkeypatch) -> list:
     traces = []
     record = AgentInstance._record
 
@@ -61,35 +22,67 @@ def test_default_progressive_falls_back_to_static_when_model_does_not_support_to
         await record(self, trace)
 
     monkeypatch.setattr(AgentInstance, "_record", capture)
+    return traces
 
-    world = client.post(f"{API}/worlds", json={"name": "Fallback Harbor"}).json()
+
+def test_default_settings_apply_strictly_and_ignore_the_retired_context_settings(client, tmp_path, monkeypatch):
+    monkeypatch.delenv("FIRESIDE_CONFIG", raising=False)
+    monkeypatch.delenv("FIRESIDE_AUTHORING__APPLY_STRATEGY", raising=False)
+    assert client.container.config.authoring.apply_strategy == "strict"
+    assert load_settings([], home=tmp_path).authoring.apply_strategy == "strict"
+
+    # A workspace configured for the removed static context still starts; the retired settings are ignored.
+    monkeypatch.setenv("FIRESIDE_AUTHORING__CONTEXT_STRATEGY", "static")
+    yaml_dir = tmp_path / "retired"
+    yaml_dir.mkdir()
+    (yaml_dir / "config.yaml").write_text(
+        "authoring:\n  context_strategy: static\n  max_context_chars: 60000\n", encoding="utf-8"
+    )
+    for cfg in (load_settings([], home=tmp_path), load_settings(home=yaml_dir)):
+        assert cfg.authoring.apply_strategy == "strict"
+        assert not {"context_strategy", "max_context_chars"} & cfg.authoring.model_dump().keys()
+
+
+def test_a_model_without_tool_calling_is_refused_before_any_model_request(client, monkeypatch):
+    router = client.container.gateway.router
+    resolve = router.resolve
+    monkeypatch.setattr(
+        router, "resolve", lambda *args: resolve(*args).model_copy(update={"capabilities": frozenset()})
+    )
+    traces = _capture_traces(monkeypatch)
+    world = client.post(f"{API}/worlds", json={"name": "Lamp Harbor"}).json()
     doc = client.post(
         f"{API}/worlds/{world['id']}/entities",
         json={"name": "Beacon", "doc_type": "text"},
     ).json()
-    response = client.post(
-        f"{API}/worlds/{world['id']}/authoring/generate",
-        json={"prompt": "Expand this document.", "entity_id": doc["id"]},
-    )
-    assert response.status_code == 201, response.text
-    proposal = response.json()
-    assert proposal["operations"][0]["action"] == "update_entity"
-    assert client.post(f"{API}/authoring/proposals/{proposal['id']}/apply", json={}).status_code == 200
+    session = client.post(f"{API}/worlds/{world['id']}/authoring/sessions", json={}).json()
+    refusals = [
+        client.post(
+            f"{API}/worlds/{world['id']}/authoring/generate",
+            json={"prompt": "Expand this document.", "entity_id": doc["id"]},
+        ),
+        *(
+            client.post(
+                f"{API}/authoring/sessions/{session['id']}/messages",
+                json={"content": "Expand Beacon.", "mode": mode, "web_search": True, "search_query": "beacons"},
+            )
+            for mode in ("ask", "edit")
+        ),
+    ]
+    for refused in refusals:
+        assert refused.status_code == 400, refused.text
+        problem = refused.json()
+        assert problem["code"] == "E_VALIDATION" and problem["details"]["reason"] == "tools_unsupported"
+        assert "tools capability" in problem["detail"]
+    assert traces == []
+    assert client.get(f"{API}/usage", params={"world": world["id"]}).json()["records"] == []
+    detail = client.get(f"{API}/authoring/sessions/{session['id']}").json()
+    assert detail["messages"] == [] and detail["proposals"] == []
+    assert client.get(f"{API}/worlds/{world['id']}/authoring/proposals").json() == []
 
-    [trace] = traces
-    detail = client.get(f"{API}/agent-traces/{trace.id}").json()
-    assert detail["tool_calls"] == []
-    assert detail["output"]["_context"]["context_strategy"] == "static(fallback)"
-    assert detail["output"]["_context"]["brief_chars"] > 0
 
-
-def test_default_progressive_srd_1163_e2e_unbounded_by_max_context_chars_and_strict_apply(client, monkeypatch):
-    assert client.container.config.authoring.context_strategy == "progressive"
+def test_default_srd_1163_edit_reads_a_large_document_on_demand_and_applies_strictly(client, monkeypatch):
     assert client.container.config.authoring.apply_strategy == "strict"
-
-    # Tighten max_context_chars to prove the default progressive strategy is unaffected by it.
-    client.container.config.authoring.max_context_chars = 4000
-
     observed_briefs: list[dict[str, object]] = []
     run = PydanticAiLoop.run
 
@@ -100,15 +93,7 @@ def test_default_progressive_srd_1163_e2e_unbounded_by_max_context_chars_and_str
         return await run(self, request, capture)
 
     monkeypatch.setattr(PydanticAiLoop, "run", spy_run)
-
-    traces = []
-    record = AgentInstance._record
-
-    async def capture(self, trace):
-        traces.append(trace)
-        await record(self, trace)
-
-    monkeypatch.setattr(AgentInstance, "_record", capture)
+    traces = _capture_traces(monkeypatch)
 
     assert client.post(f"{API}/play/samples/sunken-belfry").status_code == 201
     wid = next(w["id"] for w in client.get(f"{API}/worlds").json() if w["rules"] == "dnd5e_srd")
@@ -119,7 +104,7 @@ def test_default_progressive_srd_1163_e2e_unbounded_by_max_context_chars_and_str
     warlock_before = client.get(f"{API}/entities/{warlock}").json()["body_markdown"]
     assert len(warlock_before) > 20000
 
-    # 1. Targeted edit on Warlock (23.6k > max_context_chars=4000) succeeds and applies cleanly.
+    # 1. A targeted edit on the 23.6k-character Warlock succeeds and applies cleanly.
     prop = client.post(
         f"{API}/worlds/{wid}/authoring/generate",
         json={"prompt": "Add a brief note at the end.", "entity_id": warlock},
@@ -135,10 +120,9 @@ def test_default_progressive_srd_1163_e2e_unbounded_by_max_context_chars_and_str
     warlock_after = client.get(f"{API}/entities/{warlock}").json()["body_markdown"]
     assert document_from_markdown(warlock_after) == document_from_markdown(op["body_markdown"])
 
-    # 2. Verify trace recorded progressive and brief stayed fixed-size.
+    # 2. The brief stayed a fixed-size overview, and the trace records its size.
     assert observed_briefs[-1]["workspace"]["stats"]["documents"] == 1163  # type: ignore[index]
     detail = client.get(f"{API}/agent-traces/{traces[-1].id}").json()
-    assert detail["output"]["_context"]["context_strategy"] == "progressive"
     assert detail["output"]["_context"]["brief_chars"] < 8000
 
     # 3. Strict apply default still rejects workspace revision drift with 409.

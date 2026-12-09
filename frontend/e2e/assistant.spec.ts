@@ -134,7 +134,7 @@ test("Strict strategy shows conflict banner on concurrent edits while merge stra
   const errors = watchErrors(page);
 
   try {
-    expect((await request.post("/__test/control", { data: { authoring_context_strategy: "progressive", authoring_apply_strategy: "strict" } })).ok()).toBe(true);
+    expect((await request.post("/__test/control", { data: { authoring_apply_strategy: "strict" } })).ok()).toBe(true);
     const stamp = Date.now().toString(36);
     const world: WorldRef = await (await request.post("/api/v1/worlds", { data: { name: `StrictMerge ${stamp}` } })).json();
     const docA: EntityRef = await (await request.post(`/api/v1/worlds/${world.id}/entities`, { data: { name: "灯塔", doc_type: "text" } })).json();
@@ -166,7 +166,7 @@ test("Strict strategy shows conflict banner on concurrent edits while merge stra
     await expect(panel.getByRole("button", { name: "重新生成提案" })).toBeVisible();
 
     // Switch to merge strategy, reload proposal state, and concurrently edit docA's first paragraph in the live editor!
-    expect((await request.post("/__test/control", { data: { authoring_context_strategy: "progressive", authoring_apply_strategy: "merge" } })).ok()).toBe(true);
+    expect((await request.post("/__test/control", { data: { authoring_apply_strategy: "merge" } })).ok()).toBe(true);
     await panel.getByRole("button", { name: "加载最新提案" }).click();
     await expect(applyBtn).toBeEnabled();
 
@@ -193,7 +193,7 @@ test("Merge strategy shows three-way conflict review UI for same-paragraph edits
   const errors = watchErrors(page);
 
   try {
-    expect((await request.post("/__test/control", { data: { authoring_context_strategy: "progressive", authoring_apply_strategy: "merge" } })).ok()).toBe(true);
+    expect((await request.post("/__test/control", { data: { authoring_apply_strategy: "merge" } })).ok()).toBe(true);
     const stamp = Date.now().toString(36);
     const world: WorldRef = await (await request.post("/api/v1/worlds", { data: { name: `ConflictUI ${stamp}` } })).json();
     const doc: EntityRef = await (await request.post(`/api/v1/worlds/${world.id}/entities`, { data: { name: "钟楼", doc_type: "text" } })).json();
@@ -301,7 +301,7 @@ test("Merge strategy use_proposal resolution preserves concurrent edits in non-c
   const errors = watchErrors(page);
 
   try {
-    expect((await request.post("/__test/control", { data: { authoring_context_strategy: "progressive", authoring_apply_strategy: "merge" } })).ok()).toBe(true);
+    expect((await request.post("/__test/control", { data: { authoring_apply_strategy: "merge" } })).ok()).toBe(true);
     const stamp = Date.now().toString(36);
     const world: WorldRef = await (await request.post("/api/v1/worlds", { data: { name: `UseProposalMerge ${stamp}` } })).json();
     const doc: EntityRef = await (await request.post(`/api/v1/worlds/${world.id}/entities`, { data: { name: "观星塔", doc_type: "text" } })).json();
@@ -363,40 +363,6 @@ test("Merge strategy use_proposal resolution preserves concurrent edits in non-c
   }
 });
 
-test("Static strategy override generates and applies proposals without regression", async ({ page, request }) => {
-  const errors = watchErrors(page);
-
-  try {
-    expect((await request.post("/__test/control", { data: { authoring_context_strategy: "static", authoring_apply_strategy: "strict" } })).ok()).toBe(true);
-    const stamp = Date.now().toString(36);
-    const world: WorldRef = await (await request.post("/api/v1/worlds", { data: { name: `StaticOverride ${stamp}` } })).json();
-    const doc: EntityRef = await (await request.post(`/api/v1/worlds/${world.id}/entities`, { data: { name: "旧港灯塔", doc_type: "text" } })).json();
-
-    await page.goto(`/worlds/${world.id}?doc=${doc.id}`);
-    const body = page.getByRole("main", { name: "文档" }).getByRole("textbox", { name: "正文", exact: true });
-    await expect(body).toBeVisible();
-    await body.click();
-    await page.keyboard.type("The static lantern shines through fog.");
-    await expect.poll(() => readMarkdown(request, doc.id)).toContain("static lantern");
-
-    const panel = page.getByRole("complementary", { name: "创作助手" });
-    await page.getByRole("button", { name: "打开创作助手" }).click();
-    await panel.getByPlaceholder(/描述你想新建/).fill("Expand the lantern entry.");
-    await panel.getByRole("button", { name: "发送" }).click();
-    const applyBtn = panel.getByRole("button", { name: /^采纳所选/ });
-    await expect(applyBtn).toBeVisible({ timeout: 20_000 });
-    await applyBtn.click();
-    await expect(panel.getByText("已采纳").first()).toBeVisible();
-
-    const updated: EntityMarkdown = await (await request.get(`/api/v1/entities/${doc.id}`)).json();
-    expect(updated.body_markdown).toContain("The static lantern shines through fog.");
-    expect(updated.body_markdown).toContain("Local residents remember the incident.");
-    expect(errors).toEqual([]);
-  } finally {
-    await request.post("/__test/control", { data: {} });
-  }
-});
-
 test("Default progressive strategy shows localized Chinese status frames and applies a targeted proposal on SRD 1,163-doc world", async ({ page, request }) => {
   const errors = watchErrors(page);
 
@@ -444,7 +410,7 @@ test("Reloading mid-reply preserves localized status with document name across r
     const doc: EntityRef = await (await request.post(`/api/v1/worlds/${world.id}/entities`, { data: { name: "星盘阁", doc_type: "text" } })).json();
 
     // Add enough latency so the reply remains in-flight across a full page reload after reading/editing the document.
-    expect((await request.post("/__test/control", { data: { latency_ms: 2500, authoring_context_strategy: "progressive", authoring_apply_strategy: "strict" } })).ok()).toBe(true);
+    expect((await request.post("/__test/control", { data: { latency_ms: 2500, authoring_apply_strategy: "strict" } })).ok()).toBe(true);
     await page.goto(`/worlds/${world.id}?doc=${doc.id}`);
     await expect(page.getByRole("textbox", { name: "标题" })).toHaveValue("星盘阁");
 
@@ -477,7 +443,7 @@ test("Proposal review renders paper surface, vermilion numerals, word-level diff
   const errors = watchErrors(page);
 
   try {
-    expect((await request.post("/__test/control", { data: { authoring_context_strategy: "progressive", authoring_apply_strategy: "merge" } })).ok()).toBe(true);
+    expect((await request.post("/__test/control", { data: { authoring_apply_strategy: "merge" } })).ok()).toBe(true);
     const stamp = Date.now().toString(36);
     const world: WorldRef = await (await request.post("/api/v1/worlds", { data: { name: `ReviewUX ${stamp}` } })).json();
 

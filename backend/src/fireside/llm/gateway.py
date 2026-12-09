@@ -14,9 +14,8 @@ from typing import Any, TypeVar
 
 import httpx
 from fireside_kernel.clock import Clock, iso
-from fireside_kernel.errors import ErrorCode, ProviderError
+from fireside_kernel.errors import ErrorCode, ProviderError, ValidationError
 from fireside_kernel.repositories import TransactionScope
-from fireside_llmkit.deepseek import is_deepseek_url
 from fireside_llmkit.limiter import ProviderLimiter
 from fireside_llmkit.retry import RetryPolicy, Sleep, default_sleep
 from pydantic import BaseModel
@@ -194,13 +193,23 @@ class Gateway:
         return self.router.resolve(purpose, ctx)
 
     def supports_tools(self, spec: ModelSpec) -> bool:
-        """Match the tool capability of the selected provider before constructing a prompt."""
-        if "tools" in spec.capabilities:
-            return True
-        return any(
-            compatible_provider_name(ep.name) == spec.provider and is_deepseek_url(ep.base_url)
-            for ep in self.config.providers.compatible
-        )
+        """Whether the model calls tools natively, as its catalog entry states (models.dev or the endpoint)."""
+        return "tools" in spec.capabilities
+
+    def require_tools(self, spec: ModelSpec) -> ModelSpec:
+        """Refuse a model without native tool calling before any request: tool-requiring work has no fallback."""
+        if not self.supports_tools(spec):
+            raise ValidationError(
+                f"Model {spec.id} lacks the tools capability (native tool calling) that AI hosting and authoring "
+                "require. Choose a model with tool calling, or set tools: true on its compatible endpoint when the "
+                "endpoint supports them.",
+                {"reason": "tools_unsupported", "model": spec.id, "capability": "tools"},
+            )
+        return spec
+
+    def require_tool_model(self, model_id: str) -> ModelSpec:
+        """A model chosen for AI hosting or authoring: known to the catalog and calling tools natively."""
+        return self.require_tools(self.catalog.require(model_id))
 
     def estimate_tokens(self, text: str, model_id: str | None = None) -> int:
         return estimate_tokens(text, model_id)

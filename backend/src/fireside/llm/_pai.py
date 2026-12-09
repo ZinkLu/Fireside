@@ -257,10 +257,6 @@ class Metering:
             return ToolOutput(schema)
         return output_spec(schema, self.spec)
 
-    @property
-    def supports_tools(self) -> bool:
-        return self.gateway.supports_tools(self.spec)
-
     def before_request(self, messages: list[ModelMessage], params: ModelRequestParameters) -> None:
         cancel = self.ctx.cancel_check
         if cancel is not None:

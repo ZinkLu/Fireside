@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Callable
 from dataclasses import replace
 
@@ -14,7 +15,9 @@ from fireside.models.agents import HarnessSettings
 from fireside.agents.tool_host import ToolHost
 from fireside.agents.tools import ENOUGH, TOOL_NAME_RULE, TurnDeps, define_tool
 from fireside_kernel.errors import DomainError, ErrorCode, ProviderError, ValidationError
+from fireside_kernel.redaction import MASK, Redactor
 from fireside.models.llm import CallContext
+from pydantic import BaseModel
 
 
 def _deps(*, max_tool_calls: int = 4, cancel_check=None) -> TurnDeps:
@@ -78,39 +81,45 @@ async def test_unknown_tool_replies_with_reason_and_records():
     assert (await _host(RECALL, deps=deps).call("recall", {"query": "door"})).is_error is False
 
 
-async def test_missing_extra_and_wrong_type_arguments_are_named():
+async def test_invalid_arguments_return_each_pydantic_error_to_the_model():
     deps = _deps()
     host = _host(RECALL, deps=deps)
     missing = await host.call("recall", {})
-    assert missing.is_error and "Missing argument query" in missing.text
+    assert missing.is_error
+    assert missing.text == (
+        "Tool recall failed with invalid arguments (1 error):\n- query: Field required [type=missing]"
+    )
     extra = await host.call("recall", {"query": "door", "nope": 1})
-    assert extra.is_error and "Unknown argument nope" in extra.text
+    assert extra.is_error
+    assert "- nope: Extra inputs are not permitted [type=extra_forbidden, input=1]" in extra.text
     wrong = await host.call("recall", {"query": {"x": 1}})
-    assert wrong.is_error and "Argument query is invalid" in wrong.text
+    assert wrong.is_error
+    assert '- query: Input should be a valid string [type=string_type, input={"x": 1}]' in wrong.text
     assert [r.error for r in deps.tool_calls] == [missing.text, extra.text, wrong.text]
+    assert deps.fatal is None
 
 
-async def test_validation_and_not_found_go_back_to_model():
-    async def read_wiki(deps: TurnDeps, id: str) -> str:
+async def test_domain_errors_return_their_type_code_message_and_details():
+    async def read_doc(deps: TurnDeps, id: str) -> str:
         """Read a document."""
-        raise ValidationError("Document is outside this world")
+        raise ValidationError("Document is outside this world", {"reason": "outside", "id": id})
 
     async def open_door(deps: TurnDeps) -> str:
         """Open the door."""
         raise DomainError(ErrorCode.E_NOT_FOUND, "No such door")
 
     deps = _deps()
-    host = _host(define_tool(read_wiki), define_tool(open_door), deps=deps)
-    reply = await host.call("read_wiki", {"id": "w1"})
-    assert reply.is_error and reply.text == "Document is outside this world"
-    assert deps.fatal is None
+    host = _host(define_tool(read_doc), define_tool(open_door), deps=deps)
+    reply = await host.call("read_doc", {"id": "w1"})
+    assert reply.is_error
+    assert reply.text == (
+        "Tool read_doc failed with ValidationError E_VALIDATION: Document is outside this world\n"
+        'Details: {"reason": "outside", "id": "w1"}'
+    )
     reply2 = await host.call("open_door", {})
-    assert reply2.is_error and reply2.text == "No such door"
+    assert reply2.is_error and reply2.text == "Tool open_door failed with DomainError E_NOT_FOUND: No such door"
     assert deps.fatal is None
-    assert [r.error for r in deps.tool_calls] == [
-        "ValidationError: Document is outside this world",
-        "DomainError: No such door",
-    ]
+    assert [r.error for r in deps.tool_calls] == [reply.text, reply2.text]
 
 
 async def test_per_turn_limit_returns_enough_and_skips_execution():
@@ -152,34 +161,54 @@ async def test_status_callback_none_is_fine():
     assert reply.text == "At the door."
 
 
-async def test_provider_error_aborts_run_and_is_recorded():
-    boom = ProviderError(ErrorCode.E_PROVIDER_UNAVAILABLE, "Model service unavailable", provider="test")
+async def test_provider_error_returns_to_the_model_and_logs_the_call(caplog):
+    boom = ProviderError(ErrorCode.E_PROVIDER_UNAVAILABLE, "Model service unavailable", provider="test", status=503)
 
     async def broken(deps: TurnDeps) -> str:
         """Simulate a failing tool."""
         raise boom
 
     deps = _deps()
-    host = _host(define_tool(broken), deps=deps)
-    with pytest.raises(ProviderError) as exc:
-        await host.call("broken", {})
-    assert exc.value is boom and deps.fatal is boom
+    host = ToolHost((define_tool(broken),), deps, run="gm.gam_1")
+    with caplog.at_level(logging.WARNING, logger="fireside.agents.tool_host"):
+        reply = await host.call("broken", {}, call_id="call_7")
+    assert reply.is_error
+    assert reply.text == (
+        "Tool broken failed with ProviderError E_PROVIDER_UNAVAILABLE: Model service unavailable\n"
+        'Details: {"provider": "test", "status": 503}'
+    )
+    assert deps.fatal is None
     [record] = deps.tool_calls
-    assert record.error == "ProviderError: Model service unavailable" and record.ms is not None
-    with pytest.raises(ProviderError) as again:
-        deps.check_cancel()
-    assert again.value is boom
+    assert record.error == reply.text and record.ms is not None
+    deps.check_cancel()  # The failure is the model's to handle; nothing is re-raised later.
+    [logged] = [r for r in caplog.records if r.name == "fireside.agents.tool_host"]
+    assert (logged.tool, logged.tool_call_id, logged.agent_run, logged.game_id, logged.seat_id) == (
+        "broken",
+        "call_7",
+        "gm.gam_1",
+        "gam_1",
+        "seat_1",
+    )
+    assert "Traceback" in logged.getMessage() and "Model service unavailable" in logged.getMessage()
 
 
-async def test_unexpected_error_aborts_run():
+async def test_unexpected_error_returns_with_its_cause_chain(caplog):
     async def broken(deps: TurnDeps) -> str:
         """Simulate a failing tool."""
-        raise RuntimeError("Disk full")
+        try:
+            {}["disk"]
+        except KeyError as exc:
+            raise RuntimeError("Disk full") from exc
+        return "unreachable"
 
     deps = _deps()
-    with pytest.raises(RuntimeError, match="Disk full"):
-        await _host(define_tool(broken), deps=deps).call("broken", {})
-    assert isinstance(deps.fatal, RuntimeError)
+    with caplog.at_level(logging.WARNING, logger="fireside.agents.tool_host"):
+        reply = await _host(define_tool(broken), deps=deps).call("broken", {})
+    assert reply.is_error
+    assert reply.text == "Tool broken failed with RuntimeError: Disk full\nCaused by KeyError: 'disk'"
+    assert deps.fatal is None
+    message = caplog.records[-1].getMessage()
+    assert "KeyError: 'disk'" in message and "RuntimeError: Disk full" in message
 
 
 async def test_outer_timeout_aborts_slow_tool_and_records_cancellation():
@@ -193,6 +222,69 @@ async def test_outer_timeout_aborts_slow_tool_and_records_cancellation():
         async with asyncio.timeout(0.05):
             await _host(define_tool(slow), deps=deps).call("slow", {})
     assert isinstance(deps.fatal, asyncio.CancelledError) and "CancelledError" in deps.tool_calls[0].error
+
+
+async def test_a_timeout_inside_the_tool_returns_to_the_model():
+    # Only the run's own deadline cancels a tool; a timeout the tool body meets upstream is its failure to report.
+    async def lookup(deps: TurnDeps) -> str:
+        """Simulate an upstream request that timed out."""
+        raise TimeoutError("upstream read timed out after 10 s")
+
+    deps = _deps()
+    reply = await _host(define_tool(lookup), deps=deps).call("lookup", {})
+    assert reply.is_error and reply.text == "Tool lookup failed with TimeoutError: upstream read timed out after 10 s"
+    assert deps.fatal is None and deps.tool_calls[0].error == reply.text
+
+
+async def test_secrets_are_masked_in_the_reply_and_the_log(caplog):
+    secret = "sk-tool-host-secret-4711"
+    Redactor.register(secret)
+
+    async def leaky(deps: TurnDeps) -> str:
+        """Fail with a credential in the message."""
+        raise PermissionError(f"Upstream rejected key {secret}")
+
+    deps = _deps()
+    with caplog.at_level(logging.WARNING, logger="fireside.agents.tool_host"):
+        reply = await _host(define_tool(leaky), deps=deps).call("leaky", {})
+    assert reply.text == f"Tool leaky failed with PermissionError: Upstream rejected key {MASK}"
+    assert secret not in deps.tool_calls[0].error
+    assert all(secret not in r.getMessage() for r in caplog.records)
+    assert "PermissionError" in caplog.records[-1].getMessage()
+
+
+@pytest.mark.parametrize("signal", [KeyboardInterrupt, SystemExit])
+async def test_process_signals_propagate(signal):
+    async def stop(deps: TurnDeps) -> str:
+        """Simulate a process signal."""
+        raise signal()
+
+    deps = _deps()
+    with pytest.raises(signal):
+        await _host(define_tool(stop), deps=deps).call("stop", {})
+    assert isinstance(deps.fatal, signal)
+
+
+class Edit(BaseModel):
+    old: str
+    new: str
+
+
+async def test_tools_receive_typed_values_validated_once():
+    received = []
+
+    async def edit(deps: TurnDeps, doc: str, edits: list[Edit], limit: int = 3) -> str:
+        """Apply edits."""
+        received.append((doc, edits, limit))
+        return "ok"
+
+    deps = _deps()
+    host = _host(define_tool(edit), deps=deps)
+    reply = await host.call("edit", {"doc": "Gate", "edits": [{"old": "a", "new": "b"}], "limit": "4"})
+    assert reply.text == "ok"
+    [(doc, edits, limit)] = received
+    assert doc == "Gate" and edits == [Edit(old="a", new="b")] and isinstance(edits[0], Edit) and limit == 4
+    assert deps.tool_calls[0].args == {"doc": "Gate", "edits": [{"old": "a", "new": "b"}], "limit": 4}
 
 
 async def test_cancel_inside_tool_aborts_and_is_recorded():
@@ -303,7 +395,8 @@ async def test_output_budget_never_truncates_repeated_enough_or_errors_to_empty(
 
     # Errors are never charged against the data budget and stay intact.
     err = await host.call("bad_edit", {})
-    assert err.is_error and err.text == "Anchor not found; copy verbatim text."
+    assert err.is_error
+    assert err.text == "Tool bad_edit failed with ValidationError E_VALIDATION: Anchor not found; copy verbatim text."
     assert budget.remaining == 600
 
     # Consume almost the whole budget with one valid data page.

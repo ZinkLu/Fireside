@@ -41,6 +41,8 @@ class CompatibleEndpoint(BaseModel):
     context_window: int = 32_768
     max_output_tokens: int = 4096
     json_schema: bool = False  # Support for response_format=json_schema.
+    # Native tool calling, which AI hosting and authoring require. Unset: the matched models.dev entry decides.
+    tools: bool | None = None
     local: bool | None = None  # Infer from the URL when unset. Remote paid endpoints can set this explicitly.
 
     def is_local(self) -> bool:

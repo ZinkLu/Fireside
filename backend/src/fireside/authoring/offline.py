@@ -7,17 +7,10 @@ import logging
 from collections.abc import Sequence
 from typing import Literal
 
-from pydantic import BaseModel, TypeAdapter, ValidationError
+from pydantic import BaseModel, ValidationError
 
 from fireside.llm.testing import TestProviderControl
-from fireside.models.authoring import (
-    AuthoringAnswer,
-    AuthoringMode,
-    AuthoringOutput,
-    Citation,
-    DraftOperation,
-    GenerationRequest,
-)
+from fireside.models.authoring import AuthoringAnswer, AuthoringMode, Citation
 from fireside.models.ids import EntityId
 from fireside.models.llm import Message, Purpose
 
@@ -50,57 +43,10 @@ class _Brief(BaseModel):
     web_results: tuple[Citation, ...] = ()
 
 
-_REQUEST = TypeAdapter(GenerationRequest | _Brief)
-
-
 def install() -> None:
     """Register independent chat and generation responders."""
     for purpose in (Purpose.authoring_chat, Purpose.authoring_generate):
         TestProviderControl.register_responder(purpose, respond)
-
-
-def _draft(
-    mode: AuthoringMode,
-    workspace: str,
-    module: bool,
-    name: str,
-    sources: tuple[Citation, ...],
-    target: EntityId | None = None,
-    body: str = "",
-) -> str:
-    citations = tuple(source.id for source in sources[:4])
-    if mode == "ask":
-        names = ", ".join(source.label for source in sources[:4]) or "no sources"
-        output = AuthoringOutput(answer=f"Workspace sources: {names}." + _NOTICE, citation_ids=citations)
-    elif target is not None:
-        output = AuthoringOutput(
-            answer=f"Review the proposed addition to {name}." + _NOTICE,
-            operations=(
-                DraftOperation(
-                    action="update_entity",
-                    entity_id=target,
-                    body_markdown=(body + "\n\n" if body else "") + _FINAL_SENTENCE,
-                ),
-            ),
-            citation_ids=citations,
-        )
-    else:
-        answer = f"Review the proposed opening for {workspace}." if module else f"Review the proposed document {name}."
-        output = AuthoringOutput(
-            answer=answer + _NOTICE,
-            operations=(
-                DraftOperation(
-                    action="create_entity",
-                    name=name,
-                    doc_type="text" if module else "character",
-                    body_markdown="A disputed report brings the party together. Each witness has a different account."
-                    if module
-                    else f"{name} has traveled this region for years in search of a missing clue.",
-                ),
-            ),
-            citation_ids=citations,
-        )
-    return output.model_dump_json(exclude_none=True)
 
 
 def _answer(text: str, sources: tuple[Citation, ...]) -> str:
@@ -217,23 +163,9 @@ def respond(messages: Sequence[Message], seed: int) -> str:
         if message.role != "user":
             continue
         try:
-            request = _REQUEST.validate_json(message.content)
+            brief = _Brief.model_validate_json(message.content)
         except ValidationError:
             continue
-        if isinstance(request, _Brief):
-            return _progressive(request, messages[index + 1 :], seed)
-        target = request.target
-        taken = {s.label for s in request.sources}
-        name = "First Meeting" if target.module_id and "First Meeting" not in taken else _name(taken, seed)
-        source = next((s for s in request.sources if s.id == target.entity_id), None)
-        return _draft(
-            request.mode,
-            target.name,
-            target.module_id is not None,
-            (source.label if source else target.name) if target.entity_id else name,
-            request.sources,
-            target.entity_id,
-            source.excerpt.partition("Body:\n")[2] if source else "",
-        )
-    logger.warning("offline authoring responder found no generation request")
-    return AuthoringOutput(answer="No authoring request found." + _NOTICE).model_dump_json()
+        return _progressive(brief, messages[index + 1 :], seed)
+    logger.warning("offline authoring responder found no authoring brief")
+    return AuthoringAnswer(answer="No authoring request found." + _NOTICE).model_dump_json()

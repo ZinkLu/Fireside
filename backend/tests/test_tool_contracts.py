@@ -1,0 +1,281 @@
+"""Tool contracts: one portable argument schema per tool, the tools capability upfront and errors the model reads."""
+
+from __future__ import annotations
+
+import io
+import json
+import zipfile
+
+import httpx
+import pytest
+from fireside_llmkit.deepseek import DeepSeekBetaJsonSchemaTransformer
+from pydantic_ai.profiles.openai import OpenAIJsonSchemaTransformer
+from pydantic_ai.providers.anthropic import AnthropicJsonSchemaTransformer
+
+from fireside.agents.host import AgentHost
+from fireside.agents.loop import LoopTool
+from fireside.agents.loops.pydantic_ai import PydanticAiLoop
+from fireside.agents.tools import TurnDeps, define_tool
+from fireside.agents.service.templates import RepoTemplateSource
+from fireside.agents.service.traces import RepoTraceSink
+from fireside.authoring.config import AuthoringConfig
+from fireside.authoring.service.authoring import AuthoringService
+from fireside.authoring.service.tools import AuthoringTools
+from fireside.authoring.web_search import WebSearch
+from fireside.llm.config import CompatibleEndpoint, LlmConfig, ModelDefaults, ProvidersConfig
+from fireside.llm.gateway import build_gateway
+from fireside.llm.secrets import InMemorySecretsStore
+from fireside.models.authoring import Citation, SearchCapabilities
+from fireside.models.llm import CallContext, UsageQuery
+from fireside.play.service.agent_tools import TurnTools
+from fireside.store.orm.session import close_current_session
+from fireside.store.orm.transaction import transaction_scope
+from fireside_kernel.errors import ValidationError
+from tests.support.env import make_env, seed
+
+API = "/api/v1"
+STRICT_TRANSFORMERS = {
+    "openai": OpenAIJsonSchemaTransformer,
+    "deepseek_beta": DeepSeekBetaJsonSchemaTransformer,
+    "anthropic": AnthropicJsonSchemaTransformer,
+}
+
+
+def _turn_catalogue(role: str) -> tuple[LoopTool, ...]:
+    # A catalogue only binds the tool methods, so it needs no table behind it.
+    tools = object.__new__(TurnTools)
+    tools.role = role
+    return tools.catalogue()
+
+
+CATALOGUE = [
+    *((f"{role}.{tool.name}", tool) for role in ("director", "gm", "seat") for tool in _turn_catalogue(role)),
+    *((f"authoring.{tool.name}", tool) for tool in object.__new__(AuthoringTools).library(edit=True)),
+]
+
+
+def _nodes(value):
+    if isinstance(value, dict):
+        yield value
+        for child in value.values():
+            yield from _nodes(child)
+    elif isinstance(value, list):
+        for child in value:
+            yield from _nodes(child)
+
+
+def _assert_refs_resolve(schema: dict) -> None:
+    defs = schema.get("$defs", {})
+    for node in _nodes(schema):
+        if "$ref" in node:
+            assert node["$ref"].removeprefix("#/$defs/") in defs, node["$ref"]
+
+
+def _assert_beta_strict(schema: dict) -> None:
+    for node in _nodes(schema):
+        assert "$ref" not in node and "$defs" not in node, node
+        if node.get("type") == "object":
+            assert node["additionalProperties"] is False and set(node["required"]) == set(node["properties"]), node
+
+
+def assert_portable(tool: LoopTool) -> None:
+    """The advertised root schema is closed, its references resolve, and every strict transformer accepts it."""
+    schema = tool.parameters
+    assert schema["type"] == "object" and schema["additionalProperties"] is False, schema
+    _assert_refs_resolve(schema)
+    for transformer in STRICT_TRANSFORMERS.values():
+        _assert_refs_resolve(transformer(tool.parameters, strict=True).walk())
+    _assert_beta_strict(DeepSeekBetaJsonSchemaTransformer(tool.parameters, strict=True).walk())
+
+
+@pytest.mark.parametrize(("label", "tool"), CATALOGUE, ids=[label for label, _ in CATALOGUE])
+def test_every_tool_advertises_one_portable_argument_schema(label, tool):
+    assert_portable(tool)
+
+
+def test_the_rule_sandbox_tool_meets_the_same_contract(client, monkeypatch):
+    captured: list[LoopTool] = []
+    run = PydanticAiLoop.run
+
+    async def capture(self, request, observed):
+        captured.extend(request.tools)
+        return await run(self, request, observed)
+
+    monkeypatch.setattr(PydanticAiLoop, "run", capture)
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w") as archive:
+        archive.writestr("House/rule.md", "---\nsystem: house-rules\ntitle: House Rules\n---\n")
+        archive.writestr("House/Play/Checks.md", "---\nattributes: {core: true}\n---\nRoll a die.")
+    imported = client.post(f"{API}/rules/import", files={"file": ("house.zip", data.getvalue(), "application/zip")})
+    assert imported.status_code == 201, imported.text
+    wid = client.post(f"{API}/worlds", json={"name": "Example", "rules": "house-rules"}).json()["id"]
+    eid = client.post(f"{API}/worlds/{wid}/entities", json={"name": "Skiff", "attributes": {"speed": 8}}).json()["id"]
+    tested = client.post(f"{API}/rules/house-rules/ai-test", json={"entity_id": eid, "prompt": "Review this sample."})
+    assert tested.status_code == 200, tested.text
+    [tool] = captured
+    assert tool.name == "calculate"
+    assert_portable(tool)
+
+
+class _NoSearch:
+    def capabilities(self) -> SearchCapabilities:
+        return SearchCapabilities(provider="none", available=False, label="None")
+
+    async def search(self, query: str) -> tuple[Citation, ...]:
+        raise AssertionError("no web search in this test")
+
+
+def _completion(call_id: str, name: str, arguments: dict) -> dict:
+    call = {"id": call_id, "type": "function", "function": {"name": name, "arguments": json.dumps(arguments)}}
+    return {
+        "id": f"completion-{call_id}",
+        "object": "chat.completion",
+        "created": 1700000000,
+        "model": "deepseek-v4-flash",
+        "choices": [
+            {
+                "index": 0,
+                "message": {"role": "assistant", "content": None, "tool_calls": [call]},
+                "finish_reason": "tool_calls",
+            }
+        ],
+        "usage": {"prompt_tokens": 100, "completion_tokens": 20, "total_tokens": 120},
+    }
+
+
+@pytest.fixture
+async def deepseek_authoring(tmp_path):
+    """The authoring service on a DeepSeek beta endpoint declared with tools; HTTP answers come from a script."""
+    env = await make_env(tmp_path)
+    seeded = await seed(env)
+    requests: list[dict] = []
+    script: list[tuple[str, dict]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        requests.append(body)
+        assert len(requests) <= len(script), json.dumps(body["messages"][-2:])
+        name, arguments = script[len(requests) - 1]
+        return httpx.Response(200, json=_completion(f"call-{len(requests)}", name, arguments))
+
+    endpoint = CompatibleEndpoint(
+        name="ds", base_url="https://api.deepseek.com/beta", discover=False, models=["deepseek-v4-flash"], tools=True
+    )
+    gateway = build_gateway(
+        LlmConfig(providers=ProvidersConfig(compatible=[endpoint])),
+        repos=env.repos,
+        transaction=transaction_scope,
+        clock=env.clock,
+        secrets=InMemorySecretsStore({"ds": "dummy-deepseek-test-key"}),
+        transport=httpx.MockTransport(handler),
+    )
+    # Startup registers the endpoint's listed models; its tools flag is the capability the gates read.
+    [spec] = gateway.catalog.discover("openai_compatible:ds")
+    assert spec.id == "ds:deepseek-v4-flash" and "tools" in spec.capabilities
+    gateway.router.set_defaults(ModelDefaults(default=spec.id))
+    host = AgentHost(gateway, templates=await env.load(RepoTemplateSource), traces=await env.load(RepoTraceSink))
+    env.container.bind_instance(AgentHost, host)
+    env.container.bind_instance(AuthoringConfig, AuthoringConfig())
+    env.container.bind_instance(WebSearch, _NoSearch())
+    try:
+        yield env, seeded, await env.load(AuthoringService), requests, script
+    finally:
+        await close_current_session()
+        await env.db.dispose()
+
+
+async def test_deepseek_beta_authoring_edits_reach_the_request_as_strict_tools(deepseek_authoring):
+    env, seeded, service, requests, script = deepseek_authoring
+    tavern = seeded.entity_ids["Tavern"]
+    # A strict model sends every property, null for the ones it leaves unset.
+    script[:] = [
+        ("read_document", {"doc": tavern, "start_line": 1, "max_lines": 200, "start_column": 0}),
+        (
+            "edit_document",
+            {
+                "doc": tavern,
+                "old_string": None,
+                "new_string": None,
+                "replace_all": False,
+                "edits": [{"old_string": "an old ledger", "new_string": "a sealed ledger", "replace_all": False}],
+            },
+        ),
+        ("list_folder", {"folder": "", "offset": 0}),
+        (
+            "edit_tree",
+            {
+                "operations": [
+                    {"op": "create_folder", "name": "Places", "parent": "", "items": None, "to": None}
+                    | {"before": None, "folder": None},
+                    {"op": "move", "name": None, "parent": None, "items": [tavern], "to": "new_folder:1"}
+                    | {"before": None, "folder": None},
+                ]
+            },
+        ),
+        ("final_result", {"answer": "Sealed the ledger and filed the tavern.", "citation_ids": [tavern]}),
+    ]
+    proposal = await service.generate(seeded.world_id, prompt="Seal the ledger and file the tavern under Places.")
+
+    assert len(requests) == len(script)
+    for body in requests:
+        functions = {tool["function"]["name"]: tool["function"] for tool in body["tools"]}
+        assert {"edit_document", "edit_tree", "create_document", "set_document_fields"} <= functions.keys()
+        for function in functions.values():
+            assert function["strict"] is True
+            _assert_beta_strict(function["parameters"])
+    replies = [m["content"] for body in requests[1:] for m in body["messages"][-1:] if m["role"] == "tool"]
+    assert len(replies) == 4 and not any('"error"' in reply for reply in replies), replies
+    assert [op.action for op in proposal.operations] == ["update_entity", "replace_tree"]
+    assert "a sealed ledger" in proposal.operations[0].body_markdown
+    places = next(node for node in proposal.operations[1].file_tree if node.name == "Places")
+    assert next(node for node in proposal.operations[1].file_tree if node.id == tavern).parent_id == places.id
+
+
+async def test_a_failed_tool_call_reaches_the_model_with_its_original_error(deepseek_authoring):
+    env, seeded, service, requests, script = deepseek_authoring
+    invalid = {"name": "Lighthouse", "doc_type": "text", "content": "", "folder": "", "summary": ""}
+    script[:] = [
+        ("create_document", invalid | {"aliases": None, "attributes": '{"hp": 12'}),
+        ("create_document", invalid | {"aliases": None, "attributes": '{"hp": 12}'}),
+        ("final_result", {"answer": "Added the lighthouse.", "citation_ids": []}),
+    ]
+    proposal = await service.generate(seeded.world_id, prompt="Add a lighthouse.")
+
+    failed = requests[1]["messages"][-1]
+    assert failed["role"] == "tool" and json.loads(failed["content"])["error"].startswith(
+        "Tool create_document failed with invalid arguments (1 error):\n- attributes: Invalid JSON"
+    )
+    assert "type=json_invalid" in failed["content"]
+    [created] = proposal.operations
+    assert created.action == "create_entity" and created.name == "Lighthouse" and created.attributes == {"hp": 12}
+
+
+async def test_a_tool_less_model_is_refused_before_any_request_or_usage_record(deepseek_authoring):
+    env, seeded, service, requests, script = deepseek_authoring
+    host = service.agent_host
+    catalog = host.gateway.catalog
+    plain = catalog.require("ds:deepseek-v4-flash").model_copy(update={"id": "ds:plain", "capabilities": frozenset()})
+    catalog.register(plain)
+    host.gateway.router.set_defaults(ModelDefaults(default="ds:plain"))
+    reason = {"reason": "tools_unsupported", "model": "ds:plain", "capability": "tools"}
+    with pytest.raises(ValidationError) as authoring:
+        await service.generate(seeded.world_id, prompt="Add a lighthouse.")
+    assert authoring.value.details == reason
+
+    async def look(deps: TurnDeps) -> str:
+        """Look around."""
+        return "A quiet harbor."
+
+    # AI hosting meets the same check in the loop itself, before the metered call.
+    gm = await host.instance("gm", "gm_turn")
+    with pytest.raises(ValidationError) as hosting:
+        await gm.run(
+            prompt="Begin.",
+            instructions="Run the table.",
+            output_type=str,
+            ctx=CallContext(),
+            tools=(define_tool(look),),
+        )
+    assert hosting.value.details == reason
+    assert requests == []
+    assert await env.repos.usage.list(UsageQuery(), limit=10) == []

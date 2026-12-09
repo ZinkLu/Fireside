@@ -310,14 +310,14 @@ async def test_create_document_temp_id_flows_through_reads_edits_links_and_field
         doc_type="character",
         content="Founded beside [[Harbor Watch]].",
         summary="Secret scholars",
-        attributes={"hp": 12, "role": "ally"},
+        attributes=json.dumps({"hp": 12, "role": "ally"}),
     )
     assert "id=new:1" in created
 
     # New document is immediately readable, searchable, editable, and linkable.
     await ok(host, "insert_text", doc="new:1", text="Second paragraph.", position="end")
     await ok(host, "edit_document", doc="new:1", old_string="Second paragraph.", new_string="Updated second paragraph.")
-    await ok(host, "set_document_fields", doc="new:1", attributes={"hp": 14, "role": None})
+    await ok(host, "set_document_fields", doc="new:1", attributes=json.dumps({"hp": 14, "role": None}))
     read_new = await ok(host, "read_document", doc="new:1")
     assert '"staged":true' in read_new and "Updated second paragraph." in read_new
     found = json.loads(await ok(host, "find_documents", query="Arcane"))
@@ -351,11 +351,14 @@ async def test_set_document_fields_requires_header_and_applies_merge_patch_and_s
     # Reading from line 1 authorizes header edits.
     await ok(host, "read_document", doc=char.id, start_line=1)
     # Invalid schema attribute rejected.
-    assert "number" in await err(host, "set_document_fields", doc=char.id, attributes={"hp": "not-a-number"})
-    assert "ally" in await err(host, "set_document_fields", doc=char.id, attributes={"role": "invalid"})
+    assert "number" in await err(host, "set_document_fields", doc=char.id, attributes='{"hp": "not-a-number"}')
+    assert "ally" in await err(host, "set_document_fields", doc=char.id, attributes='{"role": "invalid"}')
+    # The attributes are the text of one JSON object; an object or broken text is refused at the boundary.
+    assert "type=json_type" in await err(host, "set_document_fields", doc=char.id, attributes={"hp": 15})
+    assert "type=json_invalid" in await err(host, "set_document_fields", doc=char.id, attributes='{"hp": ')
 
     # Merge patch deletes null keys and keeps untouched keys.
-    await ok(host, "set_document_fields", doc=char.id, summary="Harbor Captain", attributes={"hp": 15, "role": None})
+    await ok(host, "set_document_fields", doc=char.id, summary="Harbor Captain", attributes='{"hp": 15, "role": null}')
     # Also edit body -> must merge into a SINGLE update_entity operation!
     await ok(host, "edit_document", doc=char.id, old_string="Line 1", new_string="Line 1 updated")
     proposal = staging.to_proposal(
@@ -497,7 +500,8 @@ async def test_write_tools_and_view_changes_never_exceed_page_budget(page_chars)
     host, _, _, _, _ = build_harness([doc], page=page_chars, total=500000)
     await ok(host, "read_document", doc=doc.id)
     await ok(host, "insert_text", doc=doc.id, text=tricky, position="end")
-    await ok(host, "set_document_fields", doc=doc.id, summary=tricky[:200], attributes={"note": tricky})
+    note = json.dumps({"note": tricky}, ensure_ascii=False)
+    await ok(host, "set_document_fields", doc=doc.id, summary=tricky[:200], attributes=note)
     await ok(host, "create_document", name=f"{doc_ch}{harbor}" * 10, content=tricky)
     await ok(host, "set_workspace_fields", name=f"{world_ch}{harbor}" * 10, description=tricky)
     await ok(host, "view_changes")

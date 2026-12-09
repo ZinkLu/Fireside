@@ -9,7 +9,7 @@ from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
-from pydantic import TypeAdapter
+from pydantic import BaseModel, ConfigDict, create_model
 
 from fireside.agents.config import AgentsConfig
 from fireside.agents.loop import LoopTool
@@ -60,18 +60,14 @@ class TurnDeps:
 TOOL_NAME_RULE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 
 
-def _parameters(fn: Callable[..., Awaitable[str | list[str]]]) -> dict[str, Any]:
-    "Derive JSON schema parameters from a tool signature."
-    props: dict[str, Any] = {}
-    required: list[str] = []
+def arguments_model(fn: Callable[..., Awaitable[str | list[str]]]) -> type[BaseModel]:
+    "Build the tool's one argument model from the annotated parameters after the injected dependencies."
+    fields: dict[str, Any] = {}
     for p in list(inspect.signature(fn, eval_str=True).parameters.values())[1:]:
-        props[p.name] = TypeAdapter(p.annotation).json_schema()
-        if p.default is inspect.Parameter.empty:
-            required.append(p.name)
-    schema: dict[str, Any] = {"type": "object", "properties": props, "additionalProperties": False}
-    if required:
-        schema["required"] = required
-    return schema
+        if p.kind not in (p.POSITIONAL_OR_KEYWORD, p.KEYWORD_ONLY) or p.annotation is inspect.Parameter.empty:
+            raise RuntimeError(f"Tool {fn.__name__}: parameter {p.name} must be an annotated keyword argument")
+        fields[p.name] = (p.annotation, ... if p.default is inspect.Parameter.empty else p.default)
+    return create_model(f"{fn.__name__}_args", __config__=ConfigDict(extra="forbid"), **fields)
 
 
 def define_tool(
@@ -83,7 +79,7 @@ def define_tool(
     return LoopTool(
         name=fn.__name__,
         description=(inspect.getdoc(fn) or "").strip(),
-        parameters=_parameters(fn),
+        args=arguments_model(fn),
         func=fn,
         terminal=terminal,
         status=status,
@@ -102,4 +98,4 @@ def check_tool_names(names: Iterable[str]) -> tuple[str, ...]:
     return out
 
 
-__all__ = ["ENOUGH", "TOOL_NAME_RULE", "TurnDeps", "check_tool_names", "define_tool"]
+__all__ = ["ENOUGH", "TOOL_NAME_RULE", "TurnDeps", "arguments_model", "check_tool_names", "define_tool"]

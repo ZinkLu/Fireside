@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-import inspect
 import logging
-from collections.abc import AsyncIterable, Callable
+from collections.abc import AsyncIterable, Callable, Sequence
 from dataclasses import replace
 from typing import Any, cast, override
 
 from pydantic import BaseModel
-from pydantic_ai import Agent, ModelRetry, RunContext, Tool, ToolOutput, capture_run_messages
-from pydantic_ai.capabilities import AbstractCapability
+from pydantic_ai import Agent, ModelRetry, RunContext, Tool, ToolFailed, ToolOutput, capture_run_messages
+from pydantic_ai.capabilities import AbstractCapability, PrepareOutputTools
 from pydantic_ai.messages import (
     AgentStreamEvent,
     CompactionPart,
@@ -22,6 +21,7 @@ from pydantic_ai.messages import (
     ThinkingPart,
     ToolCallPart,
 )
+from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.usage import UsageLimits
 from pydantic_ai_harness.compaction import (
     ClearToolResults,
@@ -30,14 +30,7 @@ from pydantic_ai_harness.compaction import (
     compact_now,
     estimate_context_tokens,
 )
-from pydantic_ai_harness.tool_output_limits import (
-    GREP_TOOL_NAME,
-    READ_TOOL_NAME,
-    Band,
-    Spill,
-    ToolOutputLimits,
-    Truncate,
-)
+from pydantic_ai_harness.tool_output_limits import Band, Spill, ToolOutputLimits, Truncate
 
 from fireside.agents.config import AgentsConfig
 from fireside.agents.loop import CompactionRequest, LoopCapture, LoopRequest, LoopResult, LoopTool, PrefixedToolNames
@@ -50,8 +43,6 @@ from fireside.llm.streaming import forward_output
 from fireside.models.agents import HarnessSettings
 
 logger = logging.getLogger(__name__)
-
-_SPILL_TOOLS: frozenset[str] = frozenset({READ_TOOL_NAME, GREP_TOOL_NAME})
 
 #: Background compaction keeps sessions below the configured threshold; in-run compaction only prevents an overflow.
 OVERFLOW_FRACTION = 0.95
@@ -127,7 +118,6 @@ def build_capabilities(
     config: HarnessSettings,
     *,
     context_window: int,
-    supports_tools: bool,
     has_tools: bool = True,
     spill_store: TurnSpillStore | None = None,
     tokenizer: Callable[[str], int] | None = estimate_tokens,
@@ -139,7 +129,7 @@ def build_capabilities(
     otherwise overflow the context window.
     """
     caps: list[AbstractCapability[TurnDeps]] = []
-    if supports_tools and has_tools and config.spill:
+    if has_tools and config.spill:
         spill = Spill(preview_chars=config.spill_preview_chars, then=Truncate(max_chars=config.spill_over_chars))
         store = spill_store if spill_store is not None else TurnSpillStore()
         caps.append(ToolOutputLimits(bands=[Band(over=config.spill_over_chars, action=spill)], store=store))
@@ -194,18 +184,22 @@ def _portable(messages: list[ModelMessage]) -> list[ModelMessage]:
 
 
 def bind_tools(host: ToolHost) -> list[Tool[TurnDeps]]:
-    "Bind the turn's tools to the pydantic-ai agent."
+    """Bind the turn's tools with their advertised root schemas; the tool host validates each call once."""
 
     def bind(tool: LoopTool) -> Tool[TurnDeps]:
-        async def call(**kwargs: object) -> str:
-            reply = await host.call(tool.name, kwargs)
+        async def call(ctx: RunContext[TurnDeps], **kwargs: object) -> str:
+            reply = await host.call(tool.name, kwargs, call_id=ctx.tool_call_id)
+            if reply.is_error:
+                # The provider's error channel carries the original failure; it spends no retry.
+                raise ToolFailed(reply.text)
             return reply.text
 
         return Tool.from_schema(
             call,
             name=tool.name,
             description=tool.description or None,
-            json_schema=dict(tool.parameters),
+            json_schema=tool.parameters,
+            takes_ctx=True,
             sequential=True,
         )
 
@@ -213,19 +207,30 @@ def bind_tools(host: ToolHost) -> list[Tool[TurnDeps]]:
 
 
 def terminal_output(host: ToolHost, tool: LoopTool) -> ToolOutput[str]:
-    """A successful terminal tool returns the run result without a further model request."""
+    """A successful terminal tool returns the run result without a further model request.
 
-    async def submit(**kwargs: object) -> str:
-        reply = await host.call(tool.name, kwargs)
+    The output function takes the raw arguments, so the tool host's argument model is their only validation;
+    `terminal_schemas` advertises that model's root schema.
+    """
+
+    async def submit(ctx: RunContext[TurnDeps], **kwargs: object) -> str:
+        reply = await host.call(tool.name, kwargs, call_id=ctx.tool_call_id)
         if reply.is_error:
+            # An output tool has no failed outcome; a retry carries the same original failure.
             raise ModelRetry(reply.text)
         return reply.text
 
-    signature = inspect.signature(tool.func, eval_str=True)
-    params = list(signature.parameters.values())[1:]
-    vars(submit)["__signature__"] = signature.replace(parameters=params, return_annotation=str)
-    submit.__annotations__ = {p.name: p.annotation for p in params} | {"return": str}
     return ToolOutput(submit, name=tool.name, description=tool.description, sequential=True)
+
+
+def terminal_schemas(tools: Sequence[LoopTool]) -> PrepareOutputTools[TurnDeps]:
+    """Advertise each terminal tool's argument schema in place of its output function's open signature."""
+    schemas = {t.name: t.parameters for t in tools if t.terminal}
+
+    async def prepare(_: RunContext[TurnDeps], defs: list[ToolDefinition]) -> list[ToolDefinition]:
+        return [replace(d, parameters_json_schema=schemas[d.name]) if d.name in schemas else d for d in defs]
+
+    return PrepareOutputTools(prepare)
 
 
 class PydanticAiLoop:
@@ -246,6 +251,10 @@ class PydanticAiLoop:
         messages: list[ModelMessage] = []
         output: OutT | None = None
         meter: Metering | None = None
+        has_tools = bool(request.tools)
+        if has_tools:
+            # A tool-requiring run never starts on a model without native tool calling: no request, no ledger row.
+            self.gateway.require_tools(self.gateway.resolve_model(request.purpose, request.ctx))
         try:
             schema = request.output_type if issubclass(request.output_type, BaseModel) else None
             with capture_run_messages() as captured:
@@ -253,23 +262,23 @@ class PydanticAiLoop:
                     request.purpose, request.ctx, output_model=schema, max_tokens=request.max_tokens
                 ) as m:
                     meter = m
-                    has_tools = bool(request.tools) and request.max_tool_calls > 0
-                    spill_store = TurnSpillStore() if m.supports_tools and has_tools and request.harness.spill else None
+                    spill_store = TurnSpillStore() if has_tools and request.harness.spill else None
                     capabilities = build_capabilities(
                         request.harness,
                         context_window=m.spec.context_window,
-                        supports_tools=m.supports_tools,
                         has_tools=has_tools,
                         spill_store=spill_store,
                         role=deps.role,
                     )
-                    terminal = [terminal_output(host, t) for t in host.tools if t.terminal and m.supports_tools]
+                    terminal = [terminal_output(host, t) for t in host.tools if t.terminal]
+                    if terminal:
+                        capabilities.append(terminal_schemas(host.tools))
                     agent: Agent[TurnDeps, OutT] = Agent(
                         m.model,
                         output_type=cast(Any, [str, *terminal] if terminal else m.output_spec(schema)),
                         instructions=request.instructions,
                         deps_type=TurnDeps,
-                        tools=bind_tools(host) if (m.supports_tools and has_tools) else [],
+                        tools=bind_tools(host),
                         capabilities=[m.capability, *capabilities],
                         retries={"tools": 1, "output": 1},
                         end_strategy="exhaustive",

@@ -154,10 +154,10 @@ async def test_the_clue_and_roll_schemas_ask_for_a_verified_source_without_requi
         "When the fiction matches a check the module sets, use its check and target as written; set them from the "
         "rules only when the module is silent." in _flat(handoff.description)
     )
-    (checks, _) = handoff.parameters["properties"]["rolls"]["anyOf"]
+    spec = handoff.parameters["$defs"]["RollSpec"]
     # The target stays optional: a check no fixed number decides is still a valid request.
-    assert checks["items"]["required"] == ["seat", "formula", "reason", "basis"]
-    check = {name: prop["description"] for name, prop in checks["items"]["properties"].items()}
+    assert spec["required"] == ["seat", "formula", "reason", "basis"]
+    check = {name: prop["description"] for name, prop in spec["properties"].items()}
     assert "the module's own target when one of its checks matches this situation" in check["target"]
     assert "naming each situational modifier applied and the scene fact that triggers it" in check["basis"]
 

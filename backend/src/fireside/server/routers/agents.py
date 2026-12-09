@@ -245,7 +245,7 @@ async def update_template(
         fields["harness"] = {k: v for k, v in sent.items() if v is not None or k == "compact_trigger_tokens"}
     model_id = fields.get("model")
     if model_id:
-        c.gateway.catalog.require(model_id)  # Unrecognized model identifiers produce E_VALIDATION.
+        c.gateway.require_tool_model(model_id)  # Every role runs on tools; unknown or tool-less models are refused.
     if "loop" in fields:
         loop_id = (fields["loop"] or "").strip() or None  # An empty value restores global defaults.
         if loop_id is not None and loop_id not in KNOWN_LOOPS:

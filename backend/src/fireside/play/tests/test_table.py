@@ -581,7 +581,8 @@ async def test_gm_tools_use_the_shared_scene_and_reject_a_party_group(bench):
     assert "group" not in beat
     assert [s["name"] for s in beat["scene"]["on_scene"]] == ["Mara", "Quinn"]
     assert [s["name"] for s in beat["scene"]["off_scene"]] == ["Oren"]
-    assert "Unknown argument group" in prompts[1]
+    # The model reads pydantic's own error for the argument it invented, through the failed tool result.
+    assert "- group: Extra inputs are not permitted [type=extra_forbidden" in prompts[1]
     assert "entered: Oren" in prompts[2] and "left: Mara" in prompts[2]
     game = await bench.games.game(game.id)
     assert game.scene == Scene(title="Belfry") and game.floor_queue == (SpeakAction(seat_id=oren.id), GmAction())

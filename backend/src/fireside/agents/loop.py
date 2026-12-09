@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Generic, Protocol, TypeAlias, TypeVar
+from typing import TYPE_CHECKING, Any, Generic, Protocol, TypeAlias, TypeVar, override
 
 from pydantic import BaseModel
+from pydantic.json_schema import GenerateJsonSchema, JsonSchemaMode, JsonSchemaValue
+from pydantic_core import CoreSchema, core_schema
 
 from fireside.models.agents import HarnessSettings, LoopName
 from fireside.models.llm import CallContext, Message, Usage
@@ -16,8 +18,36 @@ if TYPE_CHECKING:
 
 OutT = TypeVar("OutT", bound=BaseModel | str)
 
-# The first argument receives run dependencies. Remaining arguments follow the tool schema.
+# The first argument receives run dependencies. The remaining keyword arguments are the validated fields of the
+# tool's argument model, passed as typed values.
 ToolFunc: TypeAlias = Callable[..., Awaitable[str | list[str]]]
+
+
+class _ArgumentSchema(GenerateJsonSchema):
+    "Leave out the titles pydantic derives from Python names; descriptions carry the meaning."
+
+    @override
+    def field_title_should_be_set(self, schema: object) -> bool:
+        return False
+
+    @override
+    def json_schema(self, schema: core_schema.JsonSchema) -> JsonSchemaValue:
+        # A Json[...] argument is JSON text that its model decodes. Strict tool schemas cannot carry an open map,
+        # so the text stands in for one and is advertised as the plain string it is.
+        return {"type": "string"}
+
+    @override
+    def generate(self, schema: CoreSchema, mode: JsonSchemaMode = "validation") -> JsonSchemaValue:
+        out = super().generate(schema, mode)
+        out.pop("title", None)
+        for definition in out.get("$defs", {}).values():
+            definition.pop("title", None)
+        return out
+
+
+def argument_schema(args: type[BaseModel]) -> dict[str, Any]:
+    "The root JSON Schema of an argument model: nested definitions sit in the root $defs its references name."
+    return args.model_json_schema(schema_generator=_ArgumentSchema)
 
 
 @dataclass(frozen=True)
@@ -26,10 +56,16 @@ class LoopTool:
 
     name: str
     description: str
-    parameters: Mapping[str, Any]  # JSON Schema for tool arguments
+    # The one argument model: its root JSON Schema is advertised and it validates every call.
+    args: type[BaseModel]
     func: ToolFunc
     terminal: bool = False
     status: str | None = None  # Optional status shown when the tool starts.
+
+    @property
+    def parameters(self) -> dict[str, Any]:
+        "The advertised JSON Schema of the arguments."
+        return argument_schema(self.args)
 
 
 @dataclass(frozen=True)
@@ -150,4 +186,5 @@ __all__ = [
     "PrefixedToolNames",
     "ToolFunc",
     "ToolNames",
+    "argument_schema",
 ]
