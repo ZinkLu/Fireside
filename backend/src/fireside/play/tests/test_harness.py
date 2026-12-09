@@ -57,9 +57,11 @@ from fireside.store.orm.transaction import transaction_scope
 from fireside.world.service.entities import EntityService
 from fireside.world.service.worlds import WorldService
 from sqlalchemy import text
+from tests.support.prompts import frozen_reference
 
 STAGE_TOOLS = [
     "search_docs",
+    "list_docs",
     "read_doc",
     "roll_dice",
     "calculate",
@@ -543,7 +545,7 @@ async def test_director_opens_ai_games_and_writes_only_the_brief(bench):
     TestProviderControl.register_responder(Purpose.gm_prep, prep)
     before = await bench.games.game(game.id)
     content = (await bench.games.version(before)).content
-    frozen = await bench.turns.gm_instructions(before, content, list(seats.values()), GM_BASE)
+    frozen = await bench.turns.gm_instructions(before, content, list(seats.values()))
     await director.run(game.id, trigger)
     after = await bench.games.game(game.id)
     assert after.director_brief == "## Now\nOpen at the harbor."
@@ -557,7 +559,7 @@ async def test_director_opens_ai_games_and_writes_only_the_brief(bench):
         assert note.id not in {e.id for e in await bench.visible(game.id, seat.id)}
     assert await director.due(game.id) is None
     # The refreshed brief reaches the GM as a turn delta, never through its frozen instructions.
-    assert await bench.turns.gm_instructions(after, content, list(seats.values()), GM_BASE) == frozen
+    assert await bench.turns.gm_instructions(after, content, list(seats.values())) == frozen
     prompts = []
 
     def gm_turn(messages, seed):
@@ -579,7 +581,11 @@ async def test_director_opens_ai_games_and_writes_only_the_brief(bench):
 async def test_director_tools_are_read_only(bench):
     game = await bench.open()
     tools = await _tools(bench, game.id, role="director")
-    assert [(t.name, t.terminal) for t in tools.catalogue()] == [("search_docs", False), ("read_doc", False)]
+    assert [(t.name, t.terminal) for t in tools.catalogue()] == [
+        ("search_docs", False),
+        ("list_docs", False),
+        ("read_doc", False),
+    ]
 
 
 async def test_notify_director_queues_a_background_request(bench):
@@ -941,7 +947,7 @@ async def test_read_note_shows_a_seat_only_its_own_notebook_and_the_clues_it_can
     assert empty == {"notebook": "", "clues": []}
 
 
-async def test_search_docs_covers_only_bound_material_and_the_reference_lists_only_what_is_bound(bench):
+async def test_search_and_listing_cover_only_bound_material_and_the_reference_counts_only_what_is_bound(bench):
     game = await bench.open()
     seats = await bench.seats(game.id)
     tools = await _tools(bench, game.id)
@@ -963,14 +969,18 @@ async def test_search_docs_covers_only_bound_material_and_the_reference_lists_on
         with pytest.raises(ValidationError, match="available_doc_types are: character, text") as refused:
             await tools.search_docs(deps, "harbor", retired)
         assert refused.value.details == {"available_doc_types": ["character", "text"]}
-    instructions = await bench.turns.gm_instructions(game, content, list(seats.values()), GM_BASE)
-    reference = json.loads(instructions.split("Frozen adventure reference\n", 1)[1])
-    assert reference["available_sources"] == {"module": "The Midnight Letter"}
-    assert reference["available_doc_types"] == [
-        {"doc_type": "character", "label": "Character"},
-        {"doc_type": "text", "label": "Text"},
+    reference = frozen_reference(await bench.turns.gm_instructions(game, content, list(seats.values())))
+    # Only the module is bound: no world or rule scope is counted, not even as empty, and nothing is core.
+    assert reference["library_counts"] == {"module": {"doc_types": {"character": 3, "text": 2}}}
+    assert "core_rules" not in reference
+    assert reference["seated_cast"] == [
+        {"name": "Mara", "role": "player", "ref": "Mara"},
+        {"name": "Quinn", "role": "player", "ref": "Quinn"},
+        {"name": "Oren", "role": "npc", "ref": "Oren"},
     ]
-    tags = {index[row["path"]].name: (row["doc_type"], row.get("seat")) for row in reference["directory"]}
+    # Browsing covers the same bound material, each seated character with its seat; an unbound scope lists nothing.
+    listed = json.loads(await tools.list_docs(deps))
+    tags = {index[item["ref"]].name: (item["doc_type"], item.get("seat")) for item in listed["items"]}
     assert tags == {
         "Mara": ("character", "player"),
         "Quinn": ("character", "player"),
@@ -978,6 +988,8 @@ async def test_search_docs_covers_only_bound_material_and_the_reference_lists_on
         "Tavern": ("text", None),
         "Title Page": ("text", None),
     }
+    for scope in ("world", "rule"):
+        assert json.loads(await tools.list_docs(deps, scope=scope)) == {"items": [], "total": 0, "has_more": False}
 
 
 async def test_read_doc_returns_live_attributes_and_seat_presence(bench):

@@ -12,15 +12,17 @@ from pydantic_ai.models.function import AgentInfo
 
 from fireside.llm._pai import _TestModelFunction, prompt_cache_key
 from fireside.llm.testing import TestProviderControl
+from fireside.models.agents import AgentTemplate
 from fireside.models.llm import CallContext, Purpose
 from fireside.models.play import GmAction, RollAction, SpeakAction, Step, VoiceAction
 from fireside.models.world import TreeNode
 from fireside.module.service.modules import ModuleService
 from fireside.play.offline import VOICE_REPLY
-from fireside.play.prompts import VOICE_TASK
+from fireside.play.prompts import DIRECTOR_BASE, GM_BASE, VOICE_TASK
 from fireside.play.service.agent_tools import documents_by_path
 from fireside.world.service.entities import EntityService
 from fireside.world.service.worlds import WorldService
+from tests.support.prompts import blocks
 
 GM = GmAction()
 FERRYMAN = VoiceAction(name="the ferryman")
@@ -298,6 +300,38 @@ async def test_the_voice_fork_repeats_the_gm_prefix_byte_for_byte_and_leaves_the
     session = await _session(bench, gm.id)
     assert VOICE_TASK not in session.messages_json and "<speech>" not in session.messages_json
     assert session.last_synced_seq >= lines[-1].seq
+
+
+async def test_the_owners_gm_prompt_ends_the_beat_and_its_fork_and_never_reaches_the_director(bench, wire, monkeypatch):
+    class Templates:
+        """The owner's GM role template carries a prompt of their own; every other role keeps the default."""
+
+        async def get(self, role):
+            return AgentTemplate(role=role, system_prompt="  Keep every scene short.  ") if role == "gm" else None
+
+    monkeypatch.setattr(bench.turns.agent_host, "templates", Templates())
+    game = await bench.open(bench.me())
+    TestProviderControl.register_responder(Purpose.gm_prep, lambda messages, seed: "## Now\nThe ferry waits.")
+    _gm(_handoff("the ferryman", "Mara"), "The ferry bumps against the pier.", _handoff("Mara"))
+    _voices()
+    assert [await bench.step(game.id) for _ in range(2)] == ["gm", "voice"]
+    (prep,) = [r for r in wire if r.purpose == Purpose.gm_prep]
+    beats = [r for r in wire if r.purpose == Purpose.gm_turn]
+    (fork,) = [r for r in wire if r.purpose == Purpose.gm_voice]
+    # Every request of the beat and the voice fork send one set of instructions and one catalogue, byte for byte.
+    assert {r.info.instructions for r in (*beats, fork)} == {fork.info.instructions}
+    assert {r.tools for r in (*beats, fork)} == {fork.tools}
+    assert "list_docs" in [t.name for t in fork.info.function_tools]
+    # The owner's prompt is the GM's last block, below everything it may not override.
+    gm = blocks(fork.info.instructions)
+    assert list(gm) == ["engine_kernel", "frozen_reference", "gm_persona", "user_preferences"]
+    assert (gm["engine_kernel"], gm["user_preferences"]) == (GM_BASE, "Keep every scene short.")
+    assert fork.info.instructions.endswith("<user_preferences>\nKeep every scene short.\n</user_preferences>")
+    # The Director runs on the GM role's model but shares only the kernel and the persona: no front-stage prompt.
+    director = blocks(prep.info.instructions)
+    assert list(director) == ["engine_kernel", "frozen_reference", "gm_persona"]
+    assert (director["engine_kernel"], director["gm_persona"]) == (DIRECTOR_BASE, gm["gm_persona"])
+    assert "Keep every scene short." not in prep.info.instructions
 
 
 async def test_the_voice_tail_carries_the_latest_stage_the_pending_brief_and_the_character_card(bench):

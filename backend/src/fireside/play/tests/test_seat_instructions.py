@@ -21,11 +21,12 @@ from fireside.models.play import Game, SeatPlan
 from fireside.models.rule import RuleDocument, RuleSnapshot
 from fireside.models.world import TreeNode
 from fireside.module.service.modules import ModuleService
-from fireside.play.prompts import GM_BASE, SEAT_BASE
+from fireside.play.prompts import SEAT_BASE
 from fireside.play.service.turns import TurnService
 from fireside.store.orm.session import get_current_session
 from fireside.world.service.entities import EntityService
 from tests.support.env import SECRET, SELF_NOTE, WORLD_FACT
+from tests.support.prompts import frozen_reference
 
 TITLE = "The Midnight Letter"
 #: The front page as its author wrote it, with a picture the play models never receive as a file.
@@ -227,10 +228,10 @@ async def test_no_ai_seat_receives_what_the_gm_prepares_from(bench, monkeypatch)
     async with bench.env.read():
         game = await bench.games.game(game.id)
         content = (await bench.games.version(game)).content
-        frozen = await bench.turns.gm_instructions(game, content, list(seats.values()), GM_BASE)
+        frozen = await bench.turns.gm_instructions(game, content, list(seats.values()))
     # The material is really there for the GM: its frozen reference holds the premise and the bound rules, and the
     # brief and the notes sit on the table.
-    reference = json.loads(frozen.split("Frozen adventure reference\n", 1)[1])
+    reference = frozen_reference(frozen)
     assert reference["premise"] == PREMISE and CORE_RULES in reference["core_rules"]
     assert (game.director_brief, seats["GM"].note) == (BRIEF, GM_NOTE)
     assert {"GM Handbook", "Tavern"} <= {doc.name for doc in content.entities}

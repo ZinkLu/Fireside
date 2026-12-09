@@ -1,12 +1,14 @@
-"""Read and search the frozen material a game binds: its rule snapshot, its world sources and, for the table's
+"""Read, search and list the frozen material a game binds: its rule snapshot, its world sources and, for the table's
 tools, its module version, worlds and rules as one library."""
 
 from __future__ import annotations
 
+from typing import Literal
+
 from fireside_ioc import BaseService
 from fireside_kernel.errors import NotFound, ValidationError
 
-from fireside.models.document_index import SnapshotRef
+from fireside.models.document_index import RULE_DOC_TYPE, SnapshotKind, SnapshotRef
 from fireside.models.ids import EntityId, GameId
 from fireside.models.module import ModuleContent
 from fireside.models.play import Game
@@ -17,6 +19,8 @@ from fireside.play.overlay import (
     DocType,
     Found,
     Library,
+    Listed,
+    Listing,
     Search,
     checked_doc_type,
     doc_types,
@@ -24,7 +28,11 @@ from fireside.play.overlay import (
     library,
     module_docs,
     shadowed,
+    shelf,
     snapshots,
+    tree_order,
+    type_counts,
+    world_docs,
 )
 from fireside.store.repos.games import GameRepository
 from fireside.store.repos.modules import ModuleVersionRepository
@@ -35,6 +43,11 @@ from fireside.store.repos.world import WorldRepository
 _SEARCH_LIMIT = 15
 _RULE_LIMIT = 12
 _LIBRARY_LIMIT = 40
+#: How many documents a page of list_docs holds unless it asks for fewer or more, and at most.
+LIST_LIMIT = 30
+LIST_MAX = 50
+#: The layers list_docs can keep: a game's module version, its bound worlds or its rule snapshot.
+Scope = Literal["module", "world", "rule"]
 
 
 class RuleToolService(BaseService):
@@ -185,3 +198,72 @@ class RuleToolService(BaseService):
                     )
                 )
         return Search(results=tuple(results), partial=found.partial, more=found.more)
+
+    async def _world(self, content: ModuleContent) -> list[LibraryEntry]:
+        """Every document of the worlds a module version binds, without its text."""
+        return await self.worlds.search_sources([source.snapshot_id for source in content.sources], "")
+
+    async def list_docs(
+        self,
+        game: Game,
+        content: ModuleContent,
+        *,
+        doc_type: str | None = None,
+        scope: Scope | None = None,
+        offset: int = 0,
+        limit: int = LIST_LIMIT,
+    ) -> Listing:
+        """One page of a game's library in a fixed order, read from its snapshots rather than the index.
+
+        The module version comes first in its file tree's order, then the bound worlds by the order the module binds
+        them and by name, then the rule snapshot in its file tree's order, so a rulebook lists every chapter whether
+        or not it marks one as core. A world document the module refers to or rewrites is listed once, as that
+        module document. `scope` keeps one layer; `doc_type` keeps one of the game's document types and is refused,
+        with the valid ones, when it is none. Each item carries the reference that reads it back, the same one a
+        search returns.
+        """
+        if offset < 0 or not 1 <= limit <= LIST_MAX:
+            raise ValidationError(f"Pass an offset of 0 or more and a limit from 1 to {LIST_MAX}.")
+        rule = await self._rule(game)
+        if doc_type is not None:
+            doc_type = checked_doc_type(await self.doc_types(content, rule), doc_type)
+        if scope == "module":
+            # The path of a module document reads it whatever the other layers hold, so they stay unread.
+            docs = Library(module_docs(game.module_version_id, content))
+            shelved = tree_order(content.file_tree, docs.docs)
+        else:
+            world = await self._world(content)
+            docs = library(game.module_version_id, content, world, rule)
+            shelved = shelf(docs.docs, content, rule)
+        kept = [doc for doc in shelved if scope in (None, doc.layer) and doc_type in (None, doc.doc_type)]
+        page = kept[offset : offset + limit]
+        return Listing(
+            items=tuple(
+                Listed(
+                    ref=docs.exact_ref(doc), name=doc.name, doc_type=doc.doc_type, layer=doc.layer, doc_id=doc.doc_id
+                )
+                for doc in page
+            ),
+            total=len(kept),
+            more=offset + len(page) < len(kept),
+        )
+
+    async def library_counts(self, content: ModuleContent, rule: RuleSnapshot | None) -> dict[SnapshotKind, object]:
+        """How many documents of each type every scope a game binds holds, as list_docs counts them.
+
+        The module version always counts; the worlds count under their names, without the documents a module
+        document stands for, and the rule snapshot under its title, every document as `rule`. A scope the game
+        does not bind is left out rather than shown empty.
+        """
+        counts: dict[SnapshotKind, object] = {
+            "module": {"doc_types": type_counts(entity.doc_type for entity in content.entities)}
+        }
+        if content.sources:
+            world = world_docs(content, await self._world(content))
+            counts["world"] = {
+                "names": [source.name for source in content.sources],
+                "doc_types": type_counts(doc.doc_type for doc in world),
+            }
+        if rule is not None:
+            counts["rule"] = {"title": rule.title, "doc_types": type_counts(RULE_DOC_TYPE for _ in rule.documents)}
+        return counts

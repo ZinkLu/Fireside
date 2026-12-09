@@ -1,10 +1,12 @@
 """Prepare, play and persist a seat's incremental agent conversation.
 
 Instructions are a frozen prefix that stays byte-identical for the whole game so providers can cache it; everything
-that changes during play travels in the per-turn prompt. The GM's tool catalogue is frozen the same way: its only
-game-specific part, the document types search_docs offers, follows from the game's snapshots. An unseated figure the
-AI GM names in a speak handoff is voiced by a single-turn fork of the GM's conversation: the same prefix with a short
-tail, discarded once its line is published.
+that changes during play travels in the per-turn prompt. The GM's and the Director's instructions are assembled from
+tagged blocks: their engine kernel, the frozen reference, the GM persona and, for the front stage, the owner's
+preferences for the GM role. The GM's tool catalogue is frozen the same way: its only game-specific part, the
+document types search_docs and list_docs offer, follows from the game's snapshots. An unseated figure the AI GM names
+in a speak handoff is voiced by a single-turn fork of the GM's conversation: the same prefix with a short tail,
+discarded once its line is published.
 """
 
 from __future__ import annotations
@@ -27,6 +29,7 @@ from fireside.models.play import EventVisibility, Game, GameEvent, Seat, SeatAge
 from fireside.play.config import PlayConfig
 from fireside.play.drafts import DraftField, LiveDraft
 from fireside.play.live import live_attributes, state_overlay
+from fireside.play.overlay import Library, module_docs
 from fireside.play.prompts import (
     DIRECTOR_BASE,
     GM_BASE,
@@ -35,8 +38,9 @@ from fireside.play.prompts import (
     SEAT_COMPACTION_FOCUS,
     VOICE_TASK,
 )
+from fireside.play.prompts.assembler import PromptAssembler
 from fireside.play.seat_output import parse_seat_output
-from fireside.play.service.agent_tools import TurnTools, available_sources, documents_by_path, private_records
+from fireside.play.service.agent_tools import TurnTools, private_records
 from fireside.play.service.games import gm_seat
 from fireside.store.repos.games import SeatAgentSessionRepository
 
@@ -136,36 +140,63 @@ class TurnService(BaseService):
     rule_tool_service: RuleToolService
     config: PlayConfig
 
-    async def reference(self, game: Game, content: ModuleContent, seats: Sequence[Seat]) -> str:
-        """The frozen adventure reference shared by the front-stage GM and the backstage Director."""
-        snapshot = await self.rule_tool_service.snapshot(game.id) if game.rule_snapshot_id else None
-        roles = {s.entity_id: s.role for s in seats if s.entity_id and s.role != "gm"}
-        directory = [
-            {"path": path, "doc_type": doc.doc_type, **({"seat": roles[doc.id]} if doc.id in roles else {})}
-            for path, doc in documents_by_path(content).items()
-        ]
-        # Everything here follows from the game's immutable snapshots and its seats' roles, so the text is the same
-        # on every turn and the prompt prefix it opens stays cached.
-        doc_types = await self.rule_tool_service.doc_types(content, snapshot)
-        return json.dumps(
-            {
-                "adventure": content.title,
-                "premise": project_images_for_play(content.seed),
-                "directory": directory,
-                "available_sources": available_sources(content, snapshot.title if snapshot else ""),
-                "available_doc_types": [doc_type.view() for doc_type in doc_types],
-                "core_rules": project_images_for_play(snapshot.core_markdown) if snapshot else "",
-            },
-            ensure_ascii=False,
-        )
+    async def reference(
+        self, game: Game, content: ModuleContent, seats: Sequence[Seat], *, front_stage: bool = True
+    ) -> str:
+        """The frozen adventure reference of the front-stage GM or, without the core rules, the backstage Director.
 
-    async def gm_instructions(self, game: Game, content: ModuleContent, seats: Sequence[Seat], base: str) -> str:
-        persona = game.gm_persona or DEFAULT_GM_PERSONA
-        reference = await self.reference(game, content, seats)
-        return f"{base}\n\nGM persona\n{persona}\n\nFrozen adventure reference\n{reference}"
+        It holds signal of a fixed size rather than the library itself: the adventure's title and premise, the seated
+        cast in seat order with each card's ref, and how many documents of each type every bound scope holds, a scope
+        the game does not bind left out. Documents are browsed with list_docs and read with read_doc. The core rules
+        are the front stage's, which adjudicates; they are left out when the bound rules mark none. Everything here
+        follows from the game's immutable snapshots and its seats, so the text is the same on every turn and the
+        prompt prefix it opens stays cached.
+        """
+        snapshot = await self.rule_tool_service.snapshot(game.id) if game.rule_snapshot_id else None
+        # The path of a module document reads it whatever the other layers hold, so the module alone gives its ref.
+        cards = Library(module_docs(game.module_version_id, content))
+        by_id = {doc.doc_id: doc for doc in cards.docs}
+        reference: dict[str, object] = {
+            "adventure": content.title,
+            "premise": project_images_for_play(content.seed),
+            "seated_cast": [
+                {
+                    "name": seat.name,
+                    "role": seat.role,
+                    **({"ref": cards.exact_ref(by_id[seat.entity_id])} if seat.entity_id in by_id else {}),
+                }
+                for seat in seats
+                if seat.role != "gm"
+            ],
+            "library_counts": await self.rule_tool_service.library_counts(content, snapshot),
+        }
+        if front_stage and snapshot is not None and (core := project_images_for_play(snapshot.core_markdown)):
+            reference["core_rules"] = core
+        return json.dumps(reference, ensure_ascii=False)
+
+    async def gm_instructions(
+        self, game: Game, content: ModuleContent, seats: Sequence[Seat], *, preferences: str = ""
+    ) -> str:
+        """The front-stage GM's frozen instructions, the same for every beat and voice fork of the game.
+
+        M1-GM is the engine kernel; the frozen reference carries the core rules; `preferences` are the owner's own
+        instructions for the GM role, the weakest block.
+        """
+        return PromptAssembler(
+            engine_kernel=GM_BASE,
+            frozen_reference=await self.reference(game, content, seats),
+            gm_persona=game.gm_persona or DEFAULT_GM_PERSONA,
+            user_preferences=preferences,
+        ).assemble()
 
     async def director_instructions(self, game: Game, content: ModuleContent, seats: Sequence[Seat]) -> str:
-        return await self.gm_instructions(game, content, seats, DIRECTOR_BASE)
+        """The backstage Director's frozen instructions: M1-Director, the reference without the core rules and the GM
+        persona it shares with the front stage. The owner's preferences for the GM role are the front stage's own."""
+        return PromptAssembler(
+            engine_kernel=DIRECTOR_BASE,
+            frozen_reference=await self.reference(game, content, seats, front_stage=False),
+            gm_persona=game.gm_persona or DEFAULT_GM_PERSONA,
+        ).assemble()
 
     def _seat_instructions(self, seat: Seat, content: ModuleContent) -> str:
         """An AI seat's frozen prefix: the seat base, the adventure's public introduction and the seat's own card.
@@ -306,8 +337,12 @@ class TurnService(BaseService):
             doc_types=await self.rule_tool_service.doc_type_keys(game, content) if gm else (),
         )
         ctx = CallContext(game_id=game_id, seat_id=seat_id, model_override=seat.model_id)
+        instance = await self.agent_host.instance(seat.role, (Purpose.gm_turn if gm else Purpose.seat_turn).value)
+        # The GM role's template prompt is placed as the instructions' preferences block rather than appended.
         instructions = (
-            await self.gm_instructions(game, content, seats, GM_BASE) if gm else self._seat_instructions(seat, content)
+            await self.gm_instructions(game, content, seats, preferences=instance.template.system_prompt)
+            if gm
+            else self._seat_instructions(seat, content)
         )
         fresh = await self.table_service.game_events.visible(game_id, seat.id, after_seq=cursor)
         horizon = fresh[-1].seq if fresh else cursor
@@ -317,7 +352,6 @@ class TurnService(BaseService):
             if gm
             else await self._seat_prompt(game, seat, seats, content, fresh)
         )
-        instance = await self.agent_host.instance(seat.role, (Purpose.gm_turn if gm else Purpose.seat_turn).value)
         model = self.agent_host.context_model(instance.template, instance.purpose, ctx)
         # A seat's draft reaches exactly the audience its events will: the scene while it is present, otherwise only
         # the GM and itself. The GM's narration follows the scene as its tools change it.
@@ -345,6 +379,7 @@ class TurnService(BaseService):
             completion_check=tools.check_handoff if gm else None,
             on_output=stream if on_draft is not None else None,
             compaction_focus=compaction_focus(seat),
+            append_template_prompt=not gm,
         )
         if not result.session_json:
             raise RuntimeError("The agent harness did not return a durable message history.")
@@ -405,11 +440,11 @@ class TurnService(BaseService):
             doc_types=await self.rule_tool_service.doc_type_keys(game, content),
         )
         ctx = CallContext(game_id=game_id, seat_id=gm.id, model_override=gm.model_id)
-        instructions = await self.gm_instructions(game, content, seats, GM_BASE)
+        instance = await self.agent_host.instance(gm.role, Purpose.gm_voice.value)
+        instructions = await self.gm_instructions(game, content, seats, preferences=instance.template.system_prompt)
         fresh = await self.table_service.game_events.visible(game_id, gm.id, after_seq=cursor)
         brief = await self._pending_brief(game_id, gm.id, session.brief_seq if session else 0)
         prompt = await self._voice_prompt(game, seats, content, voice, fresh, brief)
-        instance = await self.agent_host.instance(gm.role, Purpose.gm_voice.value)
         draft = LiveDraft(seat=True)
 
         def stream(text: str) -> None:
@@ -427,6 +462,7 @@ class TurnService(BaseService):
             history_json=session.messages_json if session else None,
             previous_model=session.model_id if session else None,
             on_output=stream if on_draft is not None else None,
+            append_template_prompt=False,
         )
         # The fork's transcript and reasoning are dropped here: only the figure's published line remains.
         async with tools.write():

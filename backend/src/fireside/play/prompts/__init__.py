@@ -1,12 +1,28 @@
 from importlib.resources import files
 
-GM_BASE = files(__package__).joinpath("gm.md").read_text("utf-8").strip()
-DIRECTOR_BASE = files(__package__).joinpath("director.md").read_text("utf-8").strip()
-SEAT_BASE = files(__package__).joinpath("seat.md").read_text("utf-8").strip()
-CHANNEL_JUDGE_BASE = files(__package__).joinpath("channel_judge.md").read_text("utf-8").strip()
+
+def _read(name: str) -> str:
+    return files(__package__).joinpath(name).read_text("utf-8").strip()
+
+
+#: The kernel the front-stage GM and the backstage Director share: how the two sides divide the story tree, which
+#: instruction block prevails, the output language, the sources, grounding, the two tiers of the cast and the two
+#: forms that cite conditional material.
+GM_SHARED = _read("gm_shared.md")
+#: What only the front-stage GM does.
+GM_FRONT = _read("gm_front.md")
+#: What only the backstage Director does.
+DIRECTOR = _read("director.md")
+#: M1-GM, the front-stage GM's engine kernel: the shared kernel, then its own part.
+GM_BASE = f"{GM_SHARED}\n\n{GM_FRONT}"
+#: M1-Director, the backstage Director's engine kernel: the shared kernel, then its own part.
+DIRECTOR_BASE = f"{GM_SHARED}\n\n{DIRECTOR}"
+#: An AI seat's base stays apart from the GM's kernel: a seat shares none of its mechanics.
+SEAT_BASE = _read("seat.md")
+CHANNEL_JUDGE_BASE = _read("channel_judge.md")
 #: The task of a voice fork, sent in its short tail after the GM's unchanged prefix.
-VOICE_TASK = files(__package__).joinpath("voice.md").read_text("utf-8").strip()
+VOICE_TASK = _read("voice.md")
 #: What a summary of the GM's conversation keeps; its private records follow the summary verbatim.
-GM_COMPACTION_FOCUS = files(__package__).joinpath("compact_gm.md").read_text("utf-8").strip()
+GM_COMPACTION_FOCUS = _read("compact_gm.md")
 #: What a summary of a seated character's conversation keeps; its private records follow the summary verbatim.
-SEAT_COMPACTION_FOCUS = files(__package__).joinpath("compact_seat.md").read_text("utf-8").strip()
+SEAT_COMPACTION_FOCUS = _read("compact_seat.md")
