@@ -367,3 +367,57 @@ async def test_viewer_scoped_body_images_and_gm_dispatch_with_audience_isolation
     assert assets["clue"] not in mara_after_clue.images
     assert assets["clue"] in quinn_after_clue.images
     assert assets["clue"] in gm_after_clue.images
+
+
+async def test_a_clue_from_a_world_document_with_several_images_shows_one_only_when_it_is_named(bench):
+    env = bench.env
+    worlds = await env.load(WorldService)
+    entities = await env.load(EntityService)
+    modules = await env.load(ModuleService)
+    module_id = bench.seeded.module_id
+    async with env.write():
+        atlas = await worlds.create_world(name="Harbor Atlas")
+        soundings = await _add_image_asset(env, atlas.id, "med_soundings01", "8")
+        tides = await _add_image_asset(env, atlas.id, "med_tides01", "9")
+        await entities.create_entity(
+            atlas.id,
+            name="Harbor Chart",
+            body_markdown=(
+                f"Depths of the cove.\n\n![Cove soundings](asset:{soundings})\n\n![Tide table](asset:{tides})\n"
+            ),
+        )
+        workspace = await modules.get(module_id)
+        await modules.update(module_id, expected_revision=workspace.module.revision, library_world_ids=(atlas.id,))
+        version = await modules.save_version(module_id)
+        game = await bench.games.open(version.id)
+    bench.opened.append(game.id)
+    seats = await bench.seats(game.id)
+    async with env.read() as repos:
+        content = (await bench.games.version(game)).content
+        visibility = await bench.table.scene_visibility(game)
+        last = await repos.game_events.last_seq(game.id)
+    tools = TurnTools(
+        game,
+        seats["GM"],
+        content,
+        bench.table,
+        bench.turns.rule_tool_service,
+        bench.turns.transaction,
+        last,
+        visibility,
+        last,
+    )
+    deps = _deps()
+
+    # Asked for no image, the clue goes out with its text alone: none of the world document's images is picked.
+    await tools.give_clue(deps, title="Shoals", text="The cove shoals at low tide.", doc="Harbor Chart")
+    # An image named by index or by label still shows.
+    await tools.give_clue(deps, text="The tide turns at dusk.", doc="Harbor Chart", image="2")
+    await tools.give_clue(deps, text="Depths in fathoms.", doc="Harbor Chart", image="Cove soundings")
+    async with env.read() as repos:
+        reveals = [event for event in await repos.game_events.visible(game.id, None) if event.kind == "reveal"]
+    assert [(event.text, event.detail.doc, event.detail.image) for event in reveals] == [
+        ("The cove shoals at low tide.", None, None),
+        ("The tide turns at dusk.", None, tides),
+        ("Depths in fathoms.", None, soundings),
+    ]

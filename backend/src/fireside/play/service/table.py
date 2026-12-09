@@ -955,15 +955,21 @@ class TableService(BaseService):
         doc_id: EntityId | None = None
         image_id: MediaAssetId | None = None
         label = ""
-        if (doc and doc.strip()) or (image and image.strip()):
+        if image and image.strip():
             resolved = await self.resolve_document_image(
                 game,
                 doc_ref=doc,
                 image_ref=image,
                 source_snapshot_id=source_snapshot_id,
-                require_image=bool(image and image.strip()),
+                require_image=True,
             )
             doc_id, image_id, label = resolved.doc_id, resolved.image_id, resolved.label
+        elif doc and doc.strip():
+            # A clue shows an image only when one is asked for: no image of a world or rule document is picked for
+            # it, so a document with several images still gives a clue by its text.
+            _reject_asset_ref(doc, "doc")
+            found, doc_id = await self.resolve_frozen_doc(game, doc, source_snapshot_id=source_snapshot_id)
+            label = found.name
         if not text.strip() and doc_id is None and image_id is None:
             raise ValidationError("Supply clue text, a document or an image.")
         all_seats = await self.seats.for_game(game_id)

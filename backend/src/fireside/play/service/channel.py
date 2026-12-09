@@ -34,13 +34,6 @@ class JudgeDecision(BaseModel):
     reason: str = ""
 
 
-#: A failed judgment hands the floor to the GM so the failure is surfaced and the GM decides how to proceed.
-FALLBACK = JudgeDecision(
-    decision="gm_intervene",
-    reason="The channel judge failed; handing the floor to the GM.",
-)
-
-
 def _spoken_turn(events: Sequence[GameEvent]) -> tuple[GameEvent, ...]:
     """The speech and action one seat published together, from the first event on."""
     turn: list[GameEvent] = []
@@ -99,6 +92,7 @@ class ChannelService(BaseService):
             },
             ensure_ascii=False,
         )
+        # A failed judgment hands the floor to the GM with the failure as its reason, so the GM decides how to proceed.
         try:
             result = await self.agent_host.utility("gm", Purpose.channel_judge.value).run(
                 prompt=prompt,
@@ -133,4 +127,4 @@ class ChannelService(BaseService):
         return decision
 
 
-__all__ = ["FALLBACK", "ChannelService", "JudgeDecision"]
+__all__ = ["ChannelService", "JudgeDecision"]
