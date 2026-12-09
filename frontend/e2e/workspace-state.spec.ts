@@ -29,6 +29,11 @@ interface MarkdownImport {
   created: string[];
 }
 
+/** Playwright reports text frames as string and binary frames as Buffer. */
+function isTextFrame(payload: string | Buffer): payload is string {
+  return typeof payload === "string";
+}
+
 function selection(page: Page) {
   return page.evaluate(() => {
     const range = window.getSelection();
@@ -51,7 +56,7 @@ test("Large workspaces load only opened files and restore their selection, scrol
   expect(imported.ok()).toBe(true);
   const { created }: MarkdownImport = await imported.json();
   const logbook = created.at(-1)!;
-  const details: string[] = [], sockets: string[] = [], bulk: string[] = [];
+  const details: string[] = [], opened: string[] = [], bulk: string[] = [];
   page.on("request", req => {
     const pathname = new URL(req.url()).pathname;
 
@@ -60,10 +65,14 @@ test("Large workspaces load only opened files and restore their selection, scrol
 
     if (id) details.push(id);
   });
+  // Document bodies join their collaboration room over the shared realtime socket.
   page.on("websocket", ws => {
-    const id = new URL(ws.url()).pathname.match(/\/entities\/([^/]+)\/body$/)?.[1];
+    ws.on("framesent", frame => {
+      if (!isTextFrame(frame.payload)) return;
+      const message: { type?: string; entity_id?: string } = JSON.parse(frame.payload);
 
-    if (id) sockets.push(id);
+      if (message.type === "doc.subscribe" && message.entity_id) opened.push(message.entity_id);
+    });
   });
 
   const directory = page.waitForResponse(res => res.url().endsWith(path + "/document-directory"));
@@ -75,7 +84,7 @@ test("Large workspaces load only opened files and restore their selection, scrol
   await expect(page.getByRole("heading", { name })).toBeVisible();
   expect(await page.getByRole("treeitem").count()).toBeLessThan(70);
   expect(details).toEqual([]);
-  expect(sockets).toEqual([]);
+  expect(opened).toEqual([]);
 
   await page.keyboard.press("Control+k");
   const palette = page.getByRole("combobox", { name: "搜索文件和正文" });
@@ -90,7 +99,7 @@ test("Large workspaces load only opened files and restore their selection, scrol
   const hit = page.getByRole("option", { name: /Logbook/ });
   await expect(hit).toBeVisible();
   expect(details).toEqual([]);
-  expect(sockets).toEqual([]);
+  expect(opened).toEqual([]);
   await hit.click();
   const main = page.getByRole("main", { name: "文档" });
   const body = main.getByRole("textbox", { name: "正文", exact: true });
@@ -135,7 +144,7 @@ test("Large workspaces load only opened files and restore their selection, scrol
   await page.keyboard.type("X");
   await expect(line).toHaveText("PXaragraph 47 in the hidden archive.");
   expect(new Set(details)).toEqual(new Set([logbook]));
-  expect(new Set(sockets)).toEqual(new Set([logbook]));
+  expect(new Set(opened)).toEqual(new Set([logbook]));
 
   // An explicit link wins over the remembered file. A deleted bookmark never opens another body.
   const first = created[0];
@@ -143,11 +152,11 @@ test("Large workspaces load only opened files and restore their selection, scrol
   await expect(body).toHaveText("Unopened body 0");
   expect((await request.delete(`${API}/entities/${first}`)).ok()).toBe(true);
   details.length = 0;
-  sockets.length = 0;
+  opened.length = 0;
   await page.goto(path);
   await expect(page.getByRole("region", { name: "工作区扉页" })).toBeVisible();
   expect(details).toEqual([]);
-  expect(sockets).toEqual([]);
+  expect(opened).toEqual([]);
   expect(bulk).toEqual([]);
 });
 
