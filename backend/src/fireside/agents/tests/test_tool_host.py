@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
+import re
 from collections.abc import Callable
 from dataclasses import replace
+from typing import Annotated
 
 import pytest
 from agent_fixtures import InstructionOut
@@ -17,7 +20,7 @@ from fireside.agents.tools import ENOUGH, TOOL_NAME_RULE, TurnDeps, define_tool
 from fireside_kernel.errors import DomainError, ErrorCode, ProviderError, ValidationError
 from fireside_kernel.redaction import MASK, Redactor
 from fireside.models.llm import CallContext
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 def _deps(*, max_tool_calls: int = 4, cancel_check=None) -> TurnDeps:
@@ -285,6 +288,87 @@ async def test_tools_receive_typed_values_validated_once():
     [(doc, edits, limit)] = received
     assert doc == "Gate" and edits == [Edit(old="a", new="b")] and isinstance(edits[0], Edit) and limit == 4
     assert deps.tool_calls[0].args == {"doc": "Gate", "edits": [{"old": "a", "new": "b"}], "limit": 4}
+
+
+async def find(
+    deps: TurnDeps,
+    query: Annotated[str, Field(description="Words to find.")],
+    kind: Annotated[str | None, Field(description="Keep one kind of entry; omit it to keep every kind.")] = None,
+) -> str:
+    """Find entries."""
+    return f"{query}/{kind}"
+
+
+def test_choices_advertise_a_string_parameters_values_in_order_as_its_enum():
+    open_schema = define_tool(find).parameters
+    fixed = define_tool(find, choices={"kind": ("ship", "port", "crew")}).parameters
+    # Only the string branch changes: the parameter stays optional, with its default and description.
+    assert fixed["properties"]["kind"] == {
+        "anyOf": [{"enum": ["ship", "port", "crew"], "type": "string"}, {"type": "null"}],
+        "default": None,
+        "description": "Keep one kind of entry; omit it to keep every kind.",
+    }
+    assert fixed == open_schema | {"properties": open_schema["properties"] | {"kind": fixed["properties"]["kind"]}}
+    # One value is an enum like any other choice, and a required string takes its values as itself.
+    one = define_tool(find, choices={"kind": ("ship",)}).parameters["properties"]["kind"]
+    assert one["anyOf"][0] == {"enum": ["ship"], "type": "string"} and "const" not in json.dumps(one)
+    query = define_tool(find, choices={"query": ("gull", "tern")}).parameters
+    assert query["properties"]["query"] == {"enum": ["gull", "tern"], "type": "string", "description": "Words to find."}
+    assert query["required"] == ["query"]
+    # Without values the parameter stays an open string, byte for byte.
+    assert json.dumps(define_tool(find, choices={"kind": ()}).parameters) == json.dumps(open_schema)
+    assert "enum" not in json.dumps(open_schema)
+
+
+def test_each_catalogue_keeps_its_own_order_of_the_same_values():
+    # Typing caches unions and annotations by equality, under which the same values in another order are equal.
+    for order in (
+        ("ship", "port", "crew"),
+        ("crew", "ship", "port"),
+        ("port", "crew", "ship"),
+        ("ship", "port", "crew"),
+    ):
+        optional = define_tool(find, choices={"kind": order}).parameters["properties"]["kind"]["anyOf"][0]
+        required = define_tool(find, choices={"query": order}).parameters["properties"]["query"]
+        assert optional["enum"] == required["enum"] == list(order)
+    # A value given twice is listed once, where it first appears.
+    twice = define_tool(find, choices={"kind": ("port", "ship", "port")}).parameters["properties"]["kind"]
+    assert twice["anyOf"][0]["enum"] == ["port", "ship"]
+
+
+async def test_the_argument_model_accepts_exactly_the_advertised_choices():
+    found: list[str] = []
+
+    async def find_kind(deps: TurnDeps, kind: Annotated[str | None, Field(description="One kind.")] = None) -> str:
+        """Find entries of one kind."""
+        found.append(str(kind))
+        return "ok"
+
+    deps = _deps(max_tool_calls=10)
+    host = _host(define_tool(find_kind, choices={"kind": ("ship", "port")}), deps=deps)
+    for arguments in ({}, {"kind": None}, {"kind": "port"}):
+        assert (await host.call("find_kind", arguments)).text == "ok"
+    # Any other value, a differently written one included, is refused with the values before the tool runs.
+    for given in ("crew", "Port", " port", ""):
+        refused = await host.call("find_kind", {"kind": given})
+        assert refused.is_error and refused.text == (
+            "Tool find_kind failed with invalid arguments (1 error):\n"
+            f"- kind: Input should be 'ship' or 'port' [type=literal_error, input={json.dumps(given)}]"
+        )
+    assert found == ["None", "None", "port"]
+
+
+def test_choices_fix_only_string_parameters_the_tool_has():
+    async def count(deps: TurnDeps, limit: int = 3) -> str:
+        """Count entries."""
+        return str(limit)
+
+    with pytest.raises(RuntimeError, match="Tool find has no parameter kinds to fix the values of"):
+        define_tool(find, choices={"kinds": ("ship",)})
+    with pytest.raises(
+        RuntimeError, match=re.escape("parameter limit takes fixed values, so it must be a str or str | None")
+    ):
+        define_tool(count, choices={"limit": ("3",)})
 
 
 async def test_cancel_inside_tool_aborts_and_is_recorded():

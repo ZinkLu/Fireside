@@ -40,6 +40,14 @@ class _ArgumentSchema(GenerateJsonSchema):
         return {"type": "string"}
 
     @override
+    def literal_schema(self, schema: core_schema.LiteralSchema) -> JsonSchemaValue:
+        # A choice of one value is advertised as an enum like any other choice, never as a const.
+        out = super().literal_schema(schema)
+        if "const" in out:
+            out = {"enum": [out.pop("const")], **out}
+        return out
+
+    @override
     def generate(self, schema: CoreSchema, mode: JsonSchemaMode = "validation") -> JsonSchemaValue:
         out = super().generate(schema, mode)
         out.pop("title", None)

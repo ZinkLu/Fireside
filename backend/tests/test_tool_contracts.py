@@ -41,15 +41,29 @@ STRICT_TRANSFORMERS = {
 }
 
 
-def _turn_catalogue(role: str) -> tuple[LoopTool, ...]:
-    # A catalogue only binds the tool methods, so it needs no table behind it.
+#: A game's document types as the rule tools order them: its documents' types by key, then rule.
+DOC_TYPES = ("character", "creature", "item", "text", "rule")
+
+
+def _turn_catalogue(role: str, doc_types: tuple[str, ...] = ()) -> tuple[LoopTool, ...]:
+    # A catalogue only binds the tool methods and the game's document types, so it needs no table behind it.
     tools = object.__new__(TurnTools)
-    tools.role = role
+    tools.role, tools.doc_types = role, doc_types
     return tools.catalogue()
+
+
+def _search_docs(role: str, doc_types: tuple[str, ...]) -> LoopTool:
+    return next(tool for tool in _turn_catalogue(role, doc_types) if tool.name == "search_docs")
 
 
 CATALOGUE = [
     *((f"{role}.{tool.name}", tool) for role in ("director", "gm", "seat") for tool in _turn_catalogue(role)),
+    # search_docs once more with a game's document types as the enum of doc_type: several, and a single one.
+    *(
+        (f"{role}.search_docs[{'|'.join(types)}]", _search_docs(role, types))
+        for role in ("director", "gm")
+        for types in (DOC_TYPES, ("text",))
+    ),
     *((f"authoring.{tool.name}", tool) for tool in object.__new__(AuthoringTools).library(edit=True)),
 ]
 
@@ -91,6 +105,15 @@ def assert_portable(tool: LoopTool) -> None:
 @pytest.mark.parametrize(("label", "tool"), CATALOGUE, ids=[label for label, _ in CATALOGUE])
 def test_every_tool_advertises_one_portable_argument_schema(label, tool):
     assert_portable(tool)
+
+
+@pytest.mark.parametrize("types", [DOC_TYPES, ("text",)], ids=["several", "one"])
+@pytest.mark.parametrize("provider", list(STRICT_TRANSFORMERS))
+def test_every_strict_provider_receives_a_games_doc_types_as_the_enum_of_doc_type(provider, types):
+    strict = STRICT_TRANSFORMERS[provider](_search_docs("gm", types).parameters, strict=True).walk()
+    values, null = strict["properties"]["doc_type"]["anyOf"]
+    # The game's keys in their order, and null for a search of every type.
+    assert (values["enum"], null) == (list(types), {"type": "null"})
 
 
 def test_the_rule_sandbox_tool_meets_the_same_contract(client, monkeypatch):

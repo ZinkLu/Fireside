@@ -169,10 +169,14 @@ class TurnTools:
         start_seq: int,
         *,
         role: ToolRole | None = None,
+        doc_types: Sequence[str] = (),
     ) -> None:
         self.game, self.seat, self.content = game, seat, content
         self.tables, self.rules, self.transaction = tables, rules, transaction
         self.role: ToolRole = role or ("gm" if seat.role == "gm" else "seat")
+        #: The keys of the game's document types in their fixed order: search_docs advertises them as the values of
+        #: doc_type and its argument model accepts no other. Without keys doc_type stays an open string.
+        self.doc_types = tuple(doc_types)
         self.start_seq = start_seq
         self.cursor = cursor
         self.occurrences: Counter[str] = Counter()
@@ -825,7 +829,11 @@ class TurnTools:
         else:
             # An AI seat speaks and acts in its reply; its tools only keep its notebook or yield the floor.
             functions = (self.read_note, self.write_note, self.pass_turn)
-        return tuple(define_tool(f, terminal=f == self.pass_turn) for f in functions)
+        doc_types = {"doc_type": self.doc_types}
+        return tuple(
+            define_tool(f, terminal=f == self.pass_turn, choices=doc_types if f == self.search_docs else None)
+            for f in functions
+        )
 
 
 __all__ = [
