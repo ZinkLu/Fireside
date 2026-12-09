@@ -23,7 +23,7 @@ from fireside.models.play import EventVisibility, Game, RollAction, RollComparat
 from fireside.models.world import Entity, document_paths
 from fireside.play.live import live_attributes, state_overlay
 from fireside.play.overlay import Search
-from fireside.play.service.rule_tools import RuleToolService
+from fireside.play.service.rule_tools import LIST_LIMIT, LIST_MAX, RuleToolService, Scope
 from fireside.play.service.table import TableService, prose
 
 ToolRole = Literal["gm", "director", "seat"]
@@ -145,16 +145,6 @@ async def private_records(tables: TableService, game_id: GameId, seat_id: SeatId
     return records
 
 
-def available_sources(content: ModuleContent, rules_title: str) -> dict[str, object]:
-    """The reference sources bound to this game; an unbound kind is absent rather than empty."""
-    sources: dict[str, object] = {"module": content.title}
-    if rules_title:
-        sources["rule"] = rules_title
-    if content.sources:
-        sources["world"] = [source.name for source in content.sources]
-    return sources
-
-
 class TurnTools:
     def __init__(
         self,
@@ -174,8 +164,8 @@ class TurnTools:
         self.game, self.seat, self.content = game, seat, content
         self.tables, self.rules, self.transaction = tables, rules, transaction
         self.role: ToolRole = role or ("gm" if seat.role == "gm" else "seat")
-        #: The keys of the game's document types in their fixed order: search_docs advertises them as the values of
-        #: doc_type and its argument model accepts no other. Without keys doc_type stays an open string.
+        #: The keys of the game's document types in their fixed order: search_docs and list_docs advertise them as the
+        #: values of doc_type and their argument models accept no other. Without keys doc_type stays an open string.
         self.doc_types = tuple(doc_types)
         self.start_seq = start_seq
         self.cursor = cursor
@@ -323,11 +313,7 @@ class TurnTools:
         ],
         doc_type: Annotated[
             str | None,
-            Field(
-                description=(
-                    "Keep only documents of one type listed in available_doc_types; omit it to search every type."
-                )
-            ),
+            Field(description="Keep only documents of one type; omit it to search every type."),
         ] = None,
     ) -> str:
         """Search everything this game can read at once: the adventure, its bound worlds and its rules.
@@ -346,6 +332,53 @@ class TurnTools:
         if note := _search_note(found, kind):
             payload["note"] = note
         return json.dumps(payload, ensure_ascii=False)
+
+    async def list_docs(
+        self,
+        deps: TurnDeps,
+        doc_type: Annotated[
+            str | None,
+            Field(description="Keep only documents of one type; omit it to list every type."),
+        ] = None,
+        scope: Annotated[
+            Scope | None,
+            Field(
+                description=(
+                    "Keep one bound layer: module for the adventure's own documents, world for its bound worlds, "
+                    "rule for the chapters of its bound rules. Omit it to list every layer, in that order."
+                )
+            ),
+        ] = None,
+        offset: Annotated[
+            int, Field(ge=0, description="How many documents of the listing to skip: the next page starts here.")
+        ] = 0,
+        limit: Annotated[int, Field(ge=1, le=LIST_MAX, description="How many documents this page lists.")] = LIST_LIMIT,
+    ) -> str:
+        """Browse what this game can read, page by page in a fixed order: the adventure's documents as its author
+        arranged them, then its bound worlds', then the chapters of its bound rules. Each item gives the ref to
+        pass to read_doc, the document's name and doc_type, and seat for a seated character. A world document the
+        adventure rewrites appears once, as the adventure has it. total counts every document the filters keep;
+        has_more says that the next page starts at offset plus limit.
+        """
+        kind = doc_type.strip() if doc_type and doc_type.strip() else None
+        listing = await self.rules.list_docs(
+            self.game, self.content, doc_type=kind, scope=scope, offset=offset, limit=limit
+        )
+        seated = {
+            s.entity_id: s.role
+            for s in await self.tables.seats.for_game(self.game.id)
+            if s.entity_id and s.role != "gm"
+        }
+        items = [
+            {
+                "ref": item.ref,
+                "name": item.name,
+                "doc_type": item.doc_type,
+                **({"seat": seated[item.doc_id]} if item.layer == "module" and item.doc_id in seated else {}),
+            }
+            for item in listing.items
+        ]
+        return json.dumps({"items": items, "total": listing.total, "has_more": listing.more}, ensure_ascii=False)
 
     async def read_doc(
         self,
@@ -813,10 +846,11 @@ class TurnTools:
 
     def catalogue(self) -> tuple[LoopTool, ...]:
         if self.role == "director":
-            functions = (self.search_docs, self.read_doc)
+            functions = (self.search_docs, self.list_docs, self.read_doc)
         elif self.role == "gm":
             functions = (
                 self.search_docs,
+                self.list_docs,
                 self.read_doc,
                 self.roll_dice,
                 self.calculate,
@@ -829,10 +863,11 @@ class TurnTools:
         else:
             # An AI seat speaks and acts in its reply; its tools only keep its notebook or yield the floor.
             functions = (self.read_note, self.write_note, self.pass_turn)
+        # The game's document types are the one enum of doc_type, so every catalogue of the game offers the same.
         doc_types = {"doc_type": self.doc_types}
+        typed = (self.search_docs, self.list_docs)
         return tuple(
-            define_tool(f, terminal=f == self.pass_turn, choices=doc_types if f == self.search_docs else None)
-            for f in functions
+            define_tool(f, terminal=f == self.pass_turn, choices=doc_types if f in typed else None) for f in functions
         )
 
 
@@ -844,7 +879,6 @@ __all__ = [
     "Speaker",
     "ToolRole",
     "TurnTools",
-    "available_sources",
     "documents_by_path",
     "private_records",
 ]

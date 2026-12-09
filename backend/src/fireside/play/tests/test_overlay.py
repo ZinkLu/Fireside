@@ -268,8 +268,8 @@ def test_legacy_qualifiers_and_prefixes_are_rejected_as_unknown_documents():
     ):
         error = refused(docs, ref)
         assert error.message == (
-            f"No document of this game matches {ref!r}. Find it with search_docs(query), narrowing with one of "
-            "available_doc_types when you know its type, then read it by the ref that search returns."
+            f"No document of this game matches {ref!r}. Find it with search_docs(query) or list_docs, narrowing by "
+            "doc_type when you know its type, then read it by the ref they return."
         ), ref
         assert error.details == {}
     for empty in ("", "  ", "/", "[[ ]]"):
@@ -281,8 +281,8 @@ def test_an_unknown_reference_points_to_search_and_names_nothing_else():
     for ref in ("Kraken", "[[Kraken]]", "Cast/Kraken", SILVER_NOTE):
         error = refused(docs, ref)
         assert error.message == (
-            f"No document of this game matches {ref.strip('[]')!r}. Find it with search_docs(query), narrowing with "
-            "one of available_doc_types when you know its type, then read it by the ref that search returns."
+            f"No document of this game matches {ref.strip('[]')!r}. Find it with search_docs(query) or list_docs, "
+            "narrowing by doc_type when you know its type, then read it by the ref they return."
         )
         assert error.details == {}
     assert docs.find("Kraken") is None and docs.find("") is None

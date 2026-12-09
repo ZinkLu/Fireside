@@ -201,20 +201,23 @@ async def test_an_adventure_that_binds_no_world_keeps_the_library_it_installed_o
     # ...but the adventure binds no world, so its games list none and never reach it.
     assert content.sources == ()
     reference = await table.reference(game.id)
-    assert set(reference["available_sources"]) == {"module", "rule"}
-    assert reference["available_sources"]["module"] == content.title
+    assert reference["adventure"] == content.title
+    assert set(reference["library_counts"]) == {"module", "rule"}
     roles: tuple[ToolRole, ...] = ("gm", "director")
     for role in roles:
         tools, deps = await table.tools(game.id, role)
         found = json.loads(await tools.search_docs(deps, LIBRARY_ONLY))
         assert found["results"] == []
+        # Browsing finds no world either: the scope is not bound, so it lists nothing.
+        assert json.loads(await tools.list_docs(deps, scope="world")) == {"items": [], "total": 0, "has_more": False}
         with pytest.raises(ValidationError, match=f"No document of this game matches '{LIBRARY_ONLY}'"):
             await tools.read_doc(deps, LIBRARY_ONLY)
-    # The prompts say to trust that list rather than look for an absent source.
-    assert "available_sources lists exactly which references are bound, so never look for a source that is absent" in (
-        GM_BASE
-    )
-    assert "never look for a source that available_sources does not list" in DIRECTOR_BASE
+    # Both prompts say to trust those counts rather than look for an absent source.
+    for prompt in (GM_BASE, DIRECTOR_BASE):
+        assert (
+            "library_counts lists exactly which sources are bound, the module, its worlds and its rules, with how many "
+            "documents of each doc_type they hold, so never look for a source that is absent." in prompt
+        )
 
 
 async def test_an_adventure_that_binds_the_library_lets_the_gm_and_the_director_consult_it(table):
@@ -223,7 +226,7 @@ async def test_an_adventure_that_binds_the_library_lets_the_gm_and_the_director_
     game, _, content = await table.open(version)
     assert content.sources == (library,)
     reference = await table.reference(game.id)
-    assert reference["available_sources"]["world"] == [library.name]
+    assert reference["library_counts"]["world"]["names"] == [library.name]
     # The front-stage GM finds a library document the adventure does not copy and reads it by the ref it was given.
     tools, deps = await table.tools(game.id, "gm")
     found = json.loads(await tools.search_docs(deps, LIBRARY_ONLY))
@@ -232,6 +235,14 @@ async def test_an_adventure_that_binds_the_library_lets_the_gm_and_the_director_
     assert ref not in documents_by_path(content)
     read = json.loads(await tools.read_doc(deps, ref))
     assert (read["name"], read["doc_type"], read["attributes"]["hp"]) == (LIBRARY_ONLY, "creature", 150)
+    # Browsing the library's creatures pages through exactly as many as the reference counts.
+    creatures = reference["library_counts"]["world"]["doc_types"]["creature"]
+    listed = json.loads(await tools.list_docs(deps, scope="world", doc_type="creature", limit=50))
+    assert (listed["total"], listed["has_more"], len(listed["items"])) == (
+        creatures,
+        creatures > 50,
+        min(creatures, 50),
+    )
     # The Director prepares from the same bound library: a search, then a read of the ref that search returned.
     brief = "## Now\nThe bell tolls.\n\n## Cast and knowledge\n-\n\n## Threads\n-\n\n## Cues\n-"
     _scripted(
@@ -269,7 +280,7 @@ async def test_the_gm_reads_a_players_card_before_ruling_on_what_the_character_k
     player = next(seat for seat in seats.values() if seat.entity_id == card.id)
     reference = await table.reference(game.id)
     # The reference names the card and its seat but carries none of its text, so it is unread until read_doc.
-    assert {"path": path, "doc_type": "character", "seat": "player"} in reference["directory"]
+    assert {"name": player.name, "role": "player", "ref": path} in reference["seated_cast"]
     assert claim not in json.dumps(reference, ensure_ascii=False)
     _scripted(
         Purpose.gm_turn,

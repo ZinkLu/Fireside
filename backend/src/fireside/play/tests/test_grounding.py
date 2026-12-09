@@ -115,9 +115,12 @@ def test_the_director_brief_indexes_each_conditional_rule_with_its_exact_trigger
     for rule in (
         "The brief is an index to the material, not a replacement for it: the front-stage GM rules from the "
         "documents it cites.",
-        "write that as one line in the form [trigger] → effect (ref): the trigger keeps the exact qualifier of the "
-        "source, such as where, when, against whom or on what; the effect gives the check, target or modifier as "
-        "written; and ref names the document that states it in full",
+        "Whenever it names a situational modifier, or a check and target the material sets, write that as one "
+        "[trigger] → effect (ref) line.",
+        # The citation form itself is a shared contract: the front-stage GM checks the same lines it applies.
+        "The trigger or discovery condition keeps the exact qualifier of its source, such as where, when, against "
+        "whom or on what; the effect gives the check, target or modifier as written; and ref names the document "
+        "that states it in full, by a path or ref that read_doc reads.",
         "Take each qualifier from the document that states the rule in full, never from a summary that drops it.",
         "Never shorten a conditional rule into a general one, and never place a clue anywhere its document does not.",
         # Secrets are indexed by where they are found, and the cues list each rule in the same form.

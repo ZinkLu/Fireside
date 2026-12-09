@@ -168,6 +168,33 @@ async def test_template_model_overrides_only_the_effective_context():
     assert req.instructions == "You are Mara.\n\nKeep it brief."
 
 
+async def test_a_caller_that_places_the_template_prompt_itself_sends_its_instructions_as_given():
+    from fireside.models.agents import AgentTemplate
+
+    class _Templates:
+        async def get(self, role):
+            return AgentTemplate(role=role, model="test:strong", system_prompt="Keep it brief.")
+
+    async def behave(request, capture):
+        return LoopResult(output=SpeechOut(speech="Yes."), requests=1, usage=_usage(), messages_json=None)
+
+    loop = ScriptedLoop(behave)
+    host = AgentHost(_Gw(), templates=_Templates(), loop=loop)
+    gm = await host.instance("gm", "gm_turn")
+    assembled = "<engine_kernel>\nRules.\n</engine_kernel>\n\n<user_preferences>\nKeep it brief.\n</user_preferences>"
+    await gm.run(
+        prompt="Your beat.",
+        instructions=assembled,
+        output_type=SpeechOut,
+        ctx=CallContext(game_id="gam_1"),
+        append_template_prompt=False,
+    )
+    [req] = loop.seen
+    # The template still chooses the model; its prompt is not appended a second time.
+    assert req.ctx.model_override == "test:strong"
+    assert req.instructions == assembled
+
+
 async def test_neutral_loop_failure_keeps_partial_observation():
     traces = _Traces()
     primary = RuntimeError("synthetic harness failure")

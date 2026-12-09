@@ -17,7 +17,6 @@ from fireside.models.play import EventVisibility
 from fireside.models.rule import RuleDocument, RuleSnapshot, rule_fingerprint
 from fireside.models.world import CharacterMeta, Entity, TreeNode, WorldEdition, WorldSnapshot
 from fireside.module.service.modules import ModuleService
-from fireside.play.prompts import GM_BASE
 from fireside.play.service.agent_tools import TurnTools
 from fireside.world.service.entities import EntityService
 from fireside.world.service.worlds import WorldService
@@ -240,7 +239,7 @@ async def test_play_model_projection_strips_images_across_all_nine_entry_points(
         await gm_tools.read_doc(deps, "rule:Combat/Flanking")
 
     # 5 & 6. premise + core_rules in the frozen GM instructions
-    gm_instructions = await turns.gm_instructions(game, content, list(seats.values()), GM_BASE)
+    gm_instructions = await turns.gm_instructions(game, content, list(seats.values()))
     assert "[image: Premise Storm]" in gm_instructions
     assert "[image: Dice Chart]" in gm_instructions
     assert "med_premise01" not in gm_instructions

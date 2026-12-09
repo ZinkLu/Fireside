@@ -23,7 +23,6 @@ from fireside.models.module import ModuleContent
 from fireside.models.play import Game, Seat
 from fireside.models.world import TreeNode, WorldSource
 from fireside.module.service.modules import ModuleService
-from fireside.play.prompts import GM_BASE
 from fireside.play.service.agent_tools import TurnTools
 from fireside.rule.service.rules import RuleService, parse_rule_folder
 from fireside.store.orm.session import get_current_session
@@ -45,6 +44,7 @@ from tests.support.cjk import (
     WIDE_COLON,
     WORLD_LABEL,
 )
+from tests.support.prompts import frozen_reference
 
 RULES = (
     (
@@ -82,6 +82,9 @@ class Table:
 
     async def read(self, ref: str) -> dict:
         return json.loads(await self.tools.read_doc(self.deps, ref))
+
+    async def listed(self, **filters) -> dict:
+        return json.loads(await self.tools.list_docs(self.deps, **filters))
 
     async def refused(self, ref: str) -> ValidationError:
         with pytest.raises(ValidationError) as error:
@@ -333,6 +336,176 @@ async def test_doc_type_keeps_one_type_and_an_unknown_one_lists_the_valid_types(
         await table.tools.search_docs(table.deps, "   ")
 
 
+# ---------------------------------------------------------------- browsing the library
+
+#: A rule package with no core document: no overview reaches any prefix, so its chapters are found by listing them.
+PLAIN_RULES = (
+    ("rule.md", "---\nsystem: plain-rules\ntitle: Plain Rules\n---\n"),
+    ("Checks.md", "Roll two dice and add the skill."),
+    ("Harm/Wounds.md", "Each wound costs one point."),
+    ("Harm/Healing.md", "Rest heals one wound a night."),
+)
+
+
+async def test_list_docs_pages_through_the_adventure_its_worlds_and_its_rules_in_one_fixed_order(bench):
+    table = await _library_table(bench)
+    # The adventure's documents in its file tree's order, the rewritten Beacon and the referred Pier included.
+    module = ["Title Page", "Mara", "Quinn", "Oren", "Tavern", "Scenes/Night Watch", "Lantern", "Harbor Map"]
+    module += ["Beacon", "Pier"]
+    # Then each bound world's documents by name, without the two the adventure holds now; then the rules' chapters
+    # in their file tree's order.
+    world = [*sorted(f"Harbor Lore/Buoy {n}" for n in range(1, BUOYS + 1)), "Harbor Lore/Combat"]
+    world += ["Harbor Lore/Sea Serpent", f"Harbor Lore/{SILVER_NOTE}"]
+    rule = ["Playing the Game/D20 Tests", table.ids["rule:Combat"], PERCEPTION + CHECK]
+    everything = await table.listed(limit=50)
+    assert [item["ref"] for item in everything["items"]] == [*module, *world, *rule]
+    assert (everything["total"], everything["has_more"]) == (32, False)
+    # Every ref reads the document it lists, the adventure's own text for a world document it rewrote.
+    for item in everything["items"]:
+        read = await table.read(item["ref"])
+        assert (read["name"], read["doc_type"]) == (item["name"], item["doc_type"]), item
+    assert (await table.read("Beacon"))["body"] == "The beacon is dark tonight."
+    # Only a seated character carries its seat.
+    assert [(item["ref"], item["seat"]) for item in everything["items"] if "seat" in item] == [
+        ("Mara", "player"),
+        ("Quinn", "player"),
+        ("Oren", "npc"),
+    ]
+    assert all(set(item) <= {"ref", "name", "doc_type", "seat"} for item in everything["items"])
+
+    # A page holds 30 documents unless asked otherwise, and pages of any size join into the same listing.
+    first = await table.listed()
+    assert (first["items"], first["total"], first["has_more"]) == (everything["items"][:30], 32, True)
+    pages = [await table.listed(offset=offset, limit=7) for offset in range(0, 32, 7)]
+    assert [item for page in pages for item in page["items"]] == everything["items"]
+    assert [(page["total"], page["has_more"]) for page in pages] == [(32, True)] * 4 + [(32, False)]
+    assert (
+        await table.listed(offset=32) == await table.listed(offset=99) == {"items": [], "total": 32, "has_more": False}
+    )
+
+    # A scope keeps one layer and a doc_type one type, together or alone, each paged and counted on its own.
+    for scope, refs in (("module", module), ("world", world), ("rule", rule)):
+        layer = await table.listed(scope=scope, limit=50)
+        assert ([item["ref"] for item in layer["items"]], layer["total"]) == (refs, len(refs)), scope
+    assert await table.listed(doc_type="character") == {
+        "items": [
+            {"ref": "Mara", "name": "Mara", "doc_type": "character", "seat": "player"},
+            {"ref": "Quinn", "name": "Quinn", "doc_type": "character", "seat": "player"},
+            {"ref": "Oren", "name": "Oren", "doc_type": "character", "seat": "npc"},
+        ],
+        "total": 3,
+        "has_more": False,
+    }
+    texts = await table.listed(doc_type="text", scope="world", offset=2, limit=3)
+    assert ([item["ref"] for item in texts["items"]], texts["total"], texts["has_more"]) == (world[2:5], 17, True)
+    assert [item["ref"] for item in (await table.listed(doc_type="rule"))["items"]] == rule
+    assert await table.listed(doc_type="creature", scope="module") == {"items": [], "total": 0, "has_more": False}
+    assert await table.listed(doc_type=" Creature ") == await table.listed(doc_type="creature")
+    assert await table.listed(doc_type="  ") == first
+    # A type no document has, and a page out of bounds, are refused as search refuses them.
+    with pytest.raises(ValidationError, match="Its available_doc_types are: character, creature, item, text, rule."):
+        await table.listed(doc_type="spell")
+    for page in ({"offset": -1}, {"limit": 0}, {"limit": 51}):
+        with pytest.raises(ValidationError, match="Pass an offset of 0 or more and a limit from 1 to 50."):
+            await table.listed(**page)
+
+
+async def test_list_docs_is_offered_with_a_bounded_page_and_the_games_doc_types(bench):
+    table = await _library_table(bench)
+    keys = await _doc_type_keys(bench, table.game)
+    tools = (await _tools(bench, table.game.id, doc_types=keys)).catalogue()
+    listing = next(tool for tool in tools if tool.name == "list_docs")
+    properties = listing.parameters["properties"]
+    assert list(properties) == ["doc_type", "scope", "offset", "limit"]
+    assert listing.parameters.get("required", []) == []
+    assert properties["doc_type"]["anyOf"] == [{"enum": list(keys), "type": "string"}, {"type": "null"}]
+    assert properties["scope"]["anyOf"] == [{"enum": ["module", "world", "rule"], "type": "string"}, {"type": "null"}]
+    assert {key: properties["offset"][key] for key in ("type", "minimum", "default")} == {
+        "type": "integer",
+        "minimum": 0,
+        "default": 0,
+    }
+    assert {key: properties["limit"][key] for key in ("type", "minimum", "maximum", "default")} == {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 50,
+        "default": 30,
+    }
+    # The argument model holds the page to those bounds and the filters to their values before the tool runs.
+    host = ToolHost(tools, TurnDeps(role="gm", ctx=table.deps.ctx, config=AgentsConfig(), max_tool_calls=20))
+    for arguments in ({"offset": -1}, {"limit": 0}, {"limit": 51}, {"scope": "rules"}, {"doc_type": "spell"}):
+        reply = await host.call("list_docs", arguments)
+        assert reply.is_error and reply.text.startswith("Tool list_docs failed with invalid arguments"), arguments
+    reply = await host.call("list_docs", {"scope": "rule", "limit": 2})
+    assert not reply.is_error, reply.text
+    assert json.loads(reply.text)["has_more"] is True
+
+
+async def test_a_rulebook_without_an_overview_is_browsed_by_chapter_and_an_extra_holds_no_seat(bench):
+    env, module_id, world_id = bench.env, bench.seeded.module_id, bench.seeded.world_id
+    modules = await env.load(ModuleService)
+    async with env.write():
+        await (await env.load(RuleService)).install(parse_rule_folder(PLAIN_RULES))
+        workspace = await modules.get(module_id)
+        await modules.update(module_id, expected_revision=workspace.module.revision, rules="plain-rules")
+        ferryman = await (await env.load(EntityService)).create_entity(
+            world_id, name="Ferryman", doc_type="character", body_markdown="He poles the ferry."
+        )
+        version = await modules.save_version(module_id)
+        game = await bench.games.open(version.id, plans=(bench.me(),))
+    bench.opened.append(game.id)
+    seats = await bench.seats(game.id)
+    async with env.read():
+        content = (await bench.games.version(game)).content
+        gm = frozen_reference(await bench.turns.gm_instructions(game, content, list(seats.values())))
+    # No chapter is core, so even the front-stage GM holds no core rules: its reference counts the chapters only.
+    assert "core_rules" not in gm
+    assert gm["library_counts"] == {
+        "module": {"doc_types": {"character": 4, "text": 2}},
+        "rule": {"title": "Plain Rules", "doc_types": {"rule": 3}},
+    }
+    tools = await _tools(bench, game.id)
+    deps = TurnDeps(role="gm", ctx=CallContext(game_id=game.id, seat_id=seats["GM"].id), config=AgentsConfig())
+    chapters = json.loads(await tools.list_docs(deps, scope="rule"))
+    assert [item["ref"] for item in chapters["items"]] == ["Checks", "Harm/Wounds", "Harm/Healing"]
+    for item, body in zip(chapters["items"], [body for path, body in PLAIN_RULES[1:]], strict=True):
+        assert json.loads(await tools.read_doc(deps, item["ref"]))["body"] == body
+    # An unseated character is an extra: listed with its type, it carries no seat and is not seated cast.
+    cast = json.loads(await tools.list_docs(deps, doc_type="character"))
+    assert [(item["ref"], item.get("seat")) for item in cast["items"]] == [
+        ("Mara", "player"),
+        ("Quinn", "player"),
+        ("Oren", "npc"),
+        ("Ferryman", None),
+    ]
+    assert ferryman.name not in {row["name"] for row in gm["seated_cast"]}
+
+
+async def test_the_frozen_reference_keeps_its_size_however_many_documents_the_adventure_holds(bench):
+    env, module_id, world_id = bench.env, bench.seeded.module_id, bench.seeded.world_id
+    modules, entities = await env.load(ModuleService), await env.load(EntityService)
+    references: list[str] = []
+    for rooms in (0, 60):
+        async with env.write():
+            for n in range(rooms):
+                await entities.create_entity(world_id, name=f"Room {n}", body_markdown="A bare room off the hall.")
+            version = await modules.save_version(module_id)
+            game = await bench.games.open(version.id, plans=(bench.me(),))
+        bench.opened.append(game.id)
+        seats = list((await bench.seats(game.id)).values())
+        async with env.read():
+            content = (await bench.games.version(game)).content
+            references.append(await bench.turns.reference(game, content, seats))
+    small, large = (json.loads(reference) for reference in references)
+    # The adventure binds no world and no rules, so its counts name the module alone and nothing is core.
+    assert list(small) == ["adventure", "premise", "seated_cast", "library_counts"]
+    assert small["library_counts"] == {"module": {"doc_types": {"character": 3, "text": 2}}}
+    # Sixty more documents change one count, not the size of the reference.
+    assert large["library_counts"] == {"module": {"doc_types": {"character": 3, "text": 62}}}
+    assert large | {"library_counts": small["library_counts"]} == small
+    assert len(references[1]) - len(references[0]) == 1
+
+
 @pytest.fixture
 def advertised(monkeypatch) -> list[tuple[Purpose, str]]:
     """The tool definitions each request to the offline model carried, as JSON, with the request's purpose."""
@@ -347,9 +520,9 @@ def advertised(monkeypatch) -> list[tuple[Purpose, str]]:
     return seen
 
 
-def _search_definition(tools: str) -> dict:
-    (search,) = [tool for tool in json.loads(tools) if tool["name"] == "search_docs"]
-    return search
+def _definition(tools: str, name: str = "search_docs") -> dict:
+    (tool,) = [tool for tool in json.loads(tools) if tool["name"] == name]
+    return tool
 
 
 def _speak(*names: str) -> str:
@@ -370,9 +543,10 @@ async def test_every_gm_beat_voice_fork_and_director_run_offer_the_games_doc_typ
         reference = json.loads(await bench.turns.reference(game, content, list(table.seats.values())))
     keys = await _doc_type_keys(bench, game)
     # The rule tools' fixed order: the types of the module and world documents by key, then rule for the rules. The
-    # frozen reference lists the same keys, each with its label.
+    # frozen reference counts the documents of the same types, scope by scope, and leaves the list to the schema.
     assert keys == ("character", "creature", "item", "text", "rule")
-    assert [listed["doc_type"] for listed in reference["available_doc_types"]] == list(keys)
+    assert {key for scope in reference["library_counts"].values() for key in scope["doc_types"]} == set(keys)
+    assert "available_doc_types" not in reference
     beats = [_speak("the ferryman", "Mara"), "The ferry slides out of the fog.", _speak("Mara")]
     TestProviderControl.register_responder(
         Purpose.gm_turn, lambda messages, seed: beats.pop(0) if beats else "The bell tolls once."
@@ -389,7 +563,7 @@ async def test_every_gm_beat_voice_fork_and_director_run_offer_the_games_doc_typ
     assert (len(sent[Purpose.gm_prep]), len(sent[Purpose.gm_turn]), len(sent[Purpose.gm_voice])) == (1, 4, 1)
     # Both beats and the voice fork send one catalogue, byte for byte, so one cached prefix serves them all.
     assert len(set(sent[Purpose.gm_turn] + sent[Purpose.gm_voice])) == 1
-    gm = _search_definition(sent[Purpose.gm_turn][0])
+    gm = _definition(sent[Purpose.gm_turn][0])
     # doc_type offers exactly the game's keys in their order, or null; only the open string's values change.
     open_tool = next(t for t in (await _tools(bench, game.id)).catalogue() if t.name == "search_docs")
     open_doc_type = open_tool.parameters["properties"]["doc_type"]
@@ -398,8 +572,14 @@ async def test_every_gm_beat_voice_fork_and_director_run_offer_the_games_doc_typ
         "anyOf": [{"enum": list(keys), "type": "string"}, {"type": "null"}]
     }
     assert gm["parameters_json_schema"]["required"] == ["query"]
-    # The Director's search offers the same enum.
-    assert _search_definition(sent[Purpose.gm_prep][0]) == gm
+    # list_docs filters by the same enum, and the Director's search and listing are the GM's.
+    listing = _definition(sent[Purpose.gm_turn][0], "list_docs")
+    assert (
+        listing["parameters_json_schema"]["properties"]["doc_type"]["anyOf"]
+        == gm["parameters_json_schema"]["properties"]["doc_type"]["anyOf"]
+    )
+    assert _definition(sent[Purpose.gm_prep][0]) == gm
+    assert _definition(sent[Purpose.gm_prep][0], "list_docs") == listing
 
 
 async def test_the_argument_model_refuses_a_doc_type_outside_the_games_keys_and_the_rule_tools_still_check_it(bench):
@@ -472,28 +652,34 @@ async def test_a_search_says_when_it_found_nothing_only_part_of_the_query_or_too
     assert "note" not in await table.found("buoy 7")
 
 
-async def test_the_frozen_reference_lists_the_available_doc_types_and_never_changes_during_play(bench):
+async def test_the_frozen_reference_names_the_cast_and_counts_the_library_and_never_changes_during_play(bench):
     table = await _library_table(bench)
     game, seats = table.game, list(table.seats.values())
     async with bench.env.read():
         content = (await bench.games.version(game)).content
         reference = await bench.turns.reference(game, content, seats)
-        instructions = await bench.turns.gm_instructions(game, content, seats, GM_BASE)
+        instructions = await bench.turns.gm_instructions(game, content, seats)
     listed = json.loads(reference)
-    assert listed["available_sources"] == {
-        "module": "The Midnight Letter",
-        "rule": "Harbor Rules",
-        "world": ["Harbor Lore"],
-    }
-    assert listed["available_doc_types"] == [
-        {"doc_type": "character", "label": "Character"},
-        {"doc_type": "creature", "label": "Creature", "description": "A stat block"},
-        {"doc_type": "item", "label": "Item"},
-        {"doc_type": "text", "label": "Text"},
-        {"doc_type": "rule", "label": "Rule", "description": "The rule documents of Harbor Rules"},
+    assert list(listed) == ["adventure", "premise", "seated_cast", "library_counts", "core_rules"]
+    assert listed["adventure"] == "The Midnight Letter"
+    # Every seated character in seat order with the ref that reads its card; the GM's seat is not cast.
+    assert listed["seated_cast"] == [
+        {"name": "Mara", "role": "player", "ref": "Mara"},
+        {"name": "Quinn", "role": "player", "ref": "Quinn"},
+        {"name": "Oren", "role": "npc", "ref": "Oren"},
     ]
-    assert {row["path"]: row["doc_type"] for row in listed["directory"]}["Scenes/Night Watch"] == "text"
-    assert all(set(row) <= {"path", "doc_type", "seat"} for row in listed["directory"])
+    # Each bound source with how many documents of each type it holds: a world document the adventure rewrites or
+    # refers to counts once, as the adventure's, so the counts are the totals list_docs pages through.
+    assert listed["library_counts"] == {
+        "module": {"doc_types": {"character": 3, "text": 7}},
+        "world": {"names": ["Harbor Lore"], "doc_types": {"creature": 1, "item": 1, "text": 17}},
+        "rule": {"title": "Harbor Rules", "doc_types": {"rule": 3}},
+    }
+    for scope, counted in listed["library_counts"].items():
+        assert (await table.listed(scope=scope))["total"] == sum(counted["doc_types"].values()), scope
+    # The documents themselves are listed on demand, never in the prefix.
+    for listed_elsewhere in ("Harbor Map", "Night Watch", "Buoy", "Sea Serpent", "directory", "Creature"):
+        assert listed_elsewhere not in reference, listed_elsewhere
     assert reference in instructions
     # Play changes the table, never the frozen material: the prefix every later turn is cached under is the same.
     await table.found("lantern")
@@ -508,13 +694,27 @@ async def test_the_frozen_reference_lists_the_available_doc_types_and_never_chan
         game = await bench.games.game(game.id)
         seats = list((await bench.seats(game.id)).values())
         assert await bench.turns.reference(game, content, seats) == reference
-        assert await bench.turns.gm_instructions(game, content, seats, GM_BASE) == instructions
+        assert await bench.turns.gm_instructions(game, content, seats) == instructions
     # Reading by reference does not depend on the index either.
     assert (await table.read("Harbor Lore/Sea Serpent"))["attributes"] == {"hp": 30}
     assert await table.found("lantern") == {
         "results": [],
         "note": "Nothing matches. Try a name, an alias or fewer words.",
     }
+
+
+async def test_the_director_reads_the_gms_reference_without_the_core_rules(bench):
+    table = await _library_table(bench)
+    game, seats = table.game, list(table.seats.values())
+    async with bench.env.read():
+        content = (await bench.games.version(game)).content
+        gm = frozen_reference(await bench.turns.gm_instructions(game, content, seats))
+        director = frozen_reference(await bench.turns.director_instructions(game, content, seats))
+    # The front-stage GM rules at the table with the core rules at hand; the Director reads a chapter when it needs one.
+    assert gm["core_rules"] == (
+        "# D20 Tests\n\nRoll a d20 and add the modifier. A lit lantern lets a failed test be rolled again."
+    )
+    assert director == {key: value for key, value in gm.items() if key != "core_rules"}
 
 
 async def test_a_reference_that_fails_says_which_kind_of_failure_it_is_and_changes_nothing(bench):
@@ -526,8 +726,8 @@ async def test_a_reference_that_fails_says_which_kind_of_failure_it_is_and_chang
     for prefixed_ref in (localized, WORLD_LABEL + WIDE_COLON + SILVER_NOTE, "module:Tavern", "rule:Combat"):
         prefixed = await table.refused(prefixed_ref)
         assert prefixed.message == (
-            f"No document of this game matches {prefixed_ref!r}. Find it with search_docs(query), narrowing with one of "
-            "available_doc_types when you know its type, then read it by the ref that search returns."
+            f"No document of this game matches {prefixed_ref!r}. Find it with search_docs(query) or list_docs, "
+            "narrowing by doc_type when you know its type, then read it by the ref they return."
         )
         assert prefixed.details == {}
     assert (await table.read("D20 Tests"))["name"] == "D20 Tests"
@@ -547,8 +747,8 @@ async def test_a_reference_that_fails_says_which_kind_of_failure_it_is_and_chang
     # No such document: the way to find one, and nothing about what else exists.
     unknown = await table.refused("Kraken")
     assert unknown.message == (
-        "No document of this game matches 'Kraken'. Find it with search_docs(query), narrowing with one of "
-        "available_doc_types when you know its type, then read it by the ref that search returns."
+        "No document of this game matches 'Kraken'. Find it with search_docs(query) or list_docs, narrowing by "
+        "doc_type when you know its type, then read it by the ref they return."
     )
     assert unknown.details == {}
 
@@ -632,6 +832,11 @@ async def test_material_the_game_does_not_bind_is_never_found_read_or_named(benc
         assert await table.refs(query) == [], query
     # A query that shares a word with this game's material finds that material and nothing else.
     assert await table.refs("Smuggler Ledger") == ["Tavern"]
+    # Browsing lists this game's 32 documents and none of the other adventure's.
+    listed = json.dumps(await table.listed(limit=50))
+    assert json.loads(listed)["total"] == 32
+    for unbound in ("Sunken Vault", "Smuggler Ledger", "Diver", "Forbidden Rite", "Deep Lore", vault.id, rite.id):
+        assert unbound not in listed, unbound
     # Their names, paths and IDs read nothing, and the refusal is the one any unknown name gets.
     for ref in (
         "Sunken Vault",
@@ -748,6 +953,7 @@ async def test_every_tool_parameter_is_described_and_no_tool_speaks_of_one_rule_
     tools = {tool.name: tool for tool in (*catalogue("GM"), *catalogue("Mara"), *catalogue("GM", "director"))}
     assert set(tools) == {
         "search_docs",
+        "list_docs",
         "read_doc",
         "roll_dice",
         "calculate",

@@ -154,6 +154,8 @@ class DirectorService(BaseService):
             role="director",
             doc_types=await self.rule_tool_service.doc_type_keys(game, content),
         )
+        # The Director runs on the GM role's model and harness, but the role template's prompt is the front stage's
+        # own: the Director shares only the GM persona.
         instance = await self.agent_host.instance("gm", Purpose.gm_prep.value)
         result = await instance.run(
             prompt=prompt,
@@ -162,6 +164,7 @@ class DirectorService(BaseService):
             ctx=CallContext(game_id=game_id, seat_id=gm.id, model_override=gm.model_id),
             tools=tools.catalogue(),
             max_tool_calls=self.config.director_max_tool_calls,
+            append_template_prompt=False,
         )
         async with self.transaction():
             await self.table_service.write_director_brief(game_id, result.output, through_seq=trigger.through_seq)

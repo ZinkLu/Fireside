@@ -30,6 +30,7 @@ from fireside.rule.service.rules import RuleService, parse_rule_folder
 from fireside.samples.play import load_play_sample, load_rule_folder
 from fireside.world.markdown.module import parse_module_files
 from fireside.world.service.entities import EntityService
+from tests.support.prompts import frozen_reference
 from tests.support.skill_checks import (
     BAI,
     CARDS,
@@ -176,16 +177,17 @@ async def test_the_gm_holds_both_paths_of_the_bound_rules_before_it_reads_anythi
     seats = list(trail.seats.values())
     async with bench.env.read():
         content = (await bench.games.version(trail.game)).content
-        gm = await bench.turns.gm_instructions(trail.game, content, seats, GM_BASE)
+        gm = await bench.turns.gm_instructions(trail.game, content, seats)
         director = await bench.turns.director_instructions(trail.game, content, seats)
     for instructions in (gm, director):
-        reference = json.loads(instructions.split("Frozen adventure reference\n", 1)[1])
-        assert step in reference["core_rules"]
         # The cards themselves are read on demand: the reference names them, with their seats, and holds no values.
-        cards = {row["path"]: row.get("seat") for row in reference["directory"] if row["doc_type"] == "character"}
-        assert cards == {"Bai": "player", "Liu": "player", "Wen": "player"}
+        cast = {row["ref"]: row["role"] for row in frozen_reference(instructions)["seated_cast"]}
+        assert cast == {"Bai": "player", "Liu": "player", "Wen": "player"}
         assert "skill_proficiencies" not in instructions
-    assert DIRECTOR_BASE in director
+    # The front-stage GM rules at the table, so it holds the core rules; the Director reads a chapter when it needs one.
+    assert step in frozen_reference(gm)["core_rules"]
+    assert "core_rules" not in frozen_reference(director)
+    assert DIRECTOR_BASE in director and GM_BASE in gm
 
 
 async def test_read_doc_returns_a_sparse_card_whole_with_its_live_values_and_no_invented_total(bench):

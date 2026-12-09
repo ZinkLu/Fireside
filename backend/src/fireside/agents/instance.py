@@ -93,12 +93,15 @@ class AgentInstance:
         completion_check: Callable[[], Awaitable[str | None]] | None = None,
         tool_choice: ToolChoice = "auto",
         compaction_focus: str = "",
+        append_template_prompt: bool = True,
     ) -> InstanceResult[OutT]:
         """Run the agent and record the trace, including failures.
 
         With `tool_choice="none"` the tools stay advertised but the model is asked for text only. Should the history
         overflow the context window during the run, its summary keeps what `compaction_focus` names; empty leaves the
-        loop's generic default.
+        loop's generic default. The role template's system prompt follows the instructions unless
+        `append_template_prompt` is false: then the instructions are sent as given, because the caller placed that
+        prompt in them itself or left it out.
         """
         started = self._now()
         capture = LoopCapture()
@@ -120,7 +123,7 @@ class AgentInstance:
             purpose=self.purpose,
             name=f"{self.role}.{ctx.seat_id or ctx.game_id or ctx.world_id or ''}",
             prompt=prompt,
-            instructions=self.template.instructions(instructions),
+            instructions=self.template.instructions(instructions) if append_template_prompt else instructions,
             output_type=output_type,
             tools=tuple(tools),
             harness=self.template.harness,

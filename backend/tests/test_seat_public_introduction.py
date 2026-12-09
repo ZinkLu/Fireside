@@ -26,6 +26,7 @@ from fireside.play import offline
 from fireside.play.prompts import SEAT_BASE
 from tests.conftest import settle
 from tests.support.cjk import han
+from tests.support.prompts import frozen_reference
 
 API = "/api/v1"
 SAMPLE = "spring-pavilion"
@@ -147,6 +148,7 @@ def test_ai_seats_read_the_lobby_front_page_and_nothing_from_the_gm_book(client:
     for source in (handbook["body_markdown"], book["core_markdown"]):
         long = {paragraph for paragraph in _paragraphs(source) if len(paragraph) >= 8}
         assert long and long <= checked
-    # The same material does reach the GM's side: the Director prepared with the premise and the core rules.
-    reference = json.loads(director[0].split("Frozen adventure reference\n", 1)[1])
-    assert reference["premise"] == book["seed"] and reference["core_rules"]
+    # The same material does reach the GM's side: the Director prepared with the premise, and the core rules, which it
+    # leaves to the front stage, are in the GM's book.
+    reference = frozen_reference(director[0])
+    assert reference["premise"] == book["seed"] and "core_rules" not in reference and book["core_markdown"]

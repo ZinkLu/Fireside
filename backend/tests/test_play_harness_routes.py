@@ -712,7 +712,7 @@ def test_a_lobby_persona_is_stored_before_the_opening_director_and_gm_beat(clien
     _wait(lambda: prompts[Purpose.gm_prep] and prompts[Purpose.gm_turn], "the opening Director run and GM beat")
     # The very first backstage and front-stage calls already speak with the chosen persona.
     for purpose in (Purpose.gm_prep, Purpose.gm_turn):
-        assert "GM persona\nDry, brisk and fair.\n" in prompts[purpose][0]
+        assert "<gm_persona>\nDry, brisk and fair.\n</gm_persona>" in prompts[purpose][0]
     assert settle(client, game["id"])["gm_persona"] == "Dry, brisk and fair."
 
 

@@ -3,13 +3,14 @@
 The module version overrides the worlds it draws on. A world document that a module document refers to or rewrites
 is read as that module document, under every name either of them goes by, so it is found and read once. Unrelated
 documents that share a name stay distinct, and a reference that could mean several of them is turned down with
-the exact reference of each.
+the exact reference of each. A listing shows the library in one fixed order, layer by layer.
 """
 
 from __future__ import annotations
 
 import json
 import re
+from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 
@@ -21,7 +22,7 @@ from fireside_kernel.text import normalize_name
 from fireside.models.document_index import RULE_DOC_TYPE, SnapshotKind, SnapshotRef
 from fireside.models.module import ModuleContent
 from fireside.models.rule import BASE_DOC_TYPES, RuleSnapshot
-from fireside.models.world import Entity, LibraryEntry, document_paths
+from fireside.models.world import Entity, LibraryEntry, TreeNode, document_paths
 
 #: A path found in several layers reads the first of these that has it.
 _LAYERS: tuple[SnapshotKind, ...] = ("module", "world", "rule")
@@ -164,6 +165,26 @@ class Search:
     more: bool = False
 
 
+@dataclass(frozen=True, slots=True)
+class Listed:
+    """A document as a listing shows it: the reference that reads it, what tells it apart and where it comes from."""
+
+    ref: str
+    name: str
+    doc_type: str
+    layer: SnapshotKind
+    doc_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class Listing:
+    """One page of a listing in its fixed order, out of `total` documents; `more` follow after the page."""
+
+    items: tuple[Listed, ...] = ()
+    total: int = 0
+    more: bool = False
+
+
 # ---------------------------------------------------------------- reading a reference
 
 
@@ -252,8 +273,8 @@ class Library:
         if found:
             raise self._ambiguous(given, found)
         raise ValidationError(
-            f"No document of this game matches {given!r}. Find it with search_docs(query), narrowing with one of "
-            "available_doc_types when you know its type, then read it by the ref that search returns."
+            f"No document of this game matches {given!r}. Find it with search_docs(query) or list_docs, narrowing by "
+            "doc_type when you know its type, then read it by the ref they return."
         )
 
     def exact_ref(self, doc: LibraryDoc) -> str:
@@ -288,6 +309,36 @@ def library(
             *(rule_docs(rule) if rule is not None else ()),
         )
     )
+
+
+# ---------------------------------------------------------------- listing order
+
+
+def tree_order(tree: Sequence[TreeNode], docs: Iterable[LibraryDoc]) -> list[LibraryDoc]:
+    """Documents in the order a file tree lists its files, then those the tree misses in their own order."""
+    by_id = {doc.doc_id: doc for doc in docs}
+    order = dict.fromkeys((*(node.id for node in tree if node.kind == "file"), *by_id))
+    return [by_id[key] for key in order if key in by_id]
+
+
+def shelf(docs: Iterable[LibraryDoc], content: ModuleContent, rule: RuleSnapshot | None) -> list[LibraryDoc]:
+    """A library's documents in the fixed order a listing shows them, layer by layer: the module version's in its
+    file tree's order, the bound worlds' by the order the module binds them and then by name, and the rule
+    snapshot's in its file tree's order, so a rulebook lists its chapters as its author arranged them."""
+    layers: dict[SnapshotKind, list[LibraryDoc]] = {layer: [] for layer in _LAYERS}
+    for doc in docs:
+        layers[doc.layer].append(doc)
+    bound = {source.snapshot_id: place for place, source in enumerate(content.sources)}
+    return [
+        *tree_order(content.file_tree, layers["module"]),
+        *sorted(layers["world"], key=lambda doc: (bound.get(doc.snapshot_id, len(bound)), doc.name, doc.doc_id)),
+        *tree_order(rule.file_tree if rule is not None else (), layers["rule"]),
+    ]
+
+
+def type_counts(doc_types: Iterable[str]) -> dict[str, int]:
+    """How many documents have each type, by type key."""
+    return dict(sorted(Counter(doc_types).items()))
 
 
 # ---------------------------------------------------------------- document types
@@ -381,6 +432,8 @@ __all__ = [
     "Found",
     "Library",
     "LibraryDoc",
+    "Listed",
+    "Listing",
     "Search",
     "checked_doc_type",
     "doc_types",
@@ -389,6 +442,9 @@ __all__ = [
     "module_docs",
     "rule_docs",
     "shadowed",
+    "shelf",
     "snapshots",
+    "tree_order",
+    "type_counts",
     "world_docs",
 ]

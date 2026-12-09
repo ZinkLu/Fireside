@@ -52,16 +52,21 @@ def _turn_catalogue(role: str, doc_types: tuple[str, ...] = ()) -> tuple[LoopToo
     return tools.catalogue()
 
 
-def _search_docs(role: str, doc_types: tuple[str, ...]) -> LoopTool:
-    return next(tool for tool in _turn_catalogue(role, doc_types) if tool.name == "search_docs")
+#: The tools whose doc_type takes a game's document types as its enum.
+TYPED = ("search_docs", "list_docs")
+
+
+def _typed(role: str, name: str, doc_types: tuple[str, ...]) -> LoopTool:
+    return next(tool for tool in _turn_catalogue(role, doc_types) if tool.name == name)
 
 
 CATALOGUE = [
     *((f"{role}.{tool.name}", tool) for role in ("director", "gm", "seat") for tool in _turn_catalogue(role)),
-    # search_docs once more with a game's document types as the enum of doc_type: several, and a single one.
+    # The typed tools once more with a game's document types as the enum of doc_type: several, and a single one.
     *(
-        (f"{role}.search_docs[{'|'.join(types)}]", _search_docs(role, types))
+        (f"{role}.{name}[{'|'.join(types)}]", _typed(role, name, types))
         for role in ("director", "gm")
+        for name in TYPED
         for types in (DOC_TYPES, ("text",))
     ),
     *((f"authoring.{tool.name}", tool) for tool in object.__new__(AuthoringTools).library(edit=True)),
@@ -108,12 +113,26 @@ def test_every_tool_advertises_one_portable_argument_schema(label, tool):
 
 
 @pytest.mark.parametrize("types", [DOC_TYPES, ("text",)], ids=["several", "one"])
+@pytest.mark.parametrize("name", TYPED)
 @pytest.mark.parametrize("provider", list(STRICT_TRANSFORMERS))
-def test_every_strict_provider_receives_a_games_doc_types_as_the_enum_of_doc_type(provider, types):
-    strict = STRICT_TRANSFORMERS[provider](_search_docs("gm", types).parameters, strict=True).walk()
+def test_every_strict_provider_receives_a_games_doc_types_as_the_enum_of_doc_type(provider, name, types):
+    strict = STRICT_TRANSFORMERS[provider](_typed("gm", name, types).parameters, strict=True).walk()
     values, null = strict["properties"]["doc_type"]["anyOf"]
-    # The game's keys in their order, and null for a search of every type.
+    # The game's keys in their order, and null for a search or listing of every type.
     assert (values["enum"], null) == (list(types), {"type": "null"})
+
+
+@pytest.mark.parametrize("provider", list(STRICT_TRANSFORMERS))
+def test_every_strict_provider_receives_the_bounds_of_a_listing_page(provider):
+    strict = STRICT_TRANSFORMERS[provider](_typed("gm", "list_docs", DOC_TYPES).parameters, strict=True).walk()
+    offset, limit = strict["properties"]["offset"], strict["properties"]["limit"]
+    assert offset["type"] == limit["type"] == "integer"
+    # As schema keywords where the provider enforces them, otherwise spelled out in the description.
+    if provider == "anthropic":
+        assert "minimum: 0" in offset["description"]
+        assert "maximum: 50, minimum: 1" in limit["description"]
+    else:
+        assert (offset["minimum"], limit["minimum"], limit["maximum"]) == (0, 1, 50)
 
 
 def test_the_rule_sandbox_tool_meets_the_same_contract(client, monkeypatch):
