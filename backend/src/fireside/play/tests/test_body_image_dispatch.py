@@ -248,7 +248,7 @@ async def test_play_model_projection_strips_images_across_all_nine_entry_points(
     assert "secret.example" not in gm_instructions
 
     # 7. AI seat document in the frozen seat instructions
-    mara_instructions = turns._seat_instructions(seats["Mara"])
+    mara_instructions = turns._seat_instructions(seats["Mara"], content)
     assert "[image: Silver Badge]" in mara_instructions
     assert "med_marabody01" not in mara_instructions
 
