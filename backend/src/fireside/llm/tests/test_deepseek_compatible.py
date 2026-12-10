@@ -18,7 +18,6 @@ from fireside.llm import _pai
 from fireside.llm.config import CompatibleEndpoint, ModelDefaults, ModelOverride, ProvidersConfig
 from pydantic import BaseModel, Field, ValidationError
 from pydantic_ai import Agent, Tool, ToolOutput
-from pydantic_ai.exceptions import UserError
 
 
 class Reply(BaseModel):
@@ -400,8 +399,9 @@ async def test_deepseek_beta_ref_site_title_annotation_is_not_a_constraint_confl
 async def test_deepseek_beta_unrepresentable_refs_or_untyped_unions_stop_before_http(make_gateway, schema, reason):
     requests = []
     original = deepcopy(schema)
-    with pytest.raises(UserError, match=reason):
+    with pytest.raises(ProviderError, match=reason) as rejected:
         await run_beta_schema_tool(make_gateway, schema, requests)
+    assert rejected.value.code == ErrorCode.E_PROVIDER_REJECTED
     assert not requests and schema == original
 
 
@@ -417,7 +417,7 @@ async def test_deepseek_beta_recursive_output_root_ref_stops_before_http(make_ga
         raise AssertionError("recursive schema must not reach HTTP")
 
     gateway = compatible_gateway(make_gateway, "https://api.deepseek.com/beta", "deepseek-flash", handler)
-    with pytest.raises(UserError, match="recursive"):
+    with pytest.raises(ProviderError, match="recursive"):
         await gateway.call(
             Purpose.seat_turn,
             [Message(role="user", content="Answer.")],
@@ -513,7 +513,7 @@ async def test_deepseek_beta_rejects_dynamic_mapping_before_http(make_gateway):
         raise AssertionError("unsupported beta schema must not reach HTTP")
 
     gateway = compatible_gateway(make_gateway, "https://api.deepseek.com/beta", "deepseek-flash", handler)
-    with pytest.raises(UserError, match="cannot represent this schema"):
+    with pytest.raises(ProviderError, match="cannot represent this schema"):
         await gateway.call(
             Purpose.seat_turn,
             [Message(role="user", content="Answer.")],

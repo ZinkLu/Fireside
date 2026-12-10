@@ -28,6 +28,7 @@ from fireside.models.llm import CallContext, Purpose
 from fireside.models.play import Seat
 from fireside.store.orm.transaction import transaction_scope
 from tests.support.cjk import BELFRY, HIDDEN
+from tests.support.openai_responses import responses_reply
 
 PROMISE = "Promised the ferryman a coin."
 LIE = "The ferryman lied about the coin."
@@ -343,15 +344,20 @@ def _deepseek() -> LlmConfig:
     [
         # Chat Completions takes tools from this model only with reasoning off.
         (LlmConfig(model="openai:gpt-6-luna", prompt_cache=True, thinking=False), {"openai": "sk-test"}, True),
+        (LlmConfig(model="openai:gpt-6-luna", prompt_cache=True), {"openai": "sk-test"}, True),
+        (LlmConfig(model="openai:gpt-6-luna"), {"openai": "sk-test"}, True),
         (LlmConfig(model="openai:gpt-4.1-mini", prompt_cache=True), {"openai": "sk-test"}, False),
         (_deepseek(), {"custom-cloud": "dummy-deepseek-test-key"}, False),
     ],
-    ids=["gpt-6-luna", "gpt-4.1-mini", "deepseek"],
+    ids=["luna-chat", "luna-responses", "luna-responses-implicit-cache", "gpt-4.1-mini", "deepseek"],
 )
 async def test_openai_compatible_requests_repeat_each_prompt_and_send_the_notebook_as_a_second_part(
     bench, monkeypatch, config, secrets, breakpoint
 ):
-    bodies = _provider(bench, monkeypatch, config, secrets, _openai)
+    def reply(body):
+        return responses_reply(body, SPEECH) if "input" in body else _openai(body)
+
+    bodies = _provider(bench, monkeypatch, config, secrets, reply)
     game = await bench.open(bench.human_gm())
     mara = (await bench.seats(game.id))["Mara"]
     async with bench.env.write():
@@ -365,18 +371,22 @@ async def test_openai_compatible_requests_repeat_each_prompt_and_send_the_notebo
     # A model that takes explicit cache breakpoints gets one at the end of the prompt; the others read the same text
     # parts, which OpenAI and DeepSeek both accept as user content.
     mark = {"prompt_cache_breakpoint": {"mode": "explicit"}} if breakpoint else {}
-    prompt = first["messages"][-1]["content"][0]["text"]
-    assert first["messages"][-1] == {
+    history, text_part = ("input", "input_text") if "input" in first else ("messages", "text")
+    prompt = first[history][-1]["content"][0]["text"]
+    assert first[history][-1] == {
         "role": "user",
-        "content": [{"type": "text", "text": prompt, **mark}, {"type": "text", "text": _note(PROMISE)}],
+        "content": [{"type": text_part, "text": prompt, **mark}, {"type": text_part, "text": _note(PROMISE)}],
     }
     assert json.dumps(first).count("prompt_cache_breakpoint") == len(mark)
     # The next request repeats the first prompt as the plain string it was stored as, so the prefix it shares with the
     # first request runs to the end of that prompt, and it sends only the latest notebook.
-    assert {"role": "user", "content": prompt} in second["messages"]
-    assert second["messages"][-1]["content"][1] == {"type": "text", "text": _note(LIE)}
+    assert {"role": "user", "content": prompt} in second[history]
+    assert second[history][-1]["content"][1] == {"type": text_part, "text": _note(LIE)}
     assert PROMISE not in json.dumps(second)
     if config.models:
+        return
+    if not config.prompt_cache:
+        assert all("prompt_cache_key" not in body for body in bodies)
         return
     key = prompt_cache_key(CallContext(game_id=game.id, seat_id=mara.id), Purpose.seat_turn)
     assert first["prompt_cache_key"] == second["prompt_cache_key"] == key

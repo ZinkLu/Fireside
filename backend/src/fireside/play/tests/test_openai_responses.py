@@ -1,0 +1,90 @@
+"""An OpenAI-only table runs the Director, GM, a voice fork and a seat through Responses."""
+
+import json
+
+import httpx
+import pytest
+
+from fireside.agents.host import AgentHost
+from fireside.llm._pai import prompt_cache_key
+from fireside.llm.config import LlmConfig
+from fireside.llm.gateway import build_gateway
+from fireside.llm.secrets import InMemorySecretsStore
+from fireside.models.llm import CallContext, Purpose
+from fireside.play.service.director import DirectorService
+from fireside.store.orm.transaction import transaction_scope
+from tests.support.openai_responses import function_call, responses_reply
+
+
+@pytest.mark.parametrize("model", [None, "openai:gpt-6-astra", "openai:gpt-6-luna"], ids=["auto", "astra", "luna"])
+@pytest.mark.parametrize("thinking", [None, True], ids=["provider-default", "thinking-on"])
+async def test_reasoning_table_uses_native_tools_through_responses(bench, monkeypatch, model, thinking):
+    bodies = []
+    replies = iter(
+        [
+            function_call("read_doc", {"ref": "Mara"}),
+            "Open at the harbor.",
+            function_call(
+                "handoff", {"kind": "speak", "speakers": ["the ferryman", "Mara"], "rolls": None, "outcome": None}
+            ),
+            "The ferry docks.",
+            "<speech>All aboard.</speech>",
+            function_call("pass_turn", {"reason": "Waiting."}),
+        ]
+    )
+
+    def respond(request):
+        assert str(request.url) == "https://api.openai.com/v1/responses"
+        body = json.loads(request.content)
+        bodies.append(body)
+        return responses_reply(body, next(replies))
+
+    gateway = build_gateway(
+        LlmConfig(model=model, prompt_cache=True, thinking=thinking),
+        repos=bench.env.repos,
+        transaction=transaction_scope,
+        clock=bench.env.clock,
+        secrets=InMemorySecretsStore({"openai": "test-key"}),
+        transport=httpx.MockTransport(respond),
+    )
+    director = await bench.env.load(DirectorService)
+    host = AgentHost(gateway)
+    monkeypatch.setattr(bench.turns, "agent_host", host)
+    monkeypatch.setattr(director, "agent_host", host)
+    game = await bench.open()
+    seats = await bench.seats(game.id)
+    gm = seats["GM"].id
+    drafts = []
+    async with bench.env.read():
+        trigger = await director.due(game.id)
+        assert trigger and trigger.reason == "open"
+        await director.run(game.id, trigger)
+        await bench.turns.run(game.id, gm, on_draft=lambda _seat, _field, text, *_: drafts.append(text))
+    assert await bench.step(game.id) == "voice"
+    assert await bench.step(game.id) == "seat"
+    assert (await bench.games.game(game.id)).director_brief == "Open at the harbor."
+    assert drafts[-1] == "The ferry docks."
+    assert any(e.text == "All aboard." and e.detail.voice == "the ferryman" for e in await bench.visible(game.id, gm))
+    prep, read, beat, handoff, voice, seat = bodies
+    assert all(b["model"] == (model or "openai:gpt-6.1-sol").split(":")[1] for b in bodies)
+    assert all(b["store"] is False and "previous_response_id" not in b for b in bodies)
+    if thinking is None:
+        assert all("effort" not in b.get("reasoning", {}) for b in bodies)
+    else:
+        assert all(b["reasoning"]["effort"] == "medium" for b in bodies)
+    assert read["input"][-1]["call_id"] == "call_read_doc" and "Mara" in read["input"][-1]["output"]
+    assert handoff["input"][-1]["type"] == "function_call_output" and handoff["input"][-1]["call_id"] == "call_handoff"
+    for follow_up in (read, handoff):
+        reasoning, call, result = follow_up["input"][-3:]
+        assert reasoning["type"] == "reasoning" and reasoning["encrypted_content"] == "opaque-test-signature"
+        assert call["type"] == "function_call" and call["call_id"] == result["call_id"]
+    assert beat["stream"] and handoff["stream"]
+    assert voice["tools"] == beat["tools"] and voice["tool_choice"] == "none"
+    assert (
+        voice.get("instructions") == beat.get("instructions") and voice["input"][: len(beat["input"])] == beat["input"]
+    )
+    ctx = CallContext(game_id=game.id, seat_id=gm)
+    assert voice["prompt_cache_key"] == beat["prompt_cache_key"] == prompt_cache_key(ctx, Purpose.gm_turn)
+    assert prep["prompt_cache_key"] == prompt_cache_key(ctx, Purpose.gm_prep) != beat["prompt_cache_key"]
+    assert {"write_note", "pass_turn"} <= {t["name"] for t in seat["tools"]}
+    assert (await bench.games.next_step(game.id)).kind == "gm"

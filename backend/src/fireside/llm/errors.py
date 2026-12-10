@@ -40,11 +40,12 @@ def to_domain_error(exc: ProviderFailure, *, model: str | None = None, **extra: 
             **extra,
         )
     reason = getattr(exc, "reason", "request")
+    message = f"Text provider rejected the request ({exc.provider})"
+    if exc.message:
+        message = f"{message}: {exc.message}"
     return ProviderError(
         ErrorCode.E_PROVIDER_REJECTED,
-        "The provider rejected the request"
-        if reason == "content_policy"
-        else f"Text provider rejected the request ({exc.provider})",
+        "The provider rejected the request" if reason == "content_policy" else message,
         provider=exc.provider,
         model=model,
         status=exc.status,

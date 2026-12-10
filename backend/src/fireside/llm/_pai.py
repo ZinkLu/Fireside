@@ -18,11 +18,18 @@ from fireside_kernel.errors import DomainError, ErrorCode, ProviderError, Valida
 from fireside_llmkit.deepseek import DeepSeekBetaChatModel
 from fireside_llmkit.errors import ProviderFailure, ProviderTransient, ProviderUnavailable
 from fireside_llmkit.retry import delay_for, pause, retry_schedule
-from fireside_llmkit.sdk import anthropic_model, async_http_client, classify, openai_chat_model, output_failure
+from fireside_llmkit.sdk import (
+    anthropic_model,
+    async_http_client,
+    classify,
+    openai_chat_model,
+    openai_model,
+    output_failure,
+)
 from pydantic import BaseModel
 from pydantic_ai import RunContext
 from pydantic_ai.capabilities import AbstractCapability
-from pydantic_ai.exceptions import UnexpectedModelBehavior, UsageLimitExceeded
+from pydantic_ai.exceptions import ModelAPIError, UnexpectedModelBehavior, UsageLimitExceeded, UserError
 from pydantic_ai.messages import (
     CachePoint,
     CapabilityPart,
@@ -664,26 +671,26 @@ def _resolve_timeout(gateway: Gateway, provider: str, override: float | None) ->
 
 
 def _build_openai_model(gateway: Gateway, m: Metering, provider: str) -> Model:
-    """Build the provider's chat model and bind its HTTP client lifetime to the call."""
-    spec = m.spec
-    cfg = gateway.config.providers
-    transport = gateway.adapters.transport
+    """Bind the selected provider model's HTTP client lifetime to the call."""
+    http = async_http_client(m.timeout_s, gateway.adapters.transport)
+    m._closers.append(http.aclose)
     if provider == "openai":
-        key: str | None = gateway.secrets.get("openai")
+        key = gateway.secrets.get("openai")
         if not key:
             raise ProviderUnavailable("openai", "missing api key", reason="missing_key")
-        base_url = cfg.openai.base_url or None
-    else:
-        name = provider.partition(":")[2]
-        ep = next((c for c in cfg.compatible if c.name == name), None)
-        if ep is None:
-            raise ProviderUnavailable(provider, "unknown endpoint", reason="unknown_provider")
-        key = gateway.secrets.get(name)
-        base_url = ep.base_url
-    http = async_http_client(m.timeout_s, transport)
-    m._closers.append(http.aclose)
-    compatible = provider.startswith("openai_compatible:")
-    return openai_chat_model(spec.api_model, api_key=key, base_url=base_url, http_client=http, compatible=compatible)
+        return openai_model(
+            m.spec.api_model,
+            api_key=key,
+            base_url=gateway.config.providers.openai.base_url or None,
+            http_client=http,
+            thinking=gateway.config.thinking,
+        )
+    ep = gateway.adapters.compatible_endpoint(provider)
+    if ep is None:
+        raise ProviderUnavailable(provider, "unknown endpoint", reason="unknown_provider")
+    return openai_chat_model(
+        m.spec.api_model, api_key=gateway.secrets.get(ep.name), base_url=ep.base_url, http_client=http, compatible=True
+    )
 
 
 def build_raw_model(gateway: Gateway, m: Metering) -> Model:
@@ -775,10 +782,7 @@ async def metered(
     # One unified timeout governs the entire logical run (model requests, retries, and tools).
     deadline = asyncio.timeout(m.timeout_s)
     try:
-        try:
-            m.model = MeteredModel(build_raw_model(gateway, m), m)
-        except ProviderFailure as exc:
-            raise to_domain_error(exc, model=spec.id, purpose=purpose.value) from exc
+        m.model = MeteredModel(build_raw_model(gateway, m), m)
         async with deadline:
             yield m
         outcome = "repaired" if m.repaired else "ok"
@@ -793,6 +797,9 @@ async def metered(
         ) from exc
     except UnexpectedModelBehavior as exc:
         raise _invalid_output_error(exc, m, spec, purpose) from exc
+    except (ProviderFailure, ModelAPIError, UserError) as exc:
+        # The SDK can reject request preparation or report an error after a stream has opened.
+        raise to_domain_error(classify(exc, spec.provider), model=spec.id, purpose=purpose.value) from exc
     except UsageLimitExceeded as exc:
         logger.warning("usage limit exceeded for %s: %s", purpose, exc)
         raise ProviderError(

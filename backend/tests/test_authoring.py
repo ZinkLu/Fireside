@@ -2,6 +2,7 @@
 
 import json
 
+import httpx
 import pytest
 from fireside.agents.loop import LoopResult
 from fireside.agents.loops.pydantic_ai import PydanticAiLoop
@@ -12,8 +13,10 @@ from fireside_kernel.context import write_transaction
 from fireside_kernel.errors import ErrorCode, ProviderError, ValidationError
 from fireside.models.llm import Message
 from fireside.llm.testing import TestProviderControl
+from fireside.llm.routing import RoutingPolicy
 
 from tests.support.collab import doc_socket, edit_body
+from tests.support.openai_responses import function_call, responses_reply
 
 API = "/api/v1"
 
@@ -37,6 +40,47 @@ def generate(client, world_id, **body):
     response = client.post(f"{API}/worlds/{world_id}/authoring/generate", json=body)
     assert response.status_code in (200, 201), response.text
     return response.json()
+
+
+@pytest.mark.parametrize("thinking", [None, True], ids=["provider-default", "thinking-on"])
+def test_openai_responses_tools_stage_an_edit_and_return_a_native_answer(client, monkeypatch, thinking):
+    workspace = world(client)
+    doc = entity(client, workspace["id"], body_markdown="A brass lamp.")
+    replies = iter(
+        [
+            function_call("read_document", {"doc": doc["id"], "start_line": 1, "max_lines": 20, "start_column": 0}),
+            function_call(
+                "edit_document",
+                {"doc": doc["id"], "old_string": "brass", "new_string": "copper", "edits": None, "replace_all": False},
+            ),
+            json.dumps({"answer": "Changed the lamp.", "citation_ids": [doc["id"]]}),
+        ]
+    )
+    bodies = []
+
+    def respond(request):
+        assert request.url.path == "/v1/responses"
+        body = json.loads(request.content)
+        bodies.append(body)
+        return responses_reply(body, next(replies))
+
+    gateway = client.container.gateway
+    gateway.settings.put({"providers": {"openai": {"api_key": "test-openai-key"}}})
+    monkeypatch.setattr(gateway.config, "thinking", thinking)
+    monkeypatch.setattr(gateway.router, "policy", RoutingPolicy(force_model="openai:gpt-6.1-sol"))
+    monkeypatch.setattr(gateway.adapters, "transport", httpx.MockTransport(respond))
+    proposal = generate(client, workspace["id"], prompt="Change the lamp to copper.")
+    [edit] = proposal["operations"]
+    assert edit["action"] == "update_entity" and edit["body_markdown"] == "A copper lamp."
+    opening, read, final = bodies
+    assert all(b.get("reasoning", {}).get("effort") == ("medium" if thinking else None) for b in bodies)
+    assert "A brass lamp." in read["input"][-1]["output"]
+    assert final["input"][-1]["call_id"] == "call_edit_document"
+    answer = final["text"]["format"]
+    assert answer["type"] == "json_schema" and set(answer["schema"]["properties"]) == {"answer", "citation_ids"}
+    edit_tool = next(t for t in opening["tools"] if t["name"] == "edit_document")
+    assert edit_tool["type"] == "function" and not edit_tool["parameters"]["additionalProperties"]
+    assert set(edit_tool["parameters"]["properties"]) == {"doc", "old_string", "new_string", "edits", "replace_all"}
 
 
 def session(client, world_id):

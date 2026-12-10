@@ -13,6 +13,7 @@ from fireside_llmkit.sdk import (
     async_http_client,
     classify,
     openai_chat_model,
+    openai_model,
     output_failure,
 )
 from pydantic_ai.direct import model_request
@@ -20,13 +21,16 @@ from pydantic_ai.exceptions import (
     ContentFilterError,
     ModelAPIError,
     ModelHTTPError,
+    ModelAuthenticationError,
+    ModelQuotaExceededError,
+    ModelRequestRejectedError,
     ModelTimeoutError,
     UnexpectedModelBehavior,
 )
 from pydantic_ai.messages import ModelRequest
 from pydantic_ai.models import ModelRequestParameters
 from pydantic_ai.models.anthropic import AnthropicModel
-from pydantic_ai.models.openai import OpenAIChatModel
+from pydantic_ai.models.openai import OpenAIChatModel, OpenAIResponsesModel
 from pydantic_ai.tools import ToolDefinition
 
 PROMPT = [ModelRequest.user_text_prompt("Hello")]
@@ -128,6 +132,62 @@ def test_an_error_without_a_body_reports_the_exception():
 def test_client_errors_are_rejections(body, reason):
     failure = classify(ModelHTTPError(400, "m", body=body), "acme")
     assert isinstance(failure, ProviderRejected) and (failure.status, failure.reason) == (400, reason)
+
+
+@pytest.mark.parametrize("error", [ModelRequestRejectedError, ModelAuthenticationError, ModelQuotaExceededError])
+def test_sdk_rejections_without_an_http_response_keep_the_cause(error):
+    failure = classify(error("m", "Check the model configuration"), "acme")
+    assert isinstance(failure, ProviderRejected) and failure.message == "Check the model configuration"
+
+
+@pytest.mark.parametrize(
+    ("model_name", "thinking", "adapter"),
+    [
+        ("gpt-6.1-sol", None, OpenAIResponsesModel),
+        ("gpt-6-astra", None, OpenAIResponsesModel),
+        ("gpt-6-luna", None, OpenAIResponsesModel),
+        ("gpt-6.1-sol", False, OpenAIResponsesModel),
+        ("gpt-6-astra", False, OpenAIResponsesModel),
+        ("gpt-6-luna", False, OpenAIChatModel),
+        ("gpt-4.1-mini", None, OpenAIChatModel),
+    ],
+)
+async def test_official_adapter_matches_the_reasoning_tool_profile(model_name, thinking, adapter):
+    async with async_http_client(5) as http:
+        model = openai_model(model_name, api_key="test", base_url=None, http_client=http, thinking=thinking)
+        assert type(model) is adapter and model.client.max_retries == 0
+
+
+async def test_luna_with_thinking_explicitly_off_accepts_chat_tool_calls():
+    name = "gpt-6-luna"
+    reply = chat_completion(name)
+    call = {"id": "call_1", "type": "function", "function": {"name": "lookup", "arguments": '{"q":"dock"}'}}
+    reply["choices"][0].update(message={"role": "assistant", "tool_calls": [call]}, finish_reason="tool_calls")
+    seen = []
+    async with async_http_client(5, server(lambda _: httpx.Response(200, json=reply), seen)) as http:
+        model = openai_model(name, api_key="test", base_url=None, http_client=http, thinking=False)
+        response = await model_request(
+            model, PROMPT, model_request_parameters=ModelRequestParameters(function_tools=[TOOL])
+        )
+    (request,) = seen
+    body = json.loads(request.content)
+    assert request.url.path == "/v1/chat/completions" and body["reasoning_effort"] == "none"
+    assert body["tools"][0]["function"]["name"] == response.tool_calls[0].tool_name == "lookup"
+
+
+async def test_compatible_endpoint_can_serve_the_same_model_name_over_chat_with_tools():
+    seen = []
+    name = "gpt-6.1-sol"
+    transport = server(lambda r: httpx.Response(200, json=chat_completion(name)), seen)
+    async with async_http_client(5, transport) as http:
+        model = openai_chat_model(
+            name, api_key=None, base_url="https://other.example/v1", http_client=http, compatible=True
+        )
+        await model_request(model, PROMPT, model_request_parameters=ModelRequestParameters(function_tools=[TOOL]))
+    (request,) = seen
+    assert str(request.url) == "https://other.example/v1/chat/completions"
+    assert json.loads(request.content)["tools"][0]["function"]["name"] == TOOL.name
+    assert "authorization" not in request.headers
 
 
 @pytest.mark.parametrize(
