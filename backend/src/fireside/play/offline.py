@@ -24,7 +24,8 @@ VOICE_REPLY = (
 
 def _gm(messages: Sequence[Message], seed: int) -> str:
     try:
-        beat = json.loads(messages[-1].content)
+        # A beat's prompt comes first; the GM's notebook, when it holds text, follows it as my_note.
+        beat, _ = json.JSONDecoder().raw_decode(messages[-1].content)
     except ValueError:
         beat = None
     if isinstance(beat, dict) and "beat" in beat:
