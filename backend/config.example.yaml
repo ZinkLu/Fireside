@@ -86,7 +86,7 @@ llm:
     gm_voice: anthropic:claude-sonnet-5-5
     gm_prep: anthropic:claude-sonnet-5-5
     seat_turn: anthropic:claude-sonnet-5-5
-    channel_judge: openai:gpt-6-luna
+    channel_judge: openai:gpt-6-luna  # config.decision-model.example.yaml adds a decision model in front of it
     compact: openai:gpt-6-luna
 
   timeout_s: 300

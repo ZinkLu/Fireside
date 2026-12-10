@@ -11,7 +11,7 @@ from fireside.agents.loop import AgentLoop
 from fireside.agents.loops import build_loop
 from fireside.agents.sources import TemplateSource, TraceSink
 from fireside.llm.gateway import Gateway
-from fireside.models.agents import AgentRole, AgentTemplate
+from fireside.models.agents import AgentRole, AgentTemplate, AgentTrace
 from fireside.models.llm import CallContext, ModelSpec
 
 logger = logging.getLogger(__name__)
@@ -72,6 +72,15 @@ class AgentHost:
             traces=self.traces,
             config=self.config,
         )
+
+    async def record(self, trace: AgentTrace) -> None:
+        """Record a trace that no agent run produced, such as a decision model's; a sink failure never stops play."""
+        if self.traces is None:
+            return
+        try:
+            await self.traces.record(trace)
+        except Exception:  # noqa: BLE001 - a logging failure must not interrupt play
+            logger.warning("could not record agent trace %s", trace.id, exc_info=True)
 
     def utility(self, role: AgentRole, purpose: str) -> AgentInstance:
         """An instance on the role's default template, so the purpose's model slot applies.

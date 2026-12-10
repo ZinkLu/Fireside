@@ -13,6 +13,10 @@ from fireside.models.llm import Purpose, Tier
 
 TEST_MODEL_ID = "test:default"
 _PROVIDER_NAME = re.compile(r"^[a-z][a-z0-9_-]*$")
+#: Official providers, whose YAML key must equal their kind.
+OFFICIAL_KINDS = ("anthropic", "openai", "typesafe")
+#: Provider kinds that serve decision models only: typed answers with probabilities, never text or tools.
+DECISION_KINDS = ("typesafe",)
 
 
 def is_local_url(url: str) -> bool:
@@ -37,13 +41,14 @@ class ProviderEndpoint(BaseModel):
 class ProviderConfig(BaseModel):
     """One explicitly named provider.
 
-    Official OpenAI always uses Responses. ``openai_compatible`` always uses Chat Completions.
+    Official OpenAI always uses Responses. ``openai_compatible`` always uses Chat Completions. ``typesafe`` is
+    TypeSafe's System One API, which serves decision models such as Jev and no text model.
     Credentials come from the provider's environment variable or the existing secrets.yaml file.
     """
 
     model_config = ConfigDict(extra="forbid")
 
-    kind: Literal["anthropic", "openai", "openai_compatible", "plugin"]
+    kind: Literal["anthropic", "openai", "openai_compatible", "plugin", "typesafe"]
     base_url: str | None = None
     timeout_s: float | None = Field(default=None, gt=0)
     max_concurrency: int | None = Field(default=None, ge=1)
@@ -63,6 +68,7 @@ class ProviderConfig(BaseModel):
         defaults = {
             "anthropic": "https://api.anthropic.com",
             "openai": "https://api.openai.com/v1",
+            "typesafe": "https://api.typesafe.ai",
         }
         return ProviderEndpoint(
             base_url=self.base_url or defaults.get(key, ""),
@@ -95,6 +101,37 @@ class ModelConfig(BaseModel):
     local: bool | None = None
     thinking: bool | None = None
     prompt_cache: bool | None = None
+
+
+class DecisionModelConfig(BaseModel):
+    """The decision model that makes a purpose's first, typed decision, and the threshold applied to its answer.
+
+    A decision model answers predefined questions with a choice, a probability per option and a confidence; it writes
+    no text. When its probability of an intervention is strictly greater than ``intervention_threshold``, the
+    purpose's configured LLM reviews the case and decides; at or below it, the decision model's answer stands.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    provider: str
+    model: str = Field(min_length=1)
+    #: Strictly greater escalates. 1 is excluded: no probability exceeds it, so no intervention could ever happen.
+    intervention_threshold: float = Field(ge=0.0, lt=1.0, allow_inf_nan=False)
+    #: USD micros per million input tokens. The decision model's output tokens are not billed.
+    price_in: int | None = Field(default=None, ge=0)
+
+    @property
+    def model_id(self) -> str:
+        """The canonical ID of the configured model: ``<provider>:<model>``."""
+        return f"{self.provider}:{self.model}"
+
+
+class DecisionModelsConfig(BaseModel):
+    """Purposes whose first step is a decision model. Only the channel judge has one."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    channel_judge: DecisionModelConfig | None = None
 
 
 class ModelDefaults(BaseModel):
@@ -148,6 +185,7 @@ class LlmConfig(BaseModel):
     models: dict[str, ModelConfig] = Field(default_factory=dict)
     slots: ModelDefaults = Field(default_factory=ModelDefaults)
     purposes: dict[Purpose, str] = Field(default_factory=dict)
+    decision_models: DecisionModelsConfig = Field(default_factory=DecisionModelsConfig)
     limits: LimitsConfig = Field(default_factory=LimitsConfig)
     retry: RetryConfig = Field(default_factory=RetryConfig)
     models_dev: ModelsDevConfig = Field(default_factory=ModelsDevConfig)
@@ -161,7 +199,7 @@ class LlmConfig(BaseModel):
                 raise ValueError(
                     f"llm.providers.{name}: use a lowercase provider name matching {_PROVIDER_NAME.pattern}"
                 )
-            if provider.kind in ("anthropic", "openai") and name != provider.kind:
+            if provider.kind in OFFICIAL_KINDS and name != provider.kind:
                 raise ValueError(
                     f"llm.providers.{name}.kind: official {provider.kind} must use the key {provider.kind!r}"
                 )
@@ -170,6 +208,12 @@ class LlmConfig(BaseModel):
         for model_id, entry in self.models.items():
             if entry.provider != "test" and entry.provider not in self.providers:
                 raise ValueError(f"llm.models.{model_id}.provider: unknown provider {entry.provider!r}")
+            provider = self.providers.get(entry.provider)
+            if provider is not None and provider.kind in DECISION_KINDS:
+                raise ValueError(
+                    f"llm.models.{model_id}.provider: {entry.provider!r} serves decision models only; "
+                    "declare it under llm.decision_models"
+                )
             expected_id = f"{entry.provider}:{entry.model}"
             if model_id != expected_id:
                 raise ValueError(f"llm.models.{model_id}: key must be the canonical ID {expected_id!r}")
@@ -188,12 +232,31 @@ class LlmConfig(BaseModel):
             if model_id and model_id not in known:
                 raise ValueError(f"{path}: unknown configured model {model_id!r}; declare it under llm.models")
 
+    def _validate_decision_models(self) -> None:
+        lane = self.decision_models.channel_judge
+        if lane is None:
+            return
+        path = "llm.decision_models.channel_judge.provider"
+        provider = self.providers.get(lane.provider)
+        if provider is None:
+            raise ValueError(f"{path}: unknown provider {lane.provider!r}; declare llm.providers.{lane.provider}")
+        if provider.kind not in DECISION_KINDS:
+            raise ValueError(
+                f"{path}: {lane.provider!r} is a {provider.kind} provider; a decision model needs kind "
+                f"{' or '.join(DECISION_KINDS)}"
+            )
+
     @model_validator(mode="after")
     def validate_registry(self) -> LlmConfig:
         self._validate_providers()
         self._validate_models()
         self._validate_references()
+        self._validate_decision_models()
         return self
+
+    def decision_model(self, purpose: Purpose) -> DecisionModelConfig | None:
+        """The decision model configured for this purpose; None leaves the purpose on its LLM alone."""
+        return self.decision_models.channel_judge if purpose == Purpose.channel_judge else None
 
     @property
     def test_mode(self) -> bool:

@@ -296,3 +296,46 @@ class ModelSlot(StrEnum):
 
 #: Lightweight tasks use the cheap model unless the agent specifies a model.
 CHEAP_PURPOSES: Final[frozenset[Purpose]] = frozenset({Purpose.summary_draft, Purpose.channel_judge})
+
+
+class DecisionQuestion(FrozenModel):
+    """A predefined Choice question for a decision model, which picks one option and gives each a probability.
+
+    ``options`` maps each option name to the description the model weighs it by, in the order offered.
+    """
+
+    instructions: str
+    options: dict[str, str]
+
+
+class DecisionRequest(FrozenModel):
+    """The state a decision model evaluates, and the named questions it answers about that state together."""
+
+    state: dict[str, Any]
+    questions: dict[str, DecisionQuestion]
+
+
+class DecisionAnswer(FrozenModel):
+    """A validated answer to one Choice question.
+
+    ``probabilities`` holds every option's probability and ``confidence`` the provider's own measure of how
+    concentrated they are. Both are kept as reported; neither is derived from the other here.
+    """
+
+    choice: str
+    confidence: float
+    probabilities: dict[str, float]
+
+
+class DecisionResult(FrozenModel):
+    """A decision model's validated answers, attributed to the model that actually answered."""
+
+    provider: str
+    #: Canonical ``<provider>:<model>`` of the model that answered, as the provider reported it.
+    model: str
+    #: Canonical ID of the model or alias the configuration named.
+    requested_model: str
+    answers: dict[str, DecisionAnswer]
+    usage: Usage
+    #: Provider requests made, retries included.
+    attempts: int = 1
