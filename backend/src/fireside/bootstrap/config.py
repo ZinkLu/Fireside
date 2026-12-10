@@ -39,6 +39,11 @@ class RealtimeConfig(BaseModel):
     )
     auth_timeout_s: float = Field(default=10, description="Authentication deadline after opening a connection")
     max_subscriptions: int = Field(default=32, description="Maximum subscriptions per connection")
+    room_idle_grace_s: float = Field(
+        default=120,
+        ge=0,
+        description="How long a table's AI runtime stays loaded once nobody watches the table and its work has ended",
+    )
     allowed_origins: list[str] = Field(
         default_factory=list,
         description="Additional browser origins allowed for WebSocket connections and write requests",

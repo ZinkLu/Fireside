@@ -14,6 +14,10 @@ for that seat stops and its step plays again on the new state. Pausing the table
 Each AI seat that plays gets a long-lived seat agent, reused by every later turn of the seat and, for the GM, by the
 lines it voices. The agent compacts its own conversation in the background, on the server's task runner; the room
 only closes it, when the seat changes and when the room closes.
+
+A room lives while anyone watches its table. A viewer subscribing to the table over the realtime socket opens it, as
+does any action on the table; once nobody watches, the room closes after an idle grace with nothing in flight, so a
+reload, a second tab or a brief reconnect finds it again and the server holds rooms only for the tables in use.
 """
 
 from __future__ import annotations
@@ -36,7 +40,7 @@ from fireside.play.service.games import GameService, gm_seat
 from fireside.play.service.seat_agent import SeatAgent
 from fireside.play.service.table import TableService
 from fireside.play.service.turns import TurnService
-from fireside.server.broadcaster import Broadcaster
+from fireside.server.broadcaster import Broadcaster, Topic
 from fireside.server.lane import Lane
 from fireside.server.table_status import PUBLIC_TURN_ERROR, TableStatus, WorkingPhase
 from fireside.store.orm.session import close_current_session
@@ -178,6 +182,8 @@ class GameRoom:
         self._opening = False
         self._gm_id: SeatId | None = None
         self._unsubscribe: list[Unsubscribe] = []
+        #: The pending check that closes the room once nobody watches its table; see `GameRoomRegistry`.
+        self._release: asyncio.TimerHandle | None = None
 
     @property
     def busy(self) -> bool:
@@ -227,11 +233,27 @@ class GameRoom:
         for agent in self._agents.values():
             agent.cancel()
 
-    async def aclose(self) -> None:
-        """Leave the table: stop listening, then stop every lane and seat agent and wait until each has ended."""
+    def release_after(self, delay_s: float, release: Callable[[GameRoom], None]) -> None:
+        """Call `release` with the room `delay_s` from now, in place of the release already pending."""
+        self.keep()
+        self._release = asyncio.get_running_loop().call_later(delay_s, release, self)
+
+    def keep(self) -> None:
+        """Withdraw the pending release, if any."""
+        if self._release is not None:
+            self._release.cancel()
+            self._release = None
+
+    def stop_listening(self) -> None:
+        """Stop hearing the event bus and withdraw the pending release: no committed event reaches the room again."""
+        self.keep()
         for unsubscribe in self._unsubscribe:
             unsubscribe()
         self._unsubscribe = []
+
+    async def aclose(self) -> None:
+        """Leave the table: stop listening, then stop every lane and seat agent and wait until each has ended."""
+        self.stop_listening()
         agents = list(self._agents.values())
         self._agents.clear()
         await asyncio.gather(
@@ -430,7 +452,16 @@ class GameRoom:
 
 
 class GameRoomRegistry:
-    """The rooms of the tables in play, one per game: created on first use, closed when the game goes away."""
+    """The rooms of the tables in play, one per game, each alive while anyone watches its table.
+
+    A viewer subscribing to a table over the realtime socket opens its room, and so does any action on the table. The
+    room stays while anyone watches, from as many tabs and players as there are. Once nobody does, it closes when
+    `idle_grace_s` has passed with nothing in flight: a reload, a second tab or a brief reconnect within the grace finds
+    the same room, a room still working is looked at again a grace later, and an action nobody watches restarts the
+    grace. Closing stops the room's bus subscriptions at once, then ends its lanes and seat agents on the task runner.
+    A room that opens again looks for due guidance at once, so closing loses no Director trigger. Deleting the game
+    closes its room at once, and shutdown closes every room.
+    """
 
     def __init__(
         self,
@@ -440,16 +471,20 @@ class GameRoomRegistry:
         broadcaster: Broadcaster,
         bus: EventBus,
         draft_interval_s: float,
+        idle_grace_s: float,
     ) -> None:
         self._c = c
         self._runner = runner
         self._broadcaster = broadcaster
         self._bus = bus
         self._draft_interval_s = draft_interval_s
+        self._idle_grace_s = idle_grace_s
         self._rooms: dict[GameId, GameRoom] = {}
+        self._closed = False
+        self._stop_presence = broadcaster.on_presence(self._on_presence)
 
     def room(self, game_id: GameId) -> GameRoom:
-        """The game's room, opened on first use."""
+        """The game's room, opened on first use. While nobody watches the table, each use restarts its grace."""
         room = self._rooms.get(game_id)
         if room is None:
             room = GameRoom(
@@ -462,7 +497,41 @@ class GameRoomRegistry:
             )
             self._rooms[game_id] = room
             room.open()
+        if self._watched(game_id):
+            room.keep()
+        elif not self._closed:
+            room.release_after(self._idle_grace_s, self._release)
         return room
+
+    def _watched(self, game_id: GameId) -> bool:
+        return self._broadcaster.subscribers(("game", game_id)) > 0
+
+    def _on_presence(self, topic: Topic, watching: int) -> None:
+        """A table's first viewer opens its room and its last one leaves the room to close after the grace."""
+        kind, topic_id = topic
+        if kind != "game" or self._closed:
+            return
+        game_id = GameId(topic_id)
+        if watching:
+            self.room(game_id)
+        elif (room := self._rooms.get(game_id)) is not None:
+            room.release_after(self._idle_grace_s, self._release)
+
+    def _release(self, room: GameRoom) -> None:
+        """Close a room nobody watches once nothing of it is in flight; one still working waits another grace."""
+        if self._closed or self._rooms.get(room.game_id) is not room or self._watched(room.game_id):
+            return
+        if not room.idle:
+            room.release_after(self._idle_grace_s, self._release)
+            return
+        del self._rooms[room.game_id]
+        room.stop_listening()
+        logger.info("Closing the room of game %s: nobody watches it", room.game_id)
+        try:
+            self._runner.submit("room_close", room.aclose, ref_type="game", ref_id=room.game_id)
+        except DomainError:
+            # The task runner closed first; the room has stopped listening and has nothing in flight.
+            logger.info("The room of game %s closed without its runner", room.game_id)
 
     def get(self, game_id: GameId) -> GameRoom | None:
         """The game's room if it is open; reading never opens one."""
@@ -483,9 +552,13 @@ class GameRoomRegistry:
             await room.aclose()
 
     async def aclose(self, grace_s: float) -> None:
-        """Close every room, waiting at most `grace_s` for their lanes to end."""
+        """Close every room, waiting at most `grace_s` for their lanes to end; viewers open no room afterwards."""
+        self._closed = True
+        self._stop_presence()
         rooms = list(self._rooms.values())
         self._rooms.clear()
+        for room in rooms:
+            room.stop_listening()
         if rooms:
             closing = [asyncio.ensure_future(room.aclose()) for room in rooms]
             _, pending = await asyncio.wait(closing, timeout=grace_s)
