@@ -23,7 +23,7 @@ from pydantic_ai.models.function import FunctionModel
 from pydantic_ai.usage import RequestUsage
 
 from fireside_llmkit.errors import ProviderTransient
-from fireside.llm.providers import ProviderPlugin
+from fireside.llm.providers import ProviderPlugin, get_current_metering
 from fireside.models.llm import Availability, ModelSpec, Tier
 
 seen = []
@@ -45,11 +45,12 @@ class Adapter:
         seen.append(("close",))
 
 
-def model_factory(ctx, spec, metering):
-    seen.append(("model", ctx, spec.id, metering.purpose.value))
+def model_factory(ctx, spec):
+    seen.append(("model", ctx, spec.id))
 
     def reply(messages, info):
-        seen.append(("request",))
+        # The model is shared; the call it serves is the current metering.
+        seen.append(("request", get_current_metering().purpose.value))
         if [entry[0] for entry in seen].count("request") == 1:
             raise ProviderTransient("acme", "overloaded", status=503, retry_after_s=2.0)
         return ModelResponse(
@@ -160,5 +161,9 @@ async def test_plugin_model_is_routed_metered_and_retried(installed_plugin, env,
     assert contexts and all(c is gateway.adapters.plugin_context for c in contexts)
     context = contexts[0]
     assert (context.config, context.secrets, context.transport) == (gateway.config, secrets, transport)
-    assert ("model", context, "acme:echo", "gm_turn") in seen
-    assert [entry[0] for entry in seen].count("request") == 2
+    assert ("model", context, "acme:echo") in seen
+    assert [entry for entry in seen if entry[0] == "request"] == [("request", "gm_turn")] * 2
+    # A later call reuses the plugin's model; its requests answer for that call.
+    text, _ = await gateway.call(Purpose.gm_prep, MSGS, ctx=CallContext(game_id="gam_1"))
+    assert text == "echo" and [entry[0] for entry in seen].count("model") == 1
+    assert seen[-1] == ("request", "gm_prep")

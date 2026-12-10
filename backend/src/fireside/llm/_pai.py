@@ -9,6 +9,7 @@ import logging
 import time
 from collections.abc import AsyncGenerator, Callable, Coroutine, Mapping, Sequence
 from contextlib import AsyncExitStack, asynccontextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Final, TypeVar, cast, overload, override
 
@@ -17,10 +18,10 @@ from fireside_kernel.context import write_transaction
 from fireside_kernel.errors import DomainError, ErrorCode, ProviderError, ValidationError
 from fireside_llmkit.deepseek import DeepSeekBetaChatModel
 from fireside_llmkit.errors import ProviderFailure, ProviderTransient, ProviderUnavailable
+from fireside_llmkit.pool import Endpoint, HttpClientPool, PooledClient
 from fireside_llmkit.retry import delay_for, pause, retry_schedule
 from fireside_llmkit.sdk import (
     anthropic_model,
-    async_http_client,
     classify,
     openai_compatible_model,
     openai_model,
@@ -252,7 +253,11 @@ def output_spec[T: BaseModel](schema: type[T] | None, spec: ModelSpec) -> Output
 
 @dataclass
 class Metering:
-    """Accumulate usage across every request in a logical call."""
+    """Accumulate usage across every request in a logical call.
+
+    `gateway.metered()` makes it the current metering of its scope: the shared models, the observer and the offline
+    model read it from there for each request, so none of them holds state of a call.
+    """
 
     gateway: Gateway
     purpose: Purpose
@@ -276,12 +281,11 @@ class Metering:
     started: float = field(default_factory=time.monotonic)
     usage: Usage | None = None
     _observed_request: bool = False
-    _closers: list[Callable[[], Coroutine[Any, Any, None]]] = field(default_factory=list)
 
     @property
     def capability(self) -> AbstractCapability[Any]:
-        """Observe validation retries before the next provider request."""
-        return _MeteringObserver(self)
+        """Observe validation retries before the next provider request, for whichever metering is current."""
+        return METERING_OBSERVER
 
     def observe_request(self, messages: Sequence[ModelMessage]) -> None:
         self._observed_request = True
@@ -457,50 +461,61 @@ class Metering:
         )
         return usage
 
-    async def aclose(self) -> None:
-        for close in self._closers:
-            try:
-                await close()
-            except Exception:  # noqa: BLE001
-                logger.debug("closing http client failed", exc_info=True)
+
+#: The metering of the logical call in progress, set by `gateway.metered()` for its scope as `transaction_scope()`
+#: sets the session of a transaction. A task started inside the scope inherits it; one started outside sees none.
+_current_metering: ContextVar[Metering | None] = ContextVar("fireside_metering", default=None)
+
+
+def get_current_metering() -> Metering:
+    """The metering every model request is accounted to: the innermost `gateway.metered()` scope around it."""
+    metering = _current_metering.get()
+    if metering is None:
+        raise RuntimeError("model request outside a metered scope; open gateway.metered() around the call")
+    return metering
 
 
 class _MeteringObserver(AbstractCapability[Any]):
-    """Capture retries before pydantic-ai transforms the repair message."""
-
-    def __init__(self, metering: Metering) -> None:
-        self._metering = metering
+    """Capture retries before pydantic-ai transforms the repair message, for the current metering."""
 
     @override
     async def before_model_request(
         self, ctx: RunContext[Any], request_context: ModelRequestContext
     ) -> ModelRequestContext:
-        self._metering.observe_request(request_context.messages)
+        get_current_metering().observe_request(request_context.messages)
         return request_context
+
+
+#: The observer holds no state, so every agent shares one.
+METERING_OBSERVER: Final = _MeteringObserver()
 
 
 @dataclass(init=False)
 class MeteredModel(WrapperModel):
-    """Apply cancellation, context limits, provider settings, retries and usage accounting."""
+    """Apply cancellation, context limits, provider settings, retries and usage accounting.
 
-    metering: Metering
+    The gateway builds one for each model and endpoint and shares it with every call; each request reads the call it
+    belongs to from the current metering.
+    """
 
-    def __init__(self, wrapped: Model, metering: Metering) -> None:
+    def __init__(self, wrapped: Model) -> None:
         super().__init__(wrapped)
-        self.metering = metering
 
     def _request_settings(self, supplied: ModelSettings | None, messages: Sequence[ModelMessage] = ()) -> ModelSettings:
         from pydantic_ai.models.anthropic import AnthropicModelSettings
         from pydantic_ai.models.openai import OpenAIChatModelSettings
 
+        m = get_current_metering()
         settings: ModelSettings = {**(supplied or {})}
-        cfg = self.metering.gateway.config
-        thinking = self.metering.spec.thinking if self.metering.spec.thinking is not None else cfg.thinking
+        # The shared client's default applies to no call: each request carries its own call's timeout.
+        settings.setdefault("timeout", m.timeout_s)
+        cfg = m.gateway.config
+        thinking = m.spec.thinking if m.spec.thinking is not None else cfg.thinking
         if thinking is not None and "thinking" not in settings:
             settings["thinking"] = thinking
-        ctx = self.metering.ctx
-        if self._caches_prompts():
-            if self.metering.spec.provider == "anthropic":
+        ctx = m.ctx
+        if self._caches_prompts(m):
+            if m.spec.provider == "anthropic":
                 anthropic = cast(AnthropicModelSettings, settings)
                 anthropic["anthropic_cache_instructions"] = True
                 anthropic["anthropic_cache_tool_definitions"] = True
@@ -508,11 +523,9 @@ class MeteredModel(WrapperModel):
                 # would also cache the text after it, which no later conversation sends again.
                 if not _marks_cache_point(messages):
                     anthropic["anthropic_cache_messages"] = True
-            elif self.metering.spec.provider == "openai" or self.metering.spec.provider.startswith(
-                "openai_compatible:"
-            ):
+            elif m.spec.provider == "openai" or m.spec.provider.startswith("openai_compatible:"):
                 openai = cast(OpenAIChatModelSettings, settings)
-                openai["openai_prompt_cache_key"] = prompt_cache_key(ctx, self.metering.purpose)
+                openai["openai_prompt_cache_key"] = prompt_cache_key(ctx, m.purpose)
         if self.wrapped.system == "deepseek" and settings.get("thinking") is not None:
             extra = settings.get("extra_body")
             extra_dict = dict(extra) if isinstance(extra, dict) else {}
@@ -521,21 +534,22 @@ class MeteredModel(WrapperModel):
                 settings["extra_body"] = extra_dict
         return settings
 
-    def _caches_prompts(self) -> bool:
+    @staticmethod
+    def _caches_prompts(m: Metering) -> bool:
         """Whether this request asks its provider to cache the prompt: configured, and for one seat of a game."""
-        ctx = self.metering.ctx
-        configured = self.metering.spec.prompt_cache
-        enabled = self.metering.gateway.config.prompt_cache if configured is None else configured
+        ctx = m.ctx
+        configured = m.spec.prompt_cache
+        enabled = m.gateway.config.prompt_cache if configured is None else configured
         return bool(enabled and ctx.game_id and ctx.seat_id)
 
-    def _outgoing(self, messages: list[ModelMessage]) -> list[ModelMessage]:
+    def _outgoing(self, m: Metering, messages: list[ModelMessage]) -> list[ModelMessage]:
         """The messages as the provider receives them.
 
         Anthropic caches nothing a request does not mark, so without prompt caching configured a prompt's own cache
         points are left out as well and the request carries no cache marker. Other providers keep them: OpenAI caches
         implicitly either way, and a cache point keeps the boundary its next request reads from.
         """
-        if self.metering.spec.provider == "anthropic" and not self._caches_prompts():
+        if m.spec.provider == "anthropic" and not self._caches_prompts(m):
             return _without_cache_points(messages)
         return messages
 
@@ -546,11 +560,11 @@ class MeteredModel(WrapperModel):
         model_settings: ModelSettings | None,
         model_request_parameters: ModelRequestParameters,
     ) -> ModelResponse:
-        m = self.metering
+        m = get_current_metering()
         if isinstance(self.wrapped, DeepSeekBetaChatModel):
             # Inlining repeats referenced definitions; account for the exact outgoing tool schemas.
             model_request_parameters = self.wrapped.customize_request_parameters(model_request_parameters)
-        messages = self._outgoing(messages)
+        messages = self._outgoing(m, messages)
         m.before_request(messages, model_request_parameters)
         settings = self._request_settings(model_settings, messages)
         resp = await m.with_retry(lambda: self.wrapped.request(messages, settings, model_request_parameters))
@@ -566,10 +580,10 @@ class MeteredModel(WrapperModel):
         model_request_parameters: ModelRequestParameters,
         run_context: RunContext[Any] | None = None,
     ) -> AsyncGenerator[StreamedResponse]:
-        m = self.metering
+        m = get_current_metering()
         if isinstance(self.wrapped, DeepSeekBetaChatModel):
             model_request_parameters = self.wrapped.customize_request_parameters(model_request_parameters)
-        messages = self._outgoing(messages)
+        messages = self._outgoing(m, messages)
         m.before_request(messages, model_request_parameters)
         settings = self._request_settings(model_settings, messages)
         async with AsyncExitStack() as stack:
@@ -605,14 +619,13 @@ def _offline_tool_parts(text: str, info: AgentInfo) -> list[TextPart | ToolCallP
 
 
 class _TestModelFunction:
-    """Deterministic function model for the offline provider."""
+    """Deterministic function model for the offline provider; each request answers for the current metering."""
 
-    def __init__(self, metering: Metering) -> None:
-        self.m = metering
+    def __init__(self) -> None:
         self.adapter = TestAdapter()
 
     def __call__(self, messages: list[ModelMessage], info: AgentInfo, *, apply_latency: bool = True) -> ModelResponse:
-        m = self.m
+        m = get_current_metering()
         flat = flatten(messages, info.instructions)
         structured = bool(info.output_tools) or info.model_request_parameters.output_object is not None
         last = messages[-1] if messages else None
@@ -676,61 +689,98 @@ def _resolve_timeout(gateway: Gateway, provider: str, override: float | None) ->
     return gateway.config.timeout_s
 
 
-def _build_openai_model(gateway: Gateway, m: Metering, provider: str) -> Model:
-    """Build OpenAI's own models on the Responses API and compatible endpoints on Chat Completions.
+@dataclass(frozen=True)
+class _Built:
+    """A model the pool built, with the pooled HTTP client it sends through (None for an offline or plugin model)."""
 
-    The provider alone decides: an official model uses Responses for every purpose and reasoning setting, and a
-    compatible endpoint uses Chat Completions even when it serves an OpenAI model name. The HTTP client's lifetime is
-    bound to the call.
+    model: MeteredModel
+    pooled: PooledClient | None = None
+
+
+#: The offline provider's function model holds no state of its own, so every offline model shares it.
+_OFFLINE = _TestModelFunction()
+
+
+class ModelPool:
+    """The gateway's provider models: one for each model, shared by every call and every agent that uses it.
+
+    A model is built on first use over its endpoint's pooled HTTP client and wrapped once in a `MeteredModel`, which
+    reads each request's call from the current metering. A changed API key, base URL or transport gives the endpoint a
+    new client and the model a new instance on it; the old one is no longer handed out. A plugin builds its provider's
+    models itself, once for each model. Closing the pool closes the HTTP clients.
     """
-    http = async_http_client(m.timeout_s, gateway.adapters.transport)
-    m._closers.append(http.aclose)
-    if provider == "openai":
-        key = gateway.secrets.get("openai")
-        if not key:
-            raise ProviderUnavailable("openai", "missing api key", reason="missing_key")
-        base_url = gateway.config.providers["openai"].base_url or None
-        return openai_model(m.spec.api_model, api_key=key, base_url=base_url, http_client=http)
-    ep = gateway.adapters.compatible_endpoint(provider)
-    if ep is None or ep.base_url is None:
-        raise ProviderUnavailable(provider, "unknown endpoint", reason="unknown_provider")
-    return openai_compatible_model(
-        m.spec.api_model,
-        api_key=gateway.secrets.get(provider.partition(":")[2]),
-        base_url=ep.base_url,
-        http_client=http,
-    )
 
+    def __init__(self, gateway: Gateway) -> None:
+        self.gateway = gateway
+        self.http = HttpClientPool()
+        self._built: dict[str, _Built] = {}
 
-def build_raw_model(gateway: Gateway, m: Metering) -> Model:
-    """Construct a provider model for one metering session."""
-    spec = m.spec
-    provider = spec.provider
-    cfg = gateway.config.providers
-    transport = gateway.adapters.transport
-    if provider == "test":
-        test_model = _TestModelFunction(m)
-        return FunctionModel(test_model.respond, stream_function=test_model.stream, model_name=spec.id)
-    if provider == "anthropic":
-        key = gateway.secrets.get("anthropic")
-        if not key:
-            raise ProviderUnavailable("anthropic", "missing api key", reason="missing_key")
-        http = async_http_client(m.timeout_s, transport)
-        m._closers.append(http.aclose)
-        return anthropic_model(
-            spec.api_model, api_key=key, base_url=cfg["anthropic"].base_url or None, http_client=http
-        )
-    if provider == "openai" or provider.startswith("openai_compatible:"):
-        return _build_openai_model(gateway, m, provider)
-    plugin = gateway.adapters.plugins.get(provider)
-    if plugin is not None:
-        return plugin.model_factory(gateway.adapters.plugin_context, spec, m)
-    raise ProviderError(
-        ErrorCode.E_PROVIDER_UNAVAILABLE,
-        f"Provider is not configured: {provider}",
-        provider=provider,
-        reason="unknown_provider",
-    )
+    def model(self, spec: ModelSpec) -> MeteredModel:
+        """The shared model of a model specification, built over the current credentials when they changed."""
+        provider = spec.provider
+        built = self._built.get(spec.id)
+        if provider == "test" or provider in self.gateway.adapters.plugins:
+            if built is None:
+                built = _Built(model=MeteredModel(self._unpooled(spec)))
+                self._built[spec.id] = built
+            return built.model
+        endpoint, key = self._endpoint(spec)
+        adapters = self.gateway.adapters
+        timeout_s = _resolve_timeout(self.gateway, provider, None)
+        pooled = self.http.client(endpoint, timeout_s=timeout_s, transport=adapters.transport)
+        if built is not None and built.pooled is pooled:
+            return built.model
+        built = _Built(model=MeteredModel(self._pooled(spec, key, pooled)), pooled=pooled)
+        self._built[spec.id] = built
+        logger.debug("model built for %s on provider %s", spec.id, provider)
+        return built.model
+
+    def _unpooled(self, spec: ModelSpec) -> Model:
+        if spec.provider == "test":
+            return FunctionModel(_OFFLINE.respond, stream_function=_OFFLINE.stream, model_name=spec.id)
+        adapters = self.gateway.adapters
+        return adapters.plugins[spec.provider].model_factory(adapters.plugin_context, spec)
+
+    def _endpoint(self, spec: ModelSpec) -> tuple[Endpoint, str | None]:
+        """Where the model's requests go and the API key they carry; a missing key or endpoint fails here."""
+        gw, provider = self.gateway, spec.provider
+        if provider in ("anthropic", "openai"):
+            key = gw.secrets.get(provider)
+            if not key:
+                raise ProviderUnavailable(provider, "missing api key", reason="missing_key")
+            return Endpoint.of(provider, gw.config.providers[provider].base_url or None, key), key
+        ep = gw.adapters.compatible_endpoint(provider)
+        if ep is None or ep.base_url is None:
+            if provider.startswith("openai_compatible:"):
+                raise ProviderUnavailable(provider, "unknown endpoint", reason="unknown_provider")
+            raise ProviderError(
+                ErrorCode.E_PROVIDER_UNAVAILABLE,
+                f"Provider is not configured: {provider}",
+                provider=provider,
+                reason="unknown_provider",
+            )
+        key = gw.secrets.get(provider.partition(":")[2])
+        return Endpoint.of(provider, ep.base_url, key), key
+
+    @staticmethod
+    def _pooled(spec: ModelSpec, key: str | None, pooled: PooledClient) -> Model:
+        """A provider model over the pooled client: OpenAI's own models on the Responses API, compatible endpoints on
+        Chat Completions.
+
+        The provider alone decides: an official model uses Responses for every purpose and reasoning setting, and a
+        compatible endpoint uses Chat Completions even when it serves an OpenAI model name.
+        """
+        base_url, client = pooled.endpoint.base_url, pooled.client
+        if spec.provider == "anthropic":
+            return anthropic_model(spec.api_model, api_key=key or "", base_url=base_url, http_client=client)
+        if spec.provider == "openai":
+            return openai_model(spec.api_model, api_key=key or "", base_url=base_url, http_client=client)
+        return openai_compatible_model(spec.api_model, api_key=key, base_url=base_url or "", http_client=client)
+
+    async def aclose(self) -> None:
+        """Forget every model and close the HTTP clients."""
+        self._built.clear()
+        await self.http.aclose()
 
 
 def _invalid_output_error(
@@ -766,8 +816,9 @@ async def metered(
 ) -> AsyncGenerator[Metering]:
     """Account for a logical model call, including retries and cancellation.
 
-    `spec` is a model already chosen for the call, such as a decision route's language model; otherwise the router
-    resolves the purpose.
+    The metering is the current one for the scope: every request the call's shared model sends inside it, from this
+    task or one it starts, is accounted here. `spec` is a model already chosen for the call, such as a decision route's
+    language model; otherwise the router resolves the purpose.
     """
     ensure_outside_write_transaction(purpose.value)
     n = counters.bump()  # Count both failed and successful calls.
@@ -797,8 +848,9 @@ async def metered(
     outcome: Outcome = "failed"
     # One unified timeout governs the entire logical run (model requests, retries, and tools).
     deadline = asyncio.timeout(m.timeout_s)
+    token = _current_metering.set(m)
     try:
-        m.model = MeteredModel(build_raw_model(gateway, m), m)
+        m.model = gateway.models.model(spec)
         async with deadline:
             yield m
         outcome = "repaired" if m.repaired else "ok"
@@ -837,8 +889,10 @@ async def metered(
             logger.info("llm call #%d cancelled (%s)", n, type(exc).__name__)
         raise
     finally:
-        await m.finish(outcome)
-        await m.aclose()
+        try:
+            await m.finish(outcome)
+        finally:
+            _current_metering.reset(token)
 
 
 def ensure_outside_write_transaction(what: str) -> None:
@@ -848,9 +902,12 @@ def ensure_outside_write_transaction(what: str) -> None:
 
 
 __all__ = [
+    "METERING_OBSERVER",
     "MeteredModel",
     "Metering",
+    "ModelPool",
     "flatten",
+    "get_current_metering",
     "metered",
     "output_spec",
     "prompt_cache_key",

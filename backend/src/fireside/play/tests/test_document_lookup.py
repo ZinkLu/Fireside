@@ -14,7 +14,7 @@ from sqlalchemy import text
 from fireside.agents.config import AgentsConfig
 from fireside.agents.tool_host import ToolHost
 from fireside.agents.tools import TurnDeps
-from fireside.llm._pai import _TestModelFunction
+from fireside.llm._pai import _TestModelFunction, get_current_metering
 from fireside.llm.testing import TestProviderControl
 from fireside.models.ids import EntityId, MediaAssetId
 from fireside.models.llm import CallContext, Purpose
@@ -514,7 +514,12 @@ def advertised(monkeypatch) -> list[tuple[Purpose, str]]:
     answer = _TestModelFunction.__call__
 
     def record(self, messages, info, *, apply_latency=True):
-        seen.append((self.m.purpose, json.dumps([asdict(tool) for tool in info.function_tools], ensure_ascii=False)))
+        seen.append(
+            (
+                get_current_metering().purpose,
+                json.dumps([asdict(tool) for tool in info.function_tools], ensure_ascii=False),
+            )
+        )
         return answer(self, messages, info, apply_latency=apply_latency)
 
     monkeypatch.setattr(_TestModelFunction, "__call__", record)

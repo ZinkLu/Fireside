@@ -17,7 +17,7 @@ import pytest
 from pydantic_ai.messages import ModelMessage
 from pydantic_ai.models.function import AgentInfo
 
-from fireside.llm._pai import _TestModelFunction
+from fireside.llm._pai import _TestModelFunction, get_current_metering
 from fireside.llm.testing import TestProviderControl
 from fireside.models.llm import Purpose
 from fireside.models.play import Game, Occupant, SeatPlan
@@ -73,7 +73,7 @@ def wire(monkeypatch) -> list[Request]:
     answer = _TestModelFunction.__call__
 
     def record(self, messages, info, *, apply_latency=True):
-        seen.append(Request(self.m.purpose, list(messages), info))
+        seen.append(Request(get_current_metering().purpose, list(messages), info))
         return answer(self, messages, info, apply_latency=apply_latency)
 
     monkeypatch.setattr(_TestModelFunction, "__call__", record)

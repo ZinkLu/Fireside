@@ -6,18 +6,15 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from importlib import metadata
-from typing import TYPE_CHECKING
 
 import httpx
 from pydantic_ai.models import Model
 
+from fireside.llm._pai import get_current_metering
 from fireside.llm._providers.base import ProviderAdapter
 from fireside.llm.config import LlmConfig
 from fireside.llm.secrets import SecretsStore
 from fireside.models.llm import ModelSpec
-
-if TYPE_CHECKING:
-    from fireside.llm._pai import Metering
 
 logger = logging.getLogger(__name__)
 
@@ -31,11 +28,15 @@ class ProviderContext:
 
 @dataclass(frozen=True, kw_only=True)
 class ProviderPlugin:
-    """Registered provider metadata and model factory."""
+    """Registered provider metadata and model factory.
+
+    The gateway builds each of the provider's models once and shares it with every call. A model that needs the call
+    it serves, such as its purpose, context or timeout, reads it from `get_current_metering()` during the request.
+    """
 
     name: str
     adapter_factory: Callable[[ProviderContext], ProviderAdapter]
-    model_factory: Callable[[ProviderContext, ModelSpec, Metering], Model]
+    model_factory: Callable[[ProviderContext, ModelSpec], Model]
     requires_key: bool = True
 
 
@@ -56,3 +57,6 @@ def discover_provider_plugins() -> dict[str, ProviderPlugin]:
         except Exception:  # noqa: BLE001 - Keep other providers available when plugin loading fails.
             logger.exception("provider plugin could not be loaded: %s", ep.name)
     return plugins
+
+
+__all__ = ["ProviderContext", "ProviderPlugin", "discover_provider_plugins", "get_current_metering"]
