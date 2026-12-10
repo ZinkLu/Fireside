@@ -17,7 +17,8 @@ from tests.support.openai_responses import function_call, responses_reply
 
 
 @pytest.mark.parametrize("model", [None, "openai:gpt-6-astra", "openai:gpt-6-luna"], ids=["auto", "astra", "luna"])
-async def test_reasoning_table_uses_native_tools_through_responses(bench, monkeypatch, model):
+@pytest.mark.parametrize("thinking", [None, True], ids=["provider-default", "thinking-on"])
+async def test_reasoning_table_uses_native_tools_through_responses(bench, monkeypatch, model, thinking):
     bodies = []
     replies = iter(
         [
@@ -39,7 +40,7 @@ async def test_reasoning_table_uses_native_tools_through_responses(bench, monkey
         return responses_reply(body, next(replies))
 
     gateway = build_gateway(
-        LlmConfig(model=model, prompt_cache=True),
+        LlmConfig(model=model, prompt_cache=True, thinking=thinking),
         repos=bench.env.repos,
         transaction=transaction_scope,
         clock=bench.env.clock,
@@ -67,7 +68,10 @@ async def test_reasoning_table_uses_native_tools_through_responses(bench, monkey
     prep, read, beat, handoff, voice, seat = bodies
     assert all(b["model"] == (model or "openai:gpt-6.1-sol").split(":")[1] for b in bodies)
     assert all(b["store"] is False and "previous_response_id" not in b for b in bodies)
-    assert all("effort" not in b.get("reasoning", {}) for b in bodies)
+    if thinking is None:
+        assert all("effort" not in b.get("reasoning", {}) for b in bodies)
+    else:
+        assert all(b["reasoning"]["effort"] == "medium" for b in bodies)
     assert read["input"][-1]["call_id"] == "call_read_doc" and "Mara" in read["input"][-1]["output"]
     assert handoff["input"][-1]["type"] == "function_call_output" and handoff["input"][-1]["call_id"] == "call_handoff"
     for follow_up in (read, handoff):

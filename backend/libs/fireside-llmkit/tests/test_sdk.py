@@ -158,6 +158,23 @@ async def test_official_adapter_matches_the_reasoning_tool_profile(model_name, t
         assert type(model) is adapter and model.client.max_retries == 0
 
 
+async def test_luna_with_thinking_explicitly_off_accepts_chat_tool_calls():
+    name = "gpt-6-luna"
+    reply = chat_completion(name)
+    call = {"id": "call_1", "type": "function", "function": {"name": "lookup", "arguments": '{"q":"dock"}'}}
+    reply["choices"][0].update(message={"role": "assistant", "tool_calls": [call]}, finish_reason="tool_calls")
+    seen = []
+    async with async_http_client(5, server(lambda _: httpx.Response(200, json=reply), seen)) as http:
+        model = openai_model(name, api_key="test", base_url=None, http_client=http, thinking=False)
+        response = await model_request(
+            model, PROMPT, model_request_parameters=ModelRequestParameters(function_tools=[TOOL])
+        )
+    (request,) = seen
+    body = json.loads(request.content)
+    assert request.url.path == "/v1/chat/completions" and body["reasoning_effort"] == "none"
+    assert body["tools"][0]["function"]["name"] == response.tool_calls[0].tool_name == "lookup"
+
+
 async def test_compatible_endpoint_can_serve_the_same_model_name_over_chat_with_tools():
     seen = []
     name = "gpt-6.1-sol"

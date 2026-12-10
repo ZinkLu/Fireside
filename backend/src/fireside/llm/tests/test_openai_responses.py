@@ -20,7 +20,7 @@ class Ruling(BaseModel):
     result: str
 
 
-@pytest.mark.parametrize(("thinking", "effort"), [(True, "medium"), (False, "low")])
+@pytest.mark.parametrize(("thinking", "effort"), [(None, None), (True, "medium"), (False, "low")])
 async def test_responses_streams_native_output_and_meters_cached_input(make_gateway, env, usage_rows, thinking, effort):
     attempts = []
 
@@ -54,7 +54,7 @@ async def test_responses_streams_native_output_and_meters_cached_input(make_gate
     assert out == Ruling(result="Pass") and len(chunks) >= 2 and json.loads(chunks[-1]) == out.model_dump()
     assert len(gw.sleeps) == 1 and len(attempts) == 2 and attempts[0] == attempts[1]
     body = attempts[-1]
-    assert body["stream"] and body["max_output_tokens"] == 256 and body["reasoning"]["effort"] == effort
+    assert body["stream"] and body["max_output_tokens"] == 256 and body.get("reasoning", {}).get("effort") == effort
     assert body["text"]["format"]["type"] == "json_schema" and body["text"]["format"]["strict"]
     assert (usage.tokens_in, usage.tokens_out, usage.tokens_cache_read) == (120, 9, 80)
     [row] = await usage_rows(env)
@@ -62,14 +62,19 @@ async def test_responses_streams_native_output_and_meters_cached_input(make_gate
     assert usage.cost_usd_micros == row.cost_usd_micros == gw.catalog.require(row.model).call_cost(120, 9, 80)
 
 
-async def test_preflight_rejection_reports_the_sdk_cause_without_retry_or_http(make_gateway, monkeypatch):
+@pytest.mark.parametrize(
+    ("model", "thinking"), [(None, None), ("openai:gpt-6-luna", None), ("openai:gpt-6-luna", True)]
+)
+async def test_preflight_rejection_reports_the_sdk_cause_without_retry_or_http(
+    make_gateway, monkeypatch, model, thinking
+):
     # Reproduce the old adapter mismatch using the real Chat Completions preflight.
     def legacy_chat(model_name, *, thinking, **kwargs):
         return openai_chat_model(model_name, **kwargs)
 
     monkeypatch.setattr(_pai, "openai_model", legacy_chat)
     gw = make_gateway(
-        LlmConfig(),
+        LlmConfig(model=model, thinking=thinking),
         secrets=InMemorySecretsStore({"openai": "test-key"}),
         transport=httpx.MockTransport(lambda _: pytest.fail("Rejected request reached HTTP")),
     )
