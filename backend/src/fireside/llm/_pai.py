@@ -304,8 +304,9 @@ class Metering:
             s["max_tokens"] = self.max_tokens
         if self.temperature is not None:
             s["temperature"] = self.temperature
-        if self.gateway.config.thinking is not None:
-            s["thinking"] = self.gateway.config.thinking
+        thinking = self.spec.thinking if self.spec.thinking is not None else self.gateway.config.thinking
+        if thinking is not None:
+            s["thinking"] = thinking
         return s
 
     @overload
@@ -365,7 +366,8 @@ class Metering:
         # Read it from the provider details to bill cached input at the correct rate.
         usage = resp.usage
         self.tokens_cache_read += usage.cache_read_tokens or usage.details.get("prompt_cache_hit_tokens", 0)
-        if self.gateway.config.thinking is False and any(isinstance(p, ThinkingPart) for p in resp.parts):
+        thinking = self.spec.thinking if self.spec.thinking is not None else self.gateway.config.thinking
+        if thinking is False and any(isinstance(p, ThinkingPart) for p in resp.parts):
             logger.info("model returned thinking parts for %s; they are dropped (thinking is disabled)", self.purpose)
         self.outputs.append(response_text(resp))
 
@@ -493,8 +495,9 @@ class MeteredModel(WrapperModel):
 
         settings: ModelSettings = {**(supplied or {})}
         cfg = self.metering.gateway.config
-        if cfg.thinking is not None and "thinking" not in settings:
-            settings["thinking"] = cfg.thinking
+        thinking = self.metering.spec.thinking if self.metering.spec.thinking is not None else cfg.thinking
+        if thinking is not None and "thinking" not in settings:
+            settings["thinking"] = thinking
         ctx = self.metering.ctx
         if self._caches_prompts():
             if self.metering.spec.provider == "anthropic":
@@ -521,7 +524,9 @@ class MeteredModel(WrapperModel):
     def _caches_prompts(self) -> bool:
         """Whether this request asks its provider to cache the prompt: configured, and for one seat of a game."""
         ctx = self.metering.ctx
-        return bool(self.metering.gateway.config.prompt_cache and ctx.game_id and ctx.seat_id)
+        configured = self.metering.spec.prompt_cache
+        enabled = self.metering.gateway.config.prompt_cache if configured is None else configured
+        return bool(enabled and ctx.game_id and ctx.seat_id)
 
     def _outgoing(self, messages: list[ModelMessage]) -> list[ModelMessage]:
         """The messages as the provider receives them.
@@ -659,10 +664,8 @@ def _resolve_timeout(gateway: Gateway, provider: str, override: float | None) ->
     if override is not None:
         return override
     cfg = gateway.config.providers
-    if provider == "anthropic" and cfg.anthropic.timeout_s is not None:
-        return cfg.anthropic.timeout_s
-    if provider == "openai" and cfg.openai.timeout_s is not None:
-        return cfg.openai.timeout_s
+    if provider in ("anthropic", "openai") and cfg[provider].timeout_s is not None:
+        return cfg[provider].timeout_s  # type: ignore[return-value] - The None case returned above.
     if provider.startswith("openai_compatible:"):
         ep = gateway.adapters.compatible_endpoint(provider)
         if ep is not None and ep.timeout_s is not None:
@@ -683,13 +686,16 @@ def _build_openai_model(gateway: Gateway, m: Metering, provider: str) -> Model:
         key = gateway.secrets.get("openai")
         if not key:
             raise ProviderUnavailable("openai", "missing api key", reason="missing_key")
-        base_url = gateway.config.providers.openai.base_url or None
+        base_url = gateway.config.providers["openai"].base_url or None
         return openai_model(m.spec.api_model, api_key=key, base_url=base_url, http_client=http)
     ep = gateway.adapters.compatible_endpoint(provider)
-    if ep is None:
+    if ep is None or ep.base_url is None:
         raise ProviderUnavailable(provider, "unknown endpoint", reason="unknown_provider")
     return openai_compatible_model(
-        m.spec.api_model, api_key=gateway.secrets.get(ep.name), base_url=ep.base_url, http_client=http
+        m.spec.api_model,
+        api_key=gateway.secrets.get(provider.partition(":")[2]),
+        base_url=ep.base_url,
+        http_client=http,
     )
 
 
@@ -708,7 +714,9 @@ def build_raw_model(gateway: Gateway, m: Metering) -> Model:
             raise ProviderUnavailable("anthropic", "missing api key", reason="missing_key")
         http = async_http_client(m.timeout_s, transport)
         m._closers.append(http.aclose)
-        return anthropic_model(spec.api_model, api_key=key, base_url=cfg.anthropic.base_url or None, http_client=http)
+        return anthropic_model(
+            spec.api_model, api_key=key, base_url=cfg["anthropic"].base_url or None, http_client=http
+        )
     if provider == "openai" or provider.startswith("openai_compatible:"):
         return _build_openai_model(gateway, m, provider)
     plugin = gateway.adapters.plugins.get(provider)

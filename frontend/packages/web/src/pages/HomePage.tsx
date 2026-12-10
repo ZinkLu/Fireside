@@ -3,7 +3,6 @@ import { Button, EmptyState, ModuleGrid, PageHeader, SearchField, SectionHeader 
 import { useState } from "react";
 import { Link } from "react-router";
 import { usePlayLibrary } from "../entities/play";
-import { ModelSetupCallout } from "../features/ModelSetupCallout";
 import { APP_MODULES } from "../shared/modules";
 import { QueryState } from "../shared/ui/QueryState";
 import { AdventureCard, GameActionMenu, GameDeleteDialog, RecentGamesMenu, SampleCard } from "../widgets/GameCards";
@@ -55,8 +54,6 @@ export function HomePage() {
                 </div>
               ) : null}
               <div className="lobby-content">
-                <ModelSetupCallout />
-
                 <section className={current ? "home-section" : "home-section home-section--lead"} aria-label="全部冒险">
                   <SectionHeader
                     title="全部冒险"

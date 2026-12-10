@@ -9,9 +9,8 @@ import pytest
 from fireside_kernel.errors import DomainError, ErrorCode
 from fireside.models.events import UsageRecorded
 from fireside.models.llm import CallContext, Message, Purpose, QuoteItem, QuotePlan, UsageQuery
-from fireside.llm.config import LlmConfig, ModelDefaults
+from fireside.llm.config import LlmConfig, ModelConfig, ModelDefaults, ProviderConfig
 from fireside.llm import _pai
-from fireside.llm.config import ModelOverride
 from fireside.llm.secrets import InMemorySecretsStore
 from fireside.llm.counters import llm_call_count
 from fireside.llm.testing import TestProviderControl
@@ -88,10 +87,14 @@ async def test_deterministic_and_ledger(env, make_gateway, usage_rows):
 
 async def test_routing_hits_model_and_ledger_has_ctx(env, make_gateway, usage_rows):
     cfg = LlmConfig(
-        models={"test:strong": ModelOverride(provider="test", tier="strong", price_in=1_000_000, price_out=2_000_000)},
+        models={
+            "test:strong": ModelConfig(
+                provider="test", model="strong", tier="strong", price_in=1_000_000, price_out=2_000_000
+            )
+        },
+        slots=ModelDefaults(default="test:strong", cheap="test:default"),
     )
     gw = make_gateway(cfg)
-    gw.router.set_defaults(ModelDefaults(default="test:strong", cheap="test:default"))
     _, usage = await gw.call(Purpose.gm_turn, MSGS, ctx=ctx())
     assert usage.model == "test:strong"
     assert usage.cost_usd_micros > 0
@@ -228,12 +231,12 @@ async def test_cache_hits_count_when_only_prompt_cache_hit_tokens_is_sent(make_g
 async def test_routing_rules(make_gateway):
     cfg = LlmConfig(
         models={
-            "test:cheap": ModelOverride(provider="test", tier="cheap"),
-            "test:seat": ModelOverride(provider="test", tier="standard"),
+            "test:cheap": ModelConfig(provider="test", model="cheap", tier="cheap"),
+            "test:seat": ModelConfig(provider="test", model="seat", tier="standard"),
         },
+        slots=ModelDefaults(default="test:default", cheap="test:cheap"),
     )
     gw = make_gateway(cfg)
-    gw.router.set_defaults(ModelDefaults(default="test:default", cheap="test:cheap"))
     assert gw.resolve_model(Purpose.seat_turn, ctx()).id == "test:default"
     assert gw.resolve_model(Purpose.summary_draft, ctx()).id == "test:cheap"
     # The channel judge is a small structured decision and rides the cheap slot.
@@ -247,12 +250,34 @@ async def test_routing_rules(make_gateway):
     assert ei.value.code.value == "E_PROVIDER_UNAVAILABLE"
 
 
-async def test_any_model_of_a_known_provider(make_gateway):
-    gw = make_gateway(LlmConfig(), secrets=InMemorySecretsStore({"anthropic": "sk-ant-abcdefgh"}))
-    spec = gw.resolve_model(Purpose.seat_turn, ctx(model_override="anthropic:claude-made-up-9"))
-    assert spec.id == "anthropic:claude-made-up-9" and not spec.price_known and "tools" in spec.capabilities
-    auto = gw.router.effective_defaults()
-    assert auto.default.startswith("anthropic:") and auto.cheap.startswith("anthropic:")
+async def test_purpose_mapping_and_runtime_override_use_declared_entries(make_gateway):
+    cfg = LlmConfig(
+        models={"test:seat": ModelConfig(provider="test", model="seat")},
+        slots=ModelDefaults(default="test:default", cheap="test:default"),
+        purposes={Purpose.gm_turn: "test:seat"},
+    )
+    gw = make_gateway(cfg)
+    assert gw.resolve_model(Purpose.gm_turn, ctx()).id == "test:seat"
+    assert gw.resolve_model(Purpose.gm_turn, ctx(model_override="test:default")).id == "test:default"
+    with pytest.raises(DomainError, match="Unknown configured model"):
+        gw.resolve_model(Purpose.gm_turn, ctx(model_override="test:old-seat"))
+
+
+async def test_only_an_explicitly_declared_model_is_selectable(make_gateway):
+    model_id = "anthropic:claude-made-up-9"
+    gw = make_gateway(
+        LlmConfig(
+            providers={"anthropic": ProviderConfig(kind="anthropic")},
+            models={model_id: ModelConfig(provider="anthropic", model="claude-made-up-9", tools=True)},
+            slots=ModelDefaults(default=model_id),
+        ),
+        secrets=InMemorySecretsStore({"anthropic": "sk-ant-abcdefgh"}),
+    )
+    spec = gw.resolve_model(Purpose.seat_turn, ctx())
+    assert spec.id == model_id and not spec.price_known and "tools" in spec.capabilities
+    assert gw.router.effective_defaults() == ModelDefaults(default=model_id, cheap=model_id)
+    with pytest.raises(DomainError):
+        gw.resolve_model(Purpose.seat_turn, ctx(model_override="anthropic:not-declared"))
     with pytest.raises(DomainError):
         gw.resolve_model(Purpose.seat_turn, ctx(model_override="nobody:model-x"))
 

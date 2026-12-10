@@ -8,9 +8,9 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from fireside_kernel.config import collect_config_files, fireside_home, load_config
+from fireside_kernel.config import fireside_home, load_config
 from fireside_kernel.net import hostname_of, lan_address
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from fireside.access.config import AccessConfig, PreferencesConfig
 from fireside.agents.config import AgentsConfig
@@ -116,6 +116,24 @@ class FiresideConfig(BaseModel):
     collab: CollabConfig = Field(default_factory=CollabConfig)
     access: AccessConfig = Field(default_factory=AccessConfig)
 
+    @model_validator(mode="after")
+    def validate_model_references(self) -> FiresideConfig:
+        if self.model:
+            self.llm.model = self.model
+        forced = self.llm.model
+        if not self.llm.test_mode and not forced and not self.llm.slots.default:
+            raise ValueError("llm.slots.default: declare a default model, or set model: test for offline execution")
+        known = {"test:default", *self.llm.models}
+        if forced and forced != "test" and forced not in known:
+            raise ValueError(f"model: unknown configured model {forced!r}; declare it under llm.models")
+        for role, template in self.agents.roles.items():
+            if template.model and template.model not in known:
+                raise ValueError(
+                    f"agents.roles.{role}.model: unknown configured model {template.model!r}; "
+                    "declare it under llm.models"
+                )
+        return self
+
     @property
     def home_path(self) -> Path:
         return fireside_home(self.home)
@@ -127,17 +145,13 @@ def load_settings(
     home: str | Path | None = None,
     overrides: dict[str, Any] | None = None,
 ) -> FiresideConfig:
-    """Load configuration files, persisted provider settings and environment overrides."""
+    """Load YAML and environment overrides; operational settings are never restored from the database."""
     ov = dict(overrides or {})
     if home is not None:
         ov.setdefault("home", str(home))
+    if os.environ.get("FIRESIDE_MODEL"):
+        ov["model"] = os.environ["FIRESIDE_MODEL"]
     cfg = load_config(FiresideConfig, paths, home=home, overrides=ov or None)
-    saved_providers = cfg.home_path / "provider-settings.yaml"
-    if saved_providers.is_file():
-        files = collect_config_files(paths, home=home)
-        cfg = load_config(FiresideConfig, [*files, saved_providers], home=home, overrides=ov or None)
-    if cfg.model:
-        cfg.llm.model = cfg.model
     # Prefer the access token from configuration or FIRESIDE_ACCESS__TOKEN.
     # FIRESIDE_TOKEN is the next fallback, followed by the server token.
     env_token = os.environ.get("FIRESIDE_TOKEN")
@@ -163,31 +177,6 @@ def load_settings(
     return cfg
 
 
-def save_provider_settings(config: FiresideConfig) -> Path:
-    """Persist provider changes without including credentials."""
-    import os
-    import tempfile
-
-    import yaml
-
-    target = config.home_path / "provider-settings.yaml"
-    config.home_path.mkdir(parents=True, exist_ok=True)
-    payload = {"llm": {"providers": config.llm.providers.model_dump(mode="json")}}
-    temporary: Path | None = None
-    try:
-        with tempfile.NamedTemporaryFile(mode="w", dir=config.home_path, prefix=".providers-", delete=False) as handle:
-            temporary = Path(handle.name)
-            yaml.safe_dump(payload, handle, allow_unicode=True, sort_keys=False)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(temporary, target)
-    finally:
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)
-    logger.info("provider endpoints saved to %s", target)
-    return target
-
-
 TEMPLATE_YAML = """# Fireside local configuration. FIRESIDE_<SECTION>__<KEY> overrides YAML.
 server:
   bind: 127.0.0.1
@@ -198,8 +187,8 @@ preferences:
   currency: CNY
   fx_rate: 7.2
   language: zh-CN
-# Configure providers in Settings. Override model selection with FIRESIDE_MODEL.
-# Store credentials in secrets.yaml (0600) or environment variables.
+# Offline by default. See backend/config.example.yaml for explicit real providers and models.
+model: test
 llm: {}
 debug:
   keep_prompts: false

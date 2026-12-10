@@ -13,9 +13,8 @@ from fireside_kernel.errors import ValidationError as DomainValidationError
 from fireside_llmkit.deepseek import DeepSeekBetaJsonSchemaTransformer
 from fireside.models.llm import CallContext, Message, Purpose
 from fireside.llm.secrets import InMemorySecretsStore
-from fireside.llm.config import LlmConfig
+from fireside.llm.config import LlmConfig, ModelConfig, ModelDefaults, ProviderConfig
 from fireside.llm import _pai
-from fireside.llm.config import CompatibleEndpoint, ModelDefaults, ModelOverride, ProvidersConfig
 from pydantic import BaseModel, Field, ValidationError
 from pydantic_ai import Agent, Tool, ToolOutput
 
@@ -65,25 +64,17 @@ def compatible_gateway(make_gateway, base_url, model_name, handler, context_wind
     model_id = f"custom-cloud:{model_name}"
     config = LlmConfig(
         thinking=thinking,
-        providers=ProvidersConfig(
-            compatible=[CompatibleEndpoint(name="custom-cloud", base_url=base_url, discover=False)]
-        ),
+        providers={"custom-cloud": ProviderConfig(kind="openai_compatible", base_url=base_url, local=False)},
         models={
-            model_id: ModelOverride(
-                provider="openai_compatible:custom-cloud",
-                model_name=model_name,
-                capabilities=["tools"],
-                local=False,
-                context_window=context_window,
-            )
+            model_id: ModelConfig(provider="custom-cloud", model=model_name, tools=True, context_window=context_window)
         },
+        slots=ModelDefaults(default=model_id),
     )
     gateway = make_gateway(
         config,
         secrets=InMemorySecretsStore({"custom-cloud": "dummy-deepseek-test-key"}),
         transport=httpx.MockTransport(handler),
     )
-    gateway.router.set_defaults(ModelDefaults(default=model_id))
     return gateway
 
 
@@ -186,12 +177,8 @@ async def test_deepseek_native_schema_setting_still_uses_supported_tool_protocol
     model_id = "custom-cloud:deepseek-flash"
     config = LlmConfig(
         model=model_id,
-        providers=ProvidersConfig(
-            compatible=[
-                CompatibleEndpoint(name="custom-cloud", base_url="https://api.deepseek.com/v1", json_schema=True)
-            ]
-        ),
-        models={model_id: ModelOverride(provider="openai_compatible:custom-cloud", capabilities=["json_schema"])},
+        providers={"custom-cloud": ProviderConfig(kind="openai_compatible", base_url="https://api.deepseek.com/v1")},
+        models={model_id: ModelConfig(provider="custom-cloud", model="deepseek-flash", json_schema=True, tools=False)},
     )
     gateway = make_gateway(
         config,

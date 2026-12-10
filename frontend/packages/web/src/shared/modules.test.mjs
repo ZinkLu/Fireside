@@ -1,5 +1,5 @@
 // Check the feature module registry.
-// Routes, titles, navigation and settings links derive from their registered module.
+// Routes, titles and navigation derive from their registered module.
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 
 const src = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (rel) => readFileSync(join(src, rel), "utf8");
-const { APP_MODULES, GLOBAL_SETTINGS_SECTIONS, appModuleOf } = await import("./modules.ts");
+const { APP_MODULES, appModuleOf } = await import("./modules.ts");
 
 /** Document the reason for each route excluded from navigation. */
 const UNLISTED_ROUTES = {
@@ -52,11 +52,11 @@ test("Breadcrumbs and active navigation items resolve to the registered module",
   assert.equal(appModuleOf("/rules/dnd5e_srd"), "rules");
   assert.equal(appModuleOf("/play"), "home");
   assert.equal(appModuleOf("/play/new/v1"), "home");
-  assert.equal(appModuleOf("/settings"), "settings");
+  assert.equal(appModuleOf("/settings"), "home");
 });
 
 test("Labels are unique within each navigation menu", () => {
-  for (const [name, table] of Object.entries({ APP_MODULES, GLOBAL_SETTINGS_SECTIONS })) {
+  for (const [name, table] of Object.entries({ APP_MODULES })) {
     const labels = Object.values(table).map((m) => m.label);
     assert.equal(new Set(labels).size, labels.length, `${name} contains duplicate labels: ${labels.join(", ")}`);
 
@@ -71,15 +71,6 @@ test("Page titles use registered module labels", () => {
     const source = read(m.page);
     assert(source.includes(`APP_MODULES.${key}.label`), `${m.page} must use APP_MODULES.${key}.label for its title`);
   }
-});
-
-test("The settings page renders exactly the registered sections", () => {
-  const global = read("pages/settings/GlobalSettingsPage.tsx");
-  // The section record is exhaustive at type-check time.
-  assert(global.includes("const SECTION_VIEWS: Record<Section,"), "The settings page must render sections using SECTION_VIEWS: Record<Section, ...>");
-
-  for (const key of Object.keys(GLOBAL_SETTINGS_SECTIONS)) assert(new RegExp(`\\b${key}: `).test(global.slice(global.indexOf("SECTION_VIEWS"))), `The settings page does not render section ${key}`);
-  assert(global.includes("sectionItems(GLOBAL_SETTINGS_SECTIONS)"), "Settings navigation must use GLOBAL_SETTINGS_SECTIONS");
 });
 
 test("Navigation shells read labels from the module registry", () => {
@@ -97,14 +88,14 @@ function* sources(dir) {
   }
 }
 
-test("Settings section links use globalSettingsPath", () => {
+test("No operational Settings links remain", () => {
   const hits = [];
 
   for (const file of sources(src)) {
     const text = readFileSync(file, "utf8");
 
-    if (/["'`][^"'`]*\?section=/.test(text)) hits.push(file.replace(`${src}/`, ""));
+    if (text.includes("globalSettingsPath") || /to=\{?["'`]\/settings(?:[?"'`])/.test(text)) hits.push(file.replace(`${src}/`, ""));
   }
 
-  assert.deepEqual(hits, [], `Files with hardcoded settings section links: ${hits.join(", ")}`);
+  assert.deepEqual(hits, [], `Files with operational Settings links: ${hits.join(", ")}`);
 });

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { APP_MODULES, GLOBAL_SETTINGS_SECTIONS } from "./shared/modules.ts";
+import { APP_MODULES } from "./shared/modules.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, "..", "..", "..", "..");
@@ -13,14 +13,7 @@ test("Canonical terminology snapshot stays aligned across registry, glossary, an
   assert.equal(APP_MODULES.worlds.label, "世界");
   assert.equal(APP_MODULES.modules.label, "模组");
   assert.equal(APP_MODULES.rules.label, "规则");
-  assert.equal(APP_MODULES.settings.label, "设置");
-
-  assert.equal(GLOBAL_SETTINGS_SECTIONS.services.group, "模型与智能体");
-  assert.equal(GLOBAL_SETTINGS_SECTIONS.models.group, "模型与智能体");
-  assert.equal(GLOBAL_SETTINGS_SECTIONS.catalog.group, "模型与智能体");
-  assert.equal(GLOBAL_SETTINGS_SECTIONS.agents.group, "模型与智能体");
-  assert.equal(GLOBAL_SETTINGS_SECTIONS.security.group, "通用");
-  assert.equal(GLOBAL_SETTINGS_SECTIONS.security.label, "安全");
+  assert.equal(Object.hasOwn(APP_MODULES, "settings"), false);
 
   const glossary = JSON.parse(readFileSync(join(here, "shared", "i18n", "glossary.json"), "utf8"));
 
@@ -42,10 +35,4 @@ test("Canonical terminology snapshot stays aligned across registry, glossary, an
   assert.ok(readme.includes("炉边"));
   assert.ok(readme.includes("大厅"));
   assert.ok(readme.includes("最近对局"));
-});
-
-test("Settings section nav group does not apply uppercase transform or wide letter-spacing to Chinese headings", () => {
-  const css = readFileSync(join(repoRoot, "frontend", "packages", "ui", "src", "styles", "section-nav.css"), "utf8");
-  assert.match(css, /\.settings-nav-group\s*\{[^}]*letter-spacing:\s*0/);
-  assert.match(css, /\.settings-nav-group\s*\{[^}]*text-transform:\s*none/);
 });

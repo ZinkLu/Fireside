@@ -7,7 +7,7 @@ import pytest
 
 from fireside.agents.host import AgentHost
 from fireside.llm._pai import prompt_cache_key
-from fireside.llm.config import LlmConfig
+from fireside.llm.config import LlmConfig, ModelConfig, ModelDefaults, ProviderConfig
 from fireside.llm.gateway import build_gateway
 from fireside.llm.secrets import InMemorySecretsStore
 from fireside.models.llm import CallContext, Purpose
@@ -16,7 +16,7 @@ from fireside.store.orm.transaction import transaction_scope
 from tests.support.openai_responses import REASONING_EFFORT, THINKING, THINKING_IDS, function_call, responses_reply
 
 
-@pytest.mark.parametrize("model", [None, "openai:gpt-6-astra", "openai:gpt-6-luna"], ids=["auto", "astra", "luna"])
+@pytest.mark.parametrize("model", [None, "openai:gpt-6-astra", "openai:gpt-6-luna"], ids=["default", "astra", "luna"])
 @pytest.mark.parametrize("thinking", THINKING, ids=THINKING_IDS)
 async def test_reasoning_table_uses_native_tools_through_responses(bench, monkeypatch, model, thinking):
     bodies = []
@@ -39,8 +39,16 @@ async def test_reasoning_table_uses_native_tools_through_responses(bench, monkey
         bodies.append(body)
         return responses_reply(body, next(replies))
 
+    model_id = model or "openai:gpt-6.1-sol"
     gateway = build_gateway(
-        LlmConfig(model=model, prompt_cache=True, thinking=thinking),
+        LlmConfig(
+            model=model,
+            prompt_cache=True,
+            thinking=thinking,
+            providers={"openai": ProviderConfig(kind="openai")},
+            models={model_id: ModelConfig(provider="openai", model=model_id.partition(":")[2])},
+            slots=ModelDefaults(default=model_id),
+        ),
         repos=bench.env.repos,
         transaction=transaction_scope,
         clock=bench.env.clock,
@@ -66,7 +74,7 @@ async def test_reasoning_table_uses_native_tools_through_responses(bench, monkey
     assert drafts[-1] == "The ferry docks."
     assert any(e.text == "All aboard." and e.detail.voice == "the ferryman" for e in await bench.visible(game.id, gm))
     prep, read, beat, handoff, voice, seat = bodies
-    # The automatic default of an OpenAI-only workspace is gpt-6.1-sol.
+    # The explicit default of this OpenAI-only workspace is gpt-6.1-sol.
     name = (model or "openai:gpt-6.1-sol").split(":")[1]
     assert all(b["model"] == name for b in bodies)
     assert all(b["store"] is False and "previous_response_id" not in b for b in bodies)

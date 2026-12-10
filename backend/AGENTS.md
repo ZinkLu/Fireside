@@ -106,7 +106,15 @@ Libraries under `libs/` carry no Fireside business:
 
 `fireside_llmkit` holds the provider mechanisms under the model gateway. Its failures (`ProviderFailure` and the subclasses `ProviderTransient`, `ProviderRejected` and `ProviderUnavailable`) are redacted with the kernel's `Redactor`; `http` and `sdk.classify` turn error responses and SDK exceptions into them, and the SDK clients it builds never retry on their own. Everything that carries Fireside's model semantics stays in `fireside.llm`: the gateway, metering, the retry loop and the usage ledger, the translation into Fireside errors (`fireside.llm.errors`), request settings such as cache keys and DeepSeek's thinking switch, routing, model purposes, settings and secrets, the catalog with its tiers and model specifications, endpoint matching, the bundled models.dev snapshot, the provider adapters and the provider plugin contract.
 
-Provider plugins are distributions that register in the `fireside.providers` entry point group. They build on `fireside.llm.providers` (`ProviderPlugin`, `ProviderContext`) and `fireside.llm._providers.base.ProviderAdapter`, and raise the failures from `fireside_llmkit.errors`, which the gateway retries and reports. `src/fireside/llm/tests/test_provider_plugins.py` installs such a plugin and routes a metered, retried call through it.
+Provider plugins are distributions that register in the `fireside.providers` entry point group. They build on `fireside.llm.providers` (`ProviderPlugin`, `ProviderContext`) and `fireside.llm._providers.base.ProviderAdapter`, and raise the failures from `fireside_llmkit.errors`, which the gateway retries and reports. A plugin supplies an adapter only: its provider and every callable model must still be declared in YAML. `src/fireside/llm/tests/test_provider_plugins.py` installs such a plugin and routes a metered, retried call through an explicitly declared model.
+
+## Operational model configuration
+
+- YAML is the only operational configuration source. The retired `settings` table, provider-settings file, Settings APIs and frontend Settings page have no fallback or compatibility shim.
+- `llm.providers.<name>` declares endpoint scalars (`kind`, optional `base_url`, timeout, concurrency and locality). `llm.models.<provider:model>` requires `provider` and the exact provider-side `model`; optional metadata, tool/JSON-schema, reasoning and cache fields sit at the same level. `llm.slots` names `default` and `cheap`, `llm.purposes` names optional purpose overrides, and `agents.roles.<role>` holds model/prompt/loop plus flat Harness scalars.
+- Official `openai` uses Responses and `openai_compatible` uses Chat Completions. Models.dev and provider endpoint probes only enrich or check declared providers; they never create selectable model IDs. There is no automatic default, discovery or ad-hoc model synthesis.
+- Credentials use the existing provider environment variables or `secrets.yaml` (0600). See `config.example.yaml` for the complete multi-provider example and startup error paths.
+- Game/seat `model_id` values are historical/runtime state. Loading them does not require registry entries; executing a current AI selection does.
 
 ## Tests
 

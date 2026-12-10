@@ -28,6 +28,7 @@ def _capture_traces(monkeypatch) -> list:
 def test_default_settings_apply_strictly_and_ignore_the_retired_context_settings(client, tmp_path, monkeypatch):
     monkeypatch.delenv("FIRESIDE_CONFIG", raising=False)
     monkeypatch.delenv("FIRESIDE_AUTHORING__APPLY_STRATEGY", raising=False)
+    monkeypatch.setenv("FIRESIDE_MODEL", "test")
     assert client.container.config.authoring.apply_strategy == "strict"
     assert load_settings([], home=tmp_path).authoring.apply_strategy == "strict"
 

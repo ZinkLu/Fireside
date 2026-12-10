@@ -82,21 +82,16 @@ async def text_gateway(text_env):
                 "load_entry_points": False,
                 "retry": {"max_retries": 0},
                 "providers": {
-                    "compatible": [
-                        {
-                            "name": "deepseek",
-                            "base_url": "https://api.deepseek.com/beta",
-                            "discover": False,
-                            "models": ["deepseek-flash"],
-                            "context_window": 65536,
-                        }
-                    ]
+                    "deepseek": {
+                        "kind": "openai_compatible",
+                        "base_url": "https://api.deepseek.com/beta",
+                    }
                 },
                 "models": {
                     "deepseek:deepseek-flash": {
-                        "provider": "openai_compatible:deepseek",
-                        "model_name": "deepseek-flash",
-                        "capabilities": ["tools"],
+                        "provider": "deepseek",
+                        "model": "deepseek-flash",
+                        "tools": True,
                         "context_window": 65536,
                     }
                 },

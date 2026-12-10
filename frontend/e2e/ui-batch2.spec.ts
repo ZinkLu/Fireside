@@ -12,74 +12,6 @@ interface DirectoryEntry {
   name: string;
 }
 
-test("Settings onboarding, provider cards, usage KPIs, switch contrast, and live reading preferences work cleanly", async ({ page }) => {
-  const errors = watchErrors(page);
-
-  await page.goto("/");
-  await expect(page.getByRole("heading", { name: "大厅", level: 1 })).toBeVisible();
-  const setupLink = page.getByRole("link", { name: /炉火未生：配置模型后 AI 才能主持/ });
-  await expect(setupLink).toBeVisible();
-  await setupLink.click();
-  await expect(page).toHaveURL(/\/settings\?section=services/);
-
-  // First-fire 3-step onboarding card + canonical provider business-card rows + fixed dashed add card.
-  await expect(page.getByRole("region", { name: "首次生火引导" })).toBeVisible();
-  await expect(page.getByText("Anthropic", { exact: true })).toBeVisible();
-  await expect(page.getByText("OpenAI", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "测试 Anthropic 连接" })).toBeVisible();
-  await expect(page.getByRole("button", { name: /添加本地或兼容服务/ })).toBeVisible();
-
-  // Group label "模型与智能体" has no wide letter-spacing and no uppercase transform.
-  const groupStyle = await page.locator(".settings-nav-group").first().evaluate((el) => {
-    const s = getComputedStyle(el);
-
-    return { text: el.textContent?.trim(), letterSpacing: s.letterSpacing, textTransform: s.textTransform };
-  });
-
-  expect(groupStyle.text).toBe("模型与智能体");
-  expect(groupStyle.letterSpacing).toBe("normal");
-  expect(groupStyle.textTransform).toBe("none");
-
-  // Owner passphrase moved under 通用 › 安全.
-  const nav = page.getByRole("navigation", { name: "设置分区" });
-  await nav.getByRole("button", { name: /^安全/ }).click();
-  await expect(page.getByRole("heading", { name: "房主口令" })).toBeVisible();
-  await expect(page.getByLabel("访问口令")).toBeVisible();
-
-  // Switch OFF vs ON distinct states on Model Catalog.
-  await nav.getByRole("button", { name: /^模型目录/ }).click();
-  const toggle = page.getByRole("switch", { name: "只看可用" });
-  await expect(toggle).toHaveAttribute("aria-checked", "false");
-  const offTrackBg = await toggle.locator(".fs-switch__track").evaluate((el) => getComputedStyle(el).backgroundColor);
-  const offThumbBg = await toggle.locator(".fs-switch__track").evaluate((el) => getComputedStyle(el, "::before").backgroundColor);
-  await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-checked", "true");
-  await expect.poll(() => toggle.locator(".fs-switch__track").evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe(offTrackBg);
-  await expect.poll(() => toggle.locator(".fs-switch__track").evaluate((el) => getComputedStyle(el, "::before").backgroundColor)).not.toBe(offThumbBg);
-
-  // Usage KPI cards + zero-cost local label + daily bar chart.
-  await nav.getByRole("button", { name: /^用量与花费/ }).click();
-  await expect(page.locator(".usage-kpi")).toHaveCount(3);
-  await expect(page.getByText("本地模型 · 无费用")).toBeVisible();
-  await expect(page.getByRole("img", { name: "按天调用次数趋势" })).toBeVisible();
-
-  // Personal preferences: live preview card + horizontal profile card + reading size root override.
-  await nav.getByRole("button", { name: /^个人偏好/ }).click();
-  const preview = page.getByRole("article", { name: "实时排版预览" });
-  await expect(preview).toBeVisible();
-  await expect(preview.getByRole("button", { name: "继续这一局" })).toBeVisible();
-
-  await page.getByRole("radiogroup", { name: "阅读字号" }).getByRole("radio", { name: "宽松" }).click();
-  await expect(page.locator("html")).toHaveAttribute("data-read-size", "lg");
-  const largeSize = await preview.locator(".pref-preview-card__story").evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
-  expect(largeSize).toBeGreaterThanOrEqual(18);
-
-  // Restore defaults.
-  await page.getByRole("radiogroup", { name: "阅读字号" }).getByRole("radio", { name: "标准" }).click();
-
-  expect(errors).toEqual([]);
-});
-
 test("Reading mode, QuickOpen highlights, assistant starter chips, and rule sandbox disclosure work end-to-end", async ({ page, request }) => {
   const errors = watchErrors(page);
   await sampleVersion(request);
@@ -227,7 +159,7 @@ test("Responsive layouts at 1440, 1100, and 390px and reduced-motion stay clean 
   ]) {
     await page.setViewportSize(viewport);
 
-    for (const route of ["/", "/settings?section=services", "/settings?section=usage", "/settings?section=appearance", "/no-such-page"]) {
+    for (const route of ["/", "/worlds", "/modules", "/rules", "/no-such-page"]) {
       await page.goto(route);
       await expect(page.locator("main")).toBeVisible();
 

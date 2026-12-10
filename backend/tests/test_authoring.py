@@ -4,6 +4,7 @@ import json
 
 import httpx
 import pytest
+from fireside.agents.config import AgentRoleConfig
 from fireside.agents.loop import LoopResult
 from fireside.agents.loops.pydantic_ai import PydanticAiLoop
 from fireside.agents.tool_host import ToolHost
@@ -13,6 +14,7 @@ from fireside_kernel.context import write_transaction
 from fireside_kernel.errors import ErrorCode, ProviderError, ValidationError
 from fireside.models.llm import Message
 from fireside.llm.testing import TestProviderControl
+from fireside.llm.config import ModelConfig, ProviderConfig
 from fireside.llm.routing import RoutingPolicy
 
 from tests.support.collab import doc_socket, edit_body
@@ -65,7 +67,10 @@ def test_openai_responses_tools_stage_an_edit_and_return_a_native_answer(client,
         return responses_reply(body, next(replies))
 
     gateway = client.container.gateway
-    gateway.settings.put({"providers": {"openai": {"api_key": "test-openai-key"}}})
+    gateway.secrets.set("openai", "test-openai-key")
+    gateway.config.providers["openai"] = ProviderConfig(kind="openai")
+    gateway.config.models["openai:gpt-6.1-sol"] = ModelConfig(provider="openai", model="gpt-6.1-sol")
+    gateway.catalog._specs = gateway.catalog._build_specs()
     monkeypatch.setattr(gateway.config, "thinking", thinking)
     monkeypatch.setattr(gateway.router, "policy", RoutingPolicy(force_model="openai:gpt-6.1-sol"))
     monkeypatch.setattr(gateway.adapters, "transport", httpx.MockTransport(respond))
@@ -586,8 +591,8 @@ def test_written_config_template_can_be_loaded_on_next_start(tmp_path, monkeypat
     monkeypatch.delenv("FIRESIDE_CONFIG", raising=False)
     target = write_template(tmp_path)
     assert target == tmp_path / "config.yaml"
-    reloaded = load_settings([], home=tmp_path)
-    assert reloaded.llm.providers is not None
+    reloaded = load_settings(home=tmp_path)
+    assert reloaded.llm.test_mode
     assert reloaded.authoring.web_search.provider == "wikipedia"
     assert write_template(tmp_path) is None
 
@@ -641,11 +646,9 @@ def test_citations_only_cover_this_rounds_sources(client, scripted):
 
 
 def test_small_harness_spill_threshold_preserves_visible_read_evidence(client):
-    response = client.put(
-        f"{API}/agent-templates/authoring_assistant",
-        json={"harness": {"spill_over_chars": 500, "spill_preview_chars": 100}},
+    client.container.config.agents.roles["authoring_assistant"] = AgentRoleConfig(
+        spill_over_chars=500, spill_preview_chars=100
     )
-    assert response.status_code == 200, response.text
     w = world(client)
     original = "Opening" + "🍵🙂" * 1600 + "Hidden on the last page"
     doc = entity(client, w["id"], "Chronicle", body_markdown=original)

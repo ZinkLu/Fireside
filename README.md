@@ -26,7 +26,7 @@ You need Python 3.12 or later, uv, Node and pnpm. From the repository root, star
 FIRESIDE_MODEL=test scripts/dev.sh
 ```
 
-Open the frontend address printed in the terminal, install a sample module from the lobby and arrange the seats. For real play, configure a model provider in Settings. Your workspace lives in `~/.fireside` by default.
+Open the frontend address printed in the terminal, install a sample module from the lobby and arrange the seats. For real play, copy [backend/config.example.yaml](backend/config.example.yaml) into your workspace, explicitly declare each provider and model, and set `llm.slots.default`. Credentials come from provider environment variables or the existing `secrets.yaml` file (mode `0600`), never the committed example. Your workspace lives in `~/.fireside` by default; there is no frontend Settings or database configuration fallback.
 
 ## Credits
 

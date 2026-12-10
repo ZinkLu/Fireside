@@ -321,7 +321,7 @@ async def test_the_migration_indexes_the_stored_snapshots_and_retires_the_rule_i
     with sqlite3.connect(path) as conn:
         assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
         assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
-        assert conn.execute("SELECT version_num FROM alembic_version").fetchone() == ("0015_snapshot_document_index",)
+        assert conn.execute("SELECT version_num FROM alembic_version").fetchone() == ("0016_drop_operational_settings",)
         tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
         assert "snapshot_document_fts" in tables and not any(name.startswith("rule_document_fts") for name in tables)
         # What the migration wrote is what storing each snapshot writes.

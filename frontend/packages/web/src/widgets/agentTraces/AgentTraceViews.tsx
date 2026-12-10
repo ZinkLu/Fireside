@@ -1,9 +1,10 @@
+// glossary-exception: Recorded model diagnostics.
 // Trace details include model messages, reasoning and tool invocations.
 import type { AgentRole, AgentTrace, ToolCall } from "@fireside/api-client";
 import { isJsonObject, isJsonValue, messageTimeline, terms, thinkingSegments, type JsonValue, type TraceMessage } from "@fireside/domain";
 import { Tag, Button, Collapsible, List, Select } from "@fireside/ui";
 import { useState } from "react";
-import { useAgentLoops, useAgentTrace, useAgentTraces } from "../../entities/agents";
+import { useAgentTrace, useAgentTraces } from "../../entities/agents";
 import { purposeLabel } from "../../shared/i18n/purposes";
 import { QueryState } from "../../shared/ui/QueryState";
 import "./agentTraces.css";
@@ -46,7 +47,7 @@ function Thinking({ messages }: { messages?: AgentTrace["messages"] }) {
       ))}
     </div>
   ) : (
-    <p className="muted">这条记录里没有思考片段（{terms.modelDefaults}未返回，或已在配置里关闭保留）。</p>
+    <p className="muted">这条记录里没有思考片段（模型未返回，或已在 YAML 配置里关闭保留）。</p>
   );
 }
 
@@ -73,12 +74,9 @@ function MessageTimeline({ messages }: { messages?: AgentTrace["messages"] }) {
 
 /** Display the engine and model recorded by the call. */
 function TraceConfig({ trace }: { trace: AgentTrace }) {
-  const loops = useAgentLoops().data ?? [];
-
   if (!trace.loop) return <p className="muted">运行引擎与型号：这条记录没有保存。</p>;
-  const engine = loops.find((loop) => loop.name === trace.loop)?.title ?? trace.loop;
 
-  return <p className="trace-config">运行引擎：{engine} · 配置型号：{trace.requested_model ?? "由引擎或默认设置选择"} · 实际型号：{trace.model ?? "未回报"}{trace.cost_unknown ? " · 费用无法按目录计价" : ""}</p>;
+  return <p className="trace-config">运行引擎：{trace.loop} · 配置型号：{trace.requested_model ?? "由 YAML 角色或槽位选择"} · 实际型号：{trace.model ?? "未回报"}{trace.cost_unknown ? " · 费用无法按目录计价" : ""}</p>;
 }
 
 export function TraceDetail({ id }: { id: string }) {

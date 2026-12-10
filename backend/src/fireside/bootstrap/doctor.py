@@ -33,18 +33,11 @@ _LOOP_FIX = {
 async def _agent_loop_checks(c: Container) -> list[DoctorCheck]:
     """Probe the engines configured globally or on active role templates."""
     from fireside.agents.loops import missing_requirement, probe_loop
-    from fireside.models.agents import AGENT_LOOP_KEY, ROLES, AgentLoopSetting, AgentTemplate, template_key
 
-    try:
-        stored = await c.repos.settings.get_model(AGENT_LOOP_KEY, AgentLoopSetting)
-        used: dict[str, list[str]] = {stored.loop if stored else c.config.agents.loop: ["global"]}
-        for role in ROLES:
-            template = await c.repos.settings.get_model(template_key(role), AgentTemplate)
-            if template is not None and template.loop:
-                used.setdefault(template.loop, []).append(role)
-    except Exception as exc:  # noqa: BLE001 - Continue the remaining checks if settings cannot be read.
-        logger.warning("doctor: agent loop settings unavailable", exc_info=True)
-        return [DoctorCheck("agent_loop", False, str(exc))]
+    used: dict[str, list[str]] = {c.config.agents.loop: ["global"]}
+    for role, template in c.config.agents.roles.items():
+        if template.loop:
+            used.setdefault(template.loop, []).append(role)
     out: list[DoctorCheck] = []
     for name, users in used.items():
         status = await probe_loop(name, c.gateway)
@@ -97,17 +90,12 @@ async def run_checks(c: Container, *, static_dir: Path | None) -> list[DoctorChe
         out.append(DoctorCheck("secrets_file", mode & 0o077 == 0, oct(mode), "chmod 600 secrets.yaml"))
     else:
         out.append(DoctorCheck("secrets_file", True, "absent (keys may come from env)"))
-    test_mode = (c.config.llm.model or "") == "test"
-    try:
-        providers = c.gateway.settings.get_masked().providers
-    except Exception:  # noqa: BLE001
-        logger.warning("doctor: provider settings unavailable", exc_info=True)
-        providers = ()
-    for p in providers:
-        has_key = p.has_key
+    test_mode = c.config.llm.test_mode
+    for name, provider in c.config.llm.providers.items():
+        has_key = provider.kind == "openai_compatible" or c.secrets.has(name)
         out.append(
             DoctorCheck(
-                f"provider:{p.name}",
+                f"provider:{name}",
                 has_key or test_mode,
                 "test model" if test_mode else ("key present" if has_key else "no key"),
                 None if has_key else "Configure an API key or use FIRESIDE_MODEL=test",

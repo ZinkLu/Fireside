@@ -53,7 +53,7 @@ test("Authoring proposals change the document tree only after approval", async (
 test("Assistant is hidden outside editor pages, overlays without squeezing, and follows the active document", async ({ page, request }) => {
   const errors = watchErrors(page);
 
-  for (const route of ["/", "/worlds", "/modules", "/rules", "/settings"]) {
+  for (const route of ["/", "/worlds", "/modules", "/rules", "/no-such-page"]) {
     await page.goto(route);
     await expect(page.getByRole("button", { name: "打开创作助手" })).toHaveCount(0);
   }

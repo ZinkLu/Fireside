@@ -12,7 +12,6 @@ def test_doctor_runs_all_checks(client):
 
 def test_doctor_checks_only_agent_loops_in_use(client, monkeypatch):
     import fireside.agents.loops as loops_mod
-    import fireside.server.routers.agents as agents_router
     from fireside.models.agents import LoopStatus
 
     async def fake_probe(name, gateway):
@@ -22,10 +21,9 @@ def test_doctor_checks_only_agent_loops_in_use(client, monkeypatch):
 
     real_probe = loops_mod.probe_loop
     monkeypatch.setattr(loops_mod, "probe_loop", fake_probe)
-    monkeypatch.setattr(agents_router, "probe_loop", fake_probe)
 
     checks = {c["name"]: c for c in client.get("/api/v1/doctor").json()["checks"]}
     loops = {name: c for name, c in checks.items() if name.startswith("agent_loop")}
     assert list(loops) == ["agent_loop:pydantic_ai"] and loops["agent_loop:pydantic_ai"]["ok"] is True
 
-    assert client.put("/api/v1/agent-templates/gm", json={"loop": "kimi_code"}).status_code in (400, 422)
+    assert client.put("/api/v1/agent-templates/gm", json={"loop": "kimi_code"}).status_code == 404

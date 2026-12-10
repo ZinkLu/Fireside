@@ -41,12 +41,10 @@ class CompletionResult:
 
 
 class ProviderAdapter(Protocol):
-    """Probe availability and list models supplied by an endpoint."""
+    """Probe a declared provider; endpoint responses never register selectable models."""
 
     name: str
 
     def ping(self) -> Availability: ...
-
-    def list_models(self) -> list[ModelSpec]: ...
 
     def close(self) -> None: ...

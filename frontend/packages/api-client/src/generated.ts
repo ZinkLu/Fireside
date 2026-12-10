@@ -1,62 +1,4 @@
 export interface paths {
-    "/api/v1/agent-loops": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Agent Loops
-         * @description List available loops and their readiness.
-         */
-        get: operations["agent_loops_list"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent-templates": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Templates
-         * @description List effective role templates.
-         */
-        get: operations["agent_templates_list"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent-templates/{role}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** Update Template */
-        put: operations["agent_templates_update"];
-        post?: never;
-        /** Reset Template */
-        delete: operations["agent_templates_reset"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/agent-traces/{trace_id}": {
         parameters: {
             query?: never;
@@ -1055,8 +997,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Models */
-        get: operations["settings_models"];
+        /**
+         * Models
+         * @description List exactly the models declared in YAML; there is no runtime model input or discovery.
+         */
+        get: operations["runtime_models"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1451,88 +1396,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/settings/agent-loop": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Put Agent Loop
-         * @description Save the global tool loop.
-         */
-        put: operations["settings_agent_loop_update"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/settings/model-catalog": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Model Catalog
-         * @description Return cached catalog metadata.
-         */
-        get: operations["settings_model_catalog"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/settings/model-catalog/refresh": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Refresh Model Catalog
-         * @description Refresh the catalog from its configured source.
-         */
-        post: operations["settings_model_catalog_refresh"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/settings/model-defaults": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Model Defaults
-         * @description Read the effective and configured model defaults.
-         */
-        get: operations["settings_model_defaults"];
-        /** Put Model Defaults */
-        put: operations["settings_model_defaults_update"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/settings/policy": {
+    "/api/v1/runtime/policy": {
         parameters: {
             query?: never;
             header?: never;
@@ -1540,65 +1404,9 @@ export interface paths {
             cookie?: never;
         };
         /** Policy */
-        get: operations["settings_policy"];
+        get: operations["runtime_policy"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/settings/preferences": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Preferences */
-        get: operations["settings_preferences"];
-        /** Put Preferences */
-        put: operations["settings_preferences_update"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/settings/providers": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Providers */
-        get: operations["settings_providers"];
-        /**
-         * Put Providers
-         * @description Persist updated provider settings.
-         */
-        put: operations["settings_providers_update"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/settings/providers/{name}/test": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Test Provider */
-        post: operations["settings_providers_test"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1613,7 +1421,7 @@ export interface paths {
             cookie?: never;
         };
         /** Usage */
-        get: operations["settings_usage"];
+        get: operations["runtime_usage"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1870,102 +1678,10 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        /**
-         * AgentLoopDto
-         * @description Registered runtime and its current availability.
-         */
-        AgentLoopDto: {
-            /**
-             * Active
-             * @description Whether this is the global tool loop
-             * @default false
-             */
-            active: boolean;
-            /**
-             * Auth
-             * @description Credential source
-             */
-            auth?: ("gateway" | "api_key" | "login") | null;
-            /**
-             * Available
-             * @description Built in
-             */
-            available: boolean;
-            /** Description */
-            description: string;
-            /**
-             * Detail
-             * @description Provider status
-             * @default
-             */
-            detail: string;
-            /**
-             * Name
-             * @constant
-             */
-            name: "pydantic_ai";
-            /**
-             * Ready
-             * @description Current model availability, or null if unknown
-             */
-            ready?: boolean | null;
-            /** Title */
-            title: string;
-        };
-        /**
-         * AgentLoopSetting
-         * @description Global agent loop setting.
-         */
-        AgentLoopSetting: {
-            /**
-             * Loop
-             * @constant
-             */
-            loop: "pydantic_ai";
-        };
-        /** AgentTemplateDto */
-        AgentTemplateDto: {
-            harness: components["schemas"]["HarnessSettings"];
-            /**
-             * Loop
-             * @description Tool loop, or the global configuration
-             */
-            loop?: "pydantic_ai" | null;
-            /** Model */
-            model: string | null;
-            /**
-             * Role
-             * @enum {string}
-             */
-            role: "gm" | "player" | "npc" | "authoring_assistant";
-            /** System Prompt */
-            system_prompt: string;
-            /** Updated At */
-            updated_at?: string | null;
-            /** Version */
-            version: number;
-        };
-        /**
-         * AgentTemplateIn
-         * @description Editable defaults for an agent role.
-         */
-        AgentTemplateIn: {
-            harness?: components["schemas"]["HarnessSettingsIn"] | null;
-            /**
-             * Loop
-             * @description Tool loop, or null to use the global configuration
-             */
-            loop?: string | null;
-            /** Model */
-            model?: string | null;
-            /** System Prompt */
-            system_prompt?: string | null;
-        };
         /** AgentTraceDto */
         AgentTraceDto: {
             /**
              * Cost Unknown
-             * @description Pricing unavailable
              * @default false
              */
             cost_unknown: boolean;
@@ -1985,10 +1701,7 @@ export interface components {
             game_id?: string | null;
             /** Id */
             id: string;
-            /**
-             * Loop
-             * @description Tool loop used for this call
-             */
+            /** Loop */
             loop?: string | null;
             /**
              * Messages
@@ -1997,10 +1710,7 @@ export interface components {
             messages?: {
                 [key: string]: unknown;
             }[] | null;
-            /**
-             * Model
-             * @description Model reported by the provider
-             */
+            /** Model */
             model?: string | null;
             /**
              * Outcome
@@ -2013,10 +1723,7 @@ export interface components {
             } | null;
             /** Purpose */
             purpose: string;
-            /**
-             * Requested Model
-             * @description Requested model, or null for automatic selection
-             */
+            /** Requested Model */
             requested_model?: string | null;
             /**
              * Requests
@@ -2052,7 +1759,6 @@ export interface components {
         AgentTraceSummaryDto: {
             /**
              * Cost Unknown
-             * @description Pricing unavailable
              * @default false
              */
             cost_unknown: boolean;
@@ -2072,15 +1778,9 @@ export interface components {
             game_id?: string | null;
             /** Id */
             id: string;
-            /**
-             * Loop
-             * @description Tool loop used for this call
-             */
+            /** Loop */
             loop?: string | null;
-            /**
-             * Model
-             * @description Model reported by the provider
-             */
+            /** Model */
             model?: string | null;
             /**
              * Outcome
@@ -2089,10 +1789,7 @@ export interface components {
             outcome: "ok" | "failed" | "cancelled";
             /** Purpose */
             purpose: string;
-            /**
-             * Requested Model
-             * @description Requested model, or null for automatic selection
-             */
+            /** Requested Model */
             requested_model?: string | null;
             /**
              * Requests
@@ -2983,84 +2680,6 @@ export interface components {
             /** Target */
             target?: number | null;
         };
-        /**
-         * HarnessSettings
-         * @description Spill and compaction preferences for a role.
-         */
-        HarnessSettings: {
-            /**
-             * Compact
-             * @description Compact the history in the background as it approaches the context window
-             * @default true
-             */
-            compact: boolean;
-            /**
-             * Compact Keep Messages
-             * @description Recent messages to preserve verbatim during summarization
-             * @default 8
-             */
-            compact_keep_messages: number;
-            /**
-             * Compact Keep Tool Pairs
-             * @description Recent tool calls to keep during compaction
-             * @default 3
-             */
-            compact_keep_tool_pairs: number;
-            /**
-             * Compact Target Fraction
-             * @description Fraction of the model context window that triggers compaction
-             * @default 0.7
-             */
-            compact_target_fraction: number;
-            /**
-             * Compact Trigger Tokens
-             * @description Absolute history size in tokens that also triggers compaction; the lower threshold wins
-             */
-            compact_trigger_tokens?: number | null;
-            /**
-             * Spill
-             * @description Store long tool results and retain a preview for retrieval
-             * @default true
-             */
-            spill: boolean;
-            /**
-             * Spill Over Chars
-             * @description Maximum tool result length before storing it separately
-             * @default 8000
-             */
-            spill_over_chars: number;
-            /**
-             * Spill Preview Chars
-             * @description Length of a stored tool result preview
-             * @default 1000
-             */
-            spill_preview_chars: number;
-        };
-        /**
-         * HarnessSettingsIn
-         * @description Partial update to harness options.
-         */
-        HarnessSettingsIn: {
-            /** Compact */
-            compact?: boolean | null;
-            /** Compact Keep Messages */
-            compact_keep_messages?: number | null;
-            /** Compact Keep Tool Pairs */
-            compact_keep_tool_pairs?: number | null;
-            /** Compact Target Fraction */
-            compact_target_fraction?: number | null;
-            /**
-             * Compact Trigger Tokens
-             * @description Absolute trigger in tokens; send null to clear it
-             */
-            compact_trigger_tokens?: number | null;
-            /** Spill */
-            spill?: boolean | null;
-            /** Spill Over Chars */
-            spill_over_chars?: number | null;
-            /** Spill Preview Chars */
-            spill_preview_chars?: number | null;
-        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -3317,60 +2936,6 @@ export interface components {
             message: components["schemas"]["AuthoringMessage"];
             proposal: components["schemas"]["Proposal"] | null;
             session: components["schemas"]["AuthoringSession"];
-        };
-        /** ModelCatalogOut */
-        ModelCatalogOut: {
-            /**
-             * Fetched At
-             * @description Time the catalog was fetched from models.dev
-             */
-            fetched_at: string | null;
-            /**
-             * Models
-             * @description Number of text models in the catalog
-             */
-            models: number;
-            /**
-             * Origin
-             * @description Catalog origin: bundled snapshot or locally refreshed cache
-             * @enum {string}
-             */
-            origin: "snapshot" | "cache";
-            /**
-             * Url
-             * @description Catalog source
-             */
-            url: string;
-        };
-        /**
-         * ModelDefaults
-         * @description Default and low-cost model selections.
-         */
-        ModelDefaults: {
-            /**
-             * Cheap
-             * @description Model for classification and summarization
-             * @default
-             */
-            cheap: string;
-            /**
-             * Default
-             * @description Default model when a role has no override
-             * @default
-             */
-            default: string;
-        };
-        /** ModelDefaultsOut */
-        ModelDefaultsOut: {
-            /** @description Saved default models (empty for automatic selection) */
-            configured: components["schemas"]["ModelDefaults"];
-            /** @description Effective models for each slot */
-            effective: components["schemas"]["ModelDefaults"];
-            /**
-             * Forced
-             * @description Forced model set by FIRESIDE_MODEL
-             */
-            forced?: string | null;
         };
         /** ModelIn */
         ModelIn: {
@@ -3823,40 +3388,6 @@ export interface components {
              */
             speech: string;
         };
-        /**
-         * PreferencesConfig
-         * @description Default display, language and currency preferences.
-         */
-        PreferencesConfig: {
-            /** Avatar Ref */
-            avatar_ref?: string | null;
-            /**
-             * Currency
-             * @default CNY
-             * @enum {string}
-             */
-            currency: "CNY" | "USD";
-            /**
-             * Display Name
-             * @default
-             */
-            display_name: string;
-            /**
-             * Fx Rate
-             * @default 7.2
-             */
-            fx_rate: number;
-            /**
-             * Language
-             * @default zh-CN
-             */
-            language: string;
-            /**
-             * Theme
-             * @default system
-             */
-            theme: string;
-        };
         /** Principal */
         Principal: {
             /** Avatar Ref */
@@ -3968,25 +3499,6 @@ export interface components {
             expected_revision: number;
             /** Operations */
             operations: components["schemas"]["Operation"][];
-        };
-        /** ProviderIn */
-        ProviderIn: {
-            /** Api Key */
-            api_key?: string | null;
-            /** Base Url */
-            base_url?: string | null;
-            /**
-             * Clear Key
-             * @default false
-             */
-            clear_key: boolean;
-            /** Name */
-            name: string;
-        };
-        /** ProvidersIn */
-        ProvidersIn: {
-            /** Providers */
-            providers: components["schemas"]["ProviderIn"][];
         };
         /** ReadingCursorIn */
         ReadingCursorIn: {
@@ -5176,112 +4688,6 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    agent_loops_list: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentLoopDto"][];
-                };
-            };
-        };
-    };
-    agent_templates_list: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentTemplateDto"][];
-                };
-            };
-        };
-    };
-    agent_templates_update: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                role: "gm" | "player" | "npc" | "authoring_assistant";
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AgentTemplateIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentTemplateDto"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    agent_templates_reset: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                role: "gm" | "player" | "npc" | "authoring_assistant";
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentTemplateDto"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     agents_trace: {
         parameters: {
             query?: never;
@@ -7298,7 +6704,7 @@ export interface operations {
             };
         };
     };
-    settings_models: {
+    runtime_models: {
         parameters: {
             query?: never;
             header?: never;
@@ -8202,133 +7608,7 @@ export interface operations {
             };
         };
     };
-    settings_agent_loop_update: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AgentLoopSetting"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentLoopDto"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    settings_model_catalog: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ModelCatalogOut"];
-                };
-            };
-        };
-    };
-    settings_model_catalog_refresh: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ModelCatalogOut"];
-                };
-            };
-        };
-    };
-    settings_model_defaults: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ModelDefaultsOut"];
-                };
-            };
-        };
-    };
-    settings_model_defaults_update: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ModelDefaults"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ModelDefaultsOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    settings_policy: {
+    runtime_policy: {
         parameters: {
             query?: never;
             header?: never;
@@ -8348,152 +7628,7 @@ export interface operations {
             };
         };
     };
-    settings_preferences: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PreferencesConfig"];
-                };
-            };
-        };
-    };
-    settings_preferences_update: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    [key: string]: unknown;
-                };
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PreferencesConfig"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    settings_providers: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-        };
-    };
-    settings_providers_update: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ProvidersIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    settings_providers_test: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                name: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    settings_usage: {
+    runtime_usage: {
         parameters: {
             query?: {
                 game?: string | null;

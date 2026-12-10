@@ -8,7 +8,7 @@ import json
 
 import httpx
 import pytest
-from fireside_kernel.errors import ErrorCode, ProviderError
+from fireside_kernel.errors import ErrorCode, ProviderError, ValidationError
 from fireside_llmkit.sdk import openai_model
 from pydantic import BaseModel
 from pydantic_ai import Agent
@@ -16,14 +16,7 @@ from pydantic_ai.models.openai import OpenAIChatModel, OpenAIResponsesModel
 from pydantic_ai.providers.openai import OpenAIProvider
 
 from fireside.llm import _pai
-from fireside.llm.config import (
-    CompatibleEndpoint,
-    LlmConfig,
-    ModelDefaults,
-    ModelOverride,
-    ProviderEndpoint,
-    ProvidersConfig,
-)
+from fireside.llm.config import LlmConfig, ModelConfig, ModelDefaults, ProviderConfig
 from fireside.llm.secrets import InMemorySecretsStore
 from fireside.models.llm import CallContext, Message, Purpose
 from tests.support.openai_responses import REASONING_EFFORT, THINKING, THINKING_IDS, function_call, responses_reply
@@ -33,27 +26,41 @@ class Ruling(BaseModel):
     result: str
 
 
+def official_config(
+    model: str | None = None,
+    *,
+    thinking: bool | None = None,
+    base_url: str | None = None,
+    timeout_s: float | None = None,
+    cheap: str = "openai:gpt-6-luna",
+    models: dict[str, ModelConfig] | None = None,
+) -> LlmConfig:
+    default = model or "openai:gpt-6.1-sol"
+    entries = models or {
+        model_id: ModelConfig(provider="openai", model=model_id.partition(":")[2])
+        for model_id in dict.fromkeys((default, cheap))
+    }
+    return LlmConfig(
+        model=model,
+        thinking=thinking,
+        providers={"openai": ProviderConfig(kind="openai", base_url=base_url, timeout_s=timeout_s)},
+        models=entries,
+        slots=ModelDefaults(default=default, cheap=cheap),
+    )
+
+
 def compatible_gateway(make_gateway, model_name: str, handler, *, thinking: bool | None = None):
     """A workspace whose default model is an OpenAI model name served by an OpenAI-compatible endpoint."""
     model_id = f"proxy:{model_name}"
     config = LlmConfig(
         thinking=thinking,
-        providers=ProvidersConfig(
-            compatible=[CompatibleEndpoint(name="proxy", base_url="https://proxy.example/v1", discover=False)]
-        ),
-        models={
-            model_id: ModelOverride(
-                provider="openai_compatible:proxy",
-                model_name=model_name,
-                capabilities=["tools", "streaming"],
-                local=False,
-            )
-        },
+        providers={"proxy": ProviderConfig(kind="openai_compatible", base_url="https://proxy.example/v1", local=False)},
+        models={model_id: ModelConfig(provider="proxy", model=model_name, tools=True)},
+        slots=ModelDefaults(default=model_id),
     )
     gateway = make_gateway(
         config, secrets=InMemorySecretsStore({"proxy": "test-proxy-key"}), transport=httpx.MockTransport(handler)
     )
-    gateway.router.set_defaults(ModelDefaults(default=model_id))
     return gateway
 
 
@@ -87,11 +94,7 @@ async def test_responses_streams_native_output_and_meters_cached_input(make_gate
         return responses_reply(body, '{"result":"Pass"}')
 
     gw = make_gateway(
-        LlmConfig(
-            model=f"openai:{model}",
-            thinking=thinking,
-            providers=ProvidersConfig(openai=ProviderEndpoint(base_url="https://proxy.example/v1", timeout_s=27)),
-        ),
+        official_config(f"openai:{model}", thinking=thinking, base_url="https://proxy.example/v1", timeout_s=27),
         secrets=InMemorySecretsStore({"openai": "test-key"}),
         transport=httpx.MockTransport(reply),
     )
@@ -119,7 +122,7 @@ async def test_responses_streams_native_output_and_meters_cached_input(make_gate
 
 @pytest.mark.parametrize("thinking", THINKING, ids=THINKING_IDS)
 async def test_every_purpose_builds_the_adapter_of_its_provider(make_gateway, thinking):
-    official = make_gateway(LlmConfig(thinking=thinking), secrets=InMemorySecretsStore({"openai": "test-key"}))
+    official = make_gateway(official_config(thinking=thinking), secrets=InMemorySecretsStore({"openai": "test-key"}))
     assert official.router.effective_defaults() == ModelDefaults(
         default="openai:gpt-6.1-sol", cheap="openai:gpt-6-luna"
     )
@@ -176,7 +179,7 @@ async def test_preflight_rejection_reports_the_sdk_cause_without_retry_or_http(
 
     monkeypatch.setattr(_pai, "openai_model", legacy_chat)
     gw = make_gateway(
-        LlmConfig(model=model, thinking=thinking),
+        official_config(model, thinking=thinking),
         secrets=InMemorySecretsStore({"openai": "test-key"}),
         transport=httpx.MockTransport(lambda _: pytest.fail("Rejected request reached HTTP")),
     )
@@ -202,7 +205,9 @@ async def test_responses_rejection_stays_on_responses_and_surfaces_the_redacted_
         paths.append(request.url.path)
         return httpx.Response(status, json={"error": {"code": code, "message": f"{code} on account {key}"}})
 
-    gw = make_gateway(LlmConfig(), secrets=InMemorySecretsStore({"openai": key}), transport=httpx.MockTransport(reject))
+    gw = make_gateway(
+        official_config(), secrets=InMemorySecretsStore({"openai": key}), transport=httpx.MockTransport(reject)
+    )
     with pytest.raises(ProviderError, match=code) as caught:
         await gw.call(Purpose.gm_turn, [Message(role="user", content="Begin.")], ctx=CallContext())
     assert paths == ["/v1/responses"] and gw.sleeps == []
@@ -249,7 +254,7 @@ async def test_rejection_after_a_stream_opens_preserves_the_cause_and_does_not_r
         )
 
     gw = make_gateway(
-        LlmConfig(), secrets=InMemorySecretsStore({"openai": "test-key"}), transport=httpx.MockTransport(reject)
+        official_config(), secrets=InMemorySecretsStore({"openai": "test-key"}), transport=httpx.MockTransport(reject)
     )
     chunks = []
     with pytest.raises(ProviderError, match="Check the requested tool") as caught:
@@ -260,14 +265,15 @@ async def test_rejection_after_a_stream_opens_preserves_the_cause_and_does_not_r
     assert paths == ["/v1/responses"] and not gw.sleeps
 
 
-def test_automatic_default_skips_models_without_tools_but_cheap_slot_allows_them(make_gateway):
-    text_only = ModelOverride(capabilities=["streaming"])
-    gw = make_gateway(
-        LlmConfig(models={"openai:gpt-6.1-sol": text_only, "openai:gpt-6-luna": text_only}),
-        secrets=InMemorySecretsStore({"openai": "test-key"}),
-    )
-    assert gw.router.effective_defaults().default == "openai:gpt-6-astra"
-    assert gw.router.effective_defaults().cheap == "openai:gpt-6-luna"
+def test_explicit_slots_never_auto_select_or_skip_a_tool_less_model(make_gateway):
+    entries = {
+        model_id: ModelConfig(provider="openai", model=model_id.partition(":")[2], tools=False)
+        for model_id in ("openai:gpt-6.1-sol", "openai:gpt-6-luna")
+    }
+    gw = make_gateway(official_config(models=entries), secrets=InMemorySecretsStore({"openai": "test-key"}))
+    assert gw.router.effective_defaults() == ModelDefaults(default="openai:gpt-6.1-sol", cheap="openai:gpt-6-luna")
+    with pytest.raises(ValidationError, match="tools capability"):
+        gw.require_tool_model("openai:gpt-6.1-sol")
 
 
 async def test_an_official_tool_loop_replays_its_reasoning_and_calls_over_responses(make_gateway):
@@ -281,7 +287,7 @@ async def test_an_official_tool_loop_replays_its_reasoning_and_calls_over_respon
         return responses_reply(body, next(replies))
 
     gw = make_gateway(
-        LlmConfig(model="openai:gpt-6-luna", thinking=False),
+        official_config("openai:gpt-6-luna", thinking=False),
         secrets=InMemorySecretsStore({"openai": "test-key"}),
         transport=httpx.MockTransport(reply),
     )

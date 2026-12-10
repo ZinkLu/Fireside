@@ -19,7 +19,7 @@ from fireside.llm._providers.base import CompletionRequest, CompletionResult
 from fireside.llm.models.tokens import estimate_messages_tokens, estimate_tokens
 from fireside.llm.schema_gen import generate_instance
 from fireside.llm.testing import TestProviderControl
-from fireside.models.llm import Availability, ModelSpec
+from fireside.models.llm import Availability
 
 logger = logging.getLogger(__name__)
 
@@ -142,9 +142,6 @@ class TestAdapter:
 
     def ping(self) -> Availability:
         return Availability(ok=True, latency_ms=0, detail="ok", checked_at=datetime.now(UTC))
-
-    def list_models(self) -> list[ModelSpec]:
-        return []
 
     def close(self) -> None:
         return None

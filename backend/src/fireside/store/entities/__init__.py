@@ -15,7 +15,7 @@ from fireside.store.entities.llm import LlmUsageEntity
 from fireside.store.entities.media import MediaAssetData, MediaAssetEntity
 from fireside.store.entities.modules import ModuleEntity, ModuleVersionEntity
 from fireside.store.entities.rules import RuleEntity, RuleSnapshotEntity
-from fireside.store.entities.settings import SampleInstallEntity, SettingEntity
+from fireside.store.entities.samples import SampleInstallEntity
 from fireside.store.entities.world import DocumentBodyUpdateEntity, EntityEntity, WorldEntity
 from fireside.store.orm.base import Base
 
@@ -44,6 +44,5 @@ __all__ = [
     "SeatEntity",
     "SeatAgentSessionEntity",
     "SessionEntity",
-    "SettingEntity",
     "WorldEntity",
 ]

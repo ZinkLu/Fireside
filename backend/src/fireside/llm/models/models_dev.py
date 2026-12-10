@@ -131,17 +131,6 @@ def to_spec(m: DevModel, *, model_id: str, provider: str, source: str) -> ModelS
     )
 
 
-def builtin_specs(data: ModelsDevData) -> list[ModelSpec]:
-    """Load bundled model specifications."""
-    out: list[ModelSpec] = []
-    for provider, source in BUILTIN_SOURCES.items():
-        dev = data.providers.get(source)
-        for m in dev.models.values() if dev else ():
-            if text_model(m):
-                out.append(to_spec(m, model_id=f"{provider}:{m.id}", provider=provider, source=source))
-    return out
-
-
 def local_url(url: str) -> bool:
     """Identify an endpoint running locally."""
     return is_local_url(url)

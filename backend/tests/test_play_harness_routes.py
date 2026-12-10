@@ -14,6 +14,7 @@ from typing import Any, cast
 import pytest
 from fastapi.testclient import TestClient
 from fireside_ioc import BaseService
+from fireside.agents.config import AgentRoleConfig
 from fireside.bootstrap.bindings import SERVICE_PACKAGES, register_services
 from fireside.bootstrap.config import load_settings
 from fireside.llm.testing import TestProviderControl
@@ -575,8 +576,7 @@ def test_a_director_request_made_during_a_director_run_is_served_right_after_it(
 def test_finished_background_work_leaves_its_lane_and_compaction_is_billed_as_compact(client):
     worker = client.container.games
     # One long GM beat crosses a low compaction trigger, and a short verbatim tail leaves something to summarize.
-    harness = {"compact_trigger_tokens": 1000, "compact_keep_messages": 2}
-    assert client.put(f"{API}/agent-templates/gm", json={"harness": harness}).is_success
+    client.container.config.agents.roles["gm"] = AgentRoleConfig(compact_trigger_tokens=1000, compact_keep_messages=2)
     long_beat = "The bell tolls over the drowned nave. " * 150
     TestProviderControl.register_responder(Purpose.gm_turn, _acting_gm(_one_seat_per_beat, [], narration=long_beat))
     gid = _open(client)["id"]

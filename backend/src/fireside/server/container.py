@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import logging
 import math
@@ -110,7 +109,6 @@ class ServerContainer(Container):
     def __init__(self, config: FiresideConfig, *, overrides: Mapping[type, object] | None = None) -> None:
         super().__init__(config, overrides=overrides)
         self.static_dir: Path | None = None
-        self.provider_settings_lock = asyncio.Lock()
 
         self.runner = TaskRunner(max_concurrency=config.server.tasks.max_workers)
         realtime = config.server.realtime

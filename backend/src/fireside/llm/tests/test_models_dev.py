@@ -1,4 +1,4 @@
-"""Model catalog conversion, selection, cache and compatible providers."""
+"""models.dev enrichment of the explicit registry, cache handling and compatible providers."""
 
 from __future__ import annotations
 
@@ -11,14 +11,14 @@ import pytest
 from fireside_kernel.clock import FrozenClock
 from fireside_kernel.errors import DomainError, ErrorCode
 from fireside_llmkit.models_dev import MODELS_DEV_URL, ModelsDevData, dump_document, parse_document, parse_providers
-from fireside.llm.secrets import InMemorySecretsStore
-from fireside.llm.config import LlmConfig, ModelDefaults
-from fireside.llm.config import CompatibleEndpoint, ModelOverride, ProvidersConfig
+
+from fireside.llm.config import LlmConfig, ModelConfig, ModelDefaults, ProviderConfig
 from fireside.llm.gateway import AdapterRegistry
 from fireside.llm.models import models_dev
-from fireside.llm.models.catalog import ModelCatalog, builtin_catalog
+from fireside.llm.models.catalog import ModelCatalog
 from fireside.llm.models.models_dev import SNAPSHOT_FILE, ModelsDevStore, bundled_snapshot, local_url
 from fireside.llm.routing import Router, RoutingPolicy
+from fireside.llm.secrets import InMemorySecretsStore
 from fireside.models.llm import CallContext
 
 LATER = datetime(2027, 1, 1, tzinfo=UTC)
@@ -77,8 +77,23 @@ def data(**kw: object) -> ModelsDevData:
     return ModelsDevData(providers=parse_providers(API), fetched_at=kw.pop("at", LATER), origin="cache")
 
 
-def catalog(dev: ModelsDevData | None = None, **kw) -> ModelCatalog:
-    cat = ModelCatalog(kw.pop("overrides", None), adapter_for=kw.pop("adapter_for", lambda p: object()), **kw)
+def declared(*model_ids: str, providers: dict[str, ProviderConfig] | None = None) -> LlmConfig:
+    inferred: dict[str, ProviderConfig] = {}
+    entries: dict[str, ModelConfig] = {}
+    for model_id in model_ids:
+        provider, _, model = model_id.partition(":")
+        if provider != "test":
+            inferred[provider] = ProviderConfig(kind=provider)  # type: ignore[arg-type] - Tests use official IDs.
+        entries[model_id] = ModelConfig(provider=provider, model=model)
+    return LlmConfig(
+        providers=providers if providers is not None else inferred,
+        models=entries,
+        slots=ModelDefaults(default=model_ids[0]) if model_ids else ModelDefaults(),
+    )
+
+
+def catalog(dev: ModelsDevData | None = None, *, config: LlmConfig | None = None, **kw) -> ModelCatalog:
+    cat = ModelCatalog(config or LlmConfig(), adapter_for=kw.pop("adapter_for", lambda p: object()), **kw)
     if dev is not None:
         cat._apply_models_dev(dev)
     return cat
@@ -88,8 +103,9 @@ def keys(*providers: str):
     return lambda p: p in providers
 
 
-def test_conversion_prices_limits_and_capabilities() -> None:
-    cat = catalog(data(), has_key=keys())
+def test_conversion_enriches_only_declared_models() -> None:
+    config = declared("anthropic:claude-new-6", "anthropic:claude-sonnet-5-5", "openai:gpt-split")
+    cat = catalog(data(), config=config, has_key=keys())
     spec = cat.require("anthropic:claude-new-6")
     assert (spec.price_in, spec.price_out) == (3_000_000, 15_000_000)
     assert (spec.context_window, spec.max_output_tokens) == (400_000, 64_000)
@@ -99,12 +115,15 @@ def test_conversion_prices_limits_and_capabilities() -> None:
     sonnet = cat.require("anthropic:claude-sonnet-5-5")
     assert sonnet.info is not None and sonnet.info.price_cache_read == 150_000
     assert cat.require("openai:gpt-split").context_window == 272_000 + 64_000
-    embed = cat.require("openai:text-embedding-9")
-    assert embed.capabilities == {"embeddings"} and embed.max_output_tokens == 0
-    assert (embed.price_in, embed.price_out) == (20_000, 0)
     ids = {s.id for s in cat.specs()}
-    assert not ids & {"openai:gpt-image-9", "openai:rerank-1", "anthropic:broken"}
-    assert not any(s.id.startswith("deepseek") for s in cat.specs())
+    assert ids == set(config.models)
+    assert not ids & {
+        "openai:gpt-image-9",
+        "openai:rerank-1",
+        "openai:text-embedding-9",
+        "anthropic:broken",
+        "deepseek:deepseek-flash",
+    }
 
 
 def test_document_round_trip() -> None:
@@ -137,78 +156,46 @@ def test_snapshot_refresh_keeps_the_text_models_of_snapshot_providers(tmp_path, 
     assert target.read_text(encoding="utf-8") == dump_document(snap) and list(tmp_path.iterdir()) == [target]
 
 
-def test_bundled_snapshot_backs_every_curated_entry() -> None:
+def test_bundled_snapshot_covers_the_documented_official_examples() -> None:
     snap = bundled_snapshot()
     assert snap.fetched_at is not None and snap.origin == "snapshot"
-    _, curated = builtin_catalog()
-    for entry in curated:
-        if entry.provider == "test":
-            continue
-        provider, _, name = entry.id.partition(":")
-        assert name in snap.providers[provider].models, f"{entry.id} is absent from the models.dev snapshot"
+    for provider, model in (("anthropic", "claude-sonnet-5-5"), ("openai", "gpt-6.1-sol")):
+        assert model in snap.providers[provider].models
 
 
-def test_layers_curated_tier_then_config_override() -> None:
-    overrides = {
-        "anthropic:claude-new-6": ModelOverride(price_in=1),
-        "openai:gpt-split": ModelOverride(tier="cheap"),
-    }
-    cat = catalog(data(), has_key=keys(), overrides=overrides)
+def test_explicit_fields_override_metadata_without_auto_selection() -> None:
+    config = declared("anthropic:claude-new-6", "anthropic:claude-sonnet-5-5", "openai:gpt-split")
+    config.models["anthropic:claude-new-6"].price_in = 1
+    config.models["openai:gpt-split"].tier = "cheap"
+    cat = catalog(data(), config=config, has_key=keys())
     sonnet = cat.require("anthropic:claude-sonnet-5-5")
-    assert sonnet.tier == "standard" and sonnet.auto and sonnet.price_in == 1_500_000
+    assert sonnet.tier == "standard" and not sonnet.auto and sonnet.price_in == 1_500_000
     new = cat.require("anthropic:claude-new-6")
     assert new.price_in == 1 and new.price_out == 15_000_000 and not new.auto
-    assert cat.require("openai:gpt-split").auto
-    order = [s.id for s in cat.specs()]
-    assert order[0] == "anthropic:claude-opus-5-5" and order.index("anthropic:claude-new-6") > order.index(
-        "test:default"
-    )
-    fallback = cat.require("anthropic:claude-opus-5-5")
-    assert fallback.auto and fallback.tier == "strong" and fallback.price_in is None and fallback.info is None
+    assert cat.require("openai:gpt-split").tier == "cheap" and not cat.require("openai:gpt-split").auto
+    assert list(cat._specs) == list(config.models)
 
 
-def test_auto_pick_only_considers_curated_models() -> None:
-    cat = catalog(data(), has_key=keys("anthropic", "openai"))
-    router = Router(RoutingPolicy(), cat)
-    effective = router.effective_defaults()
-    assert effective.default == "anthropic:claude-sonnet-5-5"
+def test_router_never_auto_picks_a_model() -> None:
+    config = declared("anthropic:claude-new-6", "openai:gpt-split")
+    config.model = None
+    config.slots.default = ""
+    cat = catalog(data(), config=config, has_key=keys("anthropic", "openai"))
+    router = Router(RoutingPolicy.from_config(config), cat)
+    assert router.effective_defaults() == ModelDefaults()
+    with pytest.raises(DomainError):
+        router.resolve("gm_turn", CallContext())
     router.set_defaults(ModelDefaults(default="anthropic:claude-new-6"))
     assert router.resolve("gm_turn", CallContext()).id == "anthropic:claude-new-6"
-    only = catalog(data(), has_key=keys("anthropic"))
-    only._specs = {k: v for k, v in only._specs.items() if not (v.auto and v.provider == "anthropic")}
-    assert Router(RoutingPolicy(), only).effective_defaults().default == ""
 
 
-def test_ad_hoc_model_is_not_auto_picked() -> None:
+def test_undeclared_and_external_models_are_not_synthesized() -> None:
     cat = catalog(has_key=keys("openai"))
-    spec = cat.require("openai:gpt-unlisted")
-    assert not spec.auto and spec.price_in is None
-
-
-def test_external_namespace_ids_are_known_but_not_callable() -> None:
-    from fireside_kernel.errors import DomainError, ErrorCode
-
-    cat = catalog(has_key=keys("openai"))
-    with pytest.raises(DomainError):
-        cat.require("kimi:kimi-code/k3")
-    cat.allow_external("kimi", context_window=262_144)
-    spec = cat.require("kimi:kimi-code/k3")
-    assert (spec.provider, spec.context_window, spec.auto, spec.price_known) == ("kimi", 262_144, False, False)
-    assert cat.get("kimi:kimi-code/k3") is spec and not cat.availability(spec).ok
-    with pytest.raises(DomainError) as exc:
-        Router(RoutingPolicy(), cat).resolve("seat_turn", CallContext(model_override="kimi:kimi-code/k3"))
-    assert exc.value.code == ErrorCode.E_PROVIDER_UNAVAILABLE
-
-
-def test_external_namespace_with_models_dev_source_is_priced():
-    cat = catalog(has_key=keys())
-    cat.allow_external("synth", context_window=1_048_576, source="google")
-    spec = cat.require("synth:gemini-3.8-flash")
-    assert (spec.provider, spec.auto, spec.price_known) == ("synth", False, True)
-    assert spec.info is not None and spec.info.source == "google" and spec.info.price_cache_read is not None
-    assert spec.context_window > 0 and not cat.availability(spec).ok
-    unknown = cat.require("synth:gemini-unknown")
-    assert (unknown.price_known, unknown.context_window) == (False, 1_048_576)
+    for model_id in ("openai:gpt-unlisted", "kimi:kimi-code/k3", "synth:gemini-3.8-flash"):
+        with pytest.raises(DomainError) as caught:
+            cat.require(model_id)
+        assert caught.value.details["reason"] == "unknown_model"
+        assert cat.get(model_id) is None
 
 
 def models_dev_server(state: dict) -> httpx.MockTransport:
@@ -223,20 +210,27 @@ def models_dev_server(state: dict) -> httpx.MockTransport:
     return httpx.MockTransport(handler)
 
 
-async def test_refresh_writes_cache_and_next_start_uses_it(tmp_path) -> None:
+async def test_refresh_writes_cache_and_next_start_enriches_the_same_declaration(tmp_path) -> None:
     state: dict = {}
     path = tmp_path / "cache" / "models-dev.json"
     store = ModelsDevStore(cache_path=path, transport=models_dev_server(state))
-    cat = catalog(has_key=keys(), clock=FrozenClock(LATER), models_dev=store)
-    assert cat.models_dev_status().origin == "snapshot" and cat.get("anthropic:claude-new-6") is None
+    config = declared("anthropic:claude-new-6")
+    cat = catalog(config=config, has_key=keys(), clock=FrozenClock(LATER), models_dev=store)
+    assert cat.models_dev_status().origin == "snapshot"
+    assert cat.require("anthropic:claude-new-6").price_in != 3_000_000
+    assert cat.get("anthropic:not-declared") is None
     status = await cat.refresh_models_dev()
     assert state["hits"] == [MODELS_DEV_URL]
-    assert status.origin == "cache" and status.fetched_at == LATER and status.models == len(cat.specs())
+    assert status.origin == "cache" and status.fetched_at == LATER and status.models == 1
     assert cat.require("anthropic:claude-new-6").price_in == 3_000_000
+    assert cat.get("anthropic:claude-sonnet-5-5") is None
     assert path.is_file() and not path.with_suffix(".tmp").exists()
-    fresh = catalog(has_key=keys(), models_dev=ModelsDevStore(cache_path=path, transport=models_dev_server(state)))
+    fresh = catalog(
+        config=config, has_key=keys(), models_dev=ModelsDevStore(cache_path=path, transport=models_dev_server(state))
+    )
     await fresh.refresh_availability()
-    assert fresh.models_dev_status().origin == "cache" and fresh.get("anthropic:claude-new-6") is not None
+    assert fresh.models_dev_status().origin == "cache"
+    assert fresh.require("anthropic:claude-new-6").price_in == 3_000_000
     assert len(state["hits"]) == 1
 
 
@@ -256,7 +250,7 @@ async def test_cache_older_than_snapshot_is_ignored(tmp_path) -> None:
 async def test_refresh_failure_keeps_catalog(tmp_path, flag: str, reason: str) -> None:
     path = tmp_path / "models-dev.json"
     store = ModelsDevStore(cache_path=path, transport=models_dev_server({flag: True}))
-    cat = catalog(has_key=keys(), clock=FrozenClock(LATER), models_dev=store)
+    cat = catalog(config=declared("anthropic:claude-new-6"), has_key=keys(), clock=FrozenClock(LATER), models_dev=store)
     before = cat.specs()
     with pytest.raises(DomainError) as ei:
         await cat.refresh_models_dev()
@@ -267,51 +261,68 @@ async def test_refresh_failure_keeps_catalog(tmp_path, flag: str, reason: str) -
 def compat_server() -> httpx.MockTransport:
     def handler(req: httpx.Request) -> httpx.Response:
         assert req.url.path.endswith("/models")
-        return httpx.Response(200, json={"data": [{"id": "deepseek-flash"}, {"id": "mystery-1"}]})
+        return httpx.Response(200, json={"data": [{"id": "not-registered"}]})
 
     return httpx.MockTransport(handler)
 
 
-def compat_catalog(*endpoints: CompatibleEndpoint) -> ModelCatalog:
-    cfg = LlmConfig(load_entry_points=False, providers=ProvidersConfig(compatible=list(endpoints)))
-    registry = AdapterRegistry(cfg, InMemorySecretsStore(), transport=compat_server())
-    return catalog(data(), adapter_for=registry, has_key=registry.has_key)
-
-
-async def test_cloud_compatible_endpoint_gets_models_dev_prices() -> None:
-    cat = compat_catalog(
-        CompatibleEndpoint(name="ds", base_url="https://api.deepseek.com/v1"),
-        CompatibleEndpoint(name="deepseek", base_url="http://127.0.0.1:8080/v1", context_window=8192),
+def compat_catalog(providers: dict[str, ProviderConfig], models: dict[str, ModelConfig]) -> ModelCatalog:
+    cfg = LlmConfig(
+        load_entry_points=False,
+        providers=providers,
+        models=models,
+        slots=ModelDefaults(default=next(iter(models))),
     )
+    registry = AdapterRegistry(cfg, InMemorySecretsStore(), transport=compat_server())
+    return catalog(data(), config=cfg, adapter_for=registry, has_key=registry.has_key)
+
+
+async def test_cloud_compatible_endpoint_gets_models_dev_prices_without_discovery() -> None:
+    providers = {
+        "ds": ProviderConfig(kind="openai_compatible", base_url="https://api.deepseek.com/v1"),
+        "deepseek": ProviderConfig(kind="openai_compatible", base_url="http://127.0.0.1:8080/v1"),
+    }
+    models = {
+        "ds:deepseek-flash": ModelConfig(provider="ds", model="deepseek-flash"),
+        "ds:mystery-1": ModelConfig(provider="ds", model="mystery-1"),
+        "deepseek:deepseek-flash": ModelConfig(provider="deepseek", model="deepseek-flash", context_window=8192),
+    }
+    cat = compat_catalog(providers, models)
     await cat.refresh_availability()
     cloud = cat.require("ds:deepseek-flash")
     assert (cloud.price_in, cloud.price_out) == (150_000, 600_000) and not cloud.local and not cloud.free
     assert cloud.tier == "standard" and cloud.context_window == 400_000 and "local" not in cloud.capabilities
-    assert cloud.info is not None and cloud.info.source == "deepseek"
-    # models.dev tool_call survives enrichment, so the endpoint's model can host and author.
-    assert "tools" in cloud.capabilities
+    assert cloud.info is not None and cloud.info.source == "deepseek" and "tools" in cloud.capabilities
     unknown = cat.require("ds:mystery-1")
     assert not unknown.local and not unknown.free and not unknown.price_known and unknown.info is None
     local = cat.require("deepseek:deepseek-flash")
-    assert local.local and local.price_in == 0 and local.info is None
+    assert local.local and local.price_in == 0 and local.info is None and local.context_window == 8192
+    assert cat.get("ds:not-registered") is None
 
 
-async def test_an_endpoint_declares_tool_calling_over_models_dev() -> None:
-    cat = compat_catalog(
-        CompatibleEndpoint(name="ds", base_url="https://api.deepseek.com/v1", tools=False),
-        CompatibleEndpoint(name="lan", base_url="http://127.0.0.1:8080/v1", tools=True),
-        CompatibleEndpoint(name="box", base_url="http://127.0.0.1:9090/v1"),
-    )
+async def test_a_model_declares_tool_calling_over_models_dev() -> None:
+    providers = {
+        "ds": ProviderConfig(kind="openai_compatible", base_url="https://api.deepseek.com/v1"),
+        "lan": ProviderConfig(kind="openai_compatible", base_url="http://127.0.0.1:8080/v1"),
+        "box": ProviderConfig(kind="openai_compatible", base_url="http://127.0.0.1:9090/v1"),
+    }
+    models = {
+        "ds:deepseek-flash": ModelConfig(provider="ds", model="deepseek-flash", tools=False),
+        "lan:mystery-1": ModelConfig(provider="lan", model="mystery-1", tools=True),
+        "box:mystery-1": ModelConfig(provider="box", model="mystery-1"),
+    }
+    cat = compat_catalog(providers, models)
     await cat.refresh_availability()
-    # An explicit declaration wins over the matched models.dev entry, in both directions.
     assert "tools" not in cat.require("ds:deepseek-flash").capabilities
     assert "tools" in cat.require("lan:mystery-1").capabilities
-    # Without metadata or a declaration a model has no tool calling.
     assert "tools" not in cat.require("box:mystery-1").capabilities
 
 
-async def test_explicit_endpoint_limits_win_and_refresh_rematches() -> None:
-    cat = compat_catalog(CompatibleEndpoint(name="ds", base_url="https://api.deepseek.com", context_window=65_536))
+async def test_explicit_model_limits_win_and_refresh_rematches() -> None:
+    cat = compat_catalog(
+        {"ds": ProviderConfig(kind="openai_compatible", base_url="https://api.deepseek.com")},
+        {"ds:deepseek-flash": ModelConfig(provider="ds", model="deepseek-flash", context_window=65_536)},
+    )
     await cat.refresh_availability()
     assert cat.require("ds:deepseek-flash").context_window == 65_536
     cheaper = json.loads(json.dumps(API))

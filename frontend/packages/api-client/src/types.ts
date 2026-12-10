@@ -188,35 +188,17 @@ export type ProposalBefore = Schemas["BeforeState"];
 export type AuthoringCapabilities = Schemas["Capabilities"];
 
 // ───────── Agent ─────────
-export type AgentLoop = Schemas["AgentLoopDto"];
-
-export type AgentLoopName = AgentLoop["name"];
-
-export type AgentRole = Schemas["AgentTemplateDto"]["role"];
-
-export type AgentTemplate = Schemas["AgentTemplateDto"];
-
-export type AgentTemplateInput = Schemas["AgentTemplateIn"];
+export type AgentLoopName = "pydantic_ai";
 
 export type AgentTrace = Schemas["AgentTraceDto"];
 
+export type AgentRole = AgentTrace["role"];
+
 export type AgentTraceSummary = Schemas["AgentTraceSummaryDto"];
-
-export type HarnessSettings = Schemas["HarnessSettings"];
-
-export type HarnessSettingsInput = Schemas["HarnessSettingsIn"];
 
 export type ToolCall = Schemas["ToolCallDto"];
 
-// Settings
-export type ModelDefaults = Schemas["ModelDefaults"];
-
-export type ModelDefaultsOut = Schemas["ModelDefaultsOut"];
-
-export type ModelCatalog = Schemas["ModelCatalogOut"];
-
-export type Preferences = Schemas["PreferencesConfig"];
-
+// Read-only runtime policy
 export type Policy = Schemas["PolicyOut"];
 
 export type GcReport = Schemas["GcReport"];
@@ -276,38 +258,11 @@ export interface ModelSpec {
   capabilities?: string[];
   max_output_tokens?: number;
   local?: boolean;
-  /** Include in automatic model selection. Catalog-only models can always be selected by name. */
+  /** Always false: Fireside never selects a model automatically. */
   auto?: boolean;
-  /** Catalog metadata is absent for locally discovered or unlisted models. */
+  /** models.dev metadata is absent for an explicitly declared unlisted model. */
   info?: ModelInfo | null;
   availability?: Availability | null;
-}
-
-export interface ProviderView {
-  name: string;
-  kind?: string;
-  key_source?: string | null;
-  base_url?: string | null;
-  key_masked?: string | null;
-  has_key: boolean;
-  availability?: Availability | null;
-}
-
-export interface ProvidersView {
-  providers: ProviderView[];
-}
-
-export interface ProviderInput {
-  name: string;
-  base_url?: string;
-  api_key?: string;
-  clear_key?: boolean;
-}
-
-export interface ProviderTestResult {
-  ok: boolean;
-  latency_ms?: number | null;
-  detail?: string | null;
 }
 
 export interface UsageRecord {

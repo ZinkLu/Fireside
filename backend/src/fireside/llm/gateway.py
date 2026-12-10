@@ -27,9 +27,9 @@ from fireside.llm._pai import metered as _metered
 from fireside.llm._providers.anthropic import AnthropicAdapter
 from fireside.llm._providers.base import ProviderAdapter
 from fireside.llm._providers.openai import OpenAIAdapter
-from fireside.llm._providers.openai_compatible import OpenAICompatibleAdapter, compatible_provider_name
+from fireside.llm._providers.openai_compatible import OpenAICompatibleAdapter
 from fireside.llm._providers.test import TestAdapter
-from fireside.llm.config import CompatibleEndpoint, LlmConfig
+from fireside.llm.config import LlmConfig, ProviderConfig
 from fireside.llm.ledger import UsageLedger
 from fireside.llm.models.catalog import ModelCatalog
 from fireside.llm.models.models_dev import ModelsDevStore
@@ -38,7 +38,6 @@ from fireside.llm.purposes import as_purpose
 from fireside.llm.quote import QuoteEstimator
 from fireside.llm.routing import Router, RoutingPolicy
 from fireside.llm.secrets import SecretsStore
-from fireside.llm.settings import ProviderSettingsService
 from fireside.llm.streaming import forward_output
 from fireside.llm.testing import TestProviderControl
 from fireside.models.llm import CallContext, Message, ModelSpec, Purpose, Quote, QuotePlan, Usage, UsageRecord
@@ -82,43 +81,44 @@ class AdapterRegistry:
         self._lock = threading.Lock()
 
     def providers(self) -> list[str]:
-        return [
-            "anthropic",
-            "openai",
-            "test",
-            *(compatible_provider_name(c.name) for c in self.config.providers.compatible),
-            *self.plugins,
-        ]
+        return ["test", *(config.adapter_name(name) for name, config in self.config.providers.items())]
 
-    def compatible_endpoint(self, provider: str) -> CompatibleEndpoint | None:
+    def compatible_endpoint(self, provider: str) -> ProviderConfig | None:
         if not provider.startswith("openai_compatible:"):
             return None
         name = provider.partition(":")[2]
-        return next((ep for ep in self.config.providers.compatible if ep.name == name), None)
+        endpoint = self.config.providers.get(name)
+        return endpoint if endpoint is not None and endpoint.kind == "openai_compatible" else None
 
     def has_key(self, provider: str) -> bool:
         plugin = self.plugins.get(provider)
-        return (plugin is not None and not plugin.requires_key) or self.secrets.has(provider)
+        if plugin is not None and not plugin.requires_key:
+            return True
+        name = provider.partition(":")[2] if provider.startswith("openai_compatible:") else provider
+        return self.secrets.has(name)
 
     def _build(self, provider: str) -> ProviderAdapter | None:
         if provider == "test":
             return TestAdapter()
-        if provider == "anthropic":
-            ep = self.config.providers.anthropic
-            if ep.timeout_s is None:
-                ep = ep.model_copy(update={"timeout_s": self.config.timeout_s})
-            return AnthropicAdapter(ep, lambda: self.secrets.get("anthropic"), transport=self.transport)
-        if provider == "openai":
-            ep = self.config.providers.openai
-            if ep.timeout_s is None:
-                ep = ep.model_copy(update={"timeout_s": self.config.timeout_s})
-            return OpenAIAdapter(ep, lambda: self.secrets.get("openai"), transport=self.transport)
-        endpoint = self.compatible_endpoint(provider)
-        if endpoint is not None:
-            if endpoint.timeout_s is None:
-                endpoint = endpoint.model_copy(update={"timeout_s": self.config.timeout_s})
+        configured = next(
+            ((name, item) for name, item in self.config.providers.items() if item.adapter_name(name) == provider),
+            None,
+        )
+        if configured is None:
+            return None
+        name, item = configured
+        endpoint = item.endpoint(name, self.config.timeout_s)
+        if item.kind == "anthropic":
+            return AnthropicAdapter(endpoint, lambda: self.secrets.get(name), transport=self.transport)
+        if item.kind == "openai":
+            return OpenAIAdapter(endpoint, lambda: self.secrets.get(name), transport=self.transport)
+        if item.kind == "openai_compatible":
             return OpenAICompatibleAdapter(
-                endpoint, lambda n=endpoint.name: self.secrets.get(n), transport=self.transport
+                name,
+                item,
+                lambda: self.secrets.get(name),
+                transport=self.transport,
+                default_timeout_s=self.config.timeout_s,
             )
         plugin = self.plugins.get(provider)
         return plugin.adapter_factory(self.plugin_context) if plugin is not None else None
@@ -178,16 +178,11 @@ class Gateway:
         self.sleep = sleep
         self.rng = rng or random.Random()  # noqa: S311 - Retry jitter only.
         self.retry_policy = RetryPolicy(**config.retry.model_dump())
-        per_provider = {
-            "anthropic": config.providers.anthropic.max_concurrency,
-            "openai": config.providers.openai.max_concurrency,
-        }
-        per_provider.update({compatible_provider_name(c.name): c.max_concurrency for c in config.providers.compatible})
+        per_provider = {item.adapter_name(name): item.max_concurrency for name, item in config.providers.items()}
         self.limiter = ProviderLimiter(
             config.limits.per_provider_concurrency, {k: v for k, v in per_provider.items() if v}
         )
         self.quoter = QuoteEstimator(router, ledger)
-        self.settings = ProviderSettingsService(config, secrets=secrets, catalog=catalog, adapters=adapters)
 
     def resolve_model(self, purpose: Purpose | str, ctx: CallContext) -> ModelSpec:
         return self.router.resolve(purpose, ctx)
@@ -330,11 +325,11 @@ def build_gateway(
     env_model = os.environ.get("FIRESIDE_MODEL")
     if env_model and not config.model:
         logger.info("FIRESIDE_MODEL=%s applied to llm.model", env_model)
-        config = config.model_copy(update={"model": env_model})
+        config = LlmConfig.model_validate({**config.model_dump(), "model": env_model})
     adapters = AdapterRegistry(config, secrets, transport=transport)
     dev = config.models_dev
     catalog = ModelCatalog(
-        config.models,
+        config,
         adapter_for=adapters,
         has_key=adapters.has_key,
         clock=clock,
@@ -348,16 +343,6 @@ def build_gateway(
             transport=transport,
         ),
     )
-    for name in adapters.plugins:
-        try:
-            adapter = adapters(name)
-            specs: list[ModelSpec] = adapter.list_models() if adapter is not None else []
-            if any(spec.provider != name or not spec.id.startswith(f"{name}:") for spec in specs):
-                raise ValueError("Plugin models must use their own provider name and model prefix")
-            for spec in specs:
-                catalog.register(spec)
-        except Exception:  # noqa: BLE001 - A broken provider plugin must not prevent other providers from loading.
-            logger.exception("plugin model discovery failed: %s", name)
     router = Router(RoutingPolicy.from_config(config), catalog)
     ledger = UsageLedger(repos, transaction)
     if config.test.replay_path:
@@ -379,7 +364,7 @@ def build_gateway(
         "llm gateway built: model=%s test_mode=%s compatible_endpoints=%d",
         config.model,
         config.test_mode,
-        len(config.providers.compatible),
+        sum(item.kind == "openai_compatible" for item in config.providers.values()),
     )
     return gw
 

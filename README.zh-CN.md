@@ -26,7 +26,7 @@
 FIRESIDE_MODEL=test scripts/dev.sh
 ```
 
-打开终端显示的前端地址，在大厅安装示例模组并安排座位。真实试玩请在设置中配置模型服务。工作区默认位于 `~/.fireside`。
+打开终端显示的前端地址，在大厅安装示例模组并安排座位。真实试玩请把 [backend/config.example.yaml](backend/config.example.yaml) 复制到工作区，显式声明每个服务与模型，并设置 `llm.slots.default`。密钥来自服务对应的环境变量或现有的 `secrets.yaml` 文件（权限 `0600`），不要写入提交的示例。工作区默认位于 `~/.fireside`；前端没有设置页，也不会回退读取数据库配置。
 
 ## 致谢
 

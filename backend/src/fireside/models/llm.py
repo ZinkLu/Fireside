@@ -8,7 +8,7 @@ from enum import StrEnum
 from typing import Any, Final, Literal, override
 
 from fireside_kernel.money import cost_from_tokens
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from fireside.models.base import FrozenModel
 from fireside.models.ids import AgentTraceId, GameId, SeatId, UsageId, WorldId
@@ -200,8 +200,10 @@ class ModelSpec(FrozenModel):
     max_output_tokens: int = 4096
     model_name: str = ""  # Provider-side model name. Defaults to the model ID without its provider prefix.
     local: bool = False
-    auto: bool = True  # Automatic selection includes curated, discovered and configured models.
+    auto: bool = False  # Retained in the public model view; explicit configuration never auto-selects.
     info: ModelInfo | None = None
+    thinking: bool | None = None
+    prompt_cache: bool | None = None
 
     @property
     def api_model(self) -> str:
@@ -294,45 +296,3 @@ class ModelSlot(StrEnum):
 
 #: Lightweight tasks use the cheap model unless the agent specifies a model.
 CHEAP_PURPOSES: Final[frozenset[Purpose]] = frozenset({Purpose.summary_draft, Purpose.channel_judge})
-
-
-class ProviderView(FrozenModel):
-    name: str
-    kind: str  # anthropic | openai | openai_compatible | test
-    base_url: str | None
-    key_masked: str
-    has_key: bool
-    key_source: str | None  # env | file | None
-    availability: Availability | None
-    kinds: tuple[str, ...] = ("text",)
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "name": self.name,
-            "kind": self.kind,
-            "base_url": self.base_url,
-            "key_masked": self.key_masked,
-            "has_key": self.has_key,
-            "key_source": self.key_source,
-            "availability": self.availability.to_dict() if self.availability else None,
-            "kinds": list(self.kinds),
-        }
-
-
-class ProvidersView(FrozenModel):
-    providers: tuple[ProviderView, ...]
-
-    def to_dict(self) -> dict[str, Any]:
-        return {"providers": [p.to_dict() for p in self.providers]}
-
-
-class ProviderUpdate(BaseModel):
-    base_url: str | None = None
-    api_key: str | None = None
-    clear_key: bool = False
-
-
-class ProviderSettingsUpdate(BaseModel):
-    """Requested changes to provider settings."""
-
-    providers: dict[str, ProviderUpdate] = Field(default_factory=dict)

@@ -21,7 +21,6 @@ const RulePage = lazy(() => import("../pages/RulePage").then((m) => ({ default: 
 const LobbyPage = lazy(() => import("../pages/LobbyPage").then((m) => ({ default: m.LobbyPage })));
 const TablePage = lazy(() => import("../pages/TablePage").then((m) => ({ default: m.TablePage })));
 const JoinPage = lazy(() => import("../pages/JoinPage").then((m) => ({ default: m.JoinPage })));
-const GlobalSettingsPage = lazy(() => import("../pages/settings/GlobalSettingsPage").then((m) => ({ default: m.GlobalSettingsPage })));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -53,7 +52,6 @@ const router = createBrowserRouter([{ element: <><ScrollRestoration /><Outlet />
       },
       { path: "/play", element: <Navigate replace to="/" /> },
       { path: "/play/new/:versionId", element: <LobbyPage />, handle: VIEWPORT_FIT_HANDLE },
-      { path: "/settings", element: <GlobalSettingsPage /> },
       { path: "*", element: <NotFoundPage /> },
     ],
   },
