@@ -22,8 +22,11 @@ from fireside.play.service.agent_tools import TurnTools
 GM = GmAction()
 #: A roll for an unseated figure, word for word the same in every beat that makes it.
 TAIL = {"tool_name": "roll_dice", "arguments": {"formula": "1d20", "actor": "Ferryman", "reason": "Spot the tail"}}
-#: A calculated change to shared state, like the one that preceded the lost narration of issue #193.
-FADED = {"tool_name": "calculate", "arguments": {"code": "state['footprints_faded'] = True", "reason": "Trail fades"}}
+#: A calculated change, like the one to shared state that preceded the lost narration of issue #193.
+FADED = {
+    "tool_name": "calculate",
+    "arguments": {"code": "set_doc('Tavern', 'footprints_faded', True)", "reason": "Trail fades"},
+}
 STOP = DomainError(ErrorCode.E_INTERRUPTED, "The server stopped mid-beat.")
 
 
@@ -161,7 +164,7 @@ async def test_stage_input_landing_mid_beat_reaches_the_next_beat_once_beside_th
     assert await bench.step(game.id) == "gm"
     await _stay_silent(bench, game.id, mara.id)
     # Before the beat commits anything of its own, a value is set by hand: stage input from another writer.
-    first, desk = _first(bench, lambda: bench.table.set_state(game.id, None, "alarm", True))
+    first, desk = _first(bench, lambda: bench.table.set_state(game.id, "Tavern", "alarm", True))
     monkeypatch.setattr(TurnTools, "write", first)
     assert await bench.step(game.id) == "gm"
     (alarm,) = desk

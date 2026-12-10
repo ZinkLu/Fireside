@@ -242,7 +242,8 @@ class StateChange(FrozenModel):
     #: The seat holding the changed document, kept for audience hints.
     seat_id: SeatId | None = None
     seat_name: str = ""
-    #: The changed document; empty for shared game state. Omitted when empty so older rows stay byte-identical.
+    #: The changed document; empty only in events recorded while tables still kept shared game state. Omitted when
+    #: empty so older rows stay byte-identical.
     doc_key: str = Field(default="", exclude_if=lambda v: not v)
     doc_name: str = Field(default="", exclude_if=lambda v: not v)
 
@@ -290,7 +291,11 @@ class GameEvent(FrozenModel):
 
 
 class StateItem(FrozenModel):
-    """A runtime attribute value: shared game state when `doc_key` is empty, otherwise a document attribute."""
+    """A runtime value of the attribute `key` of the module document `doc_key` names.
+
+    A stored row with an empty `doc_key` is shared game state from before tables kept every value on a document. Play
+    ignores it; only an owner's replay export still lists it.
+    """
 
     game_id: GameId
     doc_key: str = ""
@@ -410,7 +415,6 @@ class GmDesk(FrozenModel):
     """The GM desk shared by human and AI controllers."""
 
     seats: tuple[SeatDetail, ...]
-    game_state: tuple[StateItem, ...]
     documents: tuple[DocumentState, ...] = ()
     threads: tuple[WhisperThread, ...]
     #: The front-stage GM scratchpad.
@@ -491,16 +495,17 @@ class GameRecap(FrozenModel):
 
 
 class CalcEdit(FrozenModel):
-    """A runtime value a calculation changed: an attribute of the module document that doc names, or shared game
-    state when doc is None. A value of None clears the runtime value, so the frozen attribute shows again."""
+    """A runtime value a calculation's set_doc call asks for: the attribute key of the module document doc names. A
+    value of None clears the runtime value, so the frozen attribute shows again."""
 
-    doc: str | None = None
+    doc: str
     key: str
     value: JsonValue = None
 
 
 class CalcResult(FrozenModel):
-    """A calculation's value, or the error that stopped it, and the runtime values it changed."""
+    """A calculation's value, or the error that stopped it, and the edits its set_doc calls recorded, in call
+    order."""
 
     code: str
     reason: str = ""

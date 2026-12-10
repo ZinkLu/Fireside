@@ -275,7 +275,8 @@ class GameReadingCursorEntity(Base):
 
 
 class GameStateEntity(Base):
-    """Game runtime overlay: shared state under an empty doc_key, document attributes under their entity ID."""
+    """Game runtime overlay: document attributes under their entity ID, and legacy shared state under an empty
+    doc_key."""
 
     __tablename__ = "game_state"
 

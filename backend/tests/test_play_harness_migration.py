@@ -221,8 +221,9 @@ async def test_play_harness_migration_converges_populated_games(tmp_path):
             live = {d.name: {i.key: i.value for i in d.state} for d in owner.gm.seats}
             assert live["Mara"] == {"hp": 7, "class": "Ranger"}
             assert live["Quinn"] == {"hp": 3}
-            assert [(i.key, i.value) for i in owner.gm.game_state] == [("alarm", "ringing")]
+            # The shared alarm stays stored under no document, which no view of the table reads any more.
             assert owner.gm.documents == ()
+            assert "alarm" not in owner.model_dump_json()
             # Audiences recorded before the migration still hold.
             oren_reveals = await repos.game_events.visible(PLAYING, OREN, kinds=("reveal",))
             mara_reveals = await repos.game_events.visible(PLAYING, MARA, kinds=("reveal",))

@@ -16,7 +16,7 @@ export function ArchivePanel({ game, seats }: { game: GameDetail; seats: readonl
   const threadSeatId = chosenThread || (threads.at(0)?.seat_id ?? others.at(0)?.seat_id ?? "");
   const activeThread = threads.find((item) => item.seat_id === threadSeatId);
   const gmNotes = game.gm?.notes.trim() ?? "";
-  const stateCount = (game.gm?.game_state.length ?? 0) + (game.gm?.documents ?? []).reduce((count, doc) => count + doc.state.length, 0);
+  const stateCount = (game.gm?.documents ?? []).reduce((count, doc) => count + doc.state.length, 0);
 
   return (
     <div className="fs-panel-stack fs-archive-panel">

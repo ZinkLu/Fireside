@@ -149,13 +149,13 @@ function parseStateValue(raw: string): JsonValue {
   }
 }
 
-function StateDialog({ game, seat, onClose }: { game: GameDetail; seat: SeatDetail | null; onClose: () => void }) {
+function StateDialog({ game, seat, onClose }: { game: GameDetail; seat: SeatDetail; onClose: () => void }) {
   const [key, setKey] = useState("");
   const [value, setValue] = useState("");
-  const write = useGameAction<undefined>(game.id, "state", () => ({ seat_id: seat?.seat_id ?? null, key: key.trim(), value: parseStateValue(value) }), { onDone: onClose });
+  const write = useGameAction<undefined>(game.id, "state", () => ({ seat_id: seat.seat_id, key: key.trim(), value: parseStateValue(value) }), { onDone: onClose });
 
   return (
-    <Dialog open onClose={onClose} title={seat ? `记录${seat.name}的状态` : "记录本局状态"} footer={<Button variant="primary" disabled={!key.trim()} loading={write.isPending} onClick={() => { write.mutate(undefined); }}>记录</Button>}>
+    <Dialog open onClose={onClose} title={`记录${seat.name}的状态`} footer={<Button variant="primary" disabled={!key.trim()} loading={write.isPending} onClick={() => { write.mutate(undefined); }}>记录</Button>}>
       <Field label="名称"><TextInput autoFocus value={key} onChange={setKey} maxLength={80} placeholder="体力" /></Field>
       <Field label="现在的值" hint="留空清除"><TextInput value={value} onChange={setValue} maxLength={500} placeholder="7" /></Field>
       {write.error ? <Banner tone="danger">{errorText(write.error)}</Banner> : null}
@@ -368,32 +368,27 @@ export function DirectorBriefSection({ game, onAsk }: { game: GameDetail; onAsk?
   );
 }
 
-/** Shared table state, then the live attributes of unseated documents that changed at this table. */
+/** The live attributes of the unseated documents that changed at this table. */
 export function TableStates({ game }: { game: GameDetail }) {
-  const shared = game.gm?.game_state ?? [];
   const documents = game.gm?.documents ?? [];
 
+  if (!documents.length) return <StateList items={[]} />;
+
   return (
-    <>
-      {shared.length > 0 || documents.length === 0 ? <StateList items={shared} /> : null}
-      {documents.length > 0 ? (
-        <div className="fs-panel-stack">
-          {documents.map((doc) => (
-            <div key={doc.doc_key} className="fs-sheet__section">
-              <h4>{doc.name}</h4>
-              <StateList items={doc.state} />
-            </div>
-          ))}
+    <div className="fs-panel-stack">
+      {documents.map((doc) => (
+        <div key={doc.doc_key} className="fs-sheet__section">
+          <h4>{doc.name}</h4>
+          <StateList items={doc.state} />
         </div>
-      ) : null}
-    </>
+      ))}
+    </div>
   );
 }
 
 /** GM controls for pacing, scenes, notes, the backstage brief, seats and state. */
 export function GmPanel({ game, seats }: { game: GameDetail; seats: readonly SeatDetail[] }) {
   const [dialog, setDialog] = useState<SeatDialog | null>(null);
-  const [gameState, setGameState] = useState(false);
   const [publicClue, setPublicClue] = useState(false);
   const [asking, setAsking] = useState(false);
   const live = game.status === "active" && game.me?.role === "gm";
@@ -454,10 +449,7 @@ export function GmPanel({ game, seats }: { game: GameDetail; seats: readonly Sea
 
       <GmPersonaSection game={game} />
 
-      <PanelSection
-        title="本局状态"
-        actions={live ? <Button variant="ghost" size="sm" onClick={() => { setGameState(true); }}>添加状态</Button> : undefined}
-      >
+      <PanelSection title="本局状态">
         <TableStates game={game} />
       </PanelSection>
 
@@ -486,7 +478,6 @@ export function GmPanel({ game, seats }: { game: GameDetail; seats: readonly Sea
           </div>
         </Dialog>
       ) : null}
-      {gameState ? <StateDialog game={game} seat={null} onClose={() => { setGameState(false); }} /> : null}
       {publicClue ? <RevealDialog game={game} seat={null} onClose={() => { setPublicClue(false); }} /> : null}
       {asking ? <DirectorRequestDialog game={game} onClose={() => { setAsking(false); }} /> : null}
     </div>

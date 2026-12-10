@@ -84,7 +84,7 @@ def test_recap_and_transcript_span_over_500_events_with_strict_viewer_isolation(
     assert client.post(
         base + "/posts", json={"speech": "Vault oath behind closed doors."}, headers=headers_a
     ).is_success
-    assert client.post(base + "/state", json={"key": "vault_door", "value": "open"}).is_success
+    assert client.post(base + "/state", json={"seat_id": a_id, "key": "vault_door", "value": "open"}).is_success
 
     # Scene 3: Rejoin and populate >510 events across pages with deterministic rolls and timestamps.
     assert client.post(base + "/scene", json={"title": "Moonlit Courtyard", "members": [a_id, b_id]}).is_success

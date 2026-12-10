@@ -351,7 +351,6 @@ class GameService(BaseService):
                     )
             desk = GmDesk(
                 seats=tuple(_detail(game, s, content, rows, seat_images.get(s.id)) for s in seats if s.role != "gm"),
-                game_state=tuple(i for i in rows if not i.doc_key),
                 documents=_document_states(game, content, seats, rows),
                 threads=tuple(threads),
                 notes=gm.note,
@@ -542,7 +541,7 @@ def _document_states(
     """Unseated module documents that changed at this table, with their live attributes.
 
     Only module documents hold runtime attributes, as in calculate's docs and read_doc; rows an earlier build stored
-    under a bound rule or world document are not listed.
+    under a bound rule or world document, or as shared game state under no document, are not listed.
     """
     seated = {s.entity_id or s.id for s in seats}
     keys = dict.fromkeys(EntityId(i.doc_key) for i in rows if i.doc_key and i.doc_key not in seated)

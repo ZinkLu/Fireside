@@ -258,7 +258,7 @@ class GameReadingCursorRepository(BaseEntityRepository[GameReadingCursorEntity])
 
 
 class GameStateRepository(BaseEntityRepository[GameStateEntity]):
-    """The game runtime overlay keyed by (game, document, attribute); an empty doc_key holds shared state."""
+    """The game runtime overlay keyed by (game, document, attribute); an empty doc_key holds legacy shared state."""
 
     async def for_game(self, game_id: GameId) -> Sequence[StateItem]:
         rows = await self._execute(

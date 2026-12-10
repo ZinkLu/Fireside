@@ -1,9 +1,10 @@
 """Golden behavior of the table's calculator: accepted code, results, edits, safety limits and error texts.
 
-Since #153 the sandbox screens nothing itself: Monty isolates the code, and docs and state change in place. The
-expected texts were recorded from pydantic-monty 1.6.0. The GM's calculate tool, the table's calculator and the rule
-sandbox all return them. Messages written by Fireside are compared exactly; messages from Pydantic are compared
-through their stable parts, so that upgrading it does not read as a calculator change.
+Since #210 the code reads docs and rolls and asks for changes only through set_doc(doc, key, value): changing docs or
+rolls keeps nothing, and Monty isolates the code from everything else in the host. The expected texts were recorded
+from pydantic-monty 1.6.0. The GM's calculate tool, the table's calculator and the rule sandbox all return them.
+Messages written by Fireside are compared exactly; messages from Pydantic are compared through their stable parts, so
+that upgrading it does not read as a calculator change.
 """
 
 import re
@@ -12,16 +13,16 @@ from fireside.models.play import CalcEdit, CalcResult
 from fireside.play.calculator import run_calculation
 
 LENGTH = "Supply a calculation of at most 16384 characters."
-#: Unknown names, dunder lookups, file access and sleeping all need the host, and a calculation may not call it.
-NO_HOST = "RuntimeError: suspension limit 0 exceeded"
 NO_DEL = "NotImplementedError: The monty syntax parser does not yet support the 'del' statement"
-NEW_DOC = (
-    "docs has no document 'x': a calculation changes only the attributes of existing module documents. Keep any "
-    "other value in state."
-)
+NO_DOC = "KeyError: docs has no document {!r}: name the document by one of the references in docs."
+
+
+def no_name(name: str) -> str:
+    """Unknown names, dunder lookups included, are plain NameErrors: set_doc is the only name the host resolves."""
+    return f"NameError: name '{name}' is not defined"
+
 
 DOCS = {"Mara": {"hp": 10, "str": 14}}
-STATE = {"seats": {"Mara": {"hp": 10}}, "game": {"day": 1}}
 ROLLS = [7, 3]
 
 RESULTS = {
@@ -58,14 +59,12 @@ RESULTS = {
     "(docs['Mara']['str'] - 10) // 2": 2,
     "import math\nmath.floor((docs['Mara']['str'] - 10) / 2)": 2,
     "from math import floor\nfloor(7.5)": 7,
-    "import json\njson.dumps(state['game'])": '{"day": 1}',
+    "import json\njson.dumps(docs['Mara'])": '{"hp": 10, "str": 14}',
     "import random\n0 <= random.random() < 1": True,
     "docs['Mara'].get('hp', 10) - 4": 6,
     "15 >= docs['Mara'].get('ac', 12)": True,
-    "state['seats']['Mara']['hp'] - rolls[0]": 3,
     "list(rolls).append(1)\nsum(rolls)": 10,
-    "dict(docs)['x'] = 1\nlen(docs)": 1,
-    "[docs, state, rolls]": [DOCS, STATE, ROLLS],
+    "[docs, rolls]": [DOCS, ROLLS],
     # The retired apply protocol is an ordinary value now; it changes nothing.
     "{'result': 3, 'apply': [{'doc': 'Mara', 'key': 'hp', 'value': 7}]}": {
         "result": 3,
@@ -77,34 +76,54 @@ RESULTS = {
     "import os": None,
     # Monty ends code at a top-level return, with its value.
     "x = 1\nreturn x\ny = 2": 1,
-    # Rebinding an input's name and changing rolls stay local to the calculation.
+    # Changing docs or rolls directly, or rebinding their names, stays local to the calculation and keeps nothing.
+    "docs['Mara']['hp'] -= 3\ndocs['Mara']['hp']": 7,
+    "docs['Mara'] = 5": None,
+    "docs['x'] = {'hp': 1}\nlen(docs)": 2,
+    "docs.pop('Mara')": {"hp": 10, "str": 14},
+    "docs['Mara'].pop('str')": 14,
     "docs = 1": None,
     "(docs := 1)": 1,
     "for docs in []:\n    pass": None,
     "rolls += [1]\nrolls.sort()\nrolls": [1, 3, 7],
+    # The retired shared state is an ordinary local name now.
+    "state = {'alarm': True}\nstate['alarm']": True,
     "1" + " " * 16383: 1,
 }
 
-#: Code that changes docs or state in place, with its value and the edits the table commits.
+#: Code that asks for changes with set_doc, with its value and the edits the table commits, in call order.
 EDITS = {
-    "docs['Mara']['hp'] -= 3": (None, [CalcEdit(doc="Mara", key="hp", value=7)]),
-    "sheet = docs['Mara']\nsheet['hp'] = rolls[-1]\nsheet['hp'] * 2": (6, [CalcEdit(doc="Mara", key="hp", value=3)]),
-    "docs['Mara']['stance'] = 'alert'": (None, [CalcEdit(doc="Mara", key="stance", value="alert")]),
-    "docs['Mara']['hp'] = None": (None, [CalcEdit(doc="Mara", key="hp")]),
-    "del docs['Mara']['hp']": (None, [CalcEdit(doc="Mara", key="hp")]),
-    "docs['Mara'].pop('str')": (14, [CalcEdit(doc="Mara", key="str")]),
-    "docs['Mara'] = {**docs['Mara'], 'hp': 1}": (None, [CalcEdit(doc="Mara", key="hp", value=1)]),
-    "docs['Mara']['hp'] = 10.0": (None, [CalcEdit(doc="Mara", key="hp", value=10.0)]),
-    "docs['Mara']['hp'] = True": (None, [CalcEdit(doc="Mara", key="hp", value=True)]),
-    "docs['Mara']['hp'] = 10": (None, []),
-    "state['alarm'] = True": (None, [CalcEdit(key="alarm", value=True)]),
-    "state['game']['day'] += 1": (None, [CalcEdit(key="game", value={"day": 2})]),
-    "del state['game']": (None, [CalcEdit(key="game")]),
-    "state['game'] = None\nstate['alarm'] = 'on'\n'done'": (
-        "done",
-        [CalcEdit(key="game"), CalcEdit(key="alarm", value="on")],
+    "set_doc('Mara', 'hp', docs['Mara']['hp'] - 3)": (None, [CalcEdit(doc="Mara", key="hp", value=7)]),
+    "set_doc('Mara', 'hp', rolls[-1])\nrolls[-1] * 2": (6, [CalcEdit(doc="Mara", key="hp", value=3)]),
+    "set_doc('Mara', 'stance', 'alert')": (None, [CalcEdit(doc="Mara", key="stance", value="alert")]),
+    "set_doc('Mara', 'hp', None)": (None, [CalcEdit(doc="Mara", key="hp")]),
+    "set_doc('Mara', 'hp', 10.0)": (None, [CalcEdit(doc="Mara", key="hp", value=10.0)]),
+    "set_doc('Mara', 'hp', True)": (None, [CalcEdit(doc="Mara", key="hp", value=True)]),
+    # A call that repeats the live value is still an explicit change.
+    "set_doc('Mara', 'hp', 10)": (None, [CalcEdit(doc="Mara", key="hp", value=10)]),
+    "set_doc(doc='Mara', value=['bow', 'rope'], key='gear')": (
+        None,
+        [CalcEdit(doc="Mara", key="gear", value=["bow", "rope"])],
     ),
-    "state.clear()": (None, [CalcEdit(key="seats"), CalcEdit(key="game")]),
+    # set_doc records the value as it was at the call and leaves docs as it is.
+    "gear = ['bow']\nset_doc('Mara', 'gear', gear)\ngear.append('rope')\n[gear, docs['Mara'].get('gear')]": (
+        [["bow", "rope"], None],
+        [CalcEdit(doc="Mara", key="gear", value=["bow"])],
+    ),
+    "set_doc('Mara', 'hp', 1)\ndocs['Mara']['hp']": (10, [CalcEdit(doc="Mara", key="hp", value=1)]),
+    "for hp in (9, 8):\n    set_doc('Mara', 'hp', hp)\nset_doc('Mara', 'str', None)\n'done'": (
+        "done",
+        [
+            CalcEdit(doc="Mara", key="hp", value=9),
+            CalcEdit(doc="Mara", key="hp", value=8),
+            CalcEdit(doc="Mara", key="str"),
+        ],
+    ),
+    # A refused call that the code catches records nothing.
+    "try:\n    set_doc('Quinn', 'hp', 1)\nexcept KeyError:\n    set_doc('Mara', 'hp', 1)": (
+        None,
+        [CalcEdit(doc="Mara", key="hp", value=1)],
+    ),
 }
 
 ERRORS = {
@@ -112,27 +131,32 @@ ERRORS = {
     "   ": LENGTH,
     "x" * 16385: LENGTH,
     " " * 16385: LENGTH,
-    "__import__('os')": NO_HOST,
-    "__builtins__": NO_HOST,
-    "x.__dict__": NO_HOST,
-    "docs = __import__('os')": NO_HOST,
-    "__import__('os')\ndocs = 1": NO_HOST,
+    "__import__('os')": no_name("__import__"),
+    "__builtins__": no_name("__builtins__"),
+    "x.__dict__": no_name("x"),
+    "docs = __import__('os')": no_name("__import__"),
+    "__import__('os')\ndocs = 1": no_name("__import__"),
     "().__class__": "AttributeError: 'tuple' object has no attribute '__class__'",
-    "roll(6)": NO_HOST,
-    "dice('2d6')": NO_HOST,
-    "not_defined": NO_HOST,
-    "open('/etc/passwd').read()": NO_HOST,
-    "import time\ntime.sleep(1)": NO_HOST,
-    "del state": NO_DEL,
+    "set_doc.__globals__": "AttributeError: 'function' object has no attribute '__globals__'",
+    "roll(6)": no_name("roll"),
+    "dice('2d6')": no_name("dice"),
+    "not_defined": no_name("not_defined"),
+    # The retired shared state is no input.
+    "state['alarm'] = True": no_name("state"),
+    "open('/etc/passwd').read()": "PermissionError: Permission denied: '/etc/passwd'",
+    "import time\ntime.sleep(1)": "TimeoutError: sleep limit exceeded: 1s > 0ns",
+    "del docs['Mara']['hp']": NO_DEL,
     "del docs['Mara']['hp'][0:1]": NO_DEL,
-    "d = docs\nd['x'] = 1": NEW_DOC,
-    "docs['x'] = {'hp': 1}": NEW_DOC,
-    "docs.pop('Mara')": "A calculation cannot remove docs['Mara']. Clear one of its attributes instead, with "
-    "del docs['Mara'][key].",
-    "docs['Mara'] = 5": "docs['Mara'] must stay a dict of attributes. Change one with docs['Mara'][key] = value.",
+    "set_doc('x', 'hp', 1)": NO_DOC.format("x"),
+    "set_doc('mara', 'hp', 1)": NO_DOC.format("mara"),
+    "set_doc(docs['Mara'], 'hp', 1)": NO_DOC.format({"hp": 10, "str": 14}),
+    "set_doc('Mara', 5, 1)": "TypeError: set_doc names the attribute with a string key, not 5.",
+    "set_doc('Mara', 'hp')": "TypeError: set_doc() missing 1 required positional argument: 'value'",
+    "set_doc('Mara', 'hp', 1, 2)": "TypeError: set_doc() takes 3 positional arguments but 4 were given",
+    # A failure after set_doc calls keeps none of them.
+    "set_doc('Mara', 'hp', 1)\n1/0": "ZeroDivisionError: division by zero",
     "1/0": "ZeroDivisionError: division by zero",
     "docs['missing']": "KeyError: missing",
-    "del docs['Mara']['missing']": "KeyError: missing",
     "def f(n):\n    return f(n + 1)\nf(0)": "RecursionError: maximum recursion depth exceeded",
     "yield 1": "NotImplementedError: The monty syntax parser does not yet support yield expressions",
     "docs['" + "x" * 600 + "']": ("KeyError: " + "x" * 600)[:500],
@@ -153,8 +177,7 @@ NOT_JSON = {
 
 def calc(code: str) -> CalcResult:
     docs = {ref: dict(attributes) for ref, attributes in DOCS.items()}
-    state = {key: dict(value) for key, value in STATE.items()}
-    return run_calculation(code, docs=docs, state=state, rolls=ROLLS, reason="Golden")
+    return run_calculation(code, docs=docs, rolls=ROLLS, reason="Golden")
 
 
 def test_accepted_code_golden():
@@ -165,7 +188,7 @@ def test_accepted_code_golden():
     assert calc("1+1") == CalcResult(code="1+1", reason="Golden", result=2)
 
 
-def test_changes_made_in_place_golden():
+def test_set_doc_edits_golden():
     results = {code: calc(code) for code in EDITS}
     assert {code: (r.result, list(r.edits), r.error) for code, r in results.items()} == {
         code: (value, edits, "") for code, (value, edits) in EDITS.items()
@@ -175,7 +198,9 @@ def test_changes_made_in_place_golden():
 def test_rejected_code_golden():
     assert {code: calc(code).error for code in ERRORS} == ERRORS
     assert calc("1/0") == CalcResult(code="1/0", reason="Golden", error="ZeroDivisionError: division by zero")
-    assert calc("docs['x'] = {}\nstate['alarm'] = True").edits == ()
+    # A calculation that fails reports no edits, whatever set_doc recorded before the failure.
+    failed = calc("set_doc('Mara', 'hp', 1)\n1/0")
+    assert (failed.result, failed.edits) == (None, ())
 
 
 def test_non_json_values_are_errors():
@@ -184,8 +209,12 @@ def test_non_json_values_are_errors():
         assert result.result is None, code
         assert result.error.startswith("The value must be JSON. 1 validation error for "), result.error
         assert detail in result.error, result.error
-    stored = calc("state['pair'] = (1, 2)").error
-    assert stored.startswith("state must be JSON. 1 validation error for ") and "input_type=tuple" in stored
+        stored = calc(f"set_doc('Mara', 'hp', {code})")
+        assert stored.edits == (), code
+        assert stored.error.startswith("ValueError: The value of set_doc must be JSON. 1 validation error for ")
+        assert detail in stored.error, stored.error
+    too_long = calc("set_doc('Mara', 'hp', 10 ** 5000)").error
+    assert too_long.startswith("ValueError: The value of set_doc must be JSON. Exceeds the limit (4300 digits)")
 
 
 def test_memory_limit_is_32_mib():
@@ -205,14 +234,14 @@ def test_time_limit_is_three_seconds():
 
 
 def test_inputs_default_to_empty_and_are_never_modified():
-    assert run_calculation("[docs, state, rolls]") == CalcResult(code="[docs, state, rolls]", result=[{}, {}, []])
-    docs, state, rolls = {"Mara": {"hp": 10}}, {"game": {"day": 1}}, [1]
-    result = run_calculation("x = docs\nx['Mara']['hp'] = 0\nrolls.append(2)", docs=docs, state=state, rolls=rolls)
-    assert result.edits == (CalcEdit(doc="Mara", key="hp", value=0),)
-    assert (docs, state, rolls) == ({"Mara": {"hp": 10}}, {"game": {"day": 1}}, [1])
+    assert run_calculation("[docs, rolls]") == CalcResult(code="[docs, rolls]", result=[{}, []])
+    docs, rolls = {"Mara": {"hp": 10}}, [1]
+    result = run_calculation("x = docs\nx['Mara']['hp'] = 0\nrolls.append(2)\nx['Mara']['hp']", docs=docs, rolls=rolls)
+    assert (result.result, result.edits) == (0, ())
+    assert (docs, rolls) == ({"Mara": {"hp": 10}}, [1])
 
 
-def test_references_to_one_document_change_it_once():
+def test_set_doc_names_a_document_by_any_of_its_references():
     mara, quinn = {"hp": 10, "str": 14}, {"hp": 8}
     docs = {"Crew/Mara": mara, "Mara": mara, "Captain": mara, "Quinn": quinn}
 
@@ -220,25 +249,16 @@ def test_references_to_one_document_change_it_once():
         result = run_calculation(code, docs=docs)
         return result.error or result.edits
 
-    # However the code reaches the document, the edit names it by its first reference, once.
-    for code in (
-        "docs['Captain']['hp'] -= 4",
-        "docs['Mara']['hp'] = 6",
-        "docs['Captain']['hp'] -= 2\ndocs['Mara']['hp'] -= 2",
-        "docs['Captain'] = {**docs['Captain'], 'hp': 6}",
-        "docs['Captain'] = {**docs['Captain'], 'hp': 6}\ndocs['Mara']['hp'] = 6",
-    ):
-        assert edits(code) == (CalcEdit(doc="Crew/Mara", key="hp", value=6),), code
-    assert edits("docs['Captain']['hp'] -= 1\n[docs['Mara']['hp'], docs['Crew/Mara'] is docs['Captain']]") == (
-        CalcEdit(doc="Crew/Mara", key="hp", value=9),
-    )
-    assert run_calculation("docs['Captain']['hp'] -= 1\ndocs['Mara']['hp']", docs=docs).result == 9
-    assert edits("docs['Captain']['hp'] = 1\ndocs['Quinn']['hp'] = 2") == (
+    # The edit keeps the reference the code used; the table resolves every reference to the document's ID.
+    assert edits("set_doc('Captain', 'hp', docs['Mara']['hp'] - 4)") == (CalcEdit(doc="Captain", key="hp", value=6),)
+    assert edits("set_doc('Crew/Mara', 'hp', 1)\nset_doc('Quinn', 'hp', 2)") == (
         CalcEdit(doc="Crew/Mara", key="hp", value=1),
         CalcEdit(doc="Quinn", key="hp", value=2),
     )
-    assert edits("docs['Captain'] = {'hp': 1}\ndocs['Mara']['hp'] = 2") == (
-        "docs['Crew/Mara'] and docs['Captain'] are one document but ended with different attributes. Change it "
-        "through one reference."
+    # The references to one document are one dict to read, and set_doc changes none of them.
+    shared = run_calculation(
+        "set_doc('Captain', 'hp', 1)\n[docs['Mara']['hp'], docs['Crew/Mara'] is docs['Captain']]", docs=docs
     )
+    assert shared.result == [10, True]
+    assert edits("set_doc('Crew', 'hp', 1)") == NO_DOC.format("Crew")
     assert docs == {"Crew/Mara": mara, "Mara": mara, "Captain": mara, "Quinn": quinn} and mara["hp"] == 10

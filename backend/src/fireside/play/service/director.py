@@ -66,22 +66,19 @@ def _event(event: GameEvent, names: dict[SeatId, str], gm: Seat) -> dict[str, ob
     return message
 
 
-def _live_state(content: ModuleContent, seats: Sequence[Seat], rows: Sequence[StateItem]) -> dict[str, object]:
-    """The runtime values play has set: shared game state, and the changed attributes of each document by path.
+def _live_state(
+    content: ModuleContent, seats: Sequence[Seat], rows: Sequence[StateItem]
+) -> dict[str, dict[str, JsonValue]]:
+    """The runtime values play has set: the changed attributes of each document, by path.
 
     Frozen values are left out; the Director reads documents for those. A table opened before state was kept by
-    document may still hold the values of a seat without a character document under that seat, named after it.
+    document may still hold the values of a seat without a character document under that seat, named after it. Rows
+    that name no document, such as legacy shared game state, are left out.
     """
-    overlay = state_overlay(rows)
-    shared = overlay.pop("", {})
     names: dict[str, str] = {s.id: s.name for s in seats}
     for path, doc in documents_by_path(content).items():
         names[doc.id] = path
-    documents: dict[str, dict[str, JsonValue]] = {}
-    for key, values in overlay.items():
-        if (name := names.get(key)) is not None:
-            documents[name] = values
-    return {"shared": shared, "documents": documents}
+    return {name: values for key, values in state_overlay(rows).items() if (name := names.get(key)) is not None}
 
 
 class DirectorService(BaseService):
