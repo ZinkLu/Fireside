@@ -121,6 +121,39 @@ def test_oversized_backlog_resyncs_instead_of_looping(tmp_path, monkeypatch, con
             assert rt.until(_has_text("After resync"))["type"] == "event"
 
 
+def _until(condition, timeout: float = 15.0) -> None:
+    deadline = time.time() + timeout
+    while not condition():
+        assert time.time() < deadline, "the condition did not hold in time"
+        time.sleep(0.02)
+
+
+def test_a_table_room_lives_while_anyone_watches_and_closes_after_the_last_viewer_leaves(
+    tmp_path, monkeypatch, connect_realtime
+):
+    monkeypatch.delenv("FIRESIDE_CONFIG", raising=False)
+    overrides = {"model": "test", "server": {"realtime": {"heartbeat_s": 0.2, "room_idle_grace_s": 0.2}}}
+    app = create_app(load_settings([], home=tmp_path, overrides=overrides))
+    with TestClient(app, base_url="http://localhost") as c:
+        rooms = app.state.container.rooms
+        gid = _open(c)["id"]
+        settle(c, gid)
+        # Nobody watched the opening, so its room closes once its work has ended and the grace has passed.
+        _until(lambda: rooms.get(gid) is None)
+        with connect_realtime(c) as first:
+            assert first.subscribe("game", gid)["type"] == "subscribed"
+            room = rooms.get(gid)
+            assert room is not None
+            with connect_realtime(c) as second:
+                assert second.subscribe("game", gid)["type"] == "subscribed"
+            time.sleep(0.6)
+            assert rooms.get(gid) is room, "the first tab still watches the table"
+        _until(lambda: rooms.get(gid) is None)
+        # The closed room hears nothing more, and the next action on the table opens a new one.
+        c.post(f"{API}/games/{gid}/posts", json={"kind": "ooc", "speech": "Back again", "client_key": "back"})
+        assert rooms.get(gid) not in (None, room) and not room.director.active
+
+
 def test_guest_is_bound_to_their_game_and_sees_only_their_seat(client, realtime):
     game = _open(client, friend=1)
     other = _open(client)

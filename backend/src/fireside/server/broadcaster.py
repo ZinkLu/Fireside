@@ -118,6 +118,10 @@ class Subscription:
     sink: FrameSink
 
 
+#: Hears how many subscriptions a topic has, each time one is attached to it or detached from it.
+type PresenceListener = Callable[[Topic, int], None]
+
+
 @dataclass(frozen=True)
 class Backlog:
     """Frames or a resync instruction for a reconnecting subscriber."""
@@ -134,6 +138,7 @@ class Broadcaster:
         self._lock = threading.Lock()
         self._rings: dict[Topic, _Ring] = {}
         self._subs: dict[Topic, set[Subscription]] = {}
+        self._presence: list[PresenceListener] = []
         self._last_emit: dict[tuple[Topic, str], float] = {}
         self.mapper: Callable[[DomainEvent], Awaitable[list[FrameSpec]]] | None = None
         self._inbox: asyncio.Queue[DomainEvent | None] | None = None
@@ -225,12 +230,15 @@ class Broadcaster:
     def attach(self, sub: Subscription, cursor: str | None) -> Backlog:
         """Capture the backlog and subscribe under one lock."""
         with self._lock:
-            self._subs.setdefault(sub.topic, set()).add(sub)
+            subs = self._subs.setdefault(sub.topic, set())
+            subs.add(sub)
+            watching = len(subs)
             ring = self._rings.get(sub.topic)
             missed = ring.after(cursor) if (ring and cursor) else None
         logger.info(
             "subscribe topic=%s owner=%s seat=%s cursor=%s", sub.topic, sub.view.is_owner, sub.view.seat_id, cursor
         )
+        self._announce(sub.topic, watching)
         if not cursor:
             return Backlog()
         if missed is None:
@@ -240,11 +248,38 @@ class Broadcaster:
     def detach(self, sub: Subscription) -> None:
         with self._lock:
             subs = self._subs.get(sub.topic)
+            attached = subs is not None and sub in subs
             if subs is not None:
                 subs.discard(sub)
                 if not subs:
                     del self._subs[sub.topic]
+            watching = len(subs) if subs else 0
         logger.info("unsubscribe topic=%s", sub.topic)
+        if attached:
+            self._announce(sub.topic, watching)
+
+    def subscribers(self, topic: Topic) -> int:
+        """How many subscriptions the topic has."""
+        with self._lock:
+            return len(self._subs.get(topic, ()))
+
+    def on_presence(self, listener: PresenceListener) -> Callable[[], None]:
+        """Tell `listener` how many subscriptions a topic has whenever one is attached or detached, on the event loop
+        that attached or detached it. Returns the function that stops telling it."""
+        self._presence.append(listener)
+
+        def stop() -> None:
+            if listener in self._presence:
+                self._presence.remove(listener)
+
+        return stop
+
+    def _announce(self, topic: Topic, watching: int) -> None:
+        for listener in tuple(self._presence):
+            try:
+                listener(topic, watching)
+            except Exception:  # noqa: BLE001 - a listener never fails the subscription that it hears about
+                logger.exception("presence listener failed topic=%s", topic)
 
     def reseat(self, topic: Topic, holders: Mapping[PrincipalId, SeatId]) -> None:
         """Update subscriptions when a principal's seat changes."""
@@ -267,6 +302,7 @@ __all__ = [
     "Frame",
     "FrameSink",
     "FrameSpec",
+    "PresenceListener",
     "ResyncReason",
     "Subscription",
     "Topic",

@@ -7,6 +7,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import partial
 from typing import Literal
 
 from fireside_kernel.errors import DomainError, ErrorCode
@@ -47,6 +48,11 @@ class TaskHandle:
 
 
 class TaskRunner:
+    """Run background jobs, at most `max_concurrency` at once, and track them until they end.
+
+    The runner holds a job only while it is queued or running: a finished job's handle stays with whoever submitted it.
+    """
+
     def __init__(self, *, max_concurrency: int = 8) -> None:
         self._sem = asyncio.Semaphore(max(1, max_concurrency))
         self._tasks: dict[str, TaskHandle] = {}
@@ -63,7 +69,6 @@ class TaskRunner:
         """Schedule a bounded background task."""
         if self._closed:
             raise DomainError(ErrorCode.E_INTERNAL, "Server shutting down")
-        self._tasks = {key: h for key, h in self._tasks.items() if h.status in ("queued", "running")}
         h = TaskHandle(
             task_id=new_task_id(),
             kind=kind,
@@ -71,8 +76,20 @@ class TaskRunner:
         )
         self._tasks[h.task_id] = h
         h.task = asyncio.get_running_loop().create_task(self._wrap(h, fn), name=f"fireside-{kind}-{h.task_id}")
+        h.task.add_done_callback(partial(self._ended, h))
         logger.info("task submitted id=%s kind=%s ref=%s", h.task_id, kind, ref_id)
         return h
+
+    def _ended(self, h: TaskHandle, _: asyncio.Task[None]) -> None:
+        """Let go of a finished job.
+
+        A job cancelled before its first step never entered `_wrap`, so it is recorded as cancelled here; its task
+        still holds the cancellation with the job's frame, which must not stay reachable from the runner.
+        """
+        if h.status in ("queued", "running"):
+            h.status, h.ended_at = "cancelled", datetime.now(UTC)
+            logger.info("task finished id=%s kind=%s status=cancelled before it started", h.task_id, h.kind)
+        self._tasks.pop(h.task_id, None)
 
     async def _wrap(self, h: TaskHandle, fn: Callable[[], Awaitable[object]]) -> None:
         try:

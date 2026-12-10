@@ -1,12 +1,16 @@
-"""The rooms of the tables in play: their state, their lanes and their subscriptions, without the application."""
+"""The rooms of the tables in play: their state, their lanes, their subscriptions and their lifetime, without the
+application."""
 
 from __future__ import annotations
 
 import asyncio
+import gc
+import weakref
 from typing import Any, cast
 
 from fireside.models.events import GameEventAppended, GameUpdated, SeatChanged
 from fireside.models.ids import GameEventId, GameId, SeatId
+from fireside.server.broadcaster import Broadcaster, Frame, Subscription, Viewer
 from fireside.server.game_room import GameRoomRegistry
 from fireside.server.tasks import TaskRunner
 from fireside_kernel.events import InProcessEventBus
@@ -32,9 +36,46 @@ class CountingBus(InProcessEventBus):
         return counted
 
 
-def _registry(runner: TaskRunner, bus: InProcessEventBus) -> GameRoomRegistry:
-    # Queuing, pausing and closing rooms touch neither the application nor the broadcaster.
-    return GameRoomRegistry(cast(Any, None), runner=runner, broadcaster=cast(Any, None), bus=bus, draft_interval_s=0.1)
+def _registry(
+    runner: TaskRunner,
+    bus: InProcessEventBus,
+    broadcaster: Broadcaster | None = None,
+    *,
+    idle_grace_s: float = 60,
+) -> GameRoomRegistry:
+    # Queuing, pausing and closing rooms never reach the application.
+    return GameRoomRegistry(
+        cast(Any, None),
+        runner=runner,
+        broadcaster=broadcaster or Broadcaster(),
+        bus=bus,
+        draft_interval_s=0.1,
+        idle_grace_s=idle_grace_s,
+    )
+
+
+class Tab:
+    """A browser tab's connection, which only needs to exist for the rooms to count its subscription."""
+
+    def __init__(self) -> None:
+        self.loop = asyncio.get_running_loop()
+
+    def push(self, sub: Subscription, frame: Frame) -> None:
+        pass
+
+
+def _watch(broadcaster: Broadcaster, key: str, game_id: GameId = GAME) -> Subscription:
+    """Subscribe a tab to the table, as the realtime socket does."""
+    sub = Subscription(key=key, topic=("game", game_id), view=Viewer(), sink=Tab())
+    broadcaster.attach(sub, None)
+    return sub
+
+
+async def _closed(rooms: GameRoomRegistry, game_id: GameId = GAME) -> None:
+    """Wait until the registry has let go of the game's room."""
+    async with asyncio.timeout(5):
+        while rooms.get(game_id) is not None:
+            await asyncio.sleep(0.005)
 
 
 async def test_a_kick_cancelled_while_it_waits_for_a_runner_slot_leaves_the_table_idle():
@@ -155,3 +196,83 @@ async def test_a_room_closes_a_seats_agent_when_the_seat_changes_and_every_agent
     assert kept.calls == ["cancel"] and list(room._agents) == [SeatId("seat_b")]
     await rooms.discard(GAME)
     assert kept.calls == ["cancel", "aclose"] and not room._agents and room.idle
+
+
+async def test_a_tables_viewers_keep_its_room_and_it_closes_a_grace_after_the_last_one_leaves():
+    runner, bus, broadcaster = TaskRunner(), CountingBus(), Broadcaster()
+    rooms = _registry(runner, bus, broadcaster, idle_grace_s=0.02)
+    first = _watch(broadcaster, "first")
+    room = rooms.get(GAME)
+    # The first viewer opens the room, which looks for due guidance; pausing drops it before it reaches the application.
+    assert room is not None and bus.subscribed == 3 and room.director.active
+    room.pause()
+    second = _watch(broadcaster, "second")
+    broadcaster.detach(first)
+    await asyncio.sleep(0.1)
+    assert rooms.get(GAME) is room, "another tab still watches the table"
+    # A reload within the grace finds the same room.
+    broadcaster.detach(second)
+    first = _watch(broadcaster, "first")
+    await asyncio.sleep(0.1)
+    assert rooms.get(GAME) is room
+    broadcaster.detach(first)
+    await _closed(rooms)
+    await runner.wait_idle()
+    assert bus.subscribed == 0 and room.idle
+    # Its game's events no longer reach it, and the next viewer opens a new room.
+    bus.publish([GameUpdated(game_id=GAME)])
+    assert not room.director.active
+    _watch(broadcaster, "later")
+    reopened = rooms.get(GAME)
+    assert reopened is not None and reopened is not room
+    reopened.pause()
+    await rooms.aclose(grace_s=1.0)
+
+
+async def test_a_room_nobody_watches_closes_once_its_work_has_ended():
+    runner = TaskRunner(max_concurrency=1)
+    slot = asyncio.Event()
+    runner.submit("other", slot.wait)
+    bus = CountingBus()
+    rooms = _registry(runner, bus, idle_grace_s=0.02)
+    # A kick opens the room though nobody watches the table; its run waits for a runner slot past the grace.
+    rooms.kick(GAME)
+    room = rooms.get(GAME)
+    await asyncio.sleep(0.1)
+    assert rooms.get(GAME) is room and room is not None and not room.idle
+    room.pause()
+    await _closed(rooms)
+    assert bus.subscribed == 0
+    slot.set()
+    await runner.wait_idle()
+    assert room.idle
+
+
+async def test_a_closed_room_leaves_no_task_or_reference_behind():
+    runner, broadcaster = TaskRunner(), Broadcaster()
+    rooms = _registry(runner, CountingBus(), broadcaster, idle_grace_s=0)
+    tab = _watch(broadcaster, "tab")
+    room = rooms.get(GAME)
+    assert room is not None
+    room.pause()
+    gone = weakref.ref(room)
+    del room
+    broadcaster.detach(tab)
+    await _closed(rooms)
+    await runner.wait_idle()
+    await asyncio.sleep(0)
+    gc.collect()
+    assert gone() is None
+    assert not [t for t in asyncio.all_tasks() if t.get_name().startswith("fireside-") and not t.done()]
+
+
+async def test_after_shutdown_no_release_is_pending_and_viewers_open_no_room():
+    runner, bus, broadcaster = TaskRunner(), CountingBus(), Broadcaster()
+    rooms = _registry(runner, bus, broadcaster, idle_grace_s=0.02)
+    room = rooms.room(GAME)
+    room.pause()
+    await rooms.aclose(grace_s=1.0)
+    assert room._release is None
+    _watch(broadcaster, "late")
+    await asyncio.sleep(0.05)
+    assert rooms.get(GAME) is None and bus.subscribed == 0

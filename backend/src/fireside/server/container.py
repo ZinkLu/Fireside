@@ -118,13 +118,15 @@ class ServerContainer(Container):
         self.broadcaster.mapper = FrameMapper(self.repos, self.broadcaster).map
         # Background replies survive disconnects and remain available for the resumption window.
         self.replies = ReplyRegistry(self.broadcaster, self.runner, keep_s=realtime.ring_ttl_s)
-        # The AI runtime of each table in play: one room per game, with its main stage and Director lanes.
+        # The AI runtime of each table in play: one room per game, with its main stage and Director lanes, kept while
+        # anyone watches the table.
         self.rooms = GameRoomRegistry(
             self,
             runner=self.runner,
             broadcaster=self.broadcaster,
             bus=self.bus,
             draft_interval_s=realtime.draft_interval_s,
+            idle_grace_s=realtime.room_idle_grace_s,
         )
         self.bus.subscribe(DomainEvent, self.broadcaster.on_domain_event)
         self.claim_limiter = RateLimiter(config.server.claim_rate_per_minute)
