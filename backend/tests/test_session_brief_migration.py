@@ -19,6 +19,7 @@ from fireside.store.database import alembic_config
 from fireside.store.orm.transaction import transaction_scope
 
 from tests.support.env import make_env
+from tests.support.public_output import narration
 
 NOW = "2026-12-08T08:00:00Z"
 OWNER = PrincipalId("prn_brief_owner")
@@ -147,7 +148,7 @@ async def test_sessions_start_their_brief_watermark_at_their_horizon(tmp_path):
                 content = messages[-1].content
                 if content.startswith('{"beat"'):
                     beats[game] = json.loads(content)
-                return next(replies, "The bell answers.")
+                return next(replies, narration("The bell answers."))
 
             TestProviderControl.register_responder(Purpose.gm_turn, beat)
             async with env.read():

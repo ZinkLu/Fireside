@@ -27,6 +27,7 @@ from fireside.play.service.agent_tools import TurnTools
 from fireside.play.service.director import DirectorService
 from fireside.rule.service.rules import RuleService, parse_rule_folder
 from tests.support.prompts import blocks, frozen_reference
+from tests.support.public_output import narration
 from tests.support.rulebooks import ATTRIBUTE_KEYS, CORE_RULES, SYSTEM, rulebook
 
 #: What each rule mode adds to the front stage's frozen reference, beside what every game's reference holds.
@@ -111,7 +112,7 @@ def _script_gm(*steps: str | dict) -> list[str]:
     def respond(messages, seed):
         seen.append(messages[-1].content)
         step = queue.pop(0) if queue else "The tide turns."
-        return step if isinstance(step, str) else json.dumps(step)
+        return narration(step) if isinstance(step, str) else json.dumps(step)
 
     TestProviderControl.register_responder(Purpose.gm_turn, respond)
     return seen

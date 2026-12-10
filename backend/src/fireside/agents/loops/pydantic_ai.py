@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import logging
 from collections.abc import AsyncIterable, Callable
 from dataclasses import replace
@@ -24,6 +25,7 @@ from pydantic_ai.messages import (
     UserContent,
     UserPromptPart,
 )
+from pydantic_ai.models import ModelRequestContext
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import UsageLimits
 from pydantic_ai_harness.compaction import (
@@ -36,7 +38,15 @@ from pydantic_ai_harness.compaction import (
 from pydantic_ai_harness.tool_output_limits import Band, Spill, ToolOutputLimits, Truncate
 
 from fireside.agents.config import AgentsConfig
-from fireside.agents.loop import CompactionRequest, LoopCapture, LoopRequest, LoopResult, LoopTool, PrefixedToolNames
+from fireside.agents.loop import (
+    CompactionRequest,
+    LoopCapture,
+    LoopRequest,
+    LoopResult,
+    LoopTool,
+    PrefixedToolNames,
+    TextPartKey,
+)
 from fireside.agents.tool_host import ToolHost
 from fireside.agents.tools import TurnDeps
 from fireside.llm._pai import Metering, ensure_outside_write_transaction, native_history
@@ -107,6 +117,25 @@ class SessionSummary(SummarizingCompaction[TurnDeps]):
                     compacted[index] = replace(message, parts=parts)
                     break
         return compacted
+
+
+class ResponseObserver(AbstractCapability[TurnDeps]):
+    """Report the text parts of each complete model response of the run, before the run acts on the response.
+
+    It sees every response once, streamed or not, before an output validator runs on it. The summary request of an
+    in-run compaction is another agent's run and never reaches it, and compacting the history later takes back nothing
+    it reported.
+    """
+
+    def __init__(self, observe: Callable[[tuple[str, ...]], None]) -> None:
+        self._observe = observe
+
+    @override
+    async def after_model_request(
+        self, ctx: RunContext[TurnDeps], *, request_context: ModelRequestContext, response: ModelResponse
+    ) -> ModelResponse:
+        self._observe(tuple(part.content for part in response.parts if isinstance(part, TextPart)))
+        return response
 
 
 def _summary_prompt(focus: str) -> str:
@@ -293,6 +322,8 @@ class PydanticAiLoop:
                         spill_store=spill_store,
                         compaction_focus=request.compaction_focus,
                     )
+                    if request.on_response is not None:
+                        capabilities.append(ResponseObserver(request.on_response))
                     agent: Agent[TurnDeps, OutT] = Agent(
                         m.model,
                         # The spec follows `request.output_type` (OutT), which the checker cannot tie to `schema`.
@@ -315,9 +346,10 @@ class PydanticAiLoop:
                             return output
 
                     limits = UsageLimits(request_limit=request.max_tool_calls + 3)
+                    streams = itertools.count()
 
                     async def observe(_: RunContext[TurnDeps], events: AsyncIterable[AgentStreamEvent]) -> None:
-                        await _stream_output(request, events)
+                        await _stream_output(request, events, next(streams))
 
                     history = (
                         ModelMessagesTypeAdapter.validate_json(request.history_json) if request.history_json else []
@@ -331,7 +363,7 @@ class PydanticAiLoop:
                         message_history=history,
                         model_settings=_run_settings(request, m.settings),
                         usage_limits=limits,
-                        event_stream_handler=observe if request.on_output is not None else None,
+                        event_stream_handler=observe if _streams(request) else None,
                     )
                     output = result.output
                     messages = result.all_messages()
@@ -393,15 +425,27 @@ class PydanticAiLoop:
             return None
 
 
-async def _stream_output(request: LoopRequest[Any], events: AsyncIterable[AgentStreamEvent]) -> None:
-    if request.on_output is not None:
-        await forward_output(events, request.on_output, check=request.deps.check_cancel)
+def _streams(request: LoopRequest[Any]) -> bool:
+    """Whether the run streams: only an observer of its output needs the stream."""
+    return request.on_output is not None or request.on_text is not None
+
+
+async def _stream_output(request: LoopRequest[Any], events: AsyncIterable[AgentStreamEvent], stream: int) -> None:
+    """Forward one event stream of the run; each text part it starts is keyed by this stream and its own number."""
+    on_text = request.on_text
+    await forward_output(
+        events,
+        request.on_output,
+        on_text=(lambda part, text: on_text(TextPartKey(stream, part), text)) if on_text is not None else None,
+        check=request.deps.check_cancel,
+    )
 
 
 __all__ = [
     "DEFAULT_SUMMARY_FOCUS",
     "SUMMARY_PROMPT",
     "PydanticAiLoop",
+    "ResponseObserver",
     "TurnSpillStore",
     "bind_tools",
     "build_capabilities",

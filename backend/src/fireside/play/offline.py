@@ -1,10 +1,25 @@
-"""Deterministic table responses for the offline provider."""
+"""Deterministic table responses for the offline provider.
+
+Like a real model's, each offline reply carries a working note outside its tags, which the table never shows: only
+the content of the GM's narration blocks and a character's speech and action blocks is public.
+"""
 
 import json
 from collections.abc import Sequence
 
 from fireside.llm.testing import TestProviderControl
 from fireside.models.llm import DecisionRequest, Message, Purpose
+
+#: The offline GM's beat: a private note, then its narration in the tag the table publishes.
+GM_NARRATION = (
+    "Checking who holds the floor before I narrate.\n"
+    "<narration>The passage opens ahead.\n\nCold air drifts up from below. What do you examine first?</narration>"
+)
+#: An unseated figure's line, as a voice fork of the GM's session answers in a character's tags.
+VOICE_REPLY = (
+    "The figure only knows the path.\n"
+    "<action>Looks up from the shadows.</action>\n<speech>You are not the first to come this way.</speech>"
+)
 
 
 def _gm(messages: Sequence[Message], seed: int) -> str:
@@ -17,7 +32,7 @@ def _gm(messages: Sequence[Message], seed: int) -> str:
         seats = [s["name"] for s in scene.get("on_scene", ()) if isinstance(s, dict) and "name" in s]
         if seats:
             return json.dumps({"tool_name": "handoff", "arguments": {"kind": "speak", "speakers": seats}})
-    return "The passage opens ahead.\n\nCold air drifts up from below. What do you examine first?"
+    return GM_NARRATION
 
 
 def _continue_queue(request: DecisionRequest) -> dict[str, object]:
@@ -45,10 +60,6 @@ def _llm_continue_queue(messages: Sequence[Message], seed: int) -> str:
     return json.dumps({"floor": answer})
 
 
-#: An unseated figure's line, as a voice fork of the GM's session answers in the seat reply's tags.
-VOICE_REPLY = "<action>Looks up from the shadows.</action>\n<speech>You are not the first to come this way.</speech>"
-
-
 def install() -> None:
     replies = {
         Purpose.gm_prep: (
@@ -57,6 +68,7 @@ def install() -> None:
             "## Branches and foreshadowing\nIntroduce the first obstacle.\n\n## Cues\nOffer the cast a choice."
         ),
         Purpose.seat_turn: (
+            "Look before moving on.\n"
             "<action>Raises the lantern toward the passage.</action>\n"
             "<speech>I examine the passage before moving forward.</speech>"
         ),

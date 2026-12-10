@@ -45,6 +45,7 @@ from tests.support.cjk import (
     WORLD_LABEL,
 )
 from tests.support.prompts import frozen_reference
+from tests.support.public_output import narration
 
 RULES = (
     (
@@ -547,9 +548,9 @@ async def test_every_gm_beat_voice_fork_and_director_run_offer_the_games_doc_typ
     assert keys == ("character", "creature", "item", "text", "rule")
     assert {key for scope in reference["library_counts"].values() for key in scope["doc_types"]} == set(keys)
     assert "available_doc_types" not in reference
-    beats = [_speak("the ferryman", "Mara"), "The ferry slides out of the fog.", _speak("Mara")]
+    beats = [_speak("the ferryman", "Mara"), narration("The ferry slides out of the fog."), _speak("Mara")]
     TestProviderControl.register_responder(
-        Purpose.gm_turn, lambda messages, seed: beats.pop(0) if beats else "The bell tolls once."
+        Purpose.gm_turn, lambda messages, seed: beats.pop(0) if beats else narration("The bell tolls once.")
     )
     # The Director prepares the opening; the GM hands the floor to a figure it voices, then to the player.
     assert [await bench.step(game.id) for _ in range(2)] == ["gm", "voice"]

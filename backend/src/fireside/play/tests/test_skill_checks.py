@@ -31,6 +31,7 @@ from fireside.samples.play import load_play_sample, load_rule_folder
 from fireside.world.markdown.module import parse_module_files
 from fireside.world.service.entities import EntityService
 from tests.support.prompts import frozen_reference
+from tests.support.public_output import narration
 from tests.support.skill_checks import (
     BAI,
     CARDS,
@@ -233,7 +234,7 @@ async def test_a_derived_check_keeps_its_skill_ability_and_source_on_the_roll_an
     def respond(messages, seed):
         prompts.append(messages[-1].content)
         step = next(steps)
-        return step if isinstance(step, str) else json.dumps(step)
+        return narration(step) if isinstance(step, str) else json.dumps(step)
 
     TestProviderControl.register_responder(Purpose.gm_turn, respond)
     bench.dice.faces = [15]

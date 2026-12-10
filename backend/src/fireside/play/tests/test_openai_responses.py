@@ -16,6 +16,10 @@ from fireside.store.orm.transaction import transaction_scope
 from tests.support.openai_responses import REASONING_EFFORT, THINKING, THINKING_IDS, function_call, responses_reply
 
 
+#: The GM's working note before its narration, which no player may read.
+NOTE = "The ferryman speaks first, then Mara."
+
+
 @pytest.mark.parametrize("model", [None, "openai:gpt-6-astra", "openai:gpt-6-luna"], ids=["default", "astra", "luna"])
 @pytest.mark.parametrize("thinking", THINKING, ids=THINKING_IDS)
 async def test_reasoning_table_uses_native_tools_through_responses(bench, monkeypatch, model, thinking):
@@ -27,7 +31,7 @@ async def test_reasoning_table_uses_native_tools_through_responses(bench, monkey
             function_call(
                 "handoff", {"kind": "speak", "speakers": ["the ferryman", "Mara"], "rolls": None, "outcome": None}
             ),
-            "The ferry docks.",
+            f"{NOTE}\n<narration>The ferry docks.</narration>",
             "<speech>All aboard.</speech>",
             "<action>Mara steadies herself on the rail.</action>",
         ]
@@ -71,7 +75,9 @@ async def test_reasoning_table_uses_native_tools_through_responses(bench, monkey
     assert await bench.step(game.id) == "voice"
     assert await bench.step(game.id) == "seat"
     assert (await bench.games.game(game.id)).director_brief == "Open at the harbor."
-    assert drafts[-1] == "The ferry docks."
+    # Only the narration inside its tag reaches the live draft and the story; the working note before it never does.
+    assert drafts[-1] == "The ferry docks." and not any(NOTE in text for text in drafts)
+    assert not any(NOTE in e.text for e in await bench.visible(game.id, None))
     assert any(e.text == "All aboard." and e.detail.voice == "the ferryman" for e in await bench.visible(game.id, gm))
     prep, read, beat, handoff, voice, seat = bodies
     # The explicit default of this OpenAI-only workspace is gpt-6.1-sol.

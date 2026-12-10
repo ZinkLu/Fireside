@@ -152,6 +152,20 @@ test("draft handoff resumes inside the first beat and every later beat still wai
   assert.equal(other.activeFrom, 0);
 });
 
+test("a GM beat's narration blocks, joined a blank line apart, play one by one after the first block's draft", () => {
+  // The table publishes every narration block of a beat as one event; Markdown inside a block keeps its own beat.
+  const blocks = ["The lamps gutter as the tide turns.", "> Salt crusts the rail.\n> The rope is wet.", "A gull cries over the water."];
+  const text = blocks.join("\n\n");
+  assert.deepEqual(readingBeats(text), blocks);
+  assert.equal(firstReadingBeat(text), blocks[0]);
+
+  const beats = buildPlaybackBeats([{ id: "n1", kind: "narration", text, authorSeatId: "gm" }], measureMarkdown);
+  // The draft showed the whole first block, so it settles at once and the later blocks wait for the reader.
+  const state = reconcilePlayback(INITIAL_PLAYBACK_STATE, beats, { gm: blocks[0].length });
+  assert.deepEqual([state.releasedCount, state.activeFrom, state.activeSettled], [1, blocks[0].length, true]);
+  assert.equal(countPendingSteps(beats, state.releasedCount), 2);
+});
+
 test("an AI seat's draft hands off into its first event and its later events wait", () => {
   const beats = buildPlaybackBeats([
     { id: "a1", kind: "action", text: "抬起灯。", authorSeatId: "ai1", speaker: "苏晚晴" },

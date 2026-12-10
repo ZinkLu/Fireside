@@ -18,6 +18,7 @@ from fireside.models.llm import Purpose
 from fireside.models.play import GmAction, RollAction
 from fireside.play.offline import VOICE_REPLY
 from fireside.play.service.agent_tools import TurnTools
+from tests.support.public_output import narration
 
 GM = GmAction()
 #: A roll for an unseated figure, word for word the same in every beat that makes it.
@@ -45,7 +46,7 @@ class Script:
     def __call__(self, messages, seed) -> str:
         if messages[-1].content.startswith(self.prompt_start):
             self.prompts.append(json.loads(messages[-1].content))
-        step = self.steps.pop(0) if self.steps else "The scene settles."
+        step = self.steps.pop(0) if self.steps else narration("The scene settles.")
         if isinstance(step, Exception):
             raise step
         return step if isinstance(step, str) else json.dumps(step)
@@ -97,14 +98,14 @@ async def test_a_calculated_change_after_a_pass_leaves_the_next_beat_its_own_nar
     script = Script(
         '{"beat"',
         _handoff("speak", speakers=["Mara"]),
-        "The harbor bell rings.",
+        narration("The harbor bell rings."),
         FADED,
         TAIL,
         _handoff("speak", speakers=["Mara"]),
-        "The footprints fade into the fog.",
+        narration("The footprints fade into the fog."),
         TAIL,
         _handoff("roll", rolls=[check]),
-        "The trail goes cold at the pier.",
+        narration("The trail goes cold at the pier."),
     )
     TestProviderControl.register_responder(Purpose.gm_turn, script)
     assert await bench.step(game.id) == "gm"
@@ -148,15 +149,15 @@ async def test_stage_input_landing_mid_beat_reaches_the_next_beat_once_beside_th
     script = Script(
         '{"beat"',
         _handoff("speak", speakers=["Mara"]),
-        "The harbor bell rings.",
+        narration("The harbor bell rings."),
         TAIL,
         _handoff("speak", speakers=["the ferryman", "Mara"]),
-        "A lantern sways on the pier.",
+        narration("A lantern sways on the pier."),
         TAIL,
         _handoff("speak", speakers=["Mara"]),
-        "The ferryman looks away.",
+        narration("The ferryman looks away."),
         _handoff("speak", speakers=["Mara"]),
-        "Fog rolls in.",
+        narration("Fog rolls in."),
     )
     voice = Script('{"voice"', VOICE_REPLY)
     TestProviderControl.register_responder(Purpose.gm_turn, script)
@@ -203,14 +204,14 @@ async def test_a_retried_beat_reads_and_finds_what_its_interrupted_attempt_commi
     script = Script(
         '{"beat"',
         _handoff("speak", speakers=["Mara"]),
-        "The harbor bell rings.",
+        narration("The harbor bell rings."),
         FADED,
         TAIL,
         STOP,
         FADED,
         TAIL,
         _handoff("speak", speakers=["Mara"]),
-        "The footprints fade into the fog.",
+        narration("The footprints fade into the fog."),
     )
     TestProviderControl.register_responder(Purpose.gm_turn, script)
     assert await bench.step(game.id) == "gm"

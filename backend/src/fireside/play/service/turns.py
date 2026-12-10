@@ -7,6 +7,10 @@ preferences for the GM role. The front stage's kernel closes with the rule mode 
 GM's tool catalogue is frozen the same way: its only game-specific part, the document types search_docs and list_docs
 offer, follows from the game's snapshots. An unseated figure the AI GM names in a speak handoff is voiced by a
 single-turn fork of the GM's conversation: the same prefix with a short tail, discarded once its line is published.
+
+Every role publishes only what it marks as public: the GM's narration blocks, a character's speech and action blocks.
+A turn's public blocks come from every model response it completes, before, between and after its tool calls, in the
+order the model wrote them; whatever else it writes stays in its own conversation.
 """
 
 from __future__ import annotations
@@ -22,6 +26,7 @@ from fireside_kernel.repositories import TransactionScope
 
 from fireside.agents.compaction import CompactedSession, splice_session
 from fireside.agents.host import AgentHost
+from fireside.agents.loop import TextPartKey
 from fireside.models.ids import GameId, SeatId
 from fireside.models.llm import CallContext, Purpose
 from fireside.models.module import ModuleContent
@@ -42,7 +47,7 @@ from fireside.play.prompts import (
     VOICE_TASK,
 )
 from fireside.play.prompts.assembler import PromptAssembler, rule_attribute_keys, rule_mode
-from fireside.play.seat_output import parse_seat_output
+from fireside.play.public_output import CHARACTER, NARRATION, Block, TurnOutput, segments
 from fireside.play.service.agent_tools import TurnTools, private_records
 from fireside.play.service.games import gm_seat
 from fireside.store.repos.games import SeatAgentSessionRepository
@@ -418,11 +423,15 @@ class TurnService(BaseService):
             if gm or seat.on_scene
             else EventVisibility(kind="seats", seat_ids=tuple(dict.fromkeys((gm_seat(seats).id, seat.id))))
         )
-        draft = LiveDraft(seat=not gm)
+        output = TurnOutput(NARRATION if gm else CHARACTER)
+        draft = LiveDraft(output.kinds)
 
-        def stream(text: str) -> None:
-            if on_draft is not None and (current := draft.update(text)) is not None:
+        def stream(part: TextPartKey, text: str) -> None:
+            if on_draft is not None and (current := draft.update(part, text)) is not None:
                 on_draft(seat_id, current.field, current.text, tools.visibility if gm else seat_audience)
+
+        async def check_beat() -> str | None:
+            return await tools.check_beat(narrated=bool(output.blocks))
 
         result = await instance.run(
             prompt=prompt,
@@ -434,8 +443,9 @@ class TurnService(BaseService):
             history_json=session.messages_json if session else None,
             previous_model=session.model_id if session else None,
             private_records=lambda: self.private_records(seat),
-            completion_check=tools.check_handoff if gm else None,
-            on_output=stream if on_draft is not None else None,
+            completion_check=check_beat if gm else None,
+            on_text=stream if on_draft is not None else None,
+            on_response=output.add,
             compaction_focus=compaction_focus(seat),
             append_template_prompt=not gm,
             ephemeral_prompt="" if gm else self._my_note(seat),
@@ -443,7 +453,7 @@ class TurnService(BaseService):
         if not result.session_json:
             raise RuntimeError("The agent harness did not return a durable message history.")
         async with tools.write():
-            await self._publish(tools, result.output)
+            await self._publish(tools, output.blocks)
             # The horizon moves past everything committed so far, this turn's own events included, so the next turn
             # neither reads them again nor shares this turn's tool keys. Stage input another writer committed while
             # this turn ran stays new past input_seq; a Director brief written meanwhile waits on the brief watermark.
@@ -464,10 +474,10 @@ class TurnService(BaseService):
         The fork sends the GM's frozen instructions, its tool catalogue and its stored history unchanged, so the
         provider's cached prefix serves it under the GM's own cache key, and adds a short tail scoped to this figure:
         the stage events since the GM's horizon, any Director brief its conversation has not received, the figure's
-        character card when it has one, and the task. The tools stay advertised but cannot run. The reply is read
-        like an AI seat's and published as the GM's speech and action, labelled with the figure, and the fork is
-        then discarded: the GM's session, its event horizon and its brief watermark stay as they were, so the GM's
-        next beat reads the figure's line as an ordinary stage event.
+        character card when it has one, and the task. The tools stay advertised but cannot run. Its speech and action
+        blocks are read like an AI seat's and published as the GM's speech and action, labelled with the figure, and
+        the fork is then discarded: the GM's session, its event horizon and its brief watermark stay as they were, so
+        the GM's next beat reads the figure's line as an ordinary stage event.
         """
         game = await self.game_service.game(game_id)
         voice = game.floor_head
@@ -500,13 +510,14 @@ class TurnService(BaseService):
         fresh, _ = await self._fresh(game_id, gm.id, session)
         brief = await self._pending_brief(game_id, gm.id, session.brief_seq if session else 0)
         prompt = await self._voice_prompt(game, seats, content, voice, fresh, brief)
-        draft = LiveDraft(seat=True)
+        output = TurnOutput(CHARACTER)
+        draft = LiveDraft(output.kinds)
 
-        def stream(text: str) -> None:
-            if on_draft is not None and (current := draft.update(text)) is not None:
+        def stream(part: TextPartKey, text: str) -> None:
+            if on_draft is not None and (current := draft.update(part, text)) is not None:
                 on_draft(gm.id, current.field, current.text, visibility, voice)
 
-        result = await instance.run(
+        await instance.run(
             prompt=prompt,
             instructions=instructions,
             output_type=str,
@@ -516,7 +527,8 @@ class TurnService(BaseService):
             tool_choice="none",
             history_json=session.messages_json if session else None,
             previous_model=session.model_id if session else None,
-            on_output=stream if on_draft is not None else None,
+            on_text=stream if on_draft is not None else None,
+            on_response=output.add,
             append_template_prompt=False,
         )
         # The fork's transcript and reasoning are dropped here: only the figure's published line remains.
@@ -527,7 +539,7 @@ class TurnService(BaseService):
             if current.floor_head != voice:
                 raise DomainError(ErrorCode.E_INTERRUPTED, "The floor moved on while the GM voiced this figure.")
             await self.table_service.post_voice(
-                game_id, voice, parse_seat_output(result.output), client_key=f"voice:{gm.id}:{start_seq}"
+                game_id, voice, segments(output.blocks), client_key=f"voice:{gm.id}:{start_seq}"
             )
 
     async def private_records(self, seat: Seat) -> str:
@@ -535,13 +547,14 @@ class TurnService(BaseService):
         records = await private_records(self.table_service, seat.game_id, seat.id)
         return json.dumps(records, ensure_ascii=False) if records else ""
 
-    async def _publish(self, tools: TurnTools, output: str) -> None:
-        """Publish the turn's text. A GM beat's handoff takes effect in the same write, after its narration.
+    async def _publish(self, tools: TurnTools, blocks: Sequence[Block]) -> None:
+        """Publish the turn's public blocks. A GM beat's handoff takes effect in the same write, after its narration.
 
-        An AI seat's reply becomes its speech and action events in the order it wrote them, with every tag removed;
-        a reply with nothing left to publish keeps the character silent, as a human's pass does, so the scene still
-        sees the turn. A seat whose floor moved on while it wrote, as when a human GM asked for a roll first, publishes
-        nothing: the turn is superseded like a voice fork's.
+        A GM beat's narration blocks become one narration event, a blank line apart, so the reader takes them beat by
+        beat in the order they were written. An AI seat's blocks become its speech and action events in the order it
+        wrote them; a turn with nothing to publish keeps the character silent, as a human's pass does, so the scene
+        still sees the turn. A seat whose floor moved on while it wrote, as when a human GM asked for a roll first,
+        publishes nothing: the turn is superseded like a voice fork's.
 
         The text is published in the write that saves the turn's session, so a retry never finds it and it carries no
         idempotency key: a key could only ever match an earlier turn's events and swallow this one's.
@@ -551,7 +564,10 @@ class TurnService(BaseService):
         if game.status != "active":
             return
         if tools.seat.role == "gm":
-            await self.table_service.narrate(game_id, output)
+            narration = "\n\n".join(text for _, text in blocks)
+            if not narration:
+                raise ValidationError("The GM's beat wrote no <narration> block, so it has nothing to publish.")
+            await self.table_service.narrate(game_id, narration)
             handoff = tools.handoff_plan
             if handoff is None:
                 return
@@ -565,8 +581,8 @@ class TurnService(BaseService):
         else:
             if game.floor_head != tools.game.floor_head:
                 raise DomainError(ErrorCode.E_INTERRUPTED, "The floor moved on while this seat wrote its turn.")
-            if segments := parse_seat_output(output):
-                await self.table_service.post_segments(game_id, seat_id, segments)
+            if line := segments(blocks):
+                await self.table_service.post_segments(game_id, seat_id, line)
             else:
                 await self.table_service.pass_turn(game_id, seat_id)
 

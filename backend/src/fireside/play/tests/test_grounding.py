@@ -27,6 +27,7 @@ from fireside.play.prompts import DIRECTOR_BASE, GM_BASE, RULE_MODES
 from fireside.play.service.agent_tools import TurnTools
 from fireside.play.service.replays import ReplayService
 from fireside.world.service.entities import EntityService
+from tests.support.public_output import narration
 
 #: What only the module document knows; a clue that cites the document never shows it.
 CONTRACT_TEXT = "The employer signed with the seal of the river guild."
@@ -59,7 +60,7 @@ def _scripted(replies, prompts: list[str]):
     def respond(messages, seed):
         prompts.append(messages[-1].content)
         step = next(steps)
-        return step if isinstance(step, str) else json.dumps(step)
+        return narration(step) if isinstance(step, str) else json.dumps(step)
 
     return respond
 

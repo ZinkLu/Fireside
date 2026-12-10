@@ -59,6 +59,7 @@ from fireside.world.service.worlds import WorldService
 from sqlalchemy import text
 from tests.support.jev import answer_floor, jev
 from tests.support.prompts import frozen_reference
+from tests.support.public_output import narration
 
 STAGE_TOOLS = [
     "search_docs",
@@ -111,11 +112,12 @@ async def _tools(bench, game_id, seat_name: str = "GM", *, role=None) -> TurnToo
 
 
 def _reply(*steps):
+    """A scripted GM: a text step is a narration it publishes in its tag, any other step a tool call."""
     queue = list(steps)
 
     def respond(messages, seed):
         step = queue.pop(0) if queue else "The scene settles."
-        return step if isinstance(step, str) else json.dumps(step)
+        return narration(step) if isinstance(step, str) else json.dumps(step)
 
     return respond
 
@@ -221,10 +223,11 @@ async def test_an_ai_seat_reply_becomes_ordered_speech_and_action_events_without
     assert drafts[-1][2] == "Mara sets the lantern down."
 
 
-async def test_an_untagged_ai_seat_reply_is_speech(bench):
+async def test_an_untagged_ai_seat_reply_stays_private_and_the_character_silent(bench):
     _, _, events, drafts = await _mara_replies(bench, "I take the stairs.\n\nQuietly.")
-    assert [(e.kind, e.text) for e in events] == [("speech", "I take the stairs.\n\nQuietly.")]
-    assert drafts[-1][1:3] == ("speech", "I take the stairs.")
+    # Nothing in the reply is marked public, so none of it reaches the table, not even as a draft.
+    assert [(e.kind, e.text) for e in events] == [("system", "Mara stays silent.")]
+    assert drafts == []
 
 
 async def test_an_ai_seat_reply_with_nothing_to_say_stays_silent_in_the_scene(bench):
@@ -330,7 +333,7 @@ async def test_the_judge_tells_the_seated_cast_on_scene_from_extras_and_reads_th
         await bench.table.set_scene(game.id, add_members=[asha.id])
         await bench.table.call_on(game.id, [mara.id, asha.id, quinn.id])
     TestProviderControl.register_responder(
-        Purpose.seat_turn, lambda messages, seed: "Sister, who rented the room above the bell?"
+        Purpose.seat_turn, lambda messages, seed: "<speech>Sister, who rented the room above the bell?</speech>"
     )
     assert await bench.step(game.id) == "seat"
     judged = []
@@ -384,7 +387,7 @@ async def test_gm_intervention_suspends_the_queue_until_the_gm_answers(bench):
         prompts.append(messages[-1].content)
         if len(prompts) == 1:
             return json.dumps(_handoff("speak", speakers=["Quinn"]))
-        return "The door gives way.\n///\nQuinn, what now?"
+        return narration("The door gives way.\n///\nQuinn, what now?")
 
     TestProviderControl.register_responder(Purpose.gm_turn, gm)
     assert await bench.step(game.id) == "gm"
@@ -416,7 +419,7 @@ async def test_failed_judgment_hands_the_floor_to_the_gm_and_surfaces_the_failur
             prompts.append(json.loads(messages[-1].content))
         if len(prompts) == 1 and "paused_queue" in messages[-1].content:
             return json.dumps(_handoff("speak", speakers=["Quinn"]))
-        return "The GM steps in after the judge failure."
+        return narration("The GM steps in after the judge failure.")
 
     TestProviderControl.register_responder(Purpose.gm_turn, gm)
     assert await bench.step(game.id) == "gm"
@@ -562,7 +565,7 @@ async def test_director_opens_ai_games_and_writes_only_the_brief(bench):
 
     def gm_turn(messages, seed):
         prompts.append(messages[-1].content)
-        return "The harbor bell rings."
+        return narration("The harbor bell rings.")
 
     TestProviderControl.register_responder(Purpose.gm_turn, gm_turn)
     async with bench.env.write():
@@ -765,7 +768,7 @@ async def test_a_beat_stopped_midway_leaves_the_brief_to_its_retry(bench):
         step = steps.pop(0) if steps else "The scene settles."
         if isinstance(step, DomainError):
             raise step
-        return step if isinstance(step, str) else json.dumps(step)
+        return narration(step) if isinstance(step, str) else json.dumps(step)
 
     TestProviderControl.register_responder(Purpose.gm_turn, gm_turn)
     assert await bench.step(game.id) == "gm"
@@ -1438,7 +1441,7 @@ async def test_an_end_handoff_publishes_the_closing_narration_before_the_game_cl
 
     def respond(messages, seed):
         requests.append(messages[-1].content)
-        return json.dumps(_handoff("end", outcome=outcome)) if len(requests) == 1 else epilogue
+        return json.dumps(_handoff("end", outcome=outcome)) if len(requests) == 1 else narration(epilogue)
 
     TestProviderControl.register_responder(Purpose.gm_turn, respond)
     await bench.turns.run(game.id, seats["GM"].id)
@@ -1473,11 +1476,13 @@ async def test_an_unannounced_ending_is_steered_to_an_end_handoff(bench):
     seats = await bench.seats(game.id)
     tools = await _tools(bench, game.id)
     requests = []
+    closing = "The bell falls silent over the empty quay."
     replies = iter(
         [
-            "The bell falls silent, and the tale of Gray Harbor ends here.",
+            narration(closing),
             _handoff("end", outcome="So ends the tale of Gray Harbor."),
-            "The bell falls silent over the empty quay.",
+            # Asked to finish, the model restates its block word for word around a private note.
+            f"Handing the floor over as asked.\n{narration(closing)}",
         ]
     )
 
@@ -1486,17 +1491,18 @@ async def test_an_unannounced_ending_is_steered_to_an_end_handoff(bench):
         reply = next(replies)
         return reply if isinstance(reply, str) else json.dumps(reply)
 
-    feedback = await tools.check_handoff()
-    assert "Call handoff once" in feedback and "use kind end" in feedback
+    feedback = await tools.check_beat(narrated=True)
+    assert "Call handoff once" in feedback and "use kind end" in feedback and "never repeat one" in feedback
+    assert "Then write the beat's narration inside <narration>" in await tools.check_beat(narrated=False)
     with pytest.raises(ValidationError, match="kind end needs outcome"):
         await tools.handoff(_deps(game.id, seats["GM"].id), "end", outcome="  ")
     TestProviderControl.register_responder(Purpose.gm_turn, respond)
     await bench.turns.run(game.id, seats["GM"].id)
-    assert len(requests) == 3 and "use kind end" in requests[1]
+    assert len(requests) == 3 and "use kind end" in requests[1] and "published as written" in requests[1]
     assert (await bench.games.game(game.id)).status == "ended"
-    # The prose written before the handoff was only a draft; the story ends with the narration and its outcome.
-    narration = [e.text for e in await bench.visible(game.id, seats["Mara"].id) if e.kind == "narration"]
-    assert narration == ["The bell falls silent over the empty quay.", "So ends the tale of Gray Harbor."]
+    # The narration written before the handoff is the beat's: published once, before the outcome, and the note never.
+    story = [e.text for e in await bench.visible(game.id, seats["Mara"].id) if e.kind == "narration"]
+    assert story == [closing, "So ends the tale of Gray Harbor."]
 
 
 # ---------------------------------------------------------------- the two-tier cast
@@ -1865,7 +1871,7 @@ async def test_a_beat_has_one_mutually_exclusive_handoff(bench):
     assert tools.handoff_plan.speakers == _speak(mara, quinn)
     # Nothing changes at the table until the narration is published.
     assert (await bench.games.game(game.id)).floor_queue == (GM,)
-    assert await tools.check_handoff() is None
+    assert await tools.check_beat(narrated=True) is None
     # A second handoff is rejected instead of overwriting the first.
     for kind, arguments in (
         ("speak", {"speakers": ["Quinn"]}),
@@ -1893,10 +1899,11 @@ async def test_a_seat_that_leaves_the_scene_drops_out_of_the_declared_handoff(be
     await tools.handoff(deps, "speak", speakers=["Mara"])
     emptied = await tools.update_scene(deps, remove_members=["Mara"])
     assert "call handoff again" in emptied and tools.handoff_plan is None
-    # With nobody left on scene the beat needs no handoff; once someone enters, it does again.
-    assert await tools.check_handoff() is None
+    # With nobody left on scene the beat needs no handoff, only its narration; once someone enters, it needs both.
+    assert await tools.check_beat(narrated=True) is None
+    assert "Nothing in this beat is public yet" in await tools.check_beat(narrated=False)
     await tools.update_scene(deps, add_members=["Oren"])
-    assert "Call handoff once" in await tools.check_handoff()
+    assert "Call handoff once" in await tools.check_beat(narrated=True)
     await tools.handoff(deps, "roll", rolls=[_spec("Oren", "Spot the tail")])
     assert [r.seat_id for r in tools.handoff_plan.rolls] == [seats["Oren"].id]
 
@@ -1918,7 +1925,7 @@ async def test_a_declared_handoff_is_checked_again_when_the_beat_is_published(be
         before = await bench.visible(game.id, None)
         with pytest.raises(ValidationError, match="on-scene|present in the scene"):
             async with tools.write():
-                await bench.turns._publish(tools, "The gap yawns.")
+                await bench.turns._publish(tools, [("narration", "The gap yawns.")])
         # The beat fails as a whole: neither its narration nor a floor action for the absent seat is recorded.
         assert await bench.visible(game.id, None) == before
         assert (await bench.games.game(game.id)).floor_queue == (GM,)
@@ -1949,7 +1956,7 @@ async def test_one_beat_gathers_two_human_rolls_before_the_gm_adjudicates_both(b
     def respond(messages, seed):
         prompts.append(messages[-1].content)
         reply = next(replies)
-        return reply if isinstance(reply, str) else json.dumps(reply)
+        return narration(reply) if isinstance(reply, str) else json.dumps(reply)
 
     TestProviderControl.register_responder(Purpose.gm_turn, respond)
     assert await bench.step(game.id) == "gm"
@@ -2011,7 +2018,7 @@ async def test_a_mixed_roll_handoff_resolves_the_ai_seat_and_waits_for_the_human
     def respond(messages, seed):
         prompts.append(messages[-1].content)
         reply = next(replies)
-        return reply if isinstance(reply, str) else json.dumps(reply)
+        return narration(reply) if isinstance(reply, str) else json.dumps(reply)
 
     TestProviderControl.register_responder(Purpose.gm_turn, respond)
     assert await bench.step(game.id) == "gm"
