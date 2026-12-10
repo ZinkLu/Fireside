@@ -1,7 +1,9 @@
-"""The channel judge's decision model in tests: the lane tables configure and System One answers to give it."""
+"""The channel judge in tests: the decision lane tables configure, System One answers, and the structured answers a
+language model gives when it judges in the decision model's place."""
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from typing import Any
 
@@ -43,4 +45,19 @@ def answer_floor(p_intervene: float, **options: Any) -> Callable[[DecisionReques
     return respond
 
 
-__all__ = ["DECISION_LANE", "answer_floor", "jev"]
+def llm_floor(
+    choice: str,
+    *,
+    p_intervene: float | None = None,
+    confidence: float | None = None,
+    reason: str = "The turn speaks for itself.",
+) -> str:
+    """A language model's structured answer to the floor question, its self-assessed scores given or left out."""
+    probabilities = (
+        None if p_intervene is None else {"gm_intervene": p_intervene, "continue_queue": round(1 - p_intervene, 6)}
+    )
+    answer = {"choice": choice, "probabilities": probabilities, "confidence": confidence, "reason": reason}
+    return json.dumps({"floor": answer})
+
+
+__all__ = ["DECISION_LANE", "answer_floor", "jev", "llm_floor"]

@@ -157,7 +157,10 @@ async def test_the_key_comes_from_the_typesafe_environment_variable(make_gateway
 
 async def test_a_missing_key_fails_before_any_request(make_gateway, env, usage_rows):
     endpoint = Endpoint()
-    gateway = make_gateway(lane_config(), secrets=InMemorySecretsStore(), transport=endpoint.transport)
+    secrets = InMemorySecretsStore({"typesafe": KEY})
+    gateway = make_gateway(lane_config(), secrets=secrets, transport=endpoint.transport)
+    # Without a key at assembly a language model would have been chosen; a key gone since then fails the call.
+    secrets.delete("typesafe")
     with pytest.raises(ProviderError) as failed:
         await gateway.decide(Purpose.channel_judge, REQUEST, ctx=ctx())
     assert failed.value.code == ErrorCode.E_PROVIDER_UNAVAILABLE
@@ -339,7 +342,7 @@ async def test_a_cancelled_call_is_metered_as_cancelled(make_gateway, env, usage
 
 
 async def test_only_a_configured_purpose_has_a_decision_model(make_gateway):
-    gateway = make_gateway(LlmConfig(model="test"))
+    gateway = make_gateway(LlmConfig())  # No decision model, and no text model to judge in its place.
     with pytest.raises(ValidationError) as missing:
         await gateway.decide(Purpose.channel_judge, REQUEST, ctx=ctx())
     assert missing.value.details["key"] == "llm.decision_models.channel_judge"

@@ -53,18 +53,19 @@ class Router:
     def resolve(self, purpose: Purpose | str, ctx: CallContext) -> ModelSpec:
         p = as_purpose(purpose)
         if p in DECISION_PURPOSES:
-            # Checked before any forced model: no text model ever answers in a decision model's place.
+            # Checked before any forced model: a decision purpose is answered only through Gateway.decide, whose
+            # route the gateway chose once at assembly; no text purpose resolves for it.
             raise ValidationError(
-                f"{p.value} is answered only by a decision model and has no text model",
+                f"{p.value} is answered only through the gateway's decision route and has no text model",
                 {"purpose": p.value, "key": f"llm.decision_models.{p.value}"},
             )
         if self.policy.force_model:
-            return self._pick(self.policy.force_model)
+            return self.pick(self.policy.force_model)
         if ctx.model_override:
-            return self._pick(ctx.model_override)
+            return self.pick(ctx.model_override)
         purpose_model = self.policy.purposes.get(p)
         if purpose_model:
-            return self._pick(purpose_model)
+            return self.pick(purpose_model)
         spec = self._slot(slot_for(p))
         logger.debug("resolve %s → %s", p, spec.id)
         return spec
@@ -81,12 +82,13 @@ class Router:
     def _slot(self, slot: ModelSlot) -> ModelSpec:
         configured = getattr(self.policy.defaults, slot.value)
         if configured:
-            return self._pick(configured)
+            return self.pick(configured)
         if slot == ModelSlot.cheap and self.policy.defaults.default:
-            return self._pick(self.policy.defaults.default)
+            return self.pick(self.policy.defaults.default)
         raise _unavailable("", None, "no_default_model", slot=slot.value, key=f"llm.slots.{slot.value}")
 
-    def _pick(self, model_id: str) -> ModelSpec:
+    def pick(self, model_id: str) -> ModelSpec:
+        """A configured model by its canonical ID, checked available (credential included) before any request."""
         spec = self.catalog.require(model_id)
         availability = self.catalog.availability(spec)
         if availability.ok:

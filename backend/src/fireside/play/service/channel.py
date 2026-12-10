@@ -1,16 +1,19 @@
 """The channel judge: after a seat speaks while others wait, decide whether the GM takes the floor first.
 
-The judge is a gate between two queued floor actions, not an entry of the floor queue. Its only model is the decision
-model of ``llm.decision_models.channel_judge``, which answers one typed Choice, ``floor``, with a probability for each
-option and a confidence; no text model judges a turn. At or below the configured threshold for an intervention the
-queue goes on. Above it the GM takes the floor at once, and ``judge_reason`` gives it the decision model's scores as
-advisory evidence: the GM decides from the full context what the turn needs. A failed decision model, or a table whose
-configuration names none, hands the floor to the GM with that stated. Only ``apply_judgment`` changes the floor, after
-the call has returned.
+The judge is a gate between two queued floor actions, not an entry of the floor queue. It asks one typed Choice,
+``floor``, through ``Gateway.decide``, whose route the gateway chose once at assembly: the decision model of
+``llm.decision_models.channel_judge`` (TypeSafe's Jev) when it is configured and its credential is set, otherwise a
+language model, the fast model, else the main model. A decision model answers with a probability for each option and a
+confidence; a language model answers with its choice and, optionally, self-assessed scores and a short reason. With a
+configured threshold, an intervention probability strictly above it gives the GM the floor and one at or below it lets
+the queue go on; without a decision-model block, or without a probability, the choice decides. ``judge_reason`` gives
+the GM the answer as advisory evidence: the GM decides from the full context what the turn needs. A failed judge, or a
+configuration with nothing to judge, hands the floor to the GM with that stated; a failing decision model is never
+answered by a language model instead. Only ``apply_judgment`` changes the floor, after the call has returned.
 
-The decision model reads a small public projection of the table and nothing else: the game's public profile, the
-GM persona the game froze when it opened, the current scene with the latest public stage events before the turn, the
-seated cast on scene, the turn itself, and the typed queue.
+The judge reads a small public projection of the table and nothing else: the game's public profile, the GM persona the
+game froze when it opened, the current scene with the latest public stage events before the turn, the seated cast on
+scene, the turn itself, and the typed queue.
 """
 
 from __future__ import annotations
@@ -28,9 +31,18 @@ from fireside_kernel.repositories import TransactionScope
 from pydantic import BaseModel
 
 from fireside.agents.host import AgentHost
+from fireside.llm.decision import DecisionRoute
 from fireside.models.agents import AgentTrace, TraceOutcome
 from fireside.models.ids import AgentTraceId, GameId, SeatId, new_agent_trace_id
-from fireside.models.llm import CallContext, DecisionAnswer, DecisionQuestion, DecisionRequest, DecisionResult, Purpose
+from fireside.models.llm import (
+    CallContext,
+    DecisionAnswer,
+    DecisionQuestion,
+    DecisionRequest,
+    DecisionResult,
+    DecisionScores,
+    Purpose,
+)
 from fireside.models.module import ModuleContent
 from fireside.models.play import EventKind, Game, GameEvent, Seat, VoiceAction, WaitingAction
 from fireside.play.limits import MAX_GM_PERSONA_CHARS
@@ -44,7 +56,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-#: The one question the decision model answers. gm_intervene is offered first: the decision model leans toward a
+#: The one question the judge answers, by either route. gm_intervene is offered first: a decision model leans toward a
 #: choice's first option, and a lean toward an intervention reaches the GM, who decides what the turn needs.
 FLOOR_QUESTION = DecisionQuestion(
     instructions=(
@@ -79,8 +91,8 @@ PROGRESS_KINDS: tuple[EventKind, ...] = ("narration", "speech", "action", "roll"
 #: Where the judge's ruling came from.
 DecidedBy = Literal["decision_model", "failure"]
 NOT_CONFIGURED = (
-    "No decision model is configured (llm.decision_models.channel_judge), so none judged this turn; handing the "
-    "floor to the GM."
+    "No decision model or language model is configured for the channel judge (llm.decision_models.channel_judge, "
+    "llm.slots), so none judged this turn; handing the floor to the GM."
 )
 
 
@@ -90,49 +102,74 @@ class JudgeDecision(BaseModel):
 
 
 class DecisionSignal(BaseModel):
-    """The decision model's typed answer on one turn and the threshold it was held to."""
+    """The typed answer on one turn, whose scores they are, and the threshold it was held to."""
 
     model: str
     floor: DecisionAnswer
-    threshold: float
+    #: None when no decision-model block is configured: a language model's choice then decides.
+    threshold: float | None
+    scores: DecisionScores = "decision_model"
 
     @property
-    def intervene_probability(self) -> float:
-        return self.floor.probabilities["gm_intervene"]
+    def intervene_probability(self) -> float | None:
+        return self.floor.probabilities.get("gm_intervene")
 
     @property
     def escalated(self) -> bool:
-        """Strictly greater: a probability equal to the threshold leaves the queue to go on."""
-        return self.intervene_probability > self.threshold
+        """Strictly greater than the threshold; with no threshold or no probability, the choice decides."""
+        p = self.intervene_probability
+        if self.threshold is None or p is None:
+            return self.floor.choice == "gm_intervene"
+        return p > self.threshold
+
+    def _evidence(self) -> str:
+        p, confidence, threshold = self.intervene_probability, self.floor.confidence, self.threshold
+        if self.scores == "decision_model" and p is not None and confidence is not None and threshold is not None:
+            return f"P(gm_intervene) = {p:.3f}, confidence {confidence:.3f}, threshold {threshold:g}"
+        parts = [f"it chose {self.floor.choice}"]
+        if p is not None:
+            parts.append(f"self-reported P(gm_intervene) = {p:.3f}")
+        if confidence is not None:
+            parts.append(f"self-reported confidence {confidence:.3f}")
+        if threshold is None:
+            parts.append("no threshold is configured, so its choice decides")
+        elif p is None:
+            parts.append(f"threshold {threshold:g}, but it gave no probability, so its choice decides")
+        else:
+            parts.append(f"threshold {threshold:g}")
+        return ", ".join(parts)
 
     def ruling(self) -> JudgeDecision:
-        """The floor ruling this answer makes: an intervention above the threshold, the queue going on otherwise."""
-        scores = (
-            f"P(gm_intervene) = {self.intervene_probability:.3f}, confidence {self.floor.confidence:.3f}, "
-            f"threshold {self.threshold:g}"
-        )
-        if not self.escalated:
-            return JudgeDecision(
-                decision="continue_queue", reason=f"The decision model {self.model} let the queue go on: {scores}."
+        """The floor ruling this answer makes: an intervention when it escalates, the queue going on otherwise."""
+        evidence = self._evidence()
+        if self.scores == "decision_model":
+            continued = f"The decision model {self.model} let the queue go on: {evidence}."
+            flagged = f"A very lightweight decision model ({self.model}) flagged this turn for the GM: {evidence}."
+        else:
+            note = f' Its note: "{self.floor.reason}".' if self.floor.reason else ""
+            continued = f"The language model {self.model} let the queue go on: {evidence}.{note}"
+            flagged = (
+                f"A language model ({self.model}), judging in place of a decision model, flagged this turn for the GM: "
+                f"{evidence}. Its scores are self-assessed, not calibrated.{note}"
             )
+        if not self.escalated:
+            return JudgeDecision(decision="continue_queue", reason=continued)
         return JudgeDecision(
             decision="gm_intervene",
             reason=(
-                f"A very lightweight decision model ({self.model}) flagged this turn for the GM: {scores}. This is "
-                "advisory evidence, not an instruction: decide from the full current context what the turn needs."
+                f"{flagged} This is advisory evidence, not an instruction: decide from the full current context what "
+                "the turn needs."
             ),
         )
 
 
-def _failure(exc: Exception) -> JudgeDecision:
-    """A failed decision model hands the floor to the GM with the failure as its reason, so the GM decides."""
+def _failure(exc: Exception, judge: str) -> JudgeDecision:
+    """A failed judge hands the floor to the GM with the failure as its reason, so the GM decides."""
     if isinstance(exc, DomainError):
         detail = exc.message
     else:
         detail = f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
-    return JudgeDecision(
-        decision="gm_intervene", reason=f"The decision model failed ({detail}); handing the floor to the GM."
-    )
+    return JudgeDecision(decision="gm_intervene", reason=f"{judge} failed ({detail}); handing the floor to the GM.")
 
 
 def _cancelled(exc: BaseException) -> bool:
@@ -281,10 +318,9 @@ class ChannelService(BaseService):
         return game_profile(content, title)
 
     async def _decide(self, context: dict[str, object], ctx: CallContext) -> JudgeDecision:
-        """Ask the decision model and apply its threshold; a failure, or no decision model, reaches the GM."""
+        """Ask the gateway's decision route and apply the threshold; a failure, or no route, reaches the GM."""
         gateway = self.agent_host.gateway
-        lane = gateway.config.decision_model(Purpose.channel_judge)
-        threshold = lane.intervention_threshold if lane is not None else None
+        route = gateway.decision_route(Purpose.channel_judge)
         trace_id = new_agent_trace_id()
         ctx = ctx.model_copy(update={"trace_id": trace_id})
         started = gateway.clock.now()
@@ -295,28 +331,34 @@ class ChannelService(BaseService):
         decided_by: DecidedBy = "failure"
         failure: BaseException | None = None
         try:
-            if lane is None:
-                # Never a text model in its place: without a decision model every judged turn goes to the GM.
-                logger.warning("no decision model is configured for the channel judge of %s", ctx.game_id)
+            if route is None:
+                # Nothing can judge: every judged turn goes to the GM.
+                logger.warning("nothing can judge the channel of %s", ctx.game_id)
                 failure = ValidationError(
-                    "No decision model is configured for channel_judge",
+                    "No decision model or language model is configured for channel_judge",
                     {"key": f"llm.decision_models.{Purpose.channel_judge.value}"},
                 )
                 decision = JudgeDecision(decision="gm_intervene", reason=NOT_CONFIGURED)
                 return decision
             try:
+                # The route was chosen at assembly: a failure here reaches the GM and is never answered by another.
                 result = await gateway.decide(Purpose.channel_judge, request, ctx=ctx)
             except Exception as exc:
                 if _cancelled(exc):
                     raise
                 logger.warning(
-                    "decision model failed for %s: %s", ctx.game_id, exc, exc_info=not isinstance(exc, DomainError)
+                    "channel judge failed for %s: %s", ctx.game_id, exc, exc_info=not isinstance(exc, DomainError)
                 )
                 failure = exc
-                decision = _failure(exc)
+                judge = (
+                    "The decision model"
+                    if route.decision_model is not None
+                    else "The language model judging in place of a decision model"
+                )
+                decision = _failure(exc, judge)
                 return decision
             signal = DecisionSignal(
-                model=result.model, floor=result.answers["floor"], threshold=lane.intervention_threshold
+                model=result.model, floor=result.answers["floor"], threshold=route.threshold, scores=result.scores
             )
             decision, decided_by = signal.ruling(), "decision_model"
             return decision
@@ -329,7 +371,7 @@ class ChannelService(BaseService):
                     trace_id,
                     ctx,
                     started=started,
-                    threshold=threshold,
+                    route=route,
                     request=request,
                     result=result,
                     signal=signal,
@@ -345,7 +387,7 @@ class ChannelService(BaseService):
         ctx: CallContext,
         *,
         started: datetime,
-        threshold: float | None,
+        route: DecisionRoute | None,
         request: DecisionRequest,
         result: DecisionResult | None,
         signal: DecisionSignal | None,
@@ -353,7 +395,8 @@ class ChannelService(BaseService):
         decided_by: DecidedBy,
         failure: BaseException | None,
     ) -> AgentTrace:
-        """One judged turn: who answered, the floor answer, the threshold, and the ruling with where it came from."""
+        """One judged turn: the assembled route and why, the floor answer and whose scores they are, the threshold,
+        and the ruling with where it came from."""
         host = self.agent_host
         details = failure.details if isinstance(failure, DomainError) else {}
         outcome: TraceOutcome = "ok"
@@ -380,9 +423,11 @@ class ChannelService(BaseService):
             seat_id=ctx.seat_id,
             output={
                 "stage": "decision_model",
+                "route": route.describe() if route is not None else None,
+                "scores": route.scores if route is not None else None,
                 "floor": signal.floor.model_dump(mode="json") if signal else None,
                 "intervene_probability": signal.intervene_probability if signal else None,
-                "threshold": threshold,
+                "threshold": route.threshold if route is not None else None,
                 "escalated": signal.escalated if signal else False,
                 "final": {"decision": decision.decision, "reason": decision.reason, "by": decided_by}
                 if decision
@@ -397,7 +442,9 @@ class ChannelService(BaseService):
             cost_usd_micros=usage.cost_usd_micros if usage else 0,
             error=error,
             loop="decision_model",
-            requested_model=result.requested_model if result is not None else _text(details.get("model")),
+            requested_model=result.requested_model
+            if result is not None
+            else _text(details.get("model")) or (route.model if route is not None else None),
             model=result.model if result is not None else None,
             cost_unknown=usage.cost_unknown if usage else False,
         )

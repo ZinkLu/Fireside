@@ -91,18 +91,21 @@ llm:
     gm_prep: anthropic:claude-sonnet-5-5
     seat_turn: anthropic:claude-sonnet-5-5
     compact: openai:gpt-6-luna
-    # channel_judge takes no model here: only the decision model below answers it.
+    # channel_judge takes no model here: the decision model below answers it, or the fast model in its place.
 
-  # The channel judge's decision model, the judge's only model. After a seat speaks while others wait,
-  # TypeSafe's Jev answers one typed Choice, intervene or continue, with a probability for each and a
-  # confidence. An intervention probability strictly above intervention_threshold gives the GM the floor
-  # at once, with Jev's model, probability, confidence and the threshold as advisory evidence; at or below
-  # it the floor queue goes on. No text model judges a turn. If Jev fails (no key, rejected, timed out,
-  # overloaded after retries or a malformed answer), or this block is removed, every judged turn hands the
-  # floor to the GM with that stated. Jev receives a small public projection of the table: the adventure's
-  # title, lobby card text and rules title; the game's GM persona; the current scene and its latest public
-  # stage events; the seated characters on scene; the speaker's turn; and the queued actions (table speech
-  # and character names; no clue, note, whisper, Director brief, GM premise, module document or off-scene
+  # The channel judge's decision model. After a seat speaks while others wait, TypeSafe's Jev answers one
+  # typed Choice, intervene or continue, with a probability for each and a confidence. An intervention
+  # probability strictly above intervention_threshold gives the GM the floor at once, with Jev's model,
+  # probability, confidence and the threshold as advisory evidence; at or below it the floor queue goes on.
+  # The judge is chosen once, at startup: Jev when this block is present and TYPESAFE_API_KEY is set;
+  # otherwise the fast model (slots.cheap, else slots.default) answers the same question in Jev's place, with
+  # self-assessed scores that are not calibrated like Jev's, held to this threshold while the block is present
+  # and decided by its choice once it is removed. If Jev fails while you play (rejected, timed out, overloaded
+  # after retries or a malformed answer), that judged turn hands the floor to the GM with that stated; no
+  # other model judges it. The judge receives a small public projection of the table: the adventure's title,
+  # lobby card text and rules title; the game's GM persona; the current scene and its latest public stage
+  # events; the seated characters on scene; the speaker's turn; and the queued actions (table speech and
+  # character names; no clue, note, whisper, Director brief, GM premise, module document or off-scene
   # character). Every value is explicit; none has a default.
   decision_models:
     channel_judge:

@@ -296,8 +296,12 @@ class ModelSlot(StrEnum):
 
 #: Lightweight tasks use the cheap model unless the agent specifies a model.
 CHEAP_PURPOSES: Final[frozenset[Purpose]] = frozenset({Purpose.summary_draft})
-#: Purposes that only a decision model (`llm.decision_models`) answers: they have no text model to resolve.
+#: Purposes answered through ``Gateway.decide``: a decision model (`llm.decision_models`), or the language model
+#: chosen when the gateway is assembled. The router resolves no text model for them.
 DECISION_PURPOSES: Final[frozenset[Purpose]] = frozenset({Purpose.channel_judge})
+#: Where a decision's scores come from: a decision model's own probabilities and confidence, or a language model's
+#: self-assessment, which is not calibrated like a decision model's.
+DecisionScores = Literal["decision_model", "self_reported"]
 
 
 class DecisionQuestion(FrozenModel):
@@ -321,16 +325,19 @@ class DecisionAnswer(FrozenModel):
     """A validated answer to one Choice question.
 
     ``probabilities`` holds every option's probability and ``confidence`` the provider's own measure of how
-    concentrated they are. Both are kept as reported; neither is derived from the other here.
+    concentrated they are. Both are kept as reported; neither is derived from the other or from the choice here. A
+    decision model always reports both. A language model may leave them out (an empty map, None) and add a short
+    ``reason``; its numbers are self-assessed, not calibrated.
     """
 
     choice: str
-    confidence: float
+    confidence: float | None
     probabilities: dict[str, float]
+    reason: str = ""
 
 
 class DecisionResult(FrozenModel):
-    """A decision model's validated answers, attributed to the model that actually answered."""
+    """Validated answers, attributed to the model that actually answered."""
 
     provider: str
     #: Canonical ``<provider>:<model>`` of the model that answered, as the provider reported it.
@@ -341,3 +348,4 @@ class DecisionResult(FrozenModel):
     usage: Usage
     #: Provider requests made, retries included.
     attempts: int = 1
+    scores: DecisionScores = "decision_model"

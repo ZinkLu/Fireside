@@ -36,6 +36,15 @@ def _continue_queue(request: DecisionRequest) -> dict[str, object]:
     }
 
 
+def _llm_continue_queue(messages: Sequence[Message], seed: int) -> str:
+    """The channel judge's offline language model, when it judges in a decision model's place: the queue goes on.
+
+    It answers with its choice and a reason only, leaving the self-assessed scores out.
+    """
+    answer = {"choice": "continue_queue", "probabilities": None, "confidence": None, "reason": "They are talking."}
+    return json.dumps({"floor": answer})
+
+
 #: An unseated figure's line, as a voice fork of the GM's session answers in the seat reply's tags.
 VOICE_REPLY = "<action>Looks up from the shadows.</action>\n<speech>You are not the first to come this way.</speech>"
 
@@ -57,3 +66,4 @@ def install() -> None:
         TestProviderControl.register_responder(purpose, lambda messages, seed, text=reply: text)
     TestProviderControl.register_responder(Purpose.gm_turn, _gm)
     TestProviderControl.register_decision_responder(Purpose.channel_judge.value, _continue_queue)
+    TestProviderControl.register_responder(Purpose.channel_judge, _llm_continue_queue)

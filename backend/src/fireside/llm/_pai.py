@@ -759,11 +759,16 @@ async def metered(
     max_tokens: int | None = None,
     temperature: float | None = None,
     timeout_s: float | None = None,
+    spec: ModelSpec | None = None,
 ) -> AsyncGenerator[Metering]:
-    """Account for a logical model call, including retries and cancellation."""
+    """Account for a logical model call, including retries and cancellation.
+
+    `spec` is a model already chosen for the call, such as a decision route's language model; otherwise the router
+    resolves the purpose.
+    """
     ensure_outside_write_transaction(purpose.value)
     n = counters.bump()  # Count both failed and successful calls.
-    spec = gateway.router.resolve(purpose, ctx)
+    spec = spec or gateway.router.resolve(purpose, ctx)
     out_tokens = max_tokens if max_tokens is not None else gateway.config.limits.default_max_output_tokens
     effective_timeout = _resolve_timeout(gateway, spec.provider, timeout_s)
     m = Metering(
