@@ -13,10 +13,10 @@
 # declared entries with prices, context limits and capabilities; it cannot add a model or
 # change its provider. Explicit model fields always win over models.dev metadata.
 #
-# Credentials are NOT YAML fields. Use ANTHROPIC_API_KEY and OPENAI_API_KEY, or
+# Credentials are NOT YAML fields. Use ANTHROPIC_API_KEY, OPENAI_API_KEY and TYPESAFE_API_KEY, or
 # FIRESIDE_PROVIDER_<NAME>_KEY for any provider (for example FIRESIDE_PROVIDER_LOCAL_KEY).
-# Alternatively put `providers: {anthropic: ..., openai: ...}` in ~/.fireside/secrets.yaml
-# with mode 0600. The local example needs no credential.
+# Alternatively put `providers: {anthropic: ..., openai: ..., typesafe: ...}` in
+# ~/.fireside/secrets.yaml with mode 0600. The local example needs no credential.
 
 server:
   bind: 127.0.0.1
@@ -38,6 +38,10 @@ llm:
       max_concurrency: 2
       # local is inferred from the URL; set it explicitly only for unusual remote/private pricing cases
       local: true
+    typesafe:
+      kind: typesafe              # TypeSafe System One; serves decision models only, never llm.models entries
+      # base_url defaults to https://api.typesafe.ai
+      timeout_s: 10               # bounds a whole decision call, retries included
 
   models:
     anthropic:claude-sonnet-5-5:
@@ -86,8 +90,30 @@ llm:
     gm_voice: anthropic:claude-sonnet-5-5
     gm_prep: anthropic:claude-sonnet-5-5
     seat_turn: anthropic:claude-sonnet-5-5
-    channel_judge: openai:gpt-6-luna  # config.decision-model.example.yaml adds a decision model in front of it
+    channel_judge: openai:gpt-6-luna  # reviews the turns the decision model below flags
     compact: openai:gpt-6-luna
+
+  # The channel judge's decision model. TypeSafe's Jev rates every judged turn first in typed choices
+  # (intervene or continue, and one of seven reasons) with a probability per option and a confidence.
+  # An intervention probability strictly above intervention_threshold sends the turn to the channel
+  # judge's LLM above, which reads Jev's scores, reason and the threshold and makes the final ruling; at or
+  # below it the floor queue goes on. If Jev fails (no key, rejected, timed out, overloaded after retries
+  # or a malformed answer), the GM takes the floor with the failure stated; the LLM never answers in Jev's
+  # place. Jev receives the judge's compact context: the scene, the seated characters on scene, the
+  # speaker's turn and the queued actions (table speech and character names; no clue, note, whisper,
+  # Director brief, module document or off-scene character). Remove this block to leave the judge on its
+  # LLM alone. Every value is explicit; none has a default.
+  decision_models:
+    channel_judge:
+      provider: typesafe
+      model: jev-1.14.0             # exact model ID; an alias such as jev-latest is recorded with the version that answered
+      intervention_threshold: 0.05  # 0 <= t < 1. Jev reports probabilities in steps of 0.01. In a bounded live
+                                    # sample (35 synthetic and sample-module turns, English and Chinese) ordinary
+                                    # dialogue scored at most 0.02 and every intervention turn but one scored 0.12
+                                    # or more; 0.5 left 6 of 22 interventions unreviewed. A lower threshold sends
+                                    # more turns to the LLM review, never fewer.
+      price_in: 42000               # optional; USD micros per million input tokens ($0.042/Mtok), output is free.
+                                    # Omitted, the cost is recorded as unknown
 
   timeout_s: 300
   thinking: null                    # omit provider reasoning parameters unless needed
