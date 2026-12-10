@@ -1,4 +1,4 @@
-"""Viewer-scoped Story Table reading progress and turn-pass HTTP contracts."""
+"""Viewer-scoped Story Table reading progress and the HTTP contracts of a seat staying silent on its turn."""
 
 import time
 
@@ -111,6 +111,34 @@ def test_story_posts_catch_up_only_the_author(client):
     assert client.get(base, headers=guest).json()["unread_count"] == 1
 
 
+def test_a_pass_is_a_silence_in_the_story_that_only_its_author_has_read(client):
+    game, guest_seat, guest = _open_with_guest(client)
+    gid = game["id"]
+    base = f"{API}/games/{gid}"
+    first = _narrate(client, gid, "The bell tolls.")["last_read_seq"]
+    assert client.put(f"{base}/reading-cursor", headers=guest, json={"last_read_seq": first}).is_success
+    assert client.post(f"{base}/call", json={"seat_ids": [guest_seat["id"]]}).is_success
+
+    passed = client.post(f"{base}/pass", headers=guest)
+    assert passed.is_success, passed.text
+    (silence,) = [e for e in client.get(f"{base}/events", headers=guest).json()["events"] if e["seq"] > first]
+    assert (silence["kind"], silence["author_seat_id"], silence["visibility"]["kind"]) == (
+        "system",
+        guest_seat["id"],
+        "scene",
+    )
+    assert silence["detail"]["mechanics"] == {"silence": True}
+    # Its author has read it, as with their own posts; the GM has it to read and can rest the cursor on it.
+    assert (passed.json()["last_read_seq"], passed.json()["unread_count"]) == (silence["seq"], 0)
+    owner = client.get(base).json()
+    assert (owner["last_read_seq"], owner["unread_count"]) == (first, 1)
+    read = client.put(f"{base}/reading-cursor", json={"last_read_seq": silence["seq"]})
+    assert read.json() == {"last_read_seq": silence["seq"], "unread_count": 0}
+    # The transcript keeps it as a cue for everyone who saw it.
+    for headers in ({}, guest):
+        assert f"> Silence · {guest_seat['name']}" in client.get(f"{base}/transcript", headers=headers).text
+
+
 def test_pass_removes_only_the_callers_opportunity(client):
     game, guest_seat, guest = _open_with_guest(client)
     gid = game["id"]
@@ -147,5 +175,7 @@ def test_free_pass_resumes_idle_ai_without_using_story_continue(client):
     before = _wait_for_events(client, base, 1)
     passed = client.post(f"{base}/pass")
     assert passed.is_success, passed.text
-    after = _wait_for_events(client, base, len(before) + 1)
-    assert len(after) > len(before)
+    after = _wait_for_events(client, base, len(before) + 2)
+    (silence,) = [event for event in after if event["detail"]["mechanics"].get("silence")]
+    # The idle AI table picks up after the silence by itself.
+    assert after[-1]["seq"] > silence["seq"]

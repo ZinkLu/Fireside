@@ -118,7 +118,6 @@ def define_tool(
     fn: Callable[..., Awaitable[str | list[str]]],
     *,
     status: str | None = None,
-    terminal: bool = False,
     choices: Mapping[str, Sequence[str]] | None = None,
 ) -> LoopTool:
     "Build a tool from its annotated function, with the values `choices` fixes for its string parameters."
@@ -129,7 +128,6 @@ def define_tool(
         description=(inspect.getdoc(fn) or "").strip(),
         args=arguments_model(fn, choices),
         func=fn,
-        terminal=terminal,
         status=status,
     )
 

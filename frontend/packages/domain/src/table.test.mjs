@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chooseOccupant, continuesAuthor, defaultSeatChoices, humanOccupantLabel, isPrivateEvent, mergeEvents, ownerDisplayNameOf, presentSeatCount, revealsFor, seatInitial, seatNameOf, seatPlans, speakerOf, stateAudienceHint, stateOwnerOf } from "./table.ts";
+import { chooseOccupant, continuesAuthor, defaultSeatChoices, humanOccupantLabel, isPrivateEvent, mergeEvents, ownerDisplayNameOf, presentSeatCount, revealsFor, seatInitial, seatNameOf, seatPlans, silenceCueOf, speakerOf, stateAudienceHint, stateOwnerOf } from "./table.ts";
 
 const event = (seq, extra = {}) => ({ id: `evt_${String(seq)}`, seq, kind: "speech", text: String(seq), detail: { voice: "" }, ...extra });
 
@@ -135,4 +135,15 @@ test("the GM side sees who else can read each private state change", () => {
   assert.equal(stateAudienceHint(change({ kind: "seats", seat_ids: ["gm"] }), seats), "仅 GM 可见");
   // Shared state in the scene is public and carries no hint.
   assert.equal(stateAudienceHint(change({ kind: "scene", seat_ids: ["gm", "p1", "p2"] }), seats), undefined);
+});
+
+test("a character's silence on its turn reads as a stage cue under its seat name, and no other system line does", () => {
+  const seats = [{ id: "sea_1", name: "方小满" }];
+  const silence = (extra = {}) => event(5, { kind: "system", author_seat_id: "sea_1", detail: { voice: "", mechanics: { silence: true } }, ...extra });
+
+  assert.equal(silenceCueOf(seats, silence()), "方小满沉默不语。");
+  assert.equal(silenceCueOf([], silence()), "有人沉默不语。");
+  assert.equal(silenceCueOf(seats, silence({ kind: "action" })), undefined);
+  assert.equal(silenceCueOf(seats, silence({ detail: { voice: "", mechanics: { screen_roll: true } } })), undefined);
+  assert.equal(silenceCueOf(seats, silence({ detail: { voice: "" } })), undefined);
 });

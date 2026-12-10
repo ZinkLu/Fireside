@@ -23,6 +23,7 @@ from fireside.play.prompts import (
     GM_SHARED,
     RULE_MODES,
     SEAT_BASE,
+    SEAT_POSTURES,
 )
 from fireside.play.prompts.assembler import BLOCKS, PromptAssembler, rule_attribute_keys, rule_mode
 from fireside.rule.service.rules import bundled_rule_snapshot, parse_rule_folder
@@ -139,6 +140,55 @@ def test_an_ai_seat_keeps_a_prompt_of_its_own():
     assert not set(_paragraphs(GM_SHARED)) & set(_paragraphs(SEAT_BASE))
     for name in BLOCKS:
         assert name not in SEAT_BASE, name
+
+
+def test_an_ai_seat_holds_back_with_an_observable_beat_and_has_no_way_to_pass():
+    seat = _flat(SEAT_BASE)
+    # Nothing in the seat's prompt yields the turn: holding back is a beat the scene sees.
+    for retired in ("pass_turn", "yield the floor", "filler"):
+        assert retired not in seat, retired
+    for rule in (
+        "When your character holds back, make the restraint a beat the scene can see: one short <action> sentence of "
+        "what the others present can see or hear",
+        "An <action> holds only what others can observe: keep unspoken thoughts, plans and hidden feelings out of it, "
+        "and in your notebook when you need them later.",
+        "Avoid stock tension such as a silent stare, a hand resting on a hilt or brooding, and do not repeat a gesture "
+        "from an earlier beat.",
+        "Your tools only keep your notebook.",
+    ):
+        assert rule in seat, rule
+    # An AI player character leaves the party's call to the human players with one of three moves.
+    player = _flat(SEAT_POSTURES["player"])
+    moves = re.findall(r"^\d\. ([^:]+):", SEAT_POSTURES["player"], flags=re.MULTILINE)
+    assert moves == ["Pass the spotlight in the fiction", "Back the party in practice", "Hold back"]
+    for rule in (
+        "When you hold the floor but the call is theirs, make one of three moves rather than stalling, deciding for "
+        "them or merely agreeing",
+        "point out one concrete detail, risk or option, and hand the decision to a human player's character by name.",
+        "take one small, concrete action that serves the moment or the plan the party agreed on",
+        "when the scene already has momentum or the human players are in the middle of an exchange, write a single "
+        "short, observable <action> sentence",
+    ):
+        assert rule in player, rule
+    # A seated NPC holds back through its own motives, boundaries or business.
+    assert (
+        "show that restraint through its own motives, boundaries or business: one short, observable <action>"
+        in _flat(SEAT_POSTURES["npc"])
+    )
+    # The GM chooses whom a beat calls on, and answers a silence by moving the situation on.
+    front = _flat(GM_FRONT)
+    for rule in (
+        "name an AI-controlled seat among the speakers only when the beat calls for that character to react or to act "
+        "on its own, never every seat on scene by habit.",
+        "A seated character who stays silent on its turn, which reaches you as an event of its own, has chosen "
+        "restraint in the scene",
+        "moving the situation, the surroundings or the pressure from outside forward, never by describing the "
+        "unchanged scene again.",
+    ):
+        assert rule in front, rule
+    # None of it names a rule system.
+    for text in (SEAT_BASE, *SEAT_POSTURES.values()):
+        assert SYSTEM_SPECIFIC.search(text) is None, SYSTEM_SPECIFIC.search(text)
 
 
 def test_the_assembler_writes_the_blocks_in_order_and_leaves_out_an_empty_optional_one():

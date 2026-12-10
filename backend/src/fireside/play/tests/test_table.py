@@ -6,6 +6,7 @@ import pytest
 from fireside_kernel.errors import ValidationError
 from fireside.models.play import CalcEdit, EventVisibility, GmAction, RollAction, Scene, SpeakAction, Step
 from fireside.play.service.agent_tools import TurnTools
+from fireside.play.service.games import is_story_event
 from fireside.play.service.replays import ReplayService
 from fireside.play.calculator import run_calculation
 from fireside.play.prompts import GM_BASE
@@ -292,10 +293,13 @@ async def test_independent_history_and_incremental_round(bench):
     assert "Remember the raven." not in prompt and json.loads(note) == {"my_note": "Remember the raven."}
 
 
-async def test_pass_turn_removes_only_the_current_speaker_without_an_event(bench):
+async def test_a_pass_keeps_the_character_silent_in_the_scene_and_moves_the_floor_on(bench):
+    from fireside.llm.testing import TestProviderControl
+    from fireside.models.llm import Purpose
+
     game = await bench.open(bench.me("Mara"))
     seats = await bench.seats(game.id)
-    mara, quinn = seats["Mara"], seats["Quinn"]
+    gm, mara, quinn, oren = seats["GM"], seats["Mara"], seats["Quinn"], seats["Oren"]
     async with bench.env.write():
         await bench.table.call_on(game.id, [mara.id, quinn.id])
     before = await bench.visible(game.id, None)
@@ -303,11 +307,33 @@ async def test_pass_turn_removes_only_the_current_speaker_without_an_event(bench
         with pytest.raises(ValidationError, match="not this seat's turn"):
             await bench.table.pass_turn(game.id, quinn.id)
         passed = await bench.table.pass_turn(game.id, mara.id)
+        scene = await bench.table.scene_visibility(passed)
     assert passed.floor_queue == (SpeakAction(seat_id=quinn.id), GmAction())
-    assert await bench.visible(game.id, None) == before
-    # A pass publishes nothing, so the next AI seat speaks without a channel judgment.
+    # The silence is Mara's own beat on the main stage: the GM and the seats on scene receive it, Oren off scene not.
+    (silence,) = (await bench.visible(game.id, None))[len(before) :]
+    assert (silence.kind, silence.author_seat_id, silence.text, silence.detail.mechanics) == (
+        "system",
+        mara.id,
+        "Mara stays silent.",
+        {"silence": True},
+    )
+    assert silence.visibility == scene and {gm.id, mara.id, quinn.id} <= set(scene.seat_ids)
+    assert silence not in await bench.visible(game.id, oren.id)
+    # It belongs to the story the readers page through, so a reading cursor can rest on it.
+    assert is_story_event(silence)
+    # A silence is never judged, so the next AI seat takes its turn at once and reads it as stage input.
+    assert passed.channel.unjudged_seq == 0
     assert await bench.games.next_step(game.id) == Step(kind="seat", seat_id=quinn.id)
+    prompts: list[dict] = []
+
+    def reply(messages, seed) -> str:
+        prompts.append(json.loads(messages[-1].content))
+        return "<speech>Then I will go first.</speech>"
+
+    TestProviderControl.register_responder(Purpose.seat_turn, reply)
     assert await bench.step(game.id) == "seat"
+    (held,) = [e for e in prompts[0]["events"] if e["seq"] == silence.seq]
+    assert (held["kind"], held["author"], held["text"]) == ("system", "Mara", "Mara stays silent.")
     assert (await bench.games.next_step(game.id)).kind == "gm"
     with pytest.raises(ValidationError, match="not this seat's turn"):
         async with bench.env.write():

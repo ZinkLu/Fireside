@@ -159,39 +159,6 @@ async def test_harness_capabilities_reach_the_model_and_keep_spill_readers_after
     assert len(seen_returns[0]) < len(big) and READ_TOOL_NAME in seen_returns[0]
 
 
-async def test_terminal_tool_accepts_a_seat_action_without_a_second_request():
-    from fireside.agents.loops.pydantic_ai import terminal_output, terminal_schemas
-
-    published = []
-
-    async def act(deps: TurnDeps, speech: str = "", action: str = "") -> str:
-        """Publish the seat contribution."""
-        published.append((speech, action))
-        return "Published."
-
-    deps = TurnDeps(role="player", ctx=CallContext(), config=AgentsConfig())
-    host = ToolHost((define_tool(act, terminal=True),), deps)
-
-    def model(messages, info):
-        assert [t.name for t in info.output_tools] == ["act"]
-        # The output tool advertises the argument model's schema, not its output function's open signature.
-        assert info.output_tools[0].parameters_json_schema == host.tools[0].parameters
-        assert not published
-        return ModelResponse(parts=[ToolCallPart("act", {"action": "Listen."})])
-
-    agent = Agent(
-        FunctionModel(model),
-        output_type=[str, terminal_output(host, host.tools[0])],
-        tools=bind_tools(host),
-        capabilities=[terminal_schemas(host.tools)],
-        end_strategy="exhaustive",
-    )
-    result = await agent.run("Your turn.")
-    assert result.output == "Published." and result.usage.requests == 1
-    assert published == [("", "Listen.")]
-    assert result.all_messages()[-1].parts[0].tool_name == "act"
-
-
 def _long_history(beats: int = 12) -> list[ModelMessage]:
     history: list[ModelMessage] = []
     for turn in range(beats):

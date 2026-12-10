@@ -458,11 +458,16 @@ class TableService(BaseService):
         return tuple(events)
 
     async def pass_turn(self, game_id: GameId, seat_id: SeatId) -> Game:
-        """Remove only this controller's speaking opportunity without fabricating a story event."""
+        """Keep this seat's character silent on its turn and give the floor to whoever waits next.
+
+        The silence is the character's own beat on the main stage: a scene event by the seat, which the GM and everyone
+        on scene receive as they would its words. The turn is spent, not deferred, and a silence is never judged, so the
+        next queued action follows at once.
+        """
         game = await self._active(game_id)
         seat = await self.game_service.seat(game_id, seat_id)
         if seat.role == "gm" or not seat.on_scene:
-            raise ValidationError("Only an on-scene character can pass a speaking opportunity.")
+            raise ValidationError("Only an on-scene character can stay silent on its turn.")
         head = game.floor_head
         if game.pace == "paused" or isinstance(head, RollAction):
             raise ValidationError("The table cannot pass while paused or waiting for a roll.")
@@ -470,6 +475,14 @@ class TableService(BaseService):
             raise ValidationError("It is not this seat's turn to speak.")
         if judgment_due(game, gm_seat(await self.seats.for_game(game.id))):
             raise PreconditionFailed(ErrorCode.E_NOT_YOUR_TURN, JUDGING)
+        await self._append(
+            game,
+            "system",
+            f"{seat.name} stays silent.",
+            await self.scene_visibility(game),
+            author=seat.id,
+            detail=EventDetail(mechanics={"silence": True}),
+        )
         return await self._save(_with_floor(game, game.waiting[1:]))
 
     async def post_voice(

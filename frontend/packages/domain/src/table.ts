@@ -100,6 +100,16 @@ export function speakerOf(seats: readonly Pick<SeatPublic, "id" | "name">[], eve
   return event.detail.voice || seatNameOf(seats, event.author_seat_id);
 }
 
+/** A character that stays silent on its turn leaves a beat in the scene, which the story shows as a stage cue. */
+export function silenceCueOf(
+  seats: readonly Pick<SeatPublic, "id" | "name">[],
+  event: Pick<GameEvent, "kind" | "author_seat_id" | "detail">,
+): string | undefined {
+  if (event.kind !== "system" || event.detail.mechanics?.silence !== true) return undefined;
+
+  return `${seatNameOf(seats, event.author_seat_id)}沉默不语。`;
+}
+
 type StateChange = NonNullable<GameEvent["detail"]["state"]>;
 
 /** The document whose runtime value changed, else the seat holding it; shared table state has no owner. */

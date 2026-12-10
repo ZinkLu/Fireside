@@ -1039,6 +1039,41 @@ def test_a_players_turn_is_judged_before_the_next_player_holds_the_floor(client)
     assert (done["error"], done["pending_speakers"]) == (None, [first, second])
 
 
+def test_a_silence_is_never_judged_and_the_gm_reads_it_in_its_next_beat(client):
+    beats: list[dict[str, Any]] = []
+
+    def handoff(beat: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "kind": "speak",
+            "speakers": [s["name"] for s in beat["scene"]["on_scene"] if s["controller"] == "human"],
+        }
+
+    TestProviderControl.register_responder(Purpose.gm_turn, _scripted_gm(handoff, beats))
+    game = _open_as_player(client, guest=True)
+    gid = game["id"]
+    base = f"{API}/games/{gid}"
+    opened = settle(client, gid)
+    theirs, guest = _guest(client, game)
+    headers = {opened["my_seat_id"]: {}, theirs["id"]: guest}
+    first, second = opened["pending_speakers"]
+    names = {s["id"]: s["name"] for s in opened["seats"]}
+    # The first player stays silent while the second still waits: nothing is judged, and the second holds the floor.
+    assert client.post(base + "/pass", headers=headers[first]).is_success
+    held = settle(client, gid, headers[second])
+    assert held["pending_speakers"] == [second]
+    assert (len(beats), _purposes(gid).count(Purpose.channel_judge)) == (1, 0)
+    (silence,) = [e for e in _events(client, gid, "system", headers[second]) if e["detail"]["mechanics"].get("silence")]
+    assert (silence["author_seat_id"], silence["text"]) == (first, f"{names[first]} stays silent.")
+    assert client.post(base + "/posts", json={"speech": "Then I go alone."}, headers=headers[second]).is_success
+    settle(client, gid)
+    # The GM's next beat ends its input with who held back and the line that followed, and nothing was judged.
+    assert len(beats) == 2 and _purposes(gid).count(Purpose.channel_judge) == 0
+    assert [(e["kind"], e["author"], e["text"]) for e in beats[1]["events"][-2:]] == [
+        ("system", names[first], f"{names[first]} stays silent."),
+        ("speech", names[second], "Then I go alone."),
+    ]
+
+
 def test_a_human_gm_runs_calls_and_rolls_on_the_same_queue(client):
     game = _open(client, gm=True, guest=0)
     gid = game["id"]

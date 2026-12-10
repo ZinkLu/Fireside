@@ -232,3 +232,30 @@ def test_build_game_recap_deduplicates_clues_prefers_speech_and_scopes_duration(
     assert "> State · Mara's hp -> 8" in markdown
     assert "Break for tea?" not in markdown
     assert "Personal scratchpad." not in markdown
+
+
+def test_a_silence_reads_as_a_stage_cue_and_is_never_a_final_line():
+    game, seats, base = _game_fixture()
+    gm, mara, quinn = seats
+    pub = EventVisibility(kind="scene", seat_ids=(gm.id, mara.id, quinn.id))
+    silent = EventDetail(mechanics={"silence": True})
+    events = [
+        _event(game, 1, "speech", "Not a word about the bell.", pub, base, author=mara.id),
+        _event(
+            game, 2, "system", "Mara stays silent.", pub, base + timedelta(minutes=1), author=mara.id, detail=silent
+        ),
+        _event(
+            game, 3, "system", "Quinn stays silent.", pub, base + timedelta(minutes=2), author=quinn.id, detail=silent
+        ),
+        _event(game, 4, "system", "The roll request was cancelled.", pub, base + timedelta(minutes=3)),
+    ]
+    recap = build_game_recap(game, seats, events)
+    # A silence is the character's beat in the story, but it says nothing, so it never becomes a final line.
+    assert [(line.speaker, line.text) for line in recap.last_lines] == [("Mara", "Not a word about the bell.")]
+    transcript = render_transcript_markdown(game, seats, events, recap).split("## Transcript\n\n", 1)[1]
+    # Each silence is a cue under its author's name; other table notices stay out of the transcript as before.
+    assert transcript.strip().split("\n\n") == [
+        "**Mara**: Not a word about the bell.",
+        "> Silence · Mara",
+        "> Silence · Quinn",
+    ]

@@ -63,6 +63,13 @@ async def _floor(bench, game_id):
         return (await bench.games.game(game_id)).floor_queue
 
 
+async def _stay_silent(bench, game_id, seat_id) -> tuple[int, str]:
+    """Keep the seat silent on its turn; the GM's next beat reads the silence, by sequence number and kind."""
+    async with bench.env.write():
+        await bench.table.pass_turn(game_id, seat_id)
+        return await bench.env.repos.game_events.last_seq(game_id), "system"
+
+
 def _first(bench, write_first):
     """Make write_first commit once, before the turn's first write of its own."""
     write = TurnTools.write
@@ -98,9 +105,7 @@ async def test_a_calculated_change_after_a_pass_leaves_the_next_beat_its_own_nar
     )
     TestProviderControl.register_responder(Purpose.gm_turn, script)
     assert await bench.step(game.id) == "gm"
-    opened = (await bench.visible(game.id, None))[-1].seq
-    async with bench.env.write():
-        await bench.table.pass_turn(game.id, mara.id)
+    opened, _ = await _stay_silent(bench, game.id, mara.id)
     assert await bench.step(game.id) == "gm"
     beat = [e for e in await bench.visible(game.id, None) if e.seq > opened]
     # The calculated change is the GM's own, like the calculation, the roll and the narration of its beat, and the
@@ -112,13 +117,12 @@ async def test_a_calculated_change_after_a_pass_leaves_the_next_beat_its_own_nar
         ("narration", gm.id),
     ]
     assert (await _session(bench, gm.id)).last_synced_seq == beat[-1].seq
-    async with bench.env.write():
-        await bench.table.pass_turn(game.id, mara.id)
+    silence = await _stay_silent(bench, game.id, mara.id)
     assert await bench.step(game.id) == "gm"
-    # Mara only passed, so the next beat has nothing new to read: none of the GM's own events come back to it.
-    assert script.prompts[2]["events"] == []
+    # Mara stayed silent, so that is all the next beat reads: none of the GM's own events come back to it.
+    assert _read(script.prompts[2]) == [silence]
     events = await bench.visible(game.id, None)
-    later = [e for e in events if e.seq > beat[-1].seq]
+    later = [e for e in events if e.seq > silence[0]]
     assert [e.kind for e in later] == ["roll", "narration", "system"]
     # Its narration is published once with its own text, and the last beat's narration is untouched.
     assert [e.text for e in events if e.kind == "narration"] == [
@@ -155,8 +159,7 @@ async def test_stage_input_landing_mid_beat_reaches_the_next_beat_once_beside_th
     TestProviderControl.register_responder(Purpose.gm_turn, script)
     TestProviderControl.register_responder(Purpose.gm_voice, voice)
     assert await bench.step(game.id) == "gm"
-    async with bench.env.write():
-        await bench.table.pass_turn(game.id, mara.id)
+    await _stay_silent(bench, game.id, mara.id)
     # Before the beat commits anything of its own, a value is set by hand: stage input from another writer.
     first, desk = _first(bench, lambda: bench.table.set_state(game.id, None, "alarm", True))
     monkeypatch.setattr(TurnTools, "write", first)
@@ -171,11 +174,11 @@ async def test_stage_input_landing_mid_beat_reaches_the_next_beat_once_beside_th
     assert _read(voice.prompts[0]) == [(alarm.seq, "state")]
     lines = [e for e in await bench.visible(game.id, None) if e.detail.voice == "the ferryman"]
     assert [(e.kind, e.author_seat_id) for e in lines] == [("action", gm.id), ("speech", gm.id)]
-    async with bench.env.write():
-        await bench.table.pass_turn(game.id, mara.id)
+    silence = await _stay_silent(bench, game.id, mara.id)
     assert await bench.step(game.id) == "gm"
-    # The next beat reads the value and the voiced lines once each, and none of its own roll or narration.
-    assert _read(script.prompts[2]) == [(alarm.seq, "state"), *[(e.seq, e.kind) for e in lines]]
+    # The next beat reads the value, the voiced lines and Mara's silence once each, and none of its own roll or
+    # narration.
+    assert _read(script.prompts[2]) == [(alarm.seq, "state"), *[(e.seq, e.kind) for e in lines], silence]
     events = await bench.visible(game.id, None)
     assert [e.text for e in events if e.kind == "narration"] == [
         "The harbor bell rings.",
@@ -184,10 +187,9 @@ async def test_stage_input_landing_mid_beat_reaches_the_next_beat_once_beside_th
     ]
     rolls = [e for e in events if e.kind == "roll"]
     assert len(rolls) == 2 and rolls[0] == beat[1] and rolls[1].seq > lines[-1].seq
-    async with bench.env.write():
-        await bench.table.pass_turn(game.id, mara.id)
+    silence = await _stay_silent(bench, game.id, mara.id)
     assert await bench.step(game.id) == "gm"
-    assert script.prompts[3]["events"] == []
+    assert _read(script.prompts[3]) == [silence]
     assert (await bench.visible(game.id, mara.id))[-1].text == "Fog rolls in."
 
 
@@ -209,25 +211,25 @@ async def test_a_retried_beat_reads_and_finds_what_its_interrupted_attempt_commi
     )
     TestProviderControl.register_responder(Purpose.gm_turn, script)
     assert await bench.step(game.id) == "gm"
-    async with bench.env.write():
-        await bench.table.pass_turn(game.id, mara.id)
+    silence = await _stay_silent(bench, game.id, mara.id)
     opened = await _session(bench, gm.id)
     with pytest.raises(DomainError) as stopped:
         await bench.step(game.id)
     assert stopped.value.code == ErrorCode.E_INTERRUPTED
     # The stopped attempt committed its calculation and its roll, but its session was never saved.
     assert await _session(bench, gm.id) == opened
-    committed = [e for e in await bench.visible(game.id, None) if e.seq > opened.last_synced_seq]
+    committed = [e for e in await bench.visible(game.id, None) if e.seq > silence[0]]
     assert [(e.kind, e.author_seat_id) for e in committed] == [
         ("state", gm.id),
         ("calculation", gm.id),
         ("roll", gm.id),
     ]
     assert await bench.step(game.id) == "gm"
-    # The retry reads them, since its conversation never recorded them, and repeating each call finds what the
-    # stopped attempt committed instead of changing the state or rolling again. Its narration is published once.
-    assert _read(script.prompts[2]) == [(e.seq, e.kind) for e in committed]
-    beat = [e for e in await bench.visible(game.id, None) if e.seq > opened.last_synced_seq]
+    # The retry reads them after Mara's silence, since its conversation never recorded them, and repeating each call
+    # finds what the stopped attempt committed instead of changing the state or rolling again. Its narration is
+    # published once.
+    assert _read(script.prompts[2]) == [silence, *[(e.seq, e.kind) for e in committed]]
+    beat = [e for e in await bench.visible(game.id, None) if e.seq > silence[0]]
     assert beat[:3] == committed and [(e.kind, e.text) for e in beat[3:]] == [
         ("narration", "The footprints fade into the fog.")
     ]

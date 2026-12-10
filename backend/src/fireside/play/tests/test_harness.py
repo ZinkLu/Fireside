@@ -226,11 +226,34 @@ async def test_an_untagged_ai_seat_reply_is_speech(bench):
     assert drafts[-1][1:3] == ("speech", "I take the stairs.")
 
 
-async def test_an_ai_seat_reply_with_nothing_to_say_passes(bench):
+async def test_an_ai_seat_reply_with_nothing_to_say_stays_silent_in_the_scene(bench):
     game, seats, events, _ = await _mara_replies(bench, "<speech> </speech>\n<action></action>")
-    assert events == []
-    async with bench.env.read():
-        assert (await bench.games.game(game.id)).floor_queue == (*_speak(seats["Quinn"]), GM)
+    mara, quinn = seats["Mara"], seats["Quinn"]
+    # Nothing was left to publish, so the scene sees her hold back, as it would a human's pass.
+    (silence,) = events
+    assert (silence.kind, silence.text, silence.detail.mechanics, silence.visibility.kind) == (
+        "system",
+        "Mara stays silent.",
+        {"silence": True},
+        "scene",
+    )
+    async with bench.env.read() as repos:
+        after = await bench.games.game(game.id)
+        session = await repos.seat_agent_sessions.get(mara.id)
+    # A silence is never judged, and her horizon passes it, so it never comes back to her as input.
+    assert (after.floor_queue, after.channel.unjudged_seq) == ((*_speak(quinn), GM), 0)
+    assert session.last_synced_seq == silence.seq
+    prompts: list[dict] = []
+
+    def reply(messages, seed) -> str:
+        prompts.append(json.loads(messages[-1].content))
+        return "<speech>I am listening.</speech>"
+
+    TestProviderControl.register_responder(Purpose.seat_turn, reply)
+    async with bench.env.write():
+        await bench.table.call_on(game.id, [mara.id])
+    assert await bench.step(game.id) == "seat"
+    assert silence.seq not in [event["seq"] for event in prompts[0]["events"]]
 
 
 async def test_an_off_scene_seat_drafts_only_to_the_gm_and_itself(bench):
@@ -414,24 +437,6 @@ async def test_judge_reason_over_500_chars_is_accepted_without_schema_failure_or
     assert after.channel.judge_reason == long_reason.strip()
 
 
-async def test_a_pass_publishes_nothing_and_is_never_judged(bench):
-    game = await bench.open()
-    seats = await bench.seats(game.id)
-    mara, quinn = seats["Mara"], seats["Quinn"]
-    assert await bench.step(game.id) == "gm"
-    TestProviderControl.register_responder(
-        Purpose.seat_turn, _reply({"tool_name": "pass_turn", "arguments": {"reason": "Nothing to add yet."}})
-    )
-    before = await bench.visible(game.id, None)
-    assert await bench.step(game.id) == "seat"
-    assert await bench.visible(game.id, None) == before
-    assert await bench.games.next_step(game.id) == Step(kind="seat", seat_id=quinn.id)
-    assert "Nothing to add yet." not in json.dumps([e.text for e in before])
-    passed = await bench.games.game(game.id)
-    assert (passed.floor_queue, passed.channel.unjudged_seq) == ((*_speak(quinn), GM), 0)
-    assert not [e for e in await bench.visible(game.id, None) if e.author_seat_id == mara.id]
-
-
 async def test_the_judge_rules_before_a_human_head_and_only_for_an_ai_gm(bench):
     game = await bench.open(bench.me("Quinn"))
     seats = await bench.seats(game.id)
@@ -571,11 +576,7 @@ async def test_director_opens_ai_games_and_writes_only_the_brief(bench):
 async def test_director_tools_are_read_only(bench):
     game = await bench.open()
     tools = await _tools(bench, game.id, role="director")
-    assert [(t.name, t.terminal) for t in tools.catalogue()] == [
-        ("search_docs", False),
-        ("list_docs", False),
-        ("read_doc", False),
-    ]
+    assert [t.name for t in tools.catalogue()] == ["search_docs", "list_docs", "read_doc"]
 
 
 async def test_notify_director_queues_a_background_request(bench):
@@ -693,8 +694,8 @@ async def test_a_brief_landing_mid_beat_reaches_the_next_beat_without_holding_th
     opening = next(e for e in await bench.visible(game.id, None) if e.kind == "note")
     async with bench.env.write():
         await bench.table.pass_turn(game.id, mara.id)
-    # The next beat has nothing new to read. After its prompt is built and before its first own event, the
-    # backstage Director replaces the brief in its own lane and the player whispers and talks at the table.
+    # The next beat reads only that Mara stayed silent. After its prompt is built and before its first own event,
+    # the backstage Director replaces the brief in its own lane and the player whispers and talks at the table.
     write = TurnTools.write
     meanwhile = [True]
 
@@ -718,6 +719,7 @@ async def test_a_brief_landing_mid_beat_reaches_the_next_beat_without_holding_th
     brief = beat[0]
     assert (brief.detail.mechanics, brief.visibility.kind) == ({"document": "director_brief"}, "gm_only")
     assert "director_brief_update" not in beats[1]
+    assert [(e["kind"], e["text"]) for e in beats[1]["events"]] == [("system", "Mara stays silent.")]
     # None of that is stage input, so the GM's horizon still covers its own roll and narration, while the brief
     # it has not read waits behind its own watermark. The floor goes to the player as the beat handed it over.
     session = await bench.env.repos.seat_agent_sessions.get(gm.id)
@@ -737,7 +739,8 @@ async def test_a_brief_landing_mid_beat_reaches_the_next_beat_without_holding_th
     async with bench.env.write():
         await bench.table.pass_turn(game.id, mara.id)
     assert await bench.step(game.id) == "gm"
-    assert "director_brief_update" not in beats[3] and beats[3]["events"] == []
+    assert "director_brief_update" not in beats[3]
+    assert [(e["kind"], e["text"]) for e in beats[3]["events"]] == [("system", "Mara stays silent.")]
     # The briefs stay behind the screen.
     assert not [e for e in await bench.visible(game.id, mara.id) if e.kind == "note"]
 
@@ -767,6 +770,7 @@ async def test_a_beat_stopped_midway_leaves_the_brief_to_its_retry(bench):
         await bench.table.pass_turn(game.id, mara.id)
         through = await bench.env.repos.game_events.last_seq(game.id)
         brief = await bench.table.write_director_brief(game.id, "## Now\nThe mill burns.", through_seq=through)
+    silence = (through, "system")
     assert brief is not None
     opened = await bench.env.repos.seat_agent_sessions.get(gm.id)
     with pytest.raises(DomainError) as stopped:
@@ -780,7 +784,8 @@ async def test_a_beat_stopped_midway_leaves_the_brief_to_its_retry(bench):
     events = [e for e in await bench.visible(game.id, None) if e.seq > brief.seq]
     assert [e.kind for e in events] == ["roll", "narration"]
     assert [beat.get("director_brief_update") for beat in beats[1:]] == ["## Now\nThe mill burns."] * 2
-    assert beats[1]["events"] == [] and [(e["seq"], e["kind"]) for e in beats[2]["events"]] == [(events[0].seq, "roll")]
+    assert [(e["seq"], e["kind"]) for e in beats[1]["events"]] == [silence]
+    assert [(e["seq"], e["kind"]) for e in beats[2]["events"]] == [silence, (events[0].seq, "roll")]
     session = await bench.env.repos.seat_agent_sessions.get(gm.id)
     assert (session.last_synced_seq, session.brief_seq) == (events[-1].seq, brief.seq)
 
@@ -886,7 +891,6 @@ async def test_catalogues_match_the_settled_tool_surface(bench):
     assert [t.name for t in gm_tools.catalogue()] == STAGE_TOOLS
     # The GM's only way to change who holds the floor, or to give an extra a line, is the one handoff, applied with
     # its narration: act_as is gone from the catalogue.
-    assert not [t.name for t in gm_tools.catalogue() if t.terminal]
     assert "act_as" not in [t.name for t in gm_tools.catalogue()]
     handoff = next(t for t in gm_tools.catalogue() if t.name == "handoff")
     assert set(handoff.parameters["properties"]) == {"kind", "speakers", "rolls", "outcome"}
@@ -899,12 +903,12 @@ async def test_catalogues_match_the_settled_tool_surface(bench):
     # Every check names its roller, formula, stakes and the derivation of its modifier.
     assert spec["required"] == ["seat", "formula", "reason", "basis"]
     assert set(spec["properties"]) == {"seat", "formula", "reason", "basis", "target", "comparator"}
-    # An AI seat speaks and acts in its reply text; its tools only keep its notebook or yield the floor. Its notebook
-    # comes with each turn, so there is no tool to read it.
-    assert [(t.name, t.terminal) for t in seat_tools.catalogue()] == [("write_note", False), ("pass_turn", True)]
+    # An AI seat speaks, acts or holds back in its reply text, so its one tool keeps its notebook: there is no tool to
+    # pass the turn. Its notebook comes with each turn, so there is no tool to read it either.
+    assert [t.name for t in seat_tools.catalogue()] == ["write_note"]
     # A seated NPC's catalogue is the same.
     oren = await _tools(bench, game.id, "Oren")
-    assert oren.seat.role == "npc" and [t.name for t in oren.catalogue()] == ["write_note", "pass_turn"]
+    assert oren.seat.role == "npc" and [t.name for t in oren.catalogue()] == ["write_note"]
     give_clue = next(t for t in gm_tools.catalogue() if t.name == "give_clue")
     assert set(give_clue.parameters["properties"]) == {"title", "text", "doc", "image", "seats"}
     assert give_clue.parameters.get("required", []) == []
@@ -2022,7 +2026,7 @@ async def test_a_mixed_roll_handoff_resolves_the_ai_seat_and_waits_for_the_human
     assert quinn.id != gm.id
 
 
-async def test_a_queue_where_everyone_passes_returns_the_floor_to_the_gm(bench):
+async def test_a_queue_where_everyone_stays_silent_returns_the_floor_to_the_gm(bench):
     game = await bench.open(bench.me("Mara"), bench.me("Quinn"))
     seats = await bench.seats(game.id)
     mara, quinn, gm = seats["Mara"], seats["Quinn"], seats["GM"]
@@ -2034,10 +2038,29 @@ async def test_a_queue_where_everyone_passes_returns_the_floor_to_the_gm(bench):
     assert await bench.games.next_step(game.id) == Step()
     async with bench.env.write():
         await bench.table.pass_turn(game.id, quinn.id)
-    # Nobody published anything, and the sentinel alone tells the GM to go on: no forced continue is needed.
-    assert await bench.visible(game.id, None) == before
+    # Each silence is a scene event of its own, and the sentinel alone tells the GM to go on: no forced continue.
+    silences = (await bench.visible(game.id, None))[len(before) :]
+    assert [(e.kind, e.author_seat_id, e.detail.mechanics) for e in silences] == [
+        ("system", mara.id, {"silence": True}),
+        ("system", quinn.id, {"silence": True}),
+    ]
     assert (await bench.games.game(game.id)).floor_queue == (GM,)
     assert await bench.games.next_step(game.id) == Step(kind="gm", seat_id=gm.id)
+    beats: list[dict] = []
+    script = _reply(_handoff("speak", speakers=["Mara"]), "The fog thickens over the quay.")
+
+    def gm_turn(messages, seed):
+        if messages[-1].content.startswith('{"beat"'):
+            beats.append(json.loads(messages[-1].content))
+        return script(messages, seed)
+
+    TestProviderControl.register_responder(Purpose.gm_turn, gm_turn)
+    assert await bench.step(game.id) == "gm"
+    # The GM's next beat learns who held back instead of finding nothing new.
+    assert [(e["kind"], e["author"], e["text"]) for e in beats[0]["events"]] == [
+        ("system", "Mara", "Mara stays silent."),
+        ("system", "Quinn", "Quinn stays silent."),
+    ]
 
 
 async def test_a_busy_beat_still_hands_off_within_the_ordinary_tool_budget(bench, monkeypatch):

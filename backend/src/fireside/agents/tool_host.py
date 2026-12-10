@@ -178,10 +178,10 @@ class ToolHost:
         deps.check_cancel()
         if deps.output_budget and deps.output_budget.page_limit < 400:
             return self._reply(ENOUGH, ToolCallRecord(name=name, args=dict(arguments), error="limit"))
-        tool = self._by_name.get(name)
-        if (tool is None or not tool.terminal) and len(deps.tool_calls) >= deps.max_tool_calls:
+        if len(deps.tool_calls) >= deps.max_tool_calls:
             logger.info("tool %s skipped: per-turn limit %d reached run=%s", name, deps.max_tool_calls, self.run)
             return self._reply(ENOUGH, ToolCallRecord(name=name, args=dict(arguments), error="limit"))
+        tool = self._by_name.get(name)
         if tool is None:
             text = f"Unknown tool: {name}"
             logger.warning("tool host: unknown tool %s run=%s call=%s", name, self.run, call_id)

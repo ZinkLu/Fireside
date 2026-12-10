@@ -531,7 +531,7 @@ async def test_failed_calls_count_toward_per_turn_call_budget_and_halt_error_loo
     assert r1.is_error and r2.is_error and r3.is_error
     assert len(deps.tool_calls) == 3
 
-    # Once the per-turn call budget is spent, every non-terminal call returns ENOUGH (even unknown or bad args).
+    # Once the per-turn call budget is spent, every call returns ENOUGH (even unknown or bad args).
     for name, args in (("unknown_tool", {}), ("recall", {"wrong": 1}), ("recall", {"query": "door"})):
         reply = await host.call(name, args)
         assert not reply.is_error and reply.text == ENOUGH

@@ -451,7 +451,7 @@ export interface paths {
         put?: never;
         /**
          * Pass Turn
-         * @description Pass only the caller's speaking opportunity, then let whoever holds the floor next act.
+         * @description Keep the caller's character silent on its turn, in the scene, then let whoever holds the floor next act.
          */
         post: operations["games_pass"];
         delete?: never;

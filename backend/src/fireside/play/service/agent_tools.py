@@ -170,7 +170,6 @@ class TurnTools:
         self.start_seq = start_seq
         self.cursor = cursor
         self.occurrences: Counter[str] = Counter()
-        self.passed = False
         #: The GM beat's one handoff, declared by the tool and applied when the narration is published.
         self.handoff_plan: Handoff | None = None
         self.visibility = visibility
@@ -823,21 +822,6 @@ class TurnTools:
             )
         return "The Director will refresh the brief in the background. Continue the scene."
 
-    # ---------------------------------------------------------------- seats
-
-    async def pass_turn(
-        self,
-        deps: TurnDeps,
-        reason: Annotated[str, Field(description="Why you have nothing to add; nobody at the table sees it.")] = "",
-    ) -> str:
-        """Yield the floor without speaking when you have nothing meaningful to add. The reason stays private."""
-        if self.passed:
-            raise ValidationError("Your turn is already over.")
-        async with self.write():
-            await self.tables.pass_turn(self.game.id, self.seat.id)
-            self.passed = True
-        return "Turn passed."
-
     def catalogue(self) -> tuple[LoopTool, ...]:
         if self.role == "director":
             functions = (self.search_docs, self.list_docs, self.read_doc)
@@ -855,15 +839,13 @@ class TurnTools:
                 self.notify_director,
             )
         else:
-            # An AI seat speaks and acts in its reply; its tools only keep its notebook or yield the floor. Its
-            # current notebook comes with each turn, so it has nothing to look up.
-            functions = (self.write_note, self.pass_turn)
+            # An AI seat speaks, acts or holds back in its reply, so its one tool keeps its notebook. Its current
+            # notebook comes with each turn, so it has nothing to look up.
+            functions = (self.write_note,)
         # The game's document types are the one enum of doc_type, so every catalogue of the game offers the same.
         doc_types = {"doc_type": self.doc_types}
         typed = (self.search_docs, self.list_docs)
-        return tuple(
-            define_tool(f, terminal=f == self.pass_turn, choices=doc_types if f in typed else None) for f in functions
-        )
+        return tuple(define_tool(f, choices=doc_types if f in typed else None) for f in functions)
 
 
 __all__ = [

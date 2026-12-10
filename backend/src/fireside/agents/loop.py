@@ -70,7 +70,6 @@ class LoopTool:
     # The one argument model: its root JSON Schema is advertised and it validates every call.
     args: type[BaseModel]
     func: ToolFunc
-    terminal: bool = False
     status: str | None = None  # Optional status shown when the tool starts.
 
     @property
