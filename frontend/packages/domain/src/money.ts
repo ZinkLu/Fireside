@@ -1,8 +1,11 @@
-import type { Preferences, UsageAggregate } from "@fireside/api-client";
+import type { UsageAggregate } from "@fireside/api-client";
 
 const CURRENCY_SYMBOLS = [["CNY", "¥"], ["USD", "$"], ["EUR", "€"], ["JPY", "¥"], ["GBP", "£"]] as const;
 
-export type MoneyPrefs = Partial<Pick<Preferences, "currency" | "fx_rate">>;
+export interface MoneyPrefs {
+  currency?: string;
+  fx_rate?: number;
+}
 
 /** Format USD micros in yuan when an exchange rate is available. Retain fractional costs. */
 export function formatMoney(usdMicros: number, prefs: MoneyPrefs = {}): string {

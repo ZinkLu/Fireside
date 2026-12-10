@@ -67,10 +67,6 @@ class AgentTemplate(BaseModel):
     version: int = 1
     updated_at: datetime | None = None
 
-    @property
-    def settings_key(self) -> str:
-        return template_key(self.role)
-
     def instructions(self, base: str) -> str:
         "Append the author's instructions to the base instructions."
         extra = self.system_prompt.strip()
@@ -143,25 +139,8 @@ class LoopInfo(FrozenModel):
     module: str
 
 
-#: Workspace setting that selects the global agent loop.
-AGENT_LOOP_KEY: Final = "agent_loop"
-
-
-class AgentLoopSetting(BaseModel):
-    """Global agent loop setting."""
-
-    model_config = ConfigDict(extra="forbid")
-    loop: LoopName
-
-
-def template_key(role: str) -> str:
-    return f"agent_template:{role}"
-
-
 __all__ = [
-    "AGENT_LOOP_KEY",
     "ROLES",
-    "AgentLoopSetting",
     "AgentRole",
     "AgentTemplate",
     "AgentTrace",
@@ -172,5 +151,4 @@ __all__ = [
     "LoopAuth",
     "LoopStatus",
     "LoopInfo",
-    "template_key",
 ]

@@ -22,7 +22,7 @@ from fireside.module.service.packages import bind_module_assets, parse_asset_man
 from fireside.rule.service.rules import RuleService, bundled_rule_snapshot, parse_rule_folder
 from fireside.samples.play import PlaySampleSpec, load_play_sample, load_rule_folder, load_world_folder
 from fireside.store.repos.rules import RuleRepository
-from fireside.store.repos.settings import SampleInstallRepository
+from fireside.store.repos.samples import SampleInstallRepository
 from fireside.world.markdown.module import module_sources, parse_module_sources
 from fireside.world.markdown.world import parse_world_folder
 from fireside.world.service.worlds import WorldService

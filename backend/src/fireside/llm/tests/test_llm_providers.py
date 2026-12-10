@@ -11,14 +11,46 @@ from fireside.llm._pai import MeteredModel, prompt_cache_key
 from fireside.models.ids import new_game_id, new_seat_id
 from fireside.models.llm import CallContext, Message, Purpose
 from fireside.llm.secrets import InMemorySecretsStore
-from fireside.llm.config import LlmConfig
-from fireside.llm.config import CompatibleEndpoint, ModelDefaults, ProvidersConfig, RetryConfig
+from fireside.llm.config import LlmConfig, ModelConfig, ModelDefaults, ProviderConfig, RetryConfig
 from pydantic import BaseModel
 
 from tests.support.openai_responses import responses_reply
 
 MSGS = [Message(role="system", content="You are the narrator."), Message(role="user", content="Describe the tavern.")]
 CTX = CallContext(game_id="gam_1", job_id="job_1")
+
+
+def anthropic_config(
+    model: str = "anthropic:claude-sonnet-5-5", *, prompt_cache: bool = False, retry: RetryConfig | None = None
+) -> LlmConfig:
+    return LlmConfig(
+        model=model,
+        prompt_cache=prompt_cache,
+        providers={"anthropic": ProviderConfig(kind="anthropic")},
+        models={model: ModelConfig(provider="anthropic", model=model.partition(":")[2])},
+        slots=ModelDefaults(default=model),
+        retry=retry or RetryConfig(),
+    )
+
+
+def openai_config(model: str = "openai:gpt-4.1-mini", *, prompt_cache: bool = False) -> LlmConfig:
+    return LlmConfig(
+        model=model,
+        prompt_cache=prompt_cache,
+        providers={"openai": ProviderConfig(kind="openai")},
+        models={model: ModelConfig(provider="openai", model=model.partition(":")[2])},
+        slots=ModelDefaults(default=model),
+    )
+
+
+def compatible_config(name: str, base_url: str, *models: str, retry: RetryConfig | None = None) -> LlmConfig:
+    entries = {f"{name}:{model}": ModelConfig(provider=name, model=model) for model in models}
+    return LlmConfig(
+        providers={name: ProviderConfig(kind="openai_compatible", base_url=base_url)},
+        models=entries,
+        slots=ModelDefaults(default=next(iter(entries))),
+        retry=retry or RetryConfig(),
+    )
 
 
 def anthropic_message(model: str, content: list, usage: dict, stop: str = "end_turn") -> dict:
@@ -175,8 +207,8 @@ def anthropic_server(calls: list):
 async def test_anthropic_ping_and_call(env, make_gateway, usage_rows):
     calls: list = []
     secrets = InMemorySecretsStore({"anthropic": "sk-ant-secret-123456"})
-    gw = make_gateway(LlmConfig(), secrets=secrets, transport=anthropic_server(calls))
-    av = await gw.settings.test("anthropic")
+    gw = make_gateway(anthropic_config(), secrets=secrets, transport=anthropic_server(calls))
+    av = gw.adapters("anthropic").ping()
     assert av.ok
     text, usage = await gw.call(Purpose.gm_turn, MSGS, ctx=CTX)
     assert text == "The fog is thick." and usage.model == "anthropic:claude-sonnet-5-5"
@@ -191,15 +223,18 @@ async def test_anthropic_ping_and_call(env, make_gateway, usage_rows):
 
 
 async def test_missing_key_unavailable(make_gateway):
-    gw = make_gateway(LlmConfig(), secrets=InMemorySecretsStore(), transport=anthropic_server([]))
+    config = anthropic_config()
+    config.model = None
+    config.slots.default = ""
+    gw = make_gateway(config, secrets=InMemorySecretsStore(), transport=anthropic_server([]))
     with pytest.raises(DomainError) as ei:
         await gw.call(Purpose.gm_turn, MSGS, ctx=CTX)
     assert ei.value.code == ErrorCode.E_PROVIDER_UNAVAILABLE and ei.value.details["reason"] == "no_default_model"
-    gw.router.set_defaults(ModelDefaults(default="anthropic:claude-sonnet-4-5"))
+    gw.router.set_defaults(ModelDefaults(default="anthropic:claude-sonnet-5-5"))
     with pytest.raises(DomainError) as ei:
         await gw.call(Purpose.gm_turn, MSGS, ctx=CTX)
     assert ei.value.code == ErrorCode.E_PROVIDER_UNAVAILABLE and ei.value.details["reason"] == "missing_key"
-    av = await gw.settings.test("anthropic")
+    av = gw.adapters("anthropic").ping()
     assert not av.ok and av.detail == "missing_key"
 
 
@@ -213,11 +248,10 @@ async def test_openai_json_schema(make_gateway):
         return responses_reply(body, '{"speech": "OK"}')
 
     gw = make_gateway(
-        LlmConfig(),
+        openai_config(),
         secrets=InMemorySecretsStore({"openai": "sk-openai-abcdefgh"}),
         transport=httpx.MockTransport(handler),
     )
-    gw.router.set_defaults(ModelDefaults(default="openai:gpt-4.1-mini"))
     out, usage = await gw.call(Purpose.seat_turn, MSGS, ctx=CTX, output_schema=Out)
     assert out.speech == "OK" and usage.tokens_in == 120
     assert seen[0]["text"]["format"]["type"] == "json_schema"
@@ -239,16 +273,12 @@ def compat_server(state: dict):
     return httpx.MockTransport(handler)
 
 
-async def test_openai_compatible_discovery_and_offline(env, make_gateway, usage_rows):
+async def test_openai_compatible_explicit_models_and_offline(env, make_gateway, usage_rows):
     state: dict = {}
-    cfg = LlmConfig(
-        providers=ProvidersConfig(compatible=[CompatibleEndpoint(name="ollama", base_url="http://local/v1")]),
-        retry=RetryConfig(jitter=0),
-    )
+    cfg = compatible_config("ollama", "http://local/v1", "qwen2.5:7b", "llama3:8b", retry=RetryConfig(jitter=0))
     gw = make_gateway(cfg, transport=compat_server(state))
     await gw.catalog.refresh_availability()
-    gw.router.set_defaults(ModelDefaults(default="ollama:qwen2.5:7b"))
-    local = {s.id: s for s in gw.catalog.local_specs()}
+    local = {s.id: s for s in gw.catalog.specs() if s.local}
     assert set(local) == {"ollama:qwen2.5:7b", "ollama:llama3:8b"}
     assert all(s.tier == "local" and s.price_in == 0 and s.local for s in local.values())
     out, usage = await gw.call(Purpose.summary_draft, MSGS, ctx=CTX, output_schema=Out)
@@ -278,7 +308,7 @@ async def test_429_backoff_then_rejected(env, make_gateway, usage_rows):
 
     sleeps: list[float] = []
     gw = make_gateway(
-        LlmConfig(retry=RetryConfig(jitter=0)),
+        anthropic_config(retry=RetryConfig(jitter=0)),
         secrets=InMemorySecretsStore({"anthropic": "sk-ant-x-1234567"}),
         transport=httpx.MockTransport(handler),
         sleep=lambda s: (sleeps.append(s), env.clock.tick(s)),
@@ -305,7 +335,7 @@ async def test_backoff_releases_concurrency_slot(env, make_gateway):
 
     slot_free: list[bool] = []
     gw = make_gateway(
-        LlmConfig(retry=RetryConfig(jitter=0)),
+        anthropic_config(retry=RetryConfig(jitter=0)),
         secrets=InMemorySecretsStore({"anthropic": "sk-ant-x-1234567"}),
         transport=httpx.MockTransport(handler),
         sleep=lambda s: slot_free.append(not gw.limiter._sem("anthropic").locked()),
@@ -329,7 +359,7 @@ async def test_http_timeout_leaves_room_to_retry(env, make_gateway, usage_rows):
 
     sleeps: list[float] = []
     gw = make_gateway(
-        LlmConfig(retry=RetryConfig(jitter=0)),
+        anthropic_config(retry=RetryConfig(jitter=0)),
         secrets=InMemorySecretsStore({"anthropic": "sk-ant-x-1234567"}),
         transport=httpx.MockTransport(handler),
         sleep=lambda s: (sleeps.append(s), env.clock.tick(s)),
@@ -349,18 +379,8 @@ async def test_compatible_endpoint_does_not_send_env_org_headers(env, make_gatew
         body = json.loads(req.content)
         return httpx.Response(200, json=openai_completion(body["model"], '{"speech": "Reply"}', 7, 2))
 
-    cfg = LlmConfig(
-        providers=ProvidersConfig(
-            compatible=[
-                CompatibleEndpoint(
-                    name="thirdparty", base_url="https://thirdparty.example/v1", discover=False, models=["m1"]
-                )
-            ]
-        ),
-        retry=RetryConfig(jitter=0),
-    )
+    cfg = compatible_config("thirdparty", "https://thirdparty.example/v1", "m1", retry=RetryConfig(jitter=0))
     gw = make_gateway(cfg, transport=httpx.MockTransport(handler))
-    gw.catalog.discover("openai_compatible:thirdparty")
     ctx = CallContext(game_id="gam_1", job_id="job_1", model_override="thirdparty:m1")
     await gw.call(Purpose.summary_draft, MSGS, ctx=ctx, output_schema=Out)
     assert seen
@@ -379,16 +399,8 @@ async def test_compatible_endpoint_without_key_omits_authorization_and_surfaces_
         seen_headers.append(dict(req.headers))
         return httpx.Response(401, json={"error": {"message": "missing authentication"}})
 
-    cfg = LlmConfig(
-        providers=ProvidersConfig(
-            compatible=[
-                CompatibleEndpoint(name="remote", base_url="https://remote.example/v1", discover=False, models=["m1"])
-            ]
-        ),
-        retry=RetryConfig(jitter=0),
-    )
+    cfg = compatible_config("remote", "https://remote.example/v1", "m1", retry=RetryConfig(jitter=0))
     gw = make_gateway(cfg, transport=httpx.MockTransport(handler))
-    gw.catalog.discover("openai_compatible:remote")
     ctx = CallContext(game_id="gam_1", model_override="remote:m1")
     with pytest.raises(DomainError) as caught:
         await gw.call(Purpose.gm_turn, MSGS, ctx=ctx)
@@ -411,7 +423,7 @@ async def test_retry_after_honored_and_capped(make_gateway):
 
     sleeps: list[float] = []
     gw = make_gateway(
-        LlmConfig(retry={"max_retry_after_s": 30.0}),
+        anthropic_config(retry=RetryConfig(max_retry_after_s=30.0)),
         secrets=InMemorySecretsStore({"anthropic": "sk-ant-x-1234567"}),
         transport=httpx.MockTransport(handler),
         sleep=sleeps.append,
@@ -428,7 +440,7 @@ async def test_rejected_no_retry_and_redacted(make_gateway):
 
     sleeps: list[float] = []
     gw = make_gateway(
-        LlmConfig(),
+        anthropic_config(),
         secrets=InMemorySecretsStore({"anthropic": key}),
         transport=httpx.MockTransport(handler),
         sleep=sleeps.append,
@@ -510,7 +522,7 @@ def test_a_prompts_own_cache_point_marks_its_run_and_adds_no_text():
 async def test_anthropic_caches_static_instructions_tools_and_table_history_only_when_configured(make_gateway):
     calls = []
     gateway = make_gateway(
-        LlmConfig(model="anthropic:claude-sonnet-5-5", prompt_cache=True),
+        anthropic_config(prompt_cache=True),
         secrets=InMemorySecretsStore({"anthropic": "sk-ant-secret-123456"}),
         transport=anthropic_server(calls),
     )
@@ -542,7 +554,7 @@ async def test_openai_transmits_seat_cache_key_only_when_prompt_cache_is_configu
 
     # Default config omits prompt_cache_key.
     default_gw = make_gateway(
-        LlmConfig(model="openai:gpt-4.1-mini"),
+        openai_config(),
         secrets=InMemorySecretsStore({"openai": "test-key"}),
         transport=httpx.MockTransport(respond),
     )
@@ -558,7 +570,7 @@ async def test_openai_transmits_seat_cache_key_only_when_prompt_cache_is_configu
 
     # Explicitly enabling prompt_cache forwards the hashed per-seat/purpose key.
     gateway = make_gateway(
-        LlmConfig(model="openai:gpt-4.1-mini", prompt_cache=True),
+        openai_config(prompt_cache=True),
         secrets=InMemorySecretsStore({"openai": "test-key"}),
         transport=httpx.MockTransport(respond),
     )
@@ -596,7 +608,9 @@ async def test_a_voice_fork_sends_the_gm_beats_tools_and_cache_identity_with_too
 
     model = {"anthropic": "anthropic:claude-sonnet-5-5", "openai": "openai:gpt-4.1-mini"}[provider]
     gateway = make_gateway(
-        LlmConfig(model=model, prompt_cache=True),
+        anthropic_config(model=model, prompt_cache=True)
+        if provider == "anthropic"
+        else openai_config(model=model, prompt_cache=True),
         secrets=InMemorySecretsStore({provider: "sk-ant-secret-123456"}),
         transport=httpx.MockTransport(respond),
     )
@@ -624,9 +638,7 @@ async def test_a_voice_fork_sends_the_gm_beats_tools_and_cache_identity_with_too
 
 
 async def test_each_purpose_of_a_seat_has_its_own_openai_cache_key_within_the_length_limit(make_gateway):
-    gateway = make_gateway(
-        LlmConfig(model="openai:gpt-4.1-mini", prompt_cache=True), secrets=InMemorySecretsStore({"openai": "test-key"})
-    )
+    gateway = make_gateway(openai_config(prompt_cache=True), secrets=InMemorySecretsStore({"openai": "test-key"}))
     # Real identifiers: a game ID and a seat ID together already take 62 of the 64 characters OpenAI accepts.
     ctx = CallContext(game_id=new_game_id(), seat_id=new_seat_id())
     assert len(f"{ctx.game_id}:{ctx.seat_id}") == 62

@@ -1,67 +1,128 @@
-"""Model gateway, rate and endpoint configuration."""
+"""Explicit provider and model registry for the model gateway."""
 
 from __future__ import annotations
 
 import ipaddress
+import re
+from typing import Literal
 from urllib.parse import urlparse
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from fireside.models.llm import Purpose, Tier
 
 TEST_MODEL_ID = "test:default"
+_PROVIDER_NAME = re.compile(r"^[a-z][a-z0-9_-]*$")
 
 
 def is_local_url(url: str) -> bool:
     """Determine whether this endpoint is local."""
     host = (urlparse(url).hostname or "").lower()
     try:
-        # Parse IP literals first so public IPv6 addresses cannot pass as local single-label hosts.
         addr = ipaddress.ip_address(host)
     except ValueError:
-        # Single-label LAN hosts and private domains are treated as local.
         return not host or "." not in host or host.endswith((".localhost", ".local", ".lan", ".internal"))
     return addr.is_loopback or addr.is_private or addr.is_link_local
 
 
 class ProviderEndpoint(BaseModel):
+    """Internal adapter endpoint settings."""
+
     base_url: str = ""
-    timeout_s: float | None = None  # None → LlmConfig.timeout_s
-    max_concurrency: int | None = None  # None → limits.per_provider_concurrency
-    api_version: str | None = None  # Provider-specific headers such as anthropic-version.
-
-
-class CompatibleEndpoint(BaseModel):
-    """Configuration for a named OpenAI-compatible endpoint."""
-
-    name: str = "local"
-    base_url: str = "http://127.0.0.1:11434/v1"
-    timeout_s: float | None = None  # None → LlmConfig.timeout_s
+    timeout_s: float | None = None
     max_concurrency: int | None = None
-    discover: bool = True  # Discover hosted models at startup and refresh.
-    models: list[str] = Field(default_factory=list)  # Additional models registered without discovery.
-    context_window: int = 32_768
-    max_output_tokens: int = 4096
-    json_schema: bool = False  # Support for response_format=json_schema.
-    # Native tool calling, which AI hosting and authoring require. Unset: the matched models.dev entry decides.
+    api_version: str | None = None
+
+
+class ProviderConfig(BaseModel):
+    """One explicitly named provider.
+
+    Official OpenAI always uses Responses. ``openai_compatible`` always uses Chat Completions.
+    Credentials come from the provider's environment variable or the existing secrets.yaml file.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["anthropic", "openai", "openai_compatible", "plugin"]
+    base_url: str | None = None
+    timeout_s: float | None = Field(default=None, gt=0)
+    max_concurrency: int | None = Field(default=None, ge=1)
+    api_version: str | None = None
+    local: bool | None = None
+
+    @model_validator(mode="after")
+    def complete_endpoint(self) -> ProviderConfig:
+        if self.kind == "openai_compatible" and not self.base_url:
+            raise ValueError("base_url is required for an openai_compatible provider")
+        return self
+
+    def adapter_name(self, key: str) -> str:
+        return f"openai_compatible:{key}" if self.kind == "openai_compatible" else key
+
+    def endpoint(self, key: str, timeout_s: float) -> ProviderEndpoint:
+        defaults = {
+            "anthropic": "https://api.anthropic.com",
+            "openai": "https://api.openai.com/v1",
+        }
+        return ProviderEndpoint(
+            base_url=self.base_url or defaults.get(key, ""),
+            timeout_s=self.timeout_s if self.timeout_s is not None else timeout_s,
+            max_concurrency=self.max_concurrency,
+            api_version=self.api_version,
+        )
+
+    def is_local(self, key: str) -> bool:
+        if self.kind != "openai_compatible":
+            return False
+        url = self.base_url or ""
+        return self.local if self.local is not None else is_local_url(url)
+
+
+class ModelConfig(BaseModel):
+    """One selectable provider-side model, keyed by its canonical runtime model ID."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    provider: str
+    model: str = Field(min_length=1)
+    tier: Tier | None = None
+    context_window: int | None = Field(default=None, gt=0)
+    max_output_tokens: int | None = Field(default=None, gt=0)
+    price_in: int | None = Field(default=None, ge=0)
+    price_out: int | None = Field(default=None, ge=0)
     tools: bool | None = None
-    local: bool | None = None  # Infer from the URL when unset. Remote paid endpoints can set this explicitly.
+    json_schema: bool | None = None
+    local: bool | None = None
+    thinking: bool | None = None
+    prompt_cache: bool | None = None
 
-    def is_local(self) -> bool:
-        """Return the pricing locality of this endpoint."""
-        return self.local if self.local is not None else is_local_url(self.base_url)
+
+class ModelDefaults(BaseModel):
+    """Default and low-cost model selections; cheap inherits default when omitted."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    default: str = ""
+    cheap: str = ""
 
 
-class ProvidersConfig(BaseModel):
-    plugins: dict[str, ProviderEndpoint] = Field(default_factory=dict)
-    anthropic: ProviderEndpoint = Field(
-        default_factory=lambda: ProviderEndpoint(base_url="https://api.anthropic.com", api_version="2023-06-01")
-    )
-    openai: ProviderEndpoint = Field(default_factory=lambda: ProviderEndpoint(base_url="https://api.openai.com/v1"))
-    compatible: list[CompatibleEndpoint] = Field(default_factory=list)
+class ModelsDevConfig(BaseModel):
+    """External metadata settings; this catalog never adds selectable models."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    url: str = "https://models.dev/api.json"
+    timeout_s: float = 30.0
+    cache_path: str | None = None
+
+
+class TestModelConfig(BaseModel):
+    __test__ = False
+    replay_path: str | None = None
 
 
 class LimitsConfig(BaseModel):
     per_provider_concurrency: int = 4
-    # Omit max_tokens by default and defer to each provider's native default unless explicitly configured.
     default_max_output_tokens: int | None = None
     availability_ttl_s: float = 60.0
 
@@ -70,61 +131,70 @@ class RetryConfig(BaseModel):
     max_retries: int = 3
     base_delay_s: float = 1.0
     jitter: float = 0.2
-    # Bound provider Retry-After delays so time remains for retries.
     max_retry_after_s: float = 60.0
 
 
-class ModelOverride(BaseModel):
-    """Locally supplied model catalog metadata."""
-
-    provider: str | None = None
-    model_name: str | None = None
-    tier: str | None = None
-    context_window: int | None = None
-    price_in: int | None = None
-    price_out: int | None = None
-    capabilities: list[str] | None = None
-    max_output_tokens: int | None = None
-    local: bool | None = None
-
-
-class ModelsDevConfig(BaseModel):
-    """External model catalog settings."""
-
-    url: str = "https://models.dev/api.json"
-    timeout_s: float = 30.0
-    cache_path: str | None = None  # Defaults to $FIRESIDE_HOME/cache/models-dev.json.
-
-
-class TestModelConfig(BaseModel):
-    __test__ = False  # Exclude this utility from pytest collection.
-    replay_path: str | None = None
-
-
 class LlmConfig(BaseModel):
+    """The sole operational model configuration."""
+
+    model_config = ConfigDict(extra="forbid")
+
     load_entry_points: bool = True
-    model: str | None = None  # Force a model for every call. The test alias selects test:default.
-    # Single unified timeout governing an entire logical run (model requests, retries, and tool calls).
+    model: str | None = None
     timeout_s: float = Field(default=300.0, gt=0)
-    # Optional provider parameters; omitted by default so providers use their native defaults.
     thinking: bool | None = None
     prompt_cache: bool = False
-    providers: ProvidersConfig = Field(default_factory=ProvidersConfig)
+    providers: dict[str, ProviderConfig] = Field(default_factory=dict)
+    models: dict[str, ModelConfig] = Field(default_factory=dict)
+    slots: ModelDefaults = Field(default_factory=ModelDefaults)
+    purposes: dict[Purpose, str] = Field(default_factory=dict)
     limits: LimitsConfig = Field(default_factory=LimitsConfig)
     retry: RetryConfig = Field(default_factory=RetryConfig)
-    models: dict[str, ModelOverride] = Field(default_factory=dict)
     models_dev: ModelsDevConfig = Field(default_factory=ModelsDevConfig)
     test: TestModelConfig = Field(default_factory=TestModelConfig)
     keep_prompts: bool = False
-    prompts_dir: str | None = None  # Defaults to $FIRESIDE_HOME/logs/prompts.
+    prompts_dir: str | None = None
+
+    def _validate_providers(self) -> None:
+        for name, provider in self.providers.items():
+            if not _PROVIDER_NAME.fullmatch(name):
+                raise ValueError(
+                    f"llm.providers.{name}: use a lowercase provider name matching {_PROVIDER_NAME.pattern}"
+                )
+            if provider.kind in ("anthropic", "openai") and name != provider.kind:
+                raise ValueError(
+                    f"llm.providers.{name}.kind: official {provider.kind} must use the key {provider.kind!r}"
+                )
+
+    def _validate_models(self) -> None:
+        for model_id, entry in self.models.items():
+            if entry.provider != "test" and entry.provider not in self.providers:
+                raise ValueError(f"llm.models.{model_id}.provider: unknown provider {entry.provider!r}")
+            expected_id = f"{entry.provider}:{entry.model}"
+            if model_id != expected_id:
+                raise ValueError(f"llm.models.{model_id}: key must be the canonical ID {expected_id!r}")
+
+    def _validate_references(self) -> None:
+        known = {TEST_MODEL_ID, *self.models}
+        references = [
+            ("llm.model", self.model),
+            ("llm.slots.default", self.slots.default),
+            ("llm.slots.cheap", self.slots.cheap),
+            *((f"llm.purposes.{purpose.value}", model) for purpose, model in self.purposes.items()),
+        ]
+        for path, model_id in references:
+            if model_id == "test":
+                continue
+            if model_id and model_id not in known:
+                raise ValueError(f"{path}: unknown configured model {model_id!r}; declare it under llm.models")
+
+    @model_validator(mode="after")
+    def validate_registry(self) -> LlmConfig:
+        self._validate_providers()
+        self._validate_models()
+        self._validate_references()
+        return self
 
     @property
     def test_mode(self) -> bool:
         return (self.model or "").strip().lower() in ("test", TEST_MODEL_ID)
-
-
-class ModelDefaults(BaseModel):
-    """Default and low-cost model selections."""
-
-    default: str = Field("", description="Default model when a role has no override")
-    cheap: str = Field("", description="Model for classification and summarization")

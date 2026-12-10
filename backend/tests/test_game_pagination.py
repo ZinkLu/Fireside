@@ -6,6 +6,7 @@ import pytest
 from fireside_kernel.clock import SystemClock
 from fireside_kernel.paging import encode_cursor
 
+from tests.conftest import settle
 from tests.test_game_routes import API, install, open_game
 
 
@@ -36,6 +37,8 @@ def test_cursor_survives_timestamp_ties_insertion_and_deletion_of_its_anchor(cli
     at = datetime(2026, 11, 27, tzinfo=UTC)
     monkeypatch.setattr(SystemClock, "now", lambda self: at)
     games = [open_game(client, version, human_gm=True, key=f"tied-{i}")["id"] for i in range(5)]
+    for game in games:
+        settle(client, game)
     first = client.get(f"{API}/games", params={"limit": 2}).json()
     expected = sorted(games, reverse=True)
     assert [game["id"] for game in first["items"]] == expected[:2]

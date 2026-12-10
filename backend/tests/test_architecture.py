@@ -79,7 +79,6 @@ MODEL_FUNCTIONS = {
     "resolve_rule_schema",
     "rule_fingerprint",
     "stable_id",
-    "template_key",
 }
 LAYER_NAMED_DIRECTORIES = {"application", "domain", "protocol", "protocols"}
 #: The lowest layer, with the third-party packages each library there may import besides the standard library.
@@ -508,7 +507,6 @@ async def test_tables_are_classified(tmp_path):
         "principals",
         "sessions",
         "invites",
-        "settings",
         "sample_installs",
         "alembic_version",
     }
@@ -624,7 +622,7 @@ def test_repository_write_guard_catches_real_violations():
                 "alias = c.repos.modules",
                 "await alias.update(obj)",
                 "async def persist(writer: ModuleRepository): await writer.save(obj)",
-                "async with write(c) as arbitrary: await arbitrary.settings.put_model(key, value)",
+                "async with write(c) as arbitrary: await arbitrary.sample_installs.add(name='x', version='1', module_id=module_id, module_version_id=version_id)",
             ]
         )
     )
@@ -636,7 +634,7 @@ def test_repository_write_guard_catches_real_violations():
                 "await u.seats.for_game(ids)",
                 "await svc.prepare_update(m)",
                 "repos_count = 3",
-                "c.gateway.settings.put(update)",
+                "c.gateway.catalog.require(model_id)",
             ]
         )
     )

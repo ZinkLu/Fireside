@@ -34,7 +34,7 @@ if TYPE_CHECKING:
     from fireside.store.repos.media import MediaAssetRepository
     from fireside.store.repos.modules import ModuleRepository, ModuleVersionRepository
     from fireside.store.repos.rules import RuleRepository
-    from fireside.store.repos.settings import SampleInstallRepository, SettingsRepository
+    from fireside.store.repos.samples import SampleInstallRepository
     from fireside.store.repos.world import EntityRepository, WorldRepository
 
 logger = logging.getLogger(__name__)
@@ -199,16 +199,10 @@ class Repositories:
 
         return AgentTraceRepository()
 
-    # ---- settings
-    @cached_property
-    def settings(self) -> SettingsRepository:
-        from fireside.store.repos.settings import SettingsRepository
-
-        return SettingsRepository()
-
+    # ---- samples
     @cached_property
     def sample_installs(self) -> SampleInstallRepository:
-        from fireside.store.repos.settings import SampleInstallRepository
+        from fireside.store.repos.samples import SampleInstallRepository
 
         return SampleInstallRepository()
 

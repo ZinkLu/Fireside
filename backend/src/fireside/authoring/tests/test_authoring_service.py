@@ -4,7 +4,8 @@ import json
 from types import SimpleNamespace
 
 import pytest
-from fireside.agents.service.templates import AgentTemplateService, RepoTemplateSource
+from fireside.agents.config import AgentRoleConfig, AgentsConfig
+from fireside.agents.templates import ConfigTemplateSource
 from fireside.agents.service.traces import RepoTraceSink
 from fireside.agents.host import AgentHost
 from fireside.agents.loop import LoopResult, PrefixedToolNames
@@ -69,6 +70,7 @@ async def ctx(tmp_path):
     s = await seed(env)
     gateway = RecordingLoop("Ready for review.", creates=("Lighthouse",))
     search = FakeSearch()
+    env.agent_config = AgentsConfig()
     env.container.bind_instance(
         AgentHost,
         AgentHost(
@@ -78,7 +80,7 @@ async def ctx(tmp_path):
                 require_tools=lambda spec: spec,
             ),
             loop=gateway,
-            templates=await env.load(RepoTemplateSource),
+            templates=ConfigTemplateSource(env.agent_config),
             traces=await env.load(RepoTraceSink),
         ),
     )
@@ -110,9 +112,7 @@ async def test_web_search_goes_through_the_injected_port_and_needs_an_explicit_q
 
 async def test_model_and_system_prompt_come_from_the_authoring_assistant_template(ctx):
     env, s, gateway, _, svc = ctx
-    templates = await env.load(AgentTemplateService)
-    async with transaction_scope():
-        await templates.update_template("authoring_assistant", model="test:default", system_prompt="TEMPLATE_RULE")
+    env.agent_config.roles["authoring_assistant"] = AgentRoleConfig(model="test:default", system_prompt="TEMPLATE_RULE")
     await svc.generate(s.world_id, prompt="Add a lighthouse.")
     purpose, messages, call_ctx = gateway.calls[-1]
     assert purpose == "authoring_generate" and call_ctx.model_override == "test:default"
@@ -151,11 +151,9 @@ async def test_proposal_writes_are_conditional_on_pending_status_and_revision(ct
 
 async def test_session_picks_up_the_current_model(ctx):
     env, seeded, loop, _, service = ctx
-    templates = await env.load(AgentTemplateService)
-    async with transaction_scope():
-        await templates.update_template("authoring_assistant", model="anthropic:first")
-        session = await service.create_session(seeded.world_id)
-        await templates.update_template("authoring_assistant", model="anthropic:second")
+    env.agent_config.roles["authoring_assistant"] = AgentRoleConfig(model="anthropic:first")
+    session = await service.create_session(seeded.world_id)
+    env.agent_config.roles["authoring_assistant"] = AgentRoleConfig(model="anthropic:second")
     await service.prepare_reply(session.id, content="Develop the setting")
     assert loop.request.ctx.model_override == "anthropic:second"
 

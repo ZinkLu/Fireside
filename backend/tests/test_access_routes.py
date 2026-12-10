@@ -127,7 +127,7 @@ def test_claim_still_works_without_login(client):
     assert claim(client, inv["url"]).status_code == 200
 
 
-def test_guest_sees_empty_occupant_name_for_unnamed_owner_and_verbatim_custom_name(client):
+def test_guest_sees_empty_occupant_name_and_operational_preferences_api_is_deleted(client):
     detail, seat, _ = open_with_open_seat(client)
     inv = invite(client, detail["id"], seat["id"])
     guest = claim(client, inv["url"], "Robin").json()
@@ -136,17 +136,8 @@ def test_guest_sees_empty_occupant_name_for_unnamed_owner_and_verbatim_custom_na
     owner_seat = next(s for s in guest_view["seats"] if s["id"] == detail["my_seat_id"])
     assert owner_seat["occupant_kind"] == "human" and owner_seat["occupant_name"] == ""
 
-    for explicit in ("Owner", "Me", "Host Lin"):
-        assert client.put(f"{API}/settings/preferences", json={"display_name": explicit}).status_code == 200
-        custom_detail, custom_seat, _ = open_with_open_seat(client)
-        custom_inv = invite(client, custom_detail["id"], custom_seat["id"])
-        custom_guest = claim(client, custom_inv["url"], "Robin").json()
-        custom_view = client.get(
-            f"{API}/games/{custom_detail['id']}",
-            headers={"Authorization": "Bearer " + custom_guest["token"]},
-        ).json()
-        custom_owner_seat = next(s for s in custom_view["seats"] if s["id"] == custom_detail["my_seat_id"])
-        assert custom_owner_seat["occupant_name"] == explicit
+    assert client.get(f"{API}/settings/preferences").status_code == 404
+    assert client.put(f"{API}/settings/preferences", json={"display_name": "Host Lin"}).status_code == 404
 
 
 def test_invite_preview_repeated_readonly_then_claim_and_post_claim_states(client):

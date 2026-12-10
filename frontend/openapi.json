@@ -1752,208 +1752,6 @@
         }
       }
     },
-    "/api/v1/agent-loops": {
-      "get": {
-        "tags": [
-          "agents"
-        ],
-        "summary": "List Agent Loops",
-        "description": "List available loops and their readiness.",
-        "operationId": "agent_loops_list",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/AgentLoopDto"
-                  },
-                  "type": "array",
-                  "title": "Response Agent Loops List"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/settings/agent-loop": {
-      "put": {
-        "tags": [
-          "agents"
-        ],
-        "summary": "Put Agent Loop",
-        "description": "Save the global tool loop.",
-        "operationId": "settings_agent_loop_update",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AgentLoopSetting"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/AgentLoopDto"
-                  },
-                  "type": "array",
-                  "title": "Response Settings Agent Loop Update"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/agent-templates": {
-      "get": {
-        "tags": [
-          "agents"
-        ],
-        "summary": "List Templates",
-        "description": "List effective role templates.",
-        "operationId": "agent_templates_list",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/AgentTemplateDto"
-                  },
-                  "type": "array",
-                  "title": "Response Agent Templates List"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/agent-templates/{role}": {
-      "put": {
-        "tags": [
-          "agents"
-        ],
-        "summary": "Update Template",
-        "operationId": "agent_templates_update",
-        "parameters": [
-          {
-            "name": "role",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "enum": [
-                "gm",
-                "player",
-                "npc",
-                "authoring_assistant"
-              ],
-              "type": "string",
-              "title": "Role"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AgentTemplateIn"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AgentTemplateDto"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      },
-      "delete": {
-        "tags": [
-          "agents"
-        ],
-        "summary": "Reset Template",
-        "operationId": "agent_templates_reset",
-        "parameters": [
-          {
-            "name": "role",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "enum": [
-                "gm",
-                "player",
-                "npc",
-                "authoring_assistant"
-              ],
-              "type": "string",
-              "title": "Role"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AgentTemplateDto"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/games/{game_id}/agent-traces": {
       "get": {
         "tags": [
@@ -4760,10 +4558,11 @@
     "/api/v1/models": {
       "get": {
         "tags": [
-          "settings"
+          "runtime"
         ],
         "summary": "Models",
-        "operationId": "settings_models",
+        "description": "List exactly the models declared in YAML; there is no runtime model input or discovery.",
+        "operationId": "runtime_models",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -4775,7 +4574,7 @@
                     "type": "object"
                   },
                   "type": "array",
-                  "title": "Response Settings Models"
+                  "title": "Response Runtime Models"
                 }
               }
             }
@@ -4783,289 +4582,13 @@
         }
       }
     },
-    "/api/v1/settings/model-catalog": {
+    "/api/v1/runtime/policy": {
       "get": {
         "tags": [
-          "settings"
-        ],
-        "summary": "Get Model Catalog",
-        "description": "Return cached catalog metadata.",
-        "operationId": "settings_model_catalog",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ModelCatalogOut"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/settings/model-catalog/refresh": {
-      "post": {
-        "tags": [
-          "settings"
-        ],
-        "summary": "Refresh Model Catalog",
-        "description": "Refresh the catalog from its configured source.",
-        "operationId": "settings_model_catalog_refresh",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ModelCatalogOut"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/settings/providers": {
-      "get": {
-        "tags": [
-          "settings"
-        ],
-        "summary": "Get Providers",
-        "operationId": "settings_providers",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "type": "object",
-                  "title": "Response Settings Providers"
-                }
-              }
-            }
-          }
-        }
-      },
-      "put": {
-        "tags": [
-          "settings"
-        ],
-        "summary": "Put Providers",
-        "description": "Persist updated provider settings.",
-        "operationId": "settings_providers_update",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ProvidersIn"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "type": "object",
-                  "title": "Response Settings Providers Update"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/settings/providers/{name}/test": {
-      "post": {
-        "tags": [
-          "settings"
-        ],
-        "summary": "Test Provider",
-        "operationId": "settings_providers_test",
-        "parameters": [
-          {
-            "name": "name",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Name"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Settings Providers Test"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/settings/model-defaults": {
-      "get": {
-        "tags": [
-          "settings"
-        ],
-        "summary": "Get Model Defaults",
-        "description": "Read the effective and configured model defaults.",
-        "operationId": "settings_model_defaults",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ModelDefaultsOut"
-                }
-              }
-            }
-          }
-        }
-      },
-      "put": {
-        "tags": [
-          "settings"
-        ],
-        "summary": "Put Model Defaults",
-        "operationId": "settings_model_defaults_update",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ModelDefaults"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ModelDefaultsOut"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/settings/preferences": {
-      "get": {
-        "tags": [
-          "settings"
-        ],
-        "summary": "Get Preferences",
-        "operationId": "settings_preferences",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PreferencesConfig"
-                }
-              }
-            }
-          }
-        }
-      },
-      "put": {
-        "tags": [
-          "settings"
-        ],
-        "summary": "Put Preferences",
-        "operationId": "settings_preferences_update",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "additionalProperties": true,
-                "type": "object",
-                "title": "Body"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PreferencesConfig"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/settings/policy": {
-      "get": {
-        "tags": [
-          "settings"
+          "runtime"
         ],
         "summary": "Policy",
-        "operationId": "settings_policy",
+        "operationId": "runtime_policy",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -5083,10 +4606,10 @@
     "/api/v1/usage": {
       "get": {
         "tags": [
-          "settings"
+          "runtime"
         ],
         "summary": "Usage",
-        "operationId": "settings_usage",
+        "operationId": "runtime_usage",
         "parameters": [
           {
             "name": "world",
@@ -5193,7 +4716,7 @@
                 "schema": {
                   "type": "object",
                   "additionalProperties": true,
-                  "title": "Response Settings Usage"
+                  "title": "Response Runtime Usage"
                 }
               }
             }
@@ -6011,217 +5534,6 @@
   },
   "components": {
     "schemas": {
-      "AgentLoopDto": {
-        "properties": {
-          "name": {
-            "type": "string",
-            "const": "pydantic_ai",
-            "title": "Name"
-          },
-          "title": {
-            "type": "string",
-            "title": "Title"
-          },
-          "description": {
-            "type": "string",
-            "title": "Description"
-          },
-          "available": {
-            "type": "boolean",
-            "title": "Available",
-            "description": "Built in"
-          },
-          "ready": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Ready",
-            "description": "Current model availability, or null if unknown"
-          },
-          "auth": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "gateway",
-                  "api_key",
-                  "login"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Auth",
-            "description": "Credential source"
-          },
-          "detail": {
-            "type": "string",
-            "title": "Detail",
-            "description": "Provider status",
-            "default": ""
-          },
-          "active": {
-            "type": "boolean",
-            "title": "Active",
-            "description": "Whether this is the global tool loop",
-            "default": false
-          }
-        },
-        "type": "object",
-        "required": [
-          "name",
-          "title",
-          "description",
-          "available"
-        ],
-        "title": "AgentLoopDto",
-        "description": "Registered runtime and its current availability."
-      },
-      "AgentLoopSetting": {
-        "properties": {
-          "loop": {
-            "type": "string",
-            "const": "pydantic_ai",
-            "title": "Loop"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "loop"
-        ],
-        "title": "AgentLoopSetting",
-        "description": "Global agent loop setting."
-      },
-      "AgentTemplateDto": {
-        "properties": {
-          "role": {
-            "type": "string",
-            "enum": [
-              "gm",
-              "player",
-              "npc",
-              "authoring_assistant"
-            ],
-            "title": "Role"
-          },
-          "model": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Model"
-          },
-          "system_prompt": {
-            "type": "string",
-            "title": "System Prompt"
-          },
-          "loop": {
-            "anyOf": [
-              {
-                "type": "string",
-                "const": "pydantic_ai"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Loop",
-            "description": "Tool loop, or the global configuration"
-          },
-          "harness": {
-            "$ref": "#/components/schemas/HarnessSettings"
-          },
-          "version": {
-            "type": "integer",
-            "title": "Version"
-          },
-          "updated_at": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Updated At"
-          }
-        },
-        "type": "object",
-        "required": [
-          "role",
-          "model",
-          "system_prompt",
-          "harness",
-          "version"
-        ],
-        "title": "AgentTemplateDto"
-      },
-      "AgentTemplateIn": {
-        "properties": {
-          "model": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Model"
-          },
-          "system_prompt": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 8000
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "System Prompt"
-          },
-          "loop": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Loop",
-            "description": "Tool loop, or null to use the global configuration"
-          },
-          "harness": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/HarnessSettingsIn"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "title": "AgentTemplateIn",
-        "description": "Editable defaults for an agent role."
-      },
       "AgentTraceDto": {
         "properties": {
           "id": {
@@ -6320,8 +5632,7 @@
                 "type": "null"
               }
             ],
-            "title": "Loop",
-            "description": "Tool loop used for this call"
+            "title": "Loop"
           },
           "requested_model": {
             "anyOf": [
@@ -6332,8 +5643,7 @@
                 "type": "null"
               }
             ],
-            "title": "Requested Model",
-            "description": "Requested model, or null for automatic selection"
+            "title": "Requested Model"
           },
           "model": {
             "anyOf": [
@@ -6344,13 +5654,11 @@
                 "type": "null"
               }
             ],
-            "title": "Model",
-            "description": "Model reported by the provider"
+            "title": "Model"
           },
           "cost_unknown": {
             "type": "boolean",
             "title": "Cost Unknown",
-            "description": "Pricing unavailable",
             "default": false
           },
           "started_at": {
@@ -6501,8 +5809,7 @@
                 "type": "null"
               }
             ],
-            "title": "Loop",
-            "description": "Tool loop used for this call"
+            "title": "Loop"
           },
           "requested_model": {
             "anyOf": [
@@ -6513,8 +5820,7 @@
                 "type": "null"
               }
             ],
-            "title": "Requested Model",
-            "description": "Requested model, or null for automatic selection"
+            "title": "Requested Model"
           },
           "model": {
             "anyOf": [
@@ -6525,13 +5831,11 @@
                 "type": "null"
               }
             ],
-            "title": "Model",
-            "description": "Model reported by the provider"
+            "title": "Model"
           },
           "cost_unknown": {
             "type": "boolean",
             "title": "Cost Unknown",
-            "description": "Pricing unavailable",
             "default": false
           },
           "started_at": {
@@ -8783,189 +8087,6 @@
         "type": "object",
         "title": "HTTPValidationError"
       },
-      "HarnessSettings": {
-        "properties": {
-          "spill": {
-            "type": "boolean",
-            "title": "Spill",
-            "description": "Store long tool results and retain a preview for retrieval",
-            "default": true
-          },
-          "spill_over_chars": {
-            "type": "integer",
-            "maximum": 200000.0,
-            "minimum": 500.0,
-            "title": "Spill Over Chars",
-            "description": "Maximum tool result length before storing it separately",
-            "default": 8000
-          },
-          "spill_preview_chars": {
-            "type": "integer",
-            "maximum": 20000.0,
-            "minimum": 100.0,
-            "title": "Spill Preview Chars",
-            "description": "Length of a stored tool result preview",
-            "default": 1000
-          },
-          "compact": {
-            "type": "boolean",
-            "title": "Compact",
-            "description": "Compact the history in the background as it approaches the context window",
-            "default": true
-          },
-          "compact_target_fraction": {
-            "type": "number",
-            "exclusiveMaximum": 1.0,
-            "exclusiveMinimum": 0.1,
-            "title": "Compact Target Fraction",
-            "description": "Fraction of the model context window that triggers compaction",
-            "default": 0.7
-          },
-          "compact_trigger_tokens": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "maximum": 10000000.0,
-                "minimum": 1000.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Compact Trigger Tokens",
-            "description": "Absolute history size in tokens that also triggers compaction; the lower threshold wins"
-          },
-          "compact_keep_tool_pairs": {
-            "type": "integer",
-            "maximum": 50.0,
-            "minimum": 0.0,
-            "title": "Compact Keep Tool Pairs",
-            "description": "Recent tool calls to keep during compaction",
-            "default": 3
-          },
-          "compact_keep_messages": {
-            "type": "integer",
-            "maximum": 100.0,
-            "minimum": 2.0,
-            "title": "Compact Keep Messages",
-            "description": "Recent messages to preserve verbatim during summarization",
-            "default": 8
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "title": "HarnessSettings",
-        "description": "Spill and compaction preferences for a role."
-      },
-      "HarnessSettingsIn": {
-        "properties": {
-          "spill": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Spill"
-          },
-          "spill_over_chars": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "maximum": 200000.0,
-                "minimum": 500.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Spill Over Chars"
-          },
-          "spill_preview_chars": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "maximum": 20000.0,
-                "minimum": 100.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Spill Preview Chars"
-          },
-          "compact": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Compact"
-          },
-          "compact_target_fraction": {
-            "anyOf": [
-              {
-                "type": "number",
-                "exclusiveMaximum": 1.0,
-                "exclusiveMinimum": 0.1
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Compact Target Fraction"
-          },
-          "compact_trigger_tokens": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "maximum": 10000000.0,
-                "minimum": 1000.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Compact Trigger Tokens",
-            "description": "Absolute trigger in tokens; send null to clear it"
-          },
-          "compact_keep_tool_pairs": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "maximum": 50.0,
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Compact Keep Tool Pairs"
-          },
-          "compact_keep_messages": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "maximum": 100.0,
-                "minimum": 2.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Compact Keep Messages"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "title": "HarnessSettingsIn",
-        "description": "Partial update to harness options."
-      },
       "ImageView": {
         "properties": {
           "key": {
@@ -9700,99 +8821,6 @@
           "proposal"
         ],
         "title": "MessageResult"
-      },
-      "ModelCatalogOut": {
-        "properties": {
-          "origin": {
-            "type": "string",
-            "enum": [
-              "snapshot",
-              "cache"
-            ],
-            "title": "Origin",
-            "description": "Catalog origin: bundled snapshot or locally refreshed cache"
-          },
-          "fetched_at": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Fetched At",
-            "description": "Time the catalog was fetched from models.dev"
-          },
-          "url": {
-            "type": "string",
-            "title": "Url",
-            "description": "Catalog source"
-          },
-          "models": {
-            "type": "integer",
-            "title": "Models",
-            "description": "Number of text models in the catalog"
-          }
-        },
-        "type": "object",
-        "required": [
-          "origin",
-          "fetched_at",
-          "url",
-          "models"
-        ],
-        "title": "ModelCatalogOut"
-      },
-      "ModelDefaults": {
-        "properties": {
-          "default": {
-            "type": "string",
-            "title": "Default",
-            "description": "Default model when a role has no override",
-            "default": ""
-          },
-          "cheap": {
-            "type": "string",
-            "title": "Cheap",
-            "description": "Model for classification and summarization",
-            "default": ""
-          }
-        },
-        "type": "object",
-        "title": "ModelDefaults",
-        "description": "Default and low-cost model selections."
-      },
-      "ModelDefaultsOut": {
-        "properties": {
-          "configured": {
-            "$ref": "#/components/schemas/ModelDefaults",
-            "description": "Saved default models (empty for automatic selection)"
-          },
-          "effective": {
-            "$ref": "#/components/schemas/ModelDefaults",
-            "description": "Effective models for each slot"
-          },
-          "forced": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Forced",
-            "description": "Forced model set by FIRESIDE_MODEL"
-          }
-        },
-        "type": "object",
-        "required": [
-          "configured",
-          "effective"
-        ],
-        "title": "ModelDefaultsOut"
       },
       "ModelIn": {
         "properties": {
@@ -11047,53 +10075,6 @@
         "type": "object",
         "title": "PostIn"
       },
-      "PreferencesConfig": {
-        "properties": {
-          "theme": {
-            "type": "string",
-            "title": "Theme",
-            "default": "system"
-          },
-          "currency": {
-            "type": "string",
-            "enum": [
-              "CNY",
-              "USD"
-            ],
-            "title": "Currency",
-            "default": "CNY"
-          },
-          "fx_rate": {
-            "type": "number",
-            "title": "Fx Rate",
-            "default": 7.2
-          },
-          "language": {
-            "type": "string",
-            "title": "Language",
-            "default": "zh-CN"
-          },
-          "display_name": {
-            "type": "string",
-            "title": "Display Name",
-            "default": ""
-          },
-          "avatar_ref": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Avatar Ref"
-          }
-        },
-        "type": "object",
-        "title": "PreferencesConfig",
-        "description": "Default display, language and currency preferences."
-      },
       "Principal": {
         "properties": {
           "id": {
@@ -11344,65 +10325,6 @@
           "operations"
         ],
         "title": "ProposalPatch"
-      },
-      "ProviderIn": {
-        "properties": {
-          "base_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Base Url"
-          },
-          "api_key": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Api Key"
-          },
-          "clear_key": {
-            "type": "boolean",
-            "title": "Clear Key",
-            "default": false
-          },
-          "name": {
-            "type": "string",
-            "maxLength": 120,
-            "minLength": 1,
-            "title": "Name"
-          }
-        },
-        "type": "object",
-        "required": [
-          "name"
-        ],
-        "title": "ProviderIn"
-      },
-      "ProvidersIn": {
-        "properties": {
-          "providers": {
-            "items": {
-              "$ref": "#/components/schemas/ProviderIn"
-            },
-            "type": "array",
-            "minItems": 1,
-            "title": "Providers"
-          }
-        },
-        "type": "object",
-        "required": [
-          "providers"
-        ],
-        "title": "ProvidersIn"
       },
       "ReadingCursorIn": {
         "properties": {

@@ -56,7 +56,6 @@ test("Main navigation and deep links survive reload", async ({ page }) => {
     [nav.getByRole("link", { name: "工坊", exact: true }), "模组", "/modules"],
     [library.getByRole("link", { name: "世界", exact: true }), "世界", "/worlds"],
     [library.getByRole("link", { name: "规则", exact: true }), "规则", "/rules"],
-    [nav.getByRole("link", { name: "设置", exact: true }), "设置", "/settings"],
     [nav.getByRole("link", { name: "大厅", exact: true }), "大厅", "/"],
   ] as const) {
     await link.click();
@@ -71,6 +70,10 @@ test("Main navigation and deep links survive reload", async ({ page }) => {
     await expect(page.getByRole("heading", { name: "大厅", level: 1 })).toBeVisible();
     await expect(page).toHaveURL(/\/$/);
   }
+
+  await page.goto("/settings");
+  await expect(page.getByRole("heading", { name: "这条线索断了。" })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "设置", exact: true })).toHaveCount(0);
 
   await page.goto("/no-such-page");
   await expect(page.getByRole("heading", { name: "这条线索断了。" })).toBeVisible();

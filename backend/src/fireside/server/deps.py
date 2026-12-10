@@ -19,7 +19,6 @@ from fireside.store.repositories import Repositories
 if TYPE_CHECKING:
     from fireside.access.service.invites import InviteService
     from fireside.access.service.resolve_view import ViewResolverService
-    from fireside.agents.service.templates import AgentTemplateService
     from fireside.agents.service.traces import AgentTraceService
     from fireside.authoring.service.authoring import AuthoringService
     from fireside.media.service.assets import MediaAssetService
@@ -184,12 +183,6 @@ async def view_resolver_service(c: ServerContainer = Depends(get_container)) -> 
     from fireside.access.service.resolve_view import ViewResolverService
 
     return await c.load(ViewResolverService)
-
-
-async def agent_template_service(c: ServerContainer = Depends(get_container)) -> AgentTemplateService:
-    from fireside.agents.service.templates import AgentTemplateService
-
-    return await c.load(AgentTemplateService)
 
 
 async def agent_trace_service(c: ServerContainer = Depends(get_container)) -> AgentTraceService:

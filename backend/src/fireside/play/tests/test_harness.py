@@ -18,7 +18,7 @@ from fireside.agents.host import AgentHost
 from fireside.agents.instance import AgentInstance
 from fireside.agents.loops.pydantic_ai import SUMMARY_PROMPT
 from fireside.agents.tools import ENOUGH, TurnDeps
-from fireside.llm.config import LlmConfig, ModelDefaults, ModelOverride
+from fireside.llm.config import LlmConfig, ModelConfig, ModelDefaults
 from fireside.llm.gateway import build_gateway
 from fireside.llm.purposes import slot_for
 from fireside.llm.secrets import InMemorySecretsStore
@@ -2220,15 +2220,17 @@ async def test_background_compaction_is_metered_and_traced_as_compact_on_the_sea
     game = await bench.open(bench.me())
     gm = (await bench.seats(game.id))["GM"]
     await bench.turns.run(game.id, gm.id)
-    models = {"test:cheap": ModelOverride(provider="test", tier="cheap"), "test:seat": ModelOverride(provider="test")}
+    models = {
+        "test:cheap": ModelConfig(provider="test", model="cheap", tier="cheap"),
+        "test:seat": ModelConfig(provider="test", model="seat"),
+    }
     gateway = build_gateway(
-        LlmConfig(models=models),
+        LlmConfig(models=models, slots=ModelDefaults(default="test:default", cheap="test:cheap")),
         repos=bench.env.repos,
         transaction=transaction_scope,
         clock=bench.env.clock,
         secrets=InMemorySecretsStore(),
     )
-    gateway.router.set_defaults(ModelDefaults(default="test:default", cheap="test:cheap"))
     traces = _Traces()
     monkeypatch.setattr(bench.turns, "agent_host", AgentHost(gateway, traces=traces))
 
@@ -2318,7 +2320,7 @@ async def test_background_compaction_summarizes_the_gm_and_a_seat_with_their_own
 
 
 async def test_an_overflowing_turn_summarizes_with_the_focus_of_its_role(bench, monkeypatch):
-    window = ModelOverride(provider="test", context_window=12_288, capabilities=["tools"])
+    window = ModelConfig(provider="test", model="window", context_window=12_288, tools=True)
     gateway = build_gateway(
         LlmConfig(model="test:window", models={"test:window": window}),
         repos=bench.env.repos,

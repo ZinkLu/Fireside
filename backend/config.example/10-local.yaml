@@ -1,11 +1,20 @@
-# Workspace overrides for offline play and local providers.
+# Offline play plus one explicitly declared local model. Merge after 00-base.yaml.
 server:
   port: 8010
 model: test
 llm:
   providers:
-    compatible:
-      - name: ollama
-        base_url: http://127.0.0.1:11434/v1
+    ollama:
+      kind: openai_compatible
+      base_url: http://127.0.0.1:11434/v1
+  models:
+    ollama:qwen3:8b:
+      provider: ollama
+      model: qwen3:8b
+      context_window: 32768
+      tools: true
+  slots:
+    default: ollama:qwen3:8b
+    cheap: ollama:qwen3:8b
 debug:
   keep_prompts: false

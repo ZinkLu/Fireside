@@ -1,11 +1,9 @@
+// glossary-exception: Read-only YAML model status and diagnostics.
 import { authoringStarters } from "./model";
 import { Banner, Button, Disclosure, FollowLatestCue, Select, TextArea, useFollowLatest, useStreamingReveal } from "@fireside/ui";
 import { useEffect, useId, useRef, useState } from "react";
-import { Link } from "react-router";
-import { isApiError, type AgentLoopName } from "@fireside/api-client";
-import { useAgentLoops, useAgentTemplates } from "../../entities/agents";
-import { useModelDefaults } from "../../entities/settings/settings";
-import { GLOBAL_SETTINGS_SECTIONS, globalSettingsPath } from "../../shared/modules";
+import { isApiError } from "@fireside/api-client";
+import { useRuntimePolicy } from "../../entities/models";
 import { AgentEngineBadge } from "../../shared/ui/AgentEngineBadge";
 import { errorText } from "../../shared/i18n/errors";
 import { Icon } from "../../shared/ui/Icon";
@@ -60,23 +58,14 @@ export function AuthoringControls() {
 }
 
 export function AuthoringEngine() {
-  const loops = useAgentLoops();
-  const templates = useAgentTemplates();
-  const defaults = useModelDefaults();
-  const template = templates.data?.find(t => t.role === "authoring_assistant");
-  const name: AgentLoopName = template?.loop ?? loops.data?.find(item => item.active)?.name ?? "pydantic_ai";
-  const engine = loops.data?.find(item => item.active);
-  const model = template?.model;
-  const forcedTest = defaults.data?.forced === "test" || defaults.data?.forced?.startsWith("test:");
-  const effectiveModel = forcedTest ? defaults.data?.forced : model ?? defaults.data?.forced ?? defaults.data?.effective.default;
-  const offline = (effectiveModel === "test" || effectiveModel?.startsWith("test:"));
+  const policy = useRuntimePolicy();
+  const offline = policy.data?.test_model ?? false;
 
   return <div className="authoring-engine">
-    <AgentEngineBadge loop={name} />
-    <div className="authoring-engine-details"><small><Link to={globalSettingsPath("agents")}>引擎设置</Link></small></div>
-    {offline ? <Banner tone="warning">当前为离线测试模式，只返回固定示例，不能正常对话。{forcedTest ? "请移除启动时的测试模式配置并重启服务。" : <>请在<Link to={globalSettingsPath("models")}>{GLOBAL_SETTINGS_SECTIONS.models.label}</Link>和<Link to={globalSettingsPath("agents")}>{GLOBAL_SETTINGS_SECTIONS.agents.label}</Link>设置中选择真实服务。</>}</Banner> : null}
-    {engine?.ready === false || engine?.available === false ? <Banner tone="warning">{engine.detail}</Banner> : null}
-    {loops.isError ? <Banner tone="danger">{errorText(loops.error)}<Button onClick={() => { void loops.refetch(); }}>重新检查</Button></Banner> : null}
+    <AgentEngineBadge loop="pydantic_ai" />
+    <div className="authoring-engine-details"><small>由服务端 YAML 配置</small></div>
+    {offline ? <Banner tone="warning">当前为离线测试模式，只返回固定示例，不能正常对话。请在 YAML 中声明真实服务、模型与默认槽位，移除测试模式配置并重启服务。</Banner> : null}
+    {policy.isError ? <Banner tone="danger">{errorText(policy.error)}<Button onClick={() => { void policy.refetch(); }}>重新检查</Button></Banner> : null}
   </div>;
 }
 

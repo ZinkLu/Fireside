@@ -119,7 +119,7 @@ async def test_module_cover_migration_preserves_existing_modules_and_frozen_vers
     assert "front_page_id" in after_cols
     assert integrity == "ok"
 
-    container = Container(FiresideConfig(home=str(tmp_path), storage=StorageConfig(db_path=str(path))))
+    container = Container(FiresideConfig(home=str(tmp_path), model="test", storage=StorageConfig(db_path=str(path))))
     await container.start()
     try:
         modules = await container.load(ModuleService)

@@ -1,0 +1,128 @@
+# Fireside operational configuration. YAML is the only source; there is no Settings write API.
+# Start with: fireside -c backend/config.example.yaml serve
+#
+# Required for real model use:
+#   * llm.slots.default names one entry in llm.models.
+#   * every llm.models entry has provider and model (the exact provider-side model ID).
+#   * its provider is declared below, and the mapping key is its canonical runtime ID:
+#       <provider>:<model> (the provider key is the YAML name, including compatible endpoints)
+# Roles, purposes, seats and game records use those same canonical IDs. An old game/seat ID
+# remains stored as history, but can run again only when it is declared in the current YAML.
+#
+# No model list is discovered and no default is chosen automatically. models.dev may enrich
+# declared entries with prices, context limits and capabilities; it cannot add a model or
+# change its provider. Explicit model fields always win over models.dev metadata.
+#
+# Credentials are NOT YAML fields. Use ANTHROPIC_API_KEY and OPENAI_API_KEY, or
+# FIRESIDE_PROVIDER_<NAME>_KEY for any provider (for example FIRESIDE_PROVIDER_LOCAL_KEY).
+# Alternatively put `providers: {anthropic: ..., openai: ...}` in ~/.fireside/secrets.yaml
+# with mode 0600. The local example needs no credential.
+
+server:
+  bind: 127.0.0.1
+  port: 8000
+
+llm:
+  providers:
+    anthropic:
+      kind: anthropic             # required; official Anthropic adapter
+      # base_url defaults to https://api.anthropic.com
+      # timeout_s defaults to llm.timeout_s; max_concurrency defaults to limits.per_provider_concurrency
+      timeout_s: 300
+    openai:
+      kind: openai                # official OpenAI ALWAYS uses the Responses API
+      # base_url defaults to https://api.openai.com/v1; overriding it does not select Chat Completions
+    local:
+      kind: openai_compatible     # compatible endpoints ALWAYS use Chat Completions
+      base_url: http://127.0.0.1:11434/v1  # required for this kind
+      max_concurrency: 2
+      # local is inferred from the URL; set it explicitly only for unusual remote/private pricing cases
+      local: true
+
+  models:
+    anthropic:claude-sonnet-5-5:
+      provider: anthropic
+      model: claude-sonnet-5-5
+      tier: standard
+      # tools/json_schema/context_window/max_output_tokens/prices are optional metadata overrides.
+      # prompt_cache overrides llm.prompt_cache for this model; thinking overrides llm.thinking.
+      prompt_cache: true
+    anthropic:claude-haiku-5-5:
+      provider: anthropic
+      model: claude-haiku-5-5
+      tier: cheap
+    openai:gpt-6.1-sol:
+      provider: openai
+      model: gpt-6.1-sol
+      tier: standard
+      thinking: false
+      prompt_cache: true
+    openai:gpt-6-luna:
+      provider: openai
+      model: gpt-6-luna
+      tier: cheap
+    local:qwen3:8b:
+      provider: local
+      model: qwen3:8b
+      tier: local
+      context_window: 32768
+      max_output_tokens: 4096
+      tools: true                 # declare this only when the local server really supports tools
+      json_schema: false
+
+  slots:
+    default: anthropic:claude-sonnet-5-5  # required unless model forces one entry or model: test
+    cheap: openai:gpt-6-luna              # optional; an omitted cheap slot explicitly inherits default
+
+  # Optional. Selection precedence is: forced model, runtime seat selection, role model,
+  # purpose model, then default/cheap slot. Every value must be a key under llm.models.
+  purposes:
+    authoring_chat: anthropic:claude-sonnet-5-5
+    authoring_generate: anthropic:claude-sonnet-5-5
+    rule_sandbox: anthropic:claude-sonnet-5-5
+    wiki_rewrite: anthropic:claude-sonnet-5-5
+    summary_draft: openai:gpt-6-luna
+    gm_turn: anthropic:claude-sonnet-5-5
+    gm_voice: anthropic:claude-sonnet-5-5
+    gm_prep: anthropic:claude-sonnet-5-5
+    seat_turn: anthropic:claude-sonnet-5-5
+    channel_judge: openai:gpt-6-luna
+    compact: openai:gpt-6-luna
+
+  timeout_s: 300
+  thinking: null                    # omit provider reasoning parameters unless needed
+  prompt_cache: false               # per-model prompt_cache above overrides this default
+  limits:
+    per_provider_concurrency: 4
+  retry:
+    max_retries: 3
+
+agents:
+  loop: pydantic_ai
+  roles:
+    gm:
+      model: anthropic:claude-sonnet-5-5
+      system_prompt: "Keep scenes concise and give every character a chance to act."
+      compact_target_fraction: 0.70
+      compact_keep_messages: 8
+    player:
+      model: openai:gpt-6.1-sol
+      compact_trigger_tokens: 100000
+    npc:
+      model: openai:gpt-6.1-sol
+    authoring_assistant:
+      model: anthropic:claude-sonnet-5-5
+      spill_over_chars: 8000
+      spill_preview_chars: 1000
+
+# Offline development needs no providers, models or credentials:
+#   model: test
+# The offline test entry is test:default. FIRESIDE_MODEL=test is the equivalent explicit override.
+
+# Typical startup validation errors (reported before any model request):
+#   llm.slots.default: declare a default model, or set model: test for offline execution
+#   llm.models.my-model.provider: unknown provider 'missing'; declare llm.providers.missing
+#   llm.models.my-model: key must be the canonical ID 'openai:gpt-6.1-sol'
+#   llm.purposes.gm_turn: unknown configured model 'openai:typo'; declare it under llm.models
+#   agents.roles.gm.model: unknown configured model 'anthropic:typo'; declare it under llm.models
+# A compatible provider without base_url reports `base_url is required` at its llm.providers.<name> path.

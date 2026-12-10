@@ -16,13 +16,14 @@ from fireside.agents.host import AgentHost
 from fireside.agents.loop import LoopTool
 from fireside.agents.loops.pydantic_ai import PydanticAiLoop
 from fireside.agents.tools import TurnDeps, define_tool
-from fireside.agents.service.templates import RepoTemplateSource
+from fireside.agents.templates import ConfigTemplateSource
+from fireside.agents.config import AgentsConfig
 from fireside.agents.service.traces import RepoTraceSink
 from fireside.authoring.config import AuthoringConfig
 from fireside.authoring.service.authoring import AuthoringService
 from fireside.authoring.service.tools import AuthoringTools
 from fireside.authoring.web_search import WebSearch
-from fireside.llm.config import CompatibleEndpoint, LlmConfig, ModelDefaults, ProvidersConfig
+from fireside.llm.config import LlmConfig, ModelConfig, ModelDefaults, ProviderConfig
 from fireside.llm.gateway import build_gateway
 from fireside.llm.secrets import InMemorySecretsStore
 from fireside.models.authoring import Citation, SearchCapabilities
@@ -200,22 +201,22 @@ async def deepseek_authoring(tmp_path):
         name, arguments = script[len(requests) - 1]
         return httpx.Response(200, json=_completion(f"call-{len(requests)}", name, arguments))
 
-    endpoint = CompatibleEndpoint(
-        name="ds", base_url="https://api.deepseek.com/beta", discover=False, models=["deepseek-v4-flash"], tools=True
-    )
+    model_id = "ds:deepseek-v4-flash"
     gateway = build_gateway(
-        LlmConfig(providers=ProvidersConfig(compatible=[endpoint])),
+        LlmConfig(
+            providers={"ds": ProviderConfig(kind="openai_compatible", base_url="https://api.deepseek.com/beta")},
+            models={model_id: ModelConfig(provider="ds", model="deepseek-v4-flash", tools=True)},
+            slots=ModelDefaults(default=model_id),
+        ),
         repos=env.repos,
         transaction=transaction_scope,
         clock=env.clock,
         secrets=InMemorySecretsStore({"ds": "dummy-deepseek-test-key"}),
         transport=httpx.MockTransport(handler),
     )
-    # Startup registers the endpoint's listed models; its tools flag is the capability the gates read.
-    [spec] = gateway.catalog.discover("openai_compatible:ds")
-    assert spec.id == "ds:deepseek-v4-flash" and "tools" in spec.capabilities
-    gateway.router.set_defaults(ModelDefaults(default=spec.id))
-    host = AgentHost(gateway, templates=await env.load(RepoTemplateSource), traces=await env.load(RepoTraceSink))
+    spec = gateway.catalog.require(model_id)
+    assert "tools" in spec.capabilities
+    host = AgentHost(gateway, templates=ConfigTemplateSource(AgentsConfig()), traces=await env.load(RepoTraceSink))
     env.container.bind_instance(AgentHost, host)
     env.container.bind_instance(AuthoringConfig, AuthoringConfig())
     env.container.bind_instance(WebSearch, _NoSearch())
@@ -297,7 +298,7 @@ async def test_a_tool_less_model_is_refused_before_any_request_or_usage_record(d
     host = service.agent_host
     catalog = host.gateway.catalog
     plain = catalog.require("ds:deepseek-v4-flash").model_copy(update={"id": "ds:plain", "capabilities": frozenset()})
-    catalog.register(plain)
+    catalog._specs[plain.id] = plain
     host.gateway.router.set_defaults(ModelDefaults(default="ds:plain"))
     reason = {"reason": "tools_unsupported", "model": "ds:plain", "capability": "tools"}
     with pytest.raises(ValidationError) as authoring:

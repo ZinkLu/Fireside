@@ -88,7 +88,6 @@ if leaked:
     raise SystemExit(f"Unit tests were packaged: {leaked}")
 for package, *parts in (
     ("fireside.play.prompts", "gm.md"),
-    ("fireside.llm.models", "catalog.json"),
     ("fireside.llm.models", "models_dev.json"),
     ("fireside.llm._providers", "test_scripts.json"),
     ("fireside.store.schema", "baseline", "schema.sql"),

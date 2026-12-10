@@ -8,7 +8,7 @@ import textwrap
 
 import httpx
 import pytest
-from fireside.llm.config import LlmConfig, RetryConfig
+from fireside.llm.config import LlmConfig, ModelConfig, ProviderConfig, RetryConfig
 from fireside.llm.providers import ProviderPlugin, discover_provider_plugins
 from fireside.llm.secrets import InMemorySecretsStore
 from fireside.models.llm import CallContext, Message, Purpose
@@ -137,10 +137,17 @@ async def test_plugin_model_is_routed_metered_and_retried(installed_plugin, env,
     transport = httpx.MockTransport(lambda request: httpx.Response(500))
     secrets = InMemorySecretsStore()
     gateway = make_gateway(
-        LlmConfig(model="acme:echo", retry=RetryConfig(jitter=0)), secrets=secrets, transport=transport
+        LlmConfig(
+            model="acme:echo",
+            retry=RetryConfig(jitter=0),
+            providers={"acme": ProviderConfig(kind="plugin")},
+            models={"acme:echo": ModelConfig(provider="acme", model="echo", price_in=3_000_000, price_out=15_000_000)},
+        ),
+        secrets=secrets,
+        transport=transport,
     )
-    assert {"acme", "acme-lazy"} <= set(gateway.adapters.providers())
-    assert gateway.settings.get_masked().providers[-2].kind == "plugin"
+    assert "acme" in gateway.adapters.providers() and "acme-lazy" not in gateway.adapters.providers()
+    assert {"acme", "acme-lazy"} <= set(gateway.adapters.plugins)
 
     text, usage = await gateway.call(Purpose.gm_turn, MSGS, ctx=CallContext(game_id="gam_1"))
 

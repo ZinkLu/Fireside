@@ -195,7 +195,7 @@ test("Lobby route states and baseline tremor geometry survive the shared die ret
     expect(await lobbyDieState(homeDie)).toEqual(activeDie);
     await host.screenshot({ path: testInfo.outputPath(`${testInfo.project.name}-lobby-active-route.png`), fullPage: true });
 
-    await host.goto("/settings");
+    await host.goto("/rules");
     await expect(homeLink).not.toHaveAttribute("aria-current", "page");
     const inactiveDie = await lobbyDieState(homeDie);
     expect(inactiveDie).toMatchObject({

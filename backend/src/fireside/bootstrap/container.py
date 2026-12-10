@@ -96,12 +96,12 @@ class Container(ApplicationContainer):
         from fireside.agents.host import AgentHost
 
         async def agent_host() -> AgentHost:
-            from fireside.agents.service.templates import RepoTemplateSource
             from fireside.agents.service.traces import RepoTraceSink
+            from fireside.agents.templates import ConfigTemplateSource
 
             return AgentHost(
                 self.gateway,
-                templates=await self.load(RepoTemplateSource),
+                templates=ConfigTemplateSource(self.config.agents),
                 traces=await self.load(RepoTraceSink),
                 config=self.config.agents,
             )

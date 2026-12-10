@@ -41,7 +41,7 @@ from fireside.server.routers import (
     modules,
     realtime,
     rules,
-    settings,
+    runtime,
     worlds,
 )
 
@@ -62,15 +62,6 @@ def _is_public_invite_request(method: str, path: str) -> bool:
     return (method == "GET" and _PREVIEW_PATH.match(path) is not None) or (
         method == "POST" and _CLAIM_PATH.match(path) is not None
     )
-
-
-async def _apply_persisted_settings(c: ServerContainer) -> None:
-    """Apply saved settings to the running gateway and agent host."""
-    from fireside.server.routers.agents import apply_agent_loop
-    from fireside.server.routers.settings import apply_model_defaults
-
-    await apply_model_defaults(c)
-    await apply_agent_loop(c)
 
 
 async def _purge_sessions(c: ServerContainer) -> None:
@@ -107,7 +98,6 @@ def create_app(
     async def lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
         await c.start()
         await (await c.load(SampleService)).upgrade_installed()
-        await _apply_persisted_settings(c)
         await _purge_sessions(c)
         purge_task = asyncio.create_task(_purge_sessions_daily(c), name="fireside-session-purge")
         logger.info("fireside server ready on %s:%d", config.server.bind, config.server.port)
@@ -281,7 +271,7 @@ def _install_routers(app: FastAPI) -> None:
         agents.router,
         authoring.router,
         games.router,
-        settings.router,
+        runtime.router,
         media.router,
         access.router,
         realtime.router,

@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 from fireside.agents.host import AgentHost
-from fireside.agents.config import AgentsConfig
-from fireside.agents.service.templates import AgentTemplateService, RepoTemplateSource
+from fireside.agents.config import AgentRoleConfig, AgentsConfig
+from fireside.agents.templates import ConfigTemplateSource
 from fireside.agents.loops import pydantic_ai as generic_loop
 from fireside.agents.loops.pydantic_ai import (
     DEFAULT_SUMMARY_FOCUS,
@@ -23,7 +23,7 @@ from fireside.models.agents import AgentTemplate, HarnessSettings
 from fireside.agents.defaults import default_template
 from fireside.agents.tool_host import ToolHost
 from fireside.agents.tools import TurnDeps, define_tool
-from fireside.llm.config import LlmConfig, ModelOverride
+from fireside.llm.config import LlmConfig, ModelConfig
 from fireside.llm.gateway import build_gateway
 from fireside.llm.secrets import InMemorySecretsStore
 from fireside.llm.testing import OfflineResponder, TestProviderControl
@@ -66,38 +66,32 @@ def test_system_prompt_follows_the_base_instructions():
     assert default_template("npc").instructions("Base instructions") == "Base instructions"
 
 
-async def test_template_crud_and_validation(env):
-    async with env.write() as u:
-        t = await (await env.load(AgentTemplateService)).update_template(
-            "gm", model="anthropic:claude-x", system_prompt="Write with restraint.", harness={"compact": False}
-        )
-    assert t.version == 2 and t.model == "anthropic:claude-x" and not t.harness.compact and t.harness.spill
-    async with env.write() as u:
-        t = await (await env.load(AgentTemplateService)).update_template(
-            "gm", harness={"spill_over_chars": 2000}, model=""
-        )
-    assert t.model is None and not t.harness.compact and t.harness.spill_over_chars == 2000
-    async with env.read() as u:
-        assert (await (await env.load(RepoTemplateSource)).get("gm")) == t
-        assert (await (await env.load(AgentTemplateService)).get_template("npc")) == default_template("npc")
-    with pytest.raises(DomainError):
-        async with env.write() as u:
-            await (await env.load(AgentTemplateService)).update_template("gm", tools=["recall"])
-    with pytest.raises(DomainError):
-        async with env.write() as u:
-            await (await env.load(AgentTemplateService)).update_template("gm", harness={"compact_target_fraction": 5})
-    async with env.write() as u:
-        assert await (await env.load(AgentTemplateService)).reset_template("gm") == default_template("gm")
-    async with env.read() as u:
-        assert await (await env.load(RepoTemplateSource)).get("gm") is None
+async def test_yaml_template_and_validation():
+    config = AgentsConfig(
+        roles={
+            "gm": AgentRoleConfig(
+                model="anthropic:claude-x",
+                system_prompt="Write with restraint.",
+                compact=False,
+                spill_over_chars=2000,
+            )
+        }
+    )
+    source = ConfigTemplateSource(config)
+    template = await source.get("gm")
+    assert template is not None
+    assert template.model == "anthropic:claude-x" and not template.harness.compact
+    assert template.harness.spill and template.harness.spill_over_chars == 2000
+    assert await source.get("npc") is None
+    with pytest.raises(ValueError):
+        AgentsConfig.model_validate({"roles": {"gm": {"tools": ["recall"]}}})
+    with pytest.raises(ValueError):
+        AgentsConfig.model_validate({"roles": {"gm": {"compact_target_fraction": 5}}})
 
 
-async def test_host_builds_instances_from_template(env):
-    async with env.write() as u:
-        await (await env.load(AgentTemplateService)).update_template(
-            "gm", model="test:default", system_prompt="Template prompt"
-        )
-    host = AgentHost(gateway=None, templates=await env.load(RepoTemplateSource))
+async def test_host_builds_instances_from_template():
+    config = AgentsConfig(roles={"gm": {"model": "test:default", "system_prompt": "Template prompt"}})
+    host = AgentHost(gateway=None, templates=ConfigTemplateSource(config))
     gm = await host.instance("gm", "gm_turn")
     assert gm.template.system_prompt == "Template prompt"
     assert "Template prompt" in gm.template.instructions("Base")
@@ -263,7 +257,8 @@ def _gateway(env, *, context_window: int = 128_000):
     """The offline provider behind one test model with the given context window, for every purpose."""
     return build_gateway(
         LlmConfig(
-            model="test:window", models={"test:window": ModelOverride(provider="test", context_window=context_window)}
+            model="test:window",
+            models={"test:window": ModelConfig(provider="test", model="window", context_window=context_window)},
         ),
         repos=env.repos,
         transaction=transaction_scope,
