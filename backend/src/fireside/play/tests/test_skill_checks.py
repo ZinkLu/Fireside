@@ -199,7 +199,7 @@ async def test_read_doc_returns_a_sparse_card_whole_with_its_live_values_and_no_
     assert (await trail.card("Liu"))["attributes"] == LIU
     assert (await trail.card("Wen"))["attributes"]["skill_modifiers"] == {"perception": 5}
     # A value changed in play is what the GM reads next, so a derivation uses the live score.
-    await trail.tools.calculate(trail.deps, "docs['Bai']['int'] = 14", "The draught sharpens Bai's mind")
+    await trail.tools.calculate(trail.deps, "set_doc('Bai', 'int', 14)", "The draught sharpens Bai's mind")
     live = (await trail.card("Bai"))["attributes"]
     assert live["int"] == 14 and "skill_modifiers" not in live
     assert check_formula(live, "investigation") == "1d20+4"

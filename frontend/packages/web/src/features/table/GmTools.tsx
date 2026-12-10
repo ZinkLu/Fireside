@@ -135,7 +135,12 @@ function ToolDialog({ game, tool, close }: { game: GameDetail; tool: Exclude<Too
       }
     >
       {tool !== "calculate" && <Field label="署名"><TextInput value={actor} onChange={setActor} /></Field>}
-      <Field label={tool === "calculate" ? "算式" : tool === "gm-rolls" ? "骰式" : "台词"}><TextArea rows={3} value={text} onChange={setText} /></Field>
+      <Field
+        label={tool === "calculate" ? "算式" : tool === "gm-rolls" ? "骰式" : "台词"}
+        hint={tool === "calculate" ? "可用 docs['文档名']['属性'] 读取数值；改动要写 set_doc('文档名', '属性', 新值) 才会记下，新值写 None 则恢复原值。" : undefined}
+      >
+        <TextArea rows={3} value={text} onChange={setText} />
+      </Field>
       {tool === "npc-lines" ? (
         <Field label="动作"><TextInput value={action} onChange={setAction} /></Field>
       ) : (

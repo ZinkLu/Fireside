@@ -39,21 +39,24 @@ def test_dice_notation_validated_before_consuming_randomness():
 
 def test_calculator_reads_live_inputs_and_has_no_dice():
     assert run_calculation("rolls[-1] + int(docs['Mara']['hp'])", rolls=[7], docs={"Mara": {"hp": 10}}).result == 17
-    for code in ("roll(6)", "dice('2d6')"):
-        assert run_calculation(code).error == "RuntimeError: suspension limit 0 exceeded"
+    for name in ("roll", "dice"):
+        assert run_calculation(f"{name}(6)").error == f"NameError: name '{name}' is not defined"
 
 
 def test_the_documented_calculation_examples_run_as_written():
     tool = inspect.getdoc(TurnTools.calculate)
-    # The contract is plain Python that changes docs and state in place; the apply protocol is retired.
+    # The contract is Python that reads docs and keeps changes through set_doc; in-place edits and the apply protocol
+    # are retired, and so is the shared state.
     assert "apply" not in tool and "apply list" not in GM_BASE
     tool_flat = " ".join((tool or "").split())
     for phrase in (
-        "in place",
-        "Deleting a key with del, or setting it to None, clears",
-        "frozen attribute",
+        "for reading",
+        "Changing docs or rolls directly keeps nothing",
+        "call set_doc(doc, key, value) for every change to keep",
+        "set_doc does not change docs",
+        "None clears the runtime value back to the frozen attribute",
         "either all of them are committed or none is",
-        "totals of past rolls, oldest first, read-only",
+        "totals of past rolls, oldest first",
         "Never use random to roll dice or decide actions and checks on a player's behalf",
         "handoff(kind='roll')",
         "roll_dice",
@@ -61,17 +64,16 @@ def test_the_documented_calculation_examples_run_as_written():
         "doc, key, previous and value",
     ):
         assert phrase in tool_flat, phrase
+    for retired in ("state", "in place", "del ", "secret"):
+        assert retired not in tool_flat, retired
     assert "Never use random in calculate" in GM_BASE and "player's behalf" in GM_BASE
+    assert "with set_doc in calculate" in GM_BASE and "shared state" not in GM_BASE
     # How to write the code is the tool's own manual; the GM's kernel only says to make lasting changes with it.
     for manual in ("docs[", "state[", "committed_edits", "plain Python"):
         assert manual not in GM_BASE, manual
-    docs = {"Mara": {"hp": 10}}
-    for text, example, edit in (
-        (tool, "docs['Mara']['hp'] -= 5", CalcEdit(doc="Mara", key="hp", value=5)),
-        (tool, "state['alarm'] = True", CalcEdit(key="alarm", value=True)),
-    ):
-        assert example in text
-        assert run_calculation(example, docs=docs).edits == (edit,), example
+    example = "set_doc('Mara', 'hp', docs['Mara']['hp'] - 5)"
+    assert example in tool_flat
+    assert run_calculation(example, docs={"Mara": {"hp": 10}}).edits == (CalcEdit(doc="Mara", key="hp", value=5),)
 
 
 async def test_scene_visibility_preserves_seen_history_and_hides_private_dice(bench):
@@ -212,7 +214,7 @@ async def test_frozen_state_calculation_and_queued_rolls(bench):
     async with bench.env.write():
         await bench.table.roll(game.id, a.id)
     assert (await bench.games.next_step(game.id)).kind == "gm"
-    calc, seq = await bench.table.prepare_calculation(game.id, "docs['Mara']['hp'] -= 3", "Wound")
+    calc, seq = await bench.table.prepare_calculation(game.id, "set_doc('Mara', 'hp', docs['Mara']['hp'] - 3)", "Wound")
     async with bench.env.write():
         event = await bench.table.record_calculation(game.id, calc, expected_seq=seq, client_key="hit")
         again = await bench.table.record_calculation(game.id, calc, expected_seq=seq, client_key="hit")
@@ -231,7 +233,7 @@ async def test_frozen_state_calculation_and_queued_rolls(bench):
         ok = await bench.table.record_calculation(game.id, calc, expected_seq=seq)
     assert ok.detail.mechanics["result"] == 5
     # Genuine state or roll mutations landing between prepare and record still conflict.
-    calc, seq = await bench.table.prepare_calculation(game.id, "docs['Mara']['hp'] -= 1", "Tick")
+    calc, seq = await bench.table.prepare_calculation(game.id, "set_doc('Mara', 'hp', docs['Mara']['hp'] - 1)", "Tick")
     async with bench.env.write():
         await bench.table.set_state(game.id, "Mara", "hp", 6)
     with pytest.raises(ValidationError, match="State changed"):
@@ -549,40 +551,39 @@ async def test_gm_retries_missing_handoff_and_only_selected_initiative_seat_acts
     ("code", "result", "edits"),
     [
         (
-            "state['seats']['Mara']['spell_slots'] = '2/4'; state['seats']['Mara']['spell_slots']",
-            "2/4",
-            (CalcEdit(key="seats", value={"Mara": {"spell_slots": "2/4"}}),),
+            "set_doc('Mara', 'spell_slots', '2/4'); docs['Mara'].get('spell_slots')",
+            None,
+            (CalcEdit(doc="Mara", key="spell_slots", value="2/4"),),
         ),
         (
-            "state['game']['sentinel_hp'] = 7 - rolls[-1]; state['game']['sentinel_hp']",
+            "sentinel_hp = 7 - rolls[-1]; set_doc('Mara', 'hp', sentinel_hp); sentinel_hp",
             -2,
-            (CalcEdit(key="game", value={"sentinel_hp": -2}),),
+            (CalcEdit(doc="Mara", key="hp", value=-2),),
         ),
-        ("doc = docs['Mara']; doc.update({'hp': 1}); doc['hp']", 1, (CalcEdit(doc="Mara", key="hp", value=1),)),
+        ("doc = docs['Mara']; doc.update({'hp': 1}); doc['hp']", 1, ()),
         ("turns = rolls; turns.append(42); turns[-1]", 42, ()),
     ],
 )
-def test_calculator_reports_what_the_code_changed_in_place(code, result, edits):
-    documents, shared, past = {"Mara": {"hp": 7}}, {"seats": {"Mara": {"spell_slots": "3/4"}}, "game": {}}, [9]
-    answer = run_calculation(code, docs=documents, state=shared, rolls=past)
+def test_calculator_reports_the_set_doc_calls_and_keeps_nothing_else(code, result, edits):
+    documents, past = {"Mara": {"hp": 7}}, [9]
+    answer = run_calculation(code, docs=documents, rolls=past)
     assert (answer.result, answer.edits, answer.error) == (result, edits, "")
     # The caller's live values stay as they were: only the table commits edits.
-    assert documents["Mara"]["hp"] == 7 and shared == {"seats": {"Mara": {"spell_slots": "3/4"}}, "game": {}}
-    assert past == [9]
+    assert documents == {"Mara": {"hp": 7}} and past == [9]
     assert run_calculation("docs['Mara'].setdefault('hp', 0)", docs=documents).result == 7
 
 
-async def test_calculator_commits_changes_made_in_place_and_reports_them(bench):
+async def test_calculator_commits_the_set_doc_calls_and_reports_them(bench):
     game = await bench.open()
     seats = await bench.seats(game.id)
     mara = seats["Mara"]
     for code, expected in (
         ("temp = docs['Mara'].copy(); temp['hp'] = 8; temp['hp']", []),
         (
-            "hp = 7 - 9\ndocs['Mara']['spell_slots'] = '2/4'\nstate['sentinel_hp'] = hp\nhp",
+            "hp = 7 - 9\nset_doc('Mara', 'spell_slots', '2/4')\nset_doc('Mara', 'wounds', hp)\nhp",
             [
                 {"doc": "Mara", "key": "spell_slots", "previous": None, "value": "2/4"},
-                {"key": "sentinel_hp", "previous": None, "value": -2},
+                {"doc": "Mara", "key": "wounds", "previous": None, "value": -2},
             ],
         ),
     ):
@@ -590,8 +591,12 @@ async def test_calculator_commits_changes_made_in_place_and_reports_them(bench):
         async with bench.env.write():
             event = await bench.table.record_calculation(game.id, calc, expected_seq=seq)
         assert event.detail.mechanics["committed_edits"] == expected
+        assert event.visibility.kind == "gm_only"
     assert (await bench.env.repos.game_state.get(game.id, mara.entity_id, "spell_slots")).value == "2/4"
-    assert (await bench.env.repos.game_state.get(game.id, "", "sentinel_hp")).value == -2
+    assert (await bench.env.repos.game_state.get(game.id, mara.entity_id, "wounds")).value == -2
+    # The table records each calculation once, behind the screen: no scalar result reaches the scene.
+    calculations = [e for e in await bench.visible(game.id, None) if e.kind == "calculation"]
+    assert [e.visibility.kind for e in calculations] == ["gm_only", "gm_only"]
 
 
 async def test_private_delivery_receipts_identify_both_audiences_without_echoing_content(bench):
@@ -875,7 +880,7 @@ async def test_table_field_limits_reject_oversized_inputs_without_silent_truncat
         )
         await bench.table.write_note(game.id, mara.id, "N" * MAX_NOTE_CHARS)
         await bench.table.set_scene(game.id, title="S" * MAX_SCENE_FIELD_CHARS, time="D" * MAX_SCENE_FIELD_CHARS)
-        await bench.table.set_state(game.id, "", "K" * MAX_STATE_KEY_CHARS, 1)
+        await bench.table.set_state(game.id, "Mara", "K" * MAX_STATE_KEY_CHARS, 1)
         await bench.table.request_director(game.id, "I" * MAX_DIRECTOR_INSTRUCTION_CHARS)
     assert game.gm_persona == "P" * MAX_GM_PERSONA_CHARS
     assert len(clue.detail.knowledge_title) == MAX_CLUE_TITLE_CHARS
@@ -897,7 +902,7 @@ async def test_table_field_limits_reject_oversized_inputs_without_silent_truncat
         lambda: bench.table.write_note(game.id, mara.id, "N" * (MAX_NOTE_CHARS + 1)),
         lambda: bench.table.set_scene(game.id, title="S" * (MAX_SCENE_FIELD_CHARS + 1)),
         lambda: bench.table.set_scene(game.id, time="D" * (MAX_SCENE_FIELD_CHARS + 1)),
-        lambda: bench.table.set_state(game.id, "", "K" * (MAX_STATE_KEY_CHARS + 1), 1),
+        lambda: bench.table.set_state(game.id, "Mara", "K" * (MAX_STATE_KEY_CHARS + 1), 1),
         lambda: bench.table.request_director(game.id, "I" * (MAX_DIRECTOR_INSTRUCTION_CHARS + 1)),
         lambda: bench.table.whisper(game.id, mara.id, "W" * (MAX_PROSE_CHARS + 1), sender=gm.id),
     )
@@ -920,7 +925,7 @@ async def test_the_gm_persona_is_written_once_when_the_game_opens(bench):
         await bench.table.set_scene(game.id, title="The pier", time="Midnight")
         await bench.table.set_pace(game.id, "paused")
         await bench.table.write_director_brief(game.id, "## Now\nThe pier.", through_seq=0)
-        await bench.table.set_state(game.id, "", "bells", 4)
+        await bench.table.set_state(game.id, "Mara", "bells", 4)
         await bench.table.write_note(game.id, mara.id, "Watch the ledger.")
         # Whatever persona a writer's copy of the game carries, saving stores only what play changes.
         playing = await repos.games.get(game.id)

@@ -474,36 +474,34 @@ class TurnTools:
         deps: TurnDeps,
         code: Annotated[
             str,
-            Field(description="Plain Python over docs, state and rolls; its value is the final expression or result."),
-        ],
-        reason: Annotated[str, Field(description="What the calculation works out or changes, for the record.")],
-        secret: Annotated[
-            bool,
             Field(
                 description=(
-                    "True keeps the result behind the screen. False also shows a numeric or true/false result to "
-                    "the scene, unless the code changed a document."
+                    "Plain Python that reads docs and rolls and calls set_doc(doc, key, value) for each change to "
+                    "keep; its value is the final expression or result."
                 )
             ),
-        ] = True,
+        ],
+        reason: Annotated[str, Field(description="What the calculation works out or changes, for the record.")],
     ) -> str:
-        """Run Python over the live table and keep what it changes in place. docs[ref] holds the live attributes of
-        a module document; its path, unique name and aliases all name one dict. state holds the shared game state,
-        and rolls the totals of past rolls, oldest first, read-only. Change values in place, for example
-        docs['Mara']['hp'] -= 5 or state['alarm'] = True. Deleting a key with del, or setting it to None, clears
-        its runtime value back to the frozen attribute. Every change is checked against the rule's attribute
-        types, and either all of them are committed or none is. Pure modules such as math import normally. Never use
-        random to roll dice or decide actions and checks on a player's behalf: delegate seated characters' checks via
-        handoff(kind='roll') and use roll_dice for unseated characters, damage and hidden rolls. The result is the final
-        expression or the variable result, and may be None. committed_edits lists each committed change with its doc,
-        key, previous and value. Keep secret true for private inputs.
+        """Run Python over the live table. docs[ref] holds the live attributes of a module document, for reading; its
+        path, unique name and aliases all name one dict. rolls holds the totals of past rolls, oldest first. Changing
+        docs or rolls directly keeps nothing: call set_doc(doc, key, value) for every change to keep, where doc is a
+        ref in docs, for example set_doc('Mara', 'hp', docs['Mara']['hp'] - 5). set_doc does not change docs, and a
+        value of None clears the runtime value back to the frozen attribute. Once the code finishes, every set_doc
+        change is checked against the rule's attribute types, and either all of them are committed or none is. Pure
+        modules such as math import normally. Never use random to roll dice or decide actions and checks on a
+        player's behalf: delegate seated characters' checks via handoff(kind='roll') and use roll_dice for unseated
+        characters, damage and hidden rolls. The result is the final expression or the variable result, and may be
+        None. committed_edits lists each committed change with its doc, key, previous and value.
         """
-        key = self.key("calculate", [code, reason, secret])
+        key = self.key("calculate", [code, reason])
         calc, seq = await self.tables.prepare_calculation(self.game.id, code, reason)
+        if not calc.edits and await self.tables.game_events.by_client_key(self.game.id, key) is None:
+            # Scratch math changes nothing at the table, so it stays in the tool result and the trace. An interrupted
+            # attempt that committed this call's edits is still found by its key, as every tool effect is.
+            return json.dumps({"result": calc.result, "committed_edits": []}, ensure_ascii=False)
         async with self.write():
-            event = await self.tables.record_calculation(
-                self.game.id, calc, expected_seq=seq, client_key=key, secret=secret
-            )
+            event = await self.tables.record_calculation(self.game.id, calc, expected_seq=seq, client_key=key)
         return json.dumps(
             {"result": event.detail.mechanics["result"], "committed_edits": event.detail.mechanics["committed_edits"]},
             ensure_ascii=False,

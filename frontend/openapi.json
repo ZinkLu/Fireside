@@ -4164,7 +4164,7 @@
           "games"
         ],
         "summary": "Calculate",
-        "description": "Evaluate a deterministic calculation.",
+        "description": "Evaluate a calculation, commit its set_doc changes and record it at the GM desk, even when it changes nothing.",
         "operationId": "games_calculate",
         "parameters": [
           {
@@ -6395,11 +6395,6 @@
             "title": "Reason",
             "default": ""
           },
-          "secret": {
-            "type": "boolean",
-            "title": "Secret",
-            "default": true
-          },
           "client_key": {
             "type": "string",
             "maxLength": 64,
@@ -7940,13 +7935,6 @@
             "type": "array",
             "title": "Seats"
           },
-          "game_state": {
-            "items": {
-              "$ref": "#/components/schemas/StateItem"
-            },
-            "type": "array",
-            "title": "Game State"
-          },
           "documents": {
             "items": {
               "$ref": "#/components/schemas/DocumentState"
@@ -7976,7 +7964,6 @@
         "type": "object",
         "required": [
           "seats",
-          "game_state",
           "threads"
         ],
         "title": "GmDesk",
@@ -11776,7 +11763,7 @@
           "value"
         ],
         "title": "StateIn",
-        "description": "A runtime value: a document attribute when `doc` or `seat_id` names one, otherwise shared state.\n\nA null value clears the runtime override and restores the frozen attribute."
+        "description": "A runtime value: an attribute of the module document that `doc` or `seat_id` names.\n\nA null value clears the runtime override and restores the frozen attribute."
       },
       "StateItem": {
         "properties": {
@@ -11810,7 +11797,7 @@
           "updated_at"
         ],
         "title": "StateItem",
-        "description": "A runtime attribute value: shared game state when `doc_key` is empty, otherwise a document attribute."
+        "description": "A runtime value of the attribute `key` of the module document `doc_key` names.\n\nA stored row with an empty `doc_key` is shared game state from before tables kept every value on a document. Play\nignores it; only an owner's replay export still lists it."
       },
       "ToolCallDto": {
         "properties": {

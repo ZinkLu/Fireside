@@ -16,7 +16,8 @@ from fireside.models.world import Entity, document_paths
 
 
 def state_overlay(rows: Iterable[StateItem]) -> dict[str, dict[str, JsonValue]]:
-    """Group runtime values by document key; the empty key holds shared game state."""
+    """Group runtime values by document key. Legacy shared game state sits under the empty key, which no document
+    has, so a lookup by document never reads it."""
     overlay: dict[str, dict[str, JsonValue]] = {}
     for row in rows:
         overlay.setdefault(row.doc_key, {})[row.key] = row.value
@@ -25,10 +26,6 @@ def state_overlay(rows: Iterable[StateItem]) -> dict[str, dict[str, JsonValue]]:
 
 def live_attributes(entity: Entity, overlay: Mapping[str, Mapping[str, JsonValue]]) -> dict[str, JsonValue]:
     return {**entity.attributes, **overlay.get(entity.id, {})}
-
-
-def shared_state(overlay: Mapping[str, Mapping[str, JsonValue]]) -> dict[str, JsonValue]:
-    return dict(overlay.get("", {}))
 
 
 def _property(snapshot: RuleSnapshot | None, doc: Entity, key: str) -> PropertySchema | None:
@@ -76,8 +73,8 @@ def module_doc_refs(content: ModuleContent) -> dict[str, Entity]:
 
 
 def calculation_docs(content: ModuleContent, rows: Sequence[StateItem]) -> dict[str, dict[str, JsonValue]]:
-    """Live attributes of module documents keyed by every unambiguous reference, paths first. All references to one
-    document share its one dict, so a calculation sees and changes the same attributes through any of them."""
+    """Live attributes of module documents keyed by every unambiguous reference, paths first, for a calculation to read.
+    All references to one document share its one dict, and set_doc may name the document by any of them."""
     overlay = state_overlay(rows)
     documents = {entity.id: live_attributes(entity, overlay) for entity in content.entities}
     return {ref: documents[entity.id] for ref, entity in module_doc_refs(content).items()}
@@ -88,6 +85,5 @@ __all__ = [
     "checked_attribute",
     "live_attributes",
     "module_doc_refs",
-    "shared_state",
     "state_overlay",
 ]

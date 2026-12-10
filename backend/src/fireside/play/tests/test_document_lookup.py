@@ -685,7 +685,7 @@ async def test_the_frozen_reference_names_the_cast_and_counts_the_library_and_ne
     await table.found("lantern")
     await table.read("Sea Serpent")
     await table.tools.update_scene(table.deps, title="Night", place="Scenes/Night Watch", add_members=["Oren"])
-    await table.tools.calculate(table.deps, "docs['Mara']['hp'] -= 3\nstate['alarm'] = True", "Arrow")
+    await table.tools.calculate(table.deps, "set_doc('Mara', 'hp', docs['Mara']['hp'] - 3)", "Arrow")
     await table.tools.give_clue(table.deps, title="Chart", text="Three coves.", doc="Harbor Map", image="avatar")
     async with bench.env.write():
         # The reference is derived from the snapshots themselves, so an index that lost its rows does not change it.

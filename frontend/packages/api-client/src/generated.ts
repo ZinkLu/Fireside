@@ -235,7 +235,7 @@ export interface paths {
         put?: never;
         /**
          * Calculate
-         * @description Evaluate a deterministic calculation.
+         * @description Evaluate a calculation, commit its set_doc changes and record it at the GM desk, even when it changes nothing.
          */
         post: operations["games_calculate"];
         delete?: never;
@@ -2020,11 +2020,6 @@ export interface components {
              * @default
              */
             reason: string;
-            /**
-             * Secret
-             * @default true
-             */
-            secret: boolean;
         };
         /** CallIn */
         CallIn: {
@@ -2627,8 +2622,6 @@ export interface components {
              * @default []
              */
             documents: components["schemas"]["DocumentState"][];
-            /** Game State */
-            game_state: components["schemas"]["StateItem"][];
             /**
              * Notes
              * @default
@@ -4386,7 +4379,7 @@ export interface components {
         };
         /**
          * StateIn
-         * @description A runtime value: a document attribute when `doc` or `seat_id` names one, otherwise shared state.
+         * @description A runtime value: an attribute of the module document that `doc` or `seat_id` names.
          *
          *     A null value clears the runtime override and restores the frozen attribute.
          */
@@ -4407,7 +4400,10 @@ export interface components {
         };
         /**
          * StateItem
-         * @description A runtime attribute value: shared game state when `doc_key` is empty, otherwise a document attribute.
+         * @description A runtime value of the attribute `key` of the module document `doc_key` names.
+         *
+         *     A stored row with an empty `doc_key` is shared game state from before tables kept every value on a document. Play
+         *     ignores it; only an owner's replay export still lists it.
          */
         StateItem: {
             /**

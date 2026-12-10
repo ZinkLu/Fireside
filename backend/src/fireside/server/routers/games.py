@@ -741,7 +741,7 @@ class RevealIn(BaseModel):
 
 
 class StateIn(BaseModel):
-    """A runtime value: a document attribute when `doc` or `seat_id` names one, otherwise shared state.
+    """A runtime value: an attribute of the module document that `doc` or `seat_id` names.
 
     A null value clears the runtime override and restores the frozen attribute.
     """
@@ -984,7 +984,7 @@ async def set_state(
 ) -> GameDetail:
     table.require_gm()
     async with table.write(c, game_id):
-        doc = body.doc
+        doc = body.doc or ""
         if body.seat_id is not None:
             seat = await games.seat(game_id, body.seat_id)
             if seat.entity_id is None:
@@ -1122,7 +1122,6 @@ class RuleTextOut(BaseModel):
 class CalculateIn(BaseModel):
     code: str = Field(min_length=1, max_length=MAX_CODE_CHARS)
     reason: str = Field(default="", max_length=MAX_CALC_REASON_CHARS)
-    secret: bool = True
     client_key: str = Field(min_length=1, max_length=64)
 
 
@@ -1135,7 +1134,7 @@ async def calculate(
     tables: TableService = Depends(table_service),
     table: TableView = Depends(table_view),
 ) -> GameDetail:
-    """Evaluate a deterministic calculation."""
+    """Evaluate a calculation, commit its set_doc changes and record it at the GM desk, even when it changes nothing."""
     table.require_gm()
     key = user_key(table.principal.id, body.client_key, "calculate")
     async with read(c) as repos:
@@ -1143,7 +1142,7 @@ async def calculate(
             return await _detail(c, games, game_id, table.principal)
         result, seq = await tables.prepare_calculation(game_id, body.code, body.reason)
     async with table.write(c, game_id, advance=True):
-        await tables.record_calculation(game_id, result, client_key=key, expected_seq=seq, secret=body.secret)
+        await tables.record_calculation(game_id, result, client_key=key, expected_seq=seq)
     return await _detail(c, games, game_id, table.principal)
 
 

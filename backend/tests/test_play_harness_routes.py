@@ -853,14 +853,16 @@ def test_reveals_state_and_scene_presence_from_the_gm_desk(client):
     assert lit.is_success, lit.text
     sheet = next(s for s in lit.json()["gm"]["seats"] if s["seat_id"] == other)
     assert {i["key"]: i["value"] for i in sheet["state"]}["lantern"] == "lit"
+    # Every value belongs to a document: the desk keeps no shared state, and a value without a document is refused.
+    assert "game_state" not in lit.json()["gm"]
     shared = client.post(base + "/state", json={"key": "alarm", "value": "ringing"})
-    assert {i["key"]: i["value"] for i in shared.json()["gm"]["game_state"]} == {"alarm": "ringing"}
+    assert shared.status_code == 400 and "Name the module document" in shared.text
     cleared = client.post(base + "/state", json={"seat_id": other, "key": "lantern", "value": None})
     sheet = next(s for s in cleared.json()["gm"]["seats"] if s["seat_id"] == other)
     assert "lantern" not in {i["key"] for i in sheet["state"]}
     assert client.post(base + "/state", json={"seat_id": gm, "key": "lantern", "value": "lit"}).status_code == 400
-    # The guest learns the shared alarm but nothing about another character's sheet.
-    assert [e["detail"]["state"]["key"] for e in _events(client, gid, "state", guest)] == ["alarm"]
+    # The guest learns nothing about another character's sheet.
+    assert _events(client, gid, "state", guest) == []
     left = client.post(base + "/scene", json={"remove_members": [other]})
     assert left.is_success, left.text
     assert {s["id"]: s["on_scene"] for s in left.json()["seats"]}[other] is False
@@ -1110,8 +1112,9 @@ def test_a_human_gm_runs_calls_and_rolls_on_the_same_queue(client):
     assert (ended.json()["pending_roll"], ended.json()["pending_speakers"]) == (None, [])
 
 
-def test_the_gm_calculator_commits_what_the_code_changed_in_place(client):
-    """The human GM's calculator runs outside the write and then commits its edits together, or none of them."""
+def test_the_gm_calculator_commits_its_set_doc_calls_and_records_every_run(client):
+    """The human GM's calculator runs outside the write and then commits its edits together, or none of them. Every
+    run is recorded behind the screen, even one that changes nothing, so the desk shows its result."""
     TestProviderControl.register_responder(Purpose.gm_prep, _echo_instruction)
     game = _open(client, gm=True)
     gid = game["id"]
@@ -1129,28 +1132,42 @@ def test_the_gm_calculator_commits_what_the_code_changed_in_place(client):
     def states() -> list[tuple[str, Any]]:
         return [(e["detail"]["state"]["key"], e["detail"]["state"]["value"]) for e in _events(client, gid, "state")]
 
-    wound = "doc = docs[sorted(docs)[0]]\ndoc['calc_probe'] = 7\nstate['bells'] = 3"
+    wound = "ref = sorted(docs)[0]\nset_doc(ref, 'calc_probe', 7)\nset_doc(ref, 'bells', 3)"
     first = calculate(wound, "wound")
     assert first.is_success, first.text
     assert calculate(wound, "wound").is_success
     (audit,) = audits()
     edits = audit["detail"]["mechanics"]["committed_edits"]
     assert (audit["visibility"]["kind"], audit["detail"]["mechanics"]["result"]) == ("gm_only", None)
+    doc = edits[0]["doc"]
     assert edits == [
-        {"doc": edits[0]["doc"], "key": "calc_probe", "previous": None, "value": 7},
-        {"key": "bells", "previous": None, "value": 3},
+        {"doc": doc, "key": "calc_probe", "previous": None, "value": 7},
+        {"doc": doc, "key": "bells", "previous": None, "value": 3},
     ]
-    assert edits[0]["doc"] and states() == [("calc_probe", 7), ("bells", 3)]
-    rejected = calculate("state['bells'] = 4\ndocs['No such document'] = {}", "rejected")
+    assert doc and states() == [("calc_probe", 7), ("bells", 3)]
+    rejected = calculate("set_doc(sorted(docs)[0], 'bells', 4)\nset_doc('No such document', 'x', 1)", "rejected")
     assert rejected.status_code == 400 and "docs has no document 'No such document'" in rejected.text
     assert len(audits()) == 1 and states() == [("calc_probe", 7), ("bells", 3)]
-    healed = calculate("del docs[sorted(docs)[0]]['calc_probe']\ndel state['bells']", "healed")
+    # Changing docs directly keeps nothing, and the retired shared state is no input.
+    kept = calculate("docs[sorted(docs)[0]]['bells'] = 9\ndocs[sorted(docs)[0]]['bells']", "kept")
+    assert kept.is_success and audits()[-1]["detail"]["mechanics"]["committed_edits"] == []
+    assert "NameError: name 'state' is not defined" in calculate("state['bells'] = 4", "state").text
+    healed = calculate("ref = sorted(docs)[0]\nset_doc(ref, 'calc_probe', None)\nset_doc(ref, 'bells', None)", "healed")
     assert healed.is_success
     assert audits()[-1]["detail"]["mechanics"]["committed_edits"] == [
-        {"doc": edits[0]["doc"], "key": "calc_probe", "previous": 7, "value": None, "cleared": True},
-        {"key": "bells", "previous": 3, "value": None, "cleared": True},
+        {"doc": doc, "key": "calc_probe", "previous": 7, "value": None, "cleared": True},
+        {"doc": doc, "key": "bells", "previous": 3, "value": None, "cleared": True},
     ]
     assert states()[-2:] == [("calc_probe", None), ("bells", None)]
+    # A run that changes nothing is still recorded at the desk with its result, and never reaches the scene.
+    assert calculate("result = 6 + 3", "sum").is_success
+    assert audits()[-1]["detail"]["mechanics"] == {
+        "code": "result = 6 + 3",
+        "reason": "Probe",
+        "result": 9,
+        "committed_edits": [],
+    }
+    assert [e["visibility"]["kind"] for e in _events(client, gid, "calculation")] == ["gm_only"] * 4
 
 
 def test_user_switches_and_delete_during_in_flight_turn_never_show_interrupted_error(client):
@@ -1244,12 +1261,12 @@ def test_calculate_route_ignores_ooc_whisper_and_director_note_between_prepare_a
         return result, seq
 
     monkeypatch.setattr(TableService, "prepare_calculation", prepare_with_side_traffic)
-    resp = client.post(
-        base + "/calculate",
-        json={"code": "state['bells'] = 4\nstate['bells']", "reason": "Count bells", "client_key": "side-ok"},
-    )
+    code = "ref = sorted(docs)[0]\nset_doc(ref, 'bells', 4)\nref"
+    resp = client.post(base + "/calculate", json={"code": code, "reason": "Count bells", "client_key": "side-ok"})
     assert resp.is_success, resp.text
-    assert any(item["key"] == "bells" and item["value"] == 4 for item in resp.json()["gm"]["game_state"])
+    (audit,) = [e for e in _events(client, gid, "calculation") if e["detail"]["mechanics"]["reason"] == "Count bells"]
+    (edit,) = audit["detail"]["mechanics"]["committed_edits"]
+    assert (edit["key"], edit["value"]) == ("bells", 4)
 
 
 def test_human_http_routes_share_unified_table_field_limits(client):
@@ -1283,7 +1300,7 @@ def test_human_http_routes_share_unified_table_field_limits(client):
     assert client.post(
         base + "/reveals", json={"seats": [mine["id"]], "title": long_clue_title, "text": long_prose}
     ).is_success
-    assert client.post(base + "/state", json={"key": long_state_key, "value": 1}).is_success
+    assert client.post(base + "/state", json={"seat_id": mine["id"], "key": long_state_key, "value": 1}).is_success
     assert client.post(base + "/posts", json={"kind": "ooc", "speech": long_prose}, headers=guest).is_success
     assert client.post(base + "/whispers", json={"seat_id": mine["id"], "text": long_prose}).is_success
     assert client.put(base + f"/seats/{mine['id']}/note", json={"markdown": "N" * 10_000}, headers=guest).is_success
@@ -1317,7 +1334,7 @@ def test_human_http_routes_share_unified_table_field_limits(client):
         client.post(
             base + "/reveals", json={"seats": [mine["id"]], "title": "C" * (MAX_CLUE_TITLE_CHARS + 1), "text": "x"}
         ),
-        client.post(base + "/state", json={"key": "K" * (MAX_STATE_KEY_CHARS + 1), "value": 1}),
+        client.post(base + "/state", json={"seat_id": mine["id"], "key": "K" * (MAX_STATE_KEY_CHARS + 1), "value": 1}),
         client.post(base + "/scene", json={"title": "S" * (MAX_SCENE_FIELD_CHARS + 1)}),
         client.put(base + f"/seats/{mine['id']}/note", json={"markdown": "N" * (MAX_NOTE_CHARS + 1)}, headers=guest),
         client.put(base + "/gm-notes", json={"notes": "N" * (MAX_NOTE_CHARS + 1)}),
