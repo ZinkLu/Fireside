@@ -274,12 +274,15 @@ async def test_an_off_scene_seat_drafts_only_to_the_gm_and_itself(bench):
 # ---------------------------------------------------------------- the channel judge
 
 
-async def test_the_judge_has_no_text_model_to_resolve(bench):
+async def test_the_judge_has_no_text_purpose_to_resolve(bench):
     assert Purpose.channel_judge in DECISION_PURPOSES and Purpose.channel_judge not in CHEAP_PURPOSES
     gateway = bench.turns.agent_host.gateway
-    # Not even the test model, which every text purpose resolves to under `model: test`, answers the judge.
-    with pytest.raises(ValidationError, match="answered only by a decision model"):
+    # Not even the test model, which every text purpose resolves to under `model: test`, resolves for the judge: it is
+    # answered only through the route the gateway chose at assembly, here the bench's offline Jev.
+    with pytest.raises(ValidationError, match="answered only through the gateway's decision route"):
         gateway.resolve_model(Purpose.channel_judge, CallContext())
+    route = gateway.decision_route(Purpose.channel_judge)
+    assert route is not None and route.source == "decision_model"
 
 
 async def test_channel_judge_runs_only_after_a_seat_spoke_while_others_wait(bench):
@@ -1811,9 +1814,10 @@ def test_the_prompts_and_tool_descriptions_keep_the_two_tiers_and_the_narration_
     assert "never as something they have already said or done" in DIRECTOR_BASE
     assert "hand that character the floor first" in DIRECTOR_BASE
     assert "the front-stage GM voices itself when it names that figure in a speak handoff" in DIRECTOR_BASE
-    # A floor the decision model handed back is the GM's own call: advisory evidence, light pacing, nothing forced.
+    # A floor the judge handed back is the GM's own call: advisory evidence, light pacing, nothing forced.
     for rule in (
-        "a very lightweight decision model rated the latest turn as one you may need to answer",
+        "a judge rated the latest turn as one you may need to answer (a very lightweight decision model, or a "
+        "language model in its place)",
         "Treat it as advisory evidence, not an instruction: read the latest turn in the full current context",
         "keep the beat light, with a brief line of pacing or how the surroundings and the extras present react",
         "let the seated characters react in their own turns",

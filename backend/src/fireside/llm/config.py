@@ -108,7 +108,8 @@ class DecisionModelConfig(BaseModel):
 
     A decision model answers predefined questions with a choice, a probability per option and a confidence; it writes
     no text. When its probability of an intervention is strictly greater than ``intervention_threshold``, the
-    intervention happens; at or below it, the queue goes on. No text model answers such a purpose.
+    intervention happens; at or below it, the queue goes on. When the gateway is assembled without its credential, a
+    language model answers in its place, and the same threshold holds that model's self-assessed probability.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -229,8 +230,8 @@ class LlmConfig(BaseModel):
         for purpose in self.purposes:
             if purpose in DECISION_PURPOSES:
                 raise ValueError(
-                    f"llm.purposes.{purpose.value}: {purpose.value} has no text model; only "
-                    f"llm.decision_models.{purpose.value} answers it"
+                    f"llm.purposes.{purpose.value}: {purpose.value} is not a text purpose; "
+                    f"llm.decision_models.{purpose.value} answers it, else the model of llm.slots.cheap"
                 )
         for path, model_id in references:
             if model_id == "test":
@@ -261,8 +262,8 @@ class LlmConfig(BaseModel):
         return self
 
     def decision_model(self, purpose: Purpose) -> DecisionModelConfig | None:
-        """The decision model configured for this purpose, or None: a channel judge without one hands every judged
-        turn to the GM."""
+        """The decision model configured for this purpose, or None: a channel judge without one is answered by the
+        cheap slot's language model, or hands every judged turn to the GM when there is none."""
         return self.decision_models.channel_judge if purpose == Purpose.channel_judge else None
 
     @property

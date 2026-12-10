@@ -23,7 +23,8 @@ parser.add_argument("--home", type=Path, required=True)
 parser.add_argument("command", choices=["serve"])
 parser.add_argument("--port", type=int, required=True)
 args = parser.parse_args()
-#: The channel judge's only model is a decision model; under the test model it answers offline.
+#: The channel judge's decision model, so the browser specs keep Jev's offline answers; under the test model it answers
+#: offline.
 DECISION_LANE = {
     "providers": {"typesafe": {"kind": "typesafe"}},
     "decision_models": {

@@ -239,10 +239,13 @@ async def test_routing_rules(make_gateway):
     gw = make_gateway(cfg)
     assert gw.resolve_model(Purpose.seat_turn, ctx()).id == "test:default"
     assert gw.resolve_model(Purpose.summary_draft, ctx()).id == "test:cheap"
-    # The channel judge is a decision model's alone: it has no text model, in any slot or by any override.
+    # The channel judge is answered only through its decision route: no text purpose resolves for it, in any slot or
+    # by any override, and a seat's model never becomes its judge.
     for selection in (ctx(), ctx(model_override="test:seat")):
-        with pytest.raises(ValidationError, match="answered only by a decision model"):
+        with pytest.raises(ValidationError, match="answered only through the gateway's decision route"):
             gw.resolve_model(Purpose.channel_judge, selection)
+    route = gw.decision_route(Purpose.channel_judge)
+    assert route is not None and (route.source, route.model) == ("llm.slots.cheap", "test:cheap")
     assert gw.resolve_model(Purpose.summary_draft, ctx(model_override="test:seat")).id == "test:seat"
     gw.router.set_defaults(ModelDefaults(default="test:default"))
     assert gw.resolve_model(Purpose.authoring_chat, ctx()).id == "test:default"

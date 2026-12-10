@@ -115,7 +115,7 @@ def test_the_annotated_example_makes_jev_the_channel_judge(tmp_path):
     lane = config.llm.decision_model(Purpose.channel_judge)
     assert lane is not None
     assert (lane.model_id, lane.intervention_threshold, lane.price_in) == ("typesafe:jev-1.14.0", 0.1, 42_000)
-    # Jev is the judge's only model: the example routes no text model to it.
+    # Jev is the example's judge: no text purpose is routed to it.
     assert "channel_judge" not in config.llm.purposes
     assert config.llm.decision_model(Purpose.gm_turn) is None
     # Every lane value is written out in the example; none comes from a default.
@@ -131,15 +131,54 @@ def test_the_annotated_example_makes_jev_the_channel_judge(tmp_path):
     assert "typesafe" not in {entry["provider"] for entry in raw["models"].values()}
 
 
-def test_without_the_decision_model_block_the_example_has_no_channel_judge_model(tmp_path):
+def _example(tmp_path, edit=None) -> Path:
     raw = pyyaml.safe_load(EXAMPLE.read_text(encoding="utf-8"))
-    del raw["llm"]["decision_models"]
+    if edit is not None:
+        edit(raw["llm"])
     source = tmp_path / "config.yaml"
     source.write_text(pyyaml.safe_dump(raw), encoding="utf-8")
-    config = load_settings([source], home=tmp_path)
-    # The configuration still loads; every judged turn then hands the floor to the GM, and no text model judges.
+    return source
+
+
+def test_without_the_decision_model_block_the_example_still_routes_no_text_purpose_to_the_judge(tmp_path):
+    config = load_settings([_example(tmp_path, lambda llm: llm.pop("decision_models"))], home=tmp_path)
+    # The configuration still loads, and no llm.purposes entry names a judge: the gateway chooses one at assembly.
     assert config.llm.decision_model(Purpose.channel_judge) is None
     assert "channel_judge" not in config.llm.purposes
+
+
+def _drop_cheap(llm: dict) -> None:
+    llm.pop("decision_models")
+    del llm["slots"]["cheap"]
+
+
+@pytest.mark.parametrize(
+    ("edit", "secrets", "route"),
+    [
+        (None, {"typesafe": "ts-example-key"}, ("decision_model", "typesafe:jev-1.14.0", 0.1)),
+        (None, {}, ("llm.slots.cheap", "openai:gpt-6-luna", 0.1)),
+        (lambda llm: llm.pop("decision_models"), {}, ("llm.slots.cheap", "openai:gpt-6-luna", None)),
+        (_drop_cheap, {}, ("llm.slots.default", "anthropic:claude-sonnet-5-5", None)),
+    ],
+    ids=["jev", "jev-without-its-key", "no-decision-model", "no-fast-model"],
+)
+async def test_the_example_assembles_its_judge_once_jev_then_the_fast_then_the_main_model(
+    tmp_path, edit, secrets, route
+):
+    config = load_settings([_example(tmp_path, edit)], home=tmp_path)
+    env = await make_env(tmp_path)
+    try:
+        gateway = build_gateway(
+            config.llm,
+            repos=env.repos,
+            transaction=transaction_scope,
+            clock=env.clock,
+            secrets=InMemorySecretsStore(secrets),
+        )
+    finally:
+        await env.db.dispose()
+    chosen = gateway.decision_route(Purpose.channel_judge)
+    assert chosen is not None and (chosen.source, chosen.model, chosen.threshold) == route
 
 
 async def test_the_example_decision_model_answers_offline_under_the_test_model(tmp_path):
@@ -236,7 +275,8 @@ LANE_BASE = "llm:\n  model: test\n  providers:\n    typesafe: {kind: typesafe}\n
             "  models:\n    openai:gpt-6-luna: {provider: openai, model: gpt-6-luna}\n"
             "  purposes: {channel_judge: openai:gpt-6-luna}\n",
             "llm.purposes.channel_judge",
-            "channel_judge has no text model; only llm.decision_models.channel_judge answers it",
+            "channel_judge is not a text purpose; llm.decision_models.channel_judge answers it, else the model of "
+            "llm.slots.cheap",
         ),
     ],
     ids=[

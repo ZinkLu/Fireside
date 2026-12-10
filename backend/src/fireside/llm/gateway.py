@@ -30,7 +30,7 @@ from fireside.llm._providers.openai import OpenAIAdapter
 from fireside.llm._providers.openai_compatible import OpenAICompatibleAdapter
 from fireside.llm._providers.test import TestAdapter
 from fireside.llm.config import LlmConfig, ProviderConfig
-from fireside.llm.decision import decide
+from fireside.llm.decision import DecisionRoute, decide, select_decision_route
 from fireside.llm.ledger import UsageLedger
 from fireside.llm.models.catalog import ModelCatalog
 from fireside.llm.models.models_dev import ModelsDevStore
@@ -42,6 +42,7 @@ from fireside.llm.secrets import SecretsStore
 from fireside.llm.streaming import forward_output
 from fireside.llm.testing import TestProviderControl
 from fireside.models.llm import (
+    DECISION_PURPOSES,
     CallContext,
     DecisionRequest,
     DecisionResult,
@@ -195,6 +196,15 @@ class Gateway:
             config.limits.per_provider_concurrency, {k: v for k, v in per_provider.items() if v}
         )
         self.quoter = QuoteEstimator(router, ledger)
+        # Chosen once, here: a route is never switched at runtime, so a failing decision model stays visible.
+        self.decision_routes: dict[Purpose, DecisionRoute] = {}
+        for purpose in sorted(DECISION_PURPOSES):
+            route = select_decision_route(config, secrets.has, purpose)
+            if route is None:
+                logger.warning("no decision model or language model can answer %s", purpose.value)
+                continue
+            self.decision_routes[purpose] = route
+            logger.info("decision route for %s: %s (%s)", purpose.value, route.model, route.reason)
 
     def resolve_model(self, purpose: Purpose | str, ctx: CallContext) -> ModelSpec:
         return self.router.resolve(purpose, ctx)
@@ -284,10 +294,15 @@ class Gateway:
             self, p, ctx, output_model=output_model, max_tokens=max_tokens, temperature=temperature, timeout_s=timeout_s
         )
 
-    async def decide(self, purpose: Purpose | str, request: DecisionRequest, *, ctx: CallContext) -> DecisionResult:
-        """Ask the purpose's configured decision model: typed answers with probabilities, never text.
+    def decision_route(self, purpose: Purpose) -> DecisionRoute | None:
+        """Who answers this decision purpose, as chosen when the gateway was assembled; None when nothing can."""
+        return self.decision_routes.get(purpose)
 
-        Only a purpose with an ``llm.decision_models`` entry has one. Failures raise; no text model is tried instead.
+    async def decide(self, purpose: Purpose | str, request: DecisionRequest, *, ctx: CallContext) -> DecisionResult:
+        """Ask the purpose's assembled decision route: typed answers to Choice questions.
+
+        The route is the purpose's decision model, or the language model chosen in its place at assembly. Failures
+        raise; nothing else is tried instead.
         """
         return await decide(self, self._check_purpose(purpose), request, ctx)
 

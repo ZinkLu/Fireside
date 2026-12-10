@@ -1,4 +1,5 @@
-"""The channel judge: one decision-model question, a direct floor ruling, failures, its context, privacy and traces."""
+"""The channel judge: one floor question through the route chosen at assembly (Jev, else a language model in its place),
+a direct floor ruling, failures, its context, privacy and traces."""
 
 from __future__ import annotations
 
@@ -29,6 +30,8 @@ from fireside.models.module import FrontPageCard
 from fireside.models.play import GmAction, SpeakAction
 from fireside.play.prompts import DEFAULT_GM_PERSONA
 from fireside.play.service.channel import (
+    DECISION_QUESTIONS,
+    FLOOR_QUESTION,
     NOT_CONFIGURED,
     RECENT_CHARS,
     RECENT_EVENTS,
@@ -38,7 +41,7 @@ from fireside.play.service.channel import (
 )
 from fireside.store.orm.transaction import transaction_scope
 from tests.support.env import SECRET, SELF_NOTE, WORLD_FACT
-from tests.support.jev import jev
+from tests.support.jev import jev, llm_floor
 
 KEY = "ts-test-key-0002"
 GM = GmAction()
@@ -73,14 +76,15 @@ def lane(threshold: float, **llm: object) -> LlmConfig:
     )
 
 
-async def _judge_with(bench, monkeypatch, config: LlmConfig, *, transport=None) -> Sink:
-    """Give the channel judge its own gateway, record its traces, and fail on any text-model call it makes."""
+async def _judge_with(bench, monkeypatch, config: LlmConfig, *, transport=None, secrets=None) -> Sink:
+    """Give the channel judge its own gateway, record its traces, and fail on any agent run through its host: the judge
+    asks only Gateway.decide."""
     gateway = build_gateway(
         config,
         repos=bench.env.repos,
         transaction=transaction_scope,
         clock=bench.env.clock,
-        secrets=InMemorySecretsStore({"typesafe": KEY}),
+        secrets=InMemorySecretsStore({"typesafe": KEY}) if secrets is None else secrets,
         transport=transport,
         sleep=lambda seconds: None,
     )
@@ -98,7 +102,8 @@ async def _judge_with(bench, monkeypatch, config: LlmConfig, *, transport=None) 
 
 
 def _no_text_judge() -> None:
-    """No offline text model answered under the channel judge's purpose: its only offline calls are decisions."""
+    """No language model answered under the channel judge's purpose: with Jev on the route, even when it fails, the
+    only offline calls are decisions (the offline table registers a language-model judge that would show up here)."""
     judged = [c for c in TestProviderControl.history() if c["purpose"] == Purpose.channel_judge.value]
     assert [c for c in judged if c["schema"] != "decision"] == []
 
@@ -192,7 +197,23 @@ async def test_at_or_below_the_threshold_the_queue_goes_on_and_no_text_model_run
     assert (trace.output["intervene_probability"], trace.output["threshold"]) == (p_intervene, 0.5)
     assert trace.output["floor"]["probabilities"] == {"gm_intervene": p_intervene, "continue_queue": 1 - p_intervene}
     assert trace.output["final"]["decision"] == "continue_queue" and trace.output["final"]["by"] == "decision_model"
-    assert set(trace.output) == {"stage", "floor", "intervene_probability", "threshold", "escalated", "final"}
+    assert set(trace.output) == {
+        "stage",
+        "route",
+        "scores",
+        "floor",
+        "intervene_probability",
+        "threshold",
+        "escalated",
+        "final",
+    }
+    assert trace.output["scores"] == "decision_model"
+    assert trace.output["route"] == {
+        "kind": "decision_model",
+        "model": "typesafe:jev-1.14.0",
+        "source": "decision_model",
+        "reason": "llm.decision_models.channel_judge is configured; model: test answers offline",
+    }
     # The queue goes on to Quinn, who is next.
     assert await bench.step(game.id) == "seat"
 
@@ -279,8 +300,8 @@ async def test_a_failed_decision_model_hands_the_floor_to_the_gm_and_no_text_mod
     assert (await bench.games.game(game.id)).floor_queue == (SpeakAction(seat_id=quinn.id), GM)
 
 
-async def test_without_a_decision_model_every_judged_turn_goes_to_the_gm_and_no_text_model_runs(bench, monkeypatch):
-    sink = await _judge_with(bench, monkeypatch, LlmConfig(model="test"))
+async def test_with_nothing_to_judge_every_judged_turn_goes_to_the_gm(bench, monkeypatch):
+    sink = await _judge_with(bench, monkeypatch, LlmConfig())  # No decision model, and no text model to stand in.
     game, seats = await _spoken(bench)
     recorder = Recorder(jev(0.1))
     assert await bench.step(game.id) == "judge"
@@ -291,7 +312,7 @@ async def test_without_a_decision_model_every_judged_turn_goes_to_the_gm_and_no_
         (SpeakAction(seat_id=seats["Quinn"].id),),
         NOT_CONFIGURED,
     )
-    assert "No decision model is configured" in NOT_CONFIGURED
+    assert "No decision model or language model is configured" in NOT_CONFIGURED
     assert recorder.asked == []
     _no_text_judge()
     trace = sink.decision()
@@ -510,3 +531,193 @@ async def test_a_live_decision_model_is_asked_one_question_and_is_metered_and_tr
     assert (row.provider, row.model, row.outcome) == ("typesafe", "typesafe:jev-1.14.0", "ok")
     assert (row.seat_id, row.trace_id, row.cost_usd_micros) == (seats["GM"].id, trace.id, 38)
     assert KEY not in (trace.messages_json or "")
+
+
+# ---------------------------------------------------------------- a language model in the decision model's place
+
+
+class LlmJudge:
+    """The channel judge's offline language model: its structured answers in turn, and every request it was sent."""
+
+    def __init__(self, *replies: str) -> None:
+        self.replies = list(replies)
+        self.sent: list[list] = []
+        TestProviderControl.register_responder(Purpose.channel_judge, self.answer)
+
+    def answer(self, messages, seed) -> str:
+        self.sent.append(list(messages))
+        return self.replies.pop(0) if len(self.replies) > 1 else self.replies[0]
+
+
+def _fast_model(threshold: float | None = None) -> LlmConfig:
+    """The offline test model as the fast model, not forced: with a decision-model block it lacks its credential."""
+    slots = ModelDefaults(default="test:default", cheap="test:default")
+    return lane(threshold, slots=slots) if threshold is not None else LlmConfig(slots=slots)
+
+
+def _llm_calls() -> list[dict]:
+    return [c for c in TestProviderControl.history() if c["purpose"] == Purpose.channel_judge.value]
+
+
+async def test_without_a_decision_model_the_fast_model_judges_and_its_choice_decides(bench, monkeypatch):
+    sink = await _judge_with(bench, monkeypatch, _fast_model(), secrets=InMemorySecretsStore())
+    game, seats = await _spoken(bench)
+    calls = _spy_judgments(bench, monkeypatch)
+    # Its own P(gm_intervene) is 0.3, but no threshold is configured: none is invented, and its choice stands.
+    judge = LlmJudge(llm_floor("continue_queue", p_intervene=0.3, confidence=0.6, reason="Mara asks Quinn."))
+    assert await bench.step(game.id) == "judge"
+
+    after = await bench.games.game(game.id)
+    assert after.floor_queue == (SpeakAction(seat_id=seats["Quinn"].id), GM) and after.channel.unjudged_seq == 0
+    assert [c["intervene"] for c in calls] == [False] and len(judge.sent) == 1
+    trace = sink.decision()
+    assert trace.output is not None and trace.outcome == "ok"
+    assert trace.output["route"] == {
+        "kind": "language_model",
+        "model": "test:default",
+        "source": "llm.slots.cheap",
+        "reason": "no llm.decision_models.channel_judge is configured; the fast model, llm.slots.cheap",
+    }
+    assert (trace.output["scores"], trace.output["threshold"], trace.output["escalated"]) == (
+        "self_reported",
+        None,
+        False,
+    )
+    assert trace.output["floor"] == {
+        "choice": "continue_queue",
+        "confidence": 0.6,
+        "probabilities": {"gm_intervene": 0.3, "continue_queue": 0.7},
+        "reason": "Mara asks Quinn.",
+    }
+    assert trace.output["final"]["by"] == "decision_model"
+    assert "no threshold is configured, so its choice decides" in trace.output["final"]["reason"]
+    assert (trace.requested_model, trace.model, trace.requests) == ("test:default", "test:default", 1)
+    async with bench.env.read() as repos:
+        (row,) = await repos.usage.list(UsageQuery(game_id=game.id, purpose=Purpose.channel_judge.value), limit=10)
+    assert (row.provider, row.model, row.outcome, row.trace_id) == ("test", "test:default", "ok", trace.id)
+
+
+@pytest.mark.parametrize(
+    ("answer", "intervene", "evidence"),
+    [
+        (llm_floor("continue_queue", p_intervene=0.3, confidence=0.6), True, "self-reported P(gm_intervene) = 0.300"),
+        (llm_floor("continue_queue", p_intervene=0.1), False, "threshold 0.1"),
+        (llm_floor("gm_intervene"), True, "threshold 0.1, but it gave no probability, so its choice decides"),
+    ],
+    ids=["above", "equal", "no-probability"],
+)
+async def test_a_configured_threshold_holds_the_language_model_too(bench, monkeypatch, answer, intervene, evidence):
+    # Jev is configured without its credential: the fast model judges, and Jev's threshold still applies.
+    sink = await _judge_with(bench, monkeypatch, _fast_model(0.1), secrets=InMemorySecretsStore())
+    game, seats = await _spoken(bench)
+    calls = _spy_judgments(bench, monkeypatch)
+    before = await bench.games.game(game.id)
+    LlmJudge(answer)
+    assert await bench.step(game.id) == "judge"
+
+    trace = sink.decision()
+    assert trace.output is not None and trace.output["route"]["source"] == "llm.slots.cheap"
+    assert "credential is not set" in trace.output["route"]["reason"]
+    assert (trace.output["threshold"], trace.output["escalated"]) == (0.1, intervene)
+    (call,) = calls
+    assert call["intervene"] is intervene and (call["floor"], call["channel"]) == (before.floor_queue, before.channel)
+    assert evidence in trace.output["final"]["reason"]
+    held = await bench.games.game(game.id)
+    if not intervene:
+        assert held.floor_queue == (SpeakAction(seat_id=seats["Quinn"].id), GM)
+        return
+    assert held.floor_queue == (GM,) and held.channel.paused_queue == (SpeakAction(seat_id=seats["Quinn"].id),)
+    reason = held.channel.judge_reason
+    for part in (
+        "A language model (test:default), judging in place of a decision model, flagged this turn for the GM",
+        evidence,
+        "Its scores are self-assessed, not calibrated.",
+        'Its note: "The turn speaks for itself."',
+        ADVISORY,
+    ):
+        assert part in reason
+    assert "very lightweight" not in reason
+    # The GM's next beat reads the evidence as advisory and gives the floor back.
+    prompts: list[dict] = []
+    TestProviderControl.register_responder(Purpose.gm_turn, _gm_resumes(prompts, ["Quinn"]))
+    assert await bench.step(game.id) == "gm"
+    assert (prompts[0]["paused_queue"], prompts[0]["judge_reason"]) == (["Quinn"], reason)
+    assert (await bench.games.game(game.id)).floor_queue == (SpeakAction(seat_id=seats["Quinn"].id), GM)
+
+
+async def test_the_language_model_reads_exactly_the_public_projection(bench, monkeypatch):
+    await _judge_with(bench, monkeypatch, _fast_model(), secrets=InMemorySecretsStore())
+    game = await bench.open()
+    seats = await bench.seats(game.id)
+    mara, gm = seats["Mara"], seats["GM"]
+    assert await bench.step(game.id) == "gm"
+    whisper = "A private word: the ferryman is lying."
+    clue = "The lantern oil is laced with salt."
+    note = "Mara suspects the harbor master."
+    async with bench.env.write():
+        await bench.table.whisper(game.id, mara.id, whisper, sender=gm.id)
+        await bench.table.reveal(game.id, seats=[mara.id], title="Salted oil", text=clue)
+        await bench.table.write_note(game.id, mara.id, note)
+        await bench.table.write_note(game.id, gm.id, "GM only: the bell tower is a trap.")
+    assert await bench.step(game.id) == "seat"
+    asked: list[DecisionRequest] = []
+    channel = await bench.env.load(ChannelService)
+    decide = channel.agent_host.gateway.decide
+
+    async def spy(purpose, request, *, ctx):
+        asked.append(request)
+        return await decide(purpose, request, ctx=ctx)
+
+    monkeypatch.setattr(channel.agent_host.gateway, "decide", spy)
+    judge = LlmJudge(llm_floor("continue_queue"))
+    assert await bench.step(game.id) == "judge"
+
+    # The same request Jev would get: the one floor question, and the state as its prompt, exactly.
+    (request,) = asked
+    assert request.questions == DECISION_QUESTIONS and set(request.state) == CONTEXT_KEYS
+    ((system, prompt),) = judge.sent
+    assert json.loads(prompt.content) == request.state
+    assert FLOOR_QUESTION.instructions in system.content
+    sent = "\n".join(m.content for m in (system, prompt))
+    brief = (await bench.games.game(game.id)).director_brief
+    private = [whisper, clue, note, "bell tower", "Salted oil", SECRET, SELF_NOTE, WORLD_FACT, "Oren", "ledger"]
+    assert [text for text in private if text in sent] == []
+    assert brief and brief not in sent and "Guardrails" not in sent
+
+
+async def test_a_failed_language_model_hands_the_floor_to_the_gm(bench, monkeypatch):
+    sink = await _judge_with(bench, monkeypatch, _fast_model(0.1), secrets=InMemorySecretsStore())
+    game, seats = await _spoken(bench)
+    judge = LlmJudge(json.dumps({"floor": {"choice": "maybe"}}))
+    assert await bench.step(game.id) == "judge"
+
+    held = await bench.games.game(game.id)
+    assert held.floor_queue == (GM,) and held.channel.paused_queue == (SpeakAction(seat_id=seats["Quinn"].id),)
+    assert held.channel.judge_reason.startswith("The language model judging in place of a decision model failed (")
+    assert len(judge.sent) == 2  # The answer and its one repair.
+    trace = sink.decision()
+    assert trace.outcome == "failed" and trace.error is not None and trace.error.startswith("E_MODEL_OUTPUT_INVALID")
+    assert trace.output is not None and trace.output["final"]["by"] == "failure"
+    assert trace.output["route"]["kind"] == "language_model" and trace.requested_model == "test:default"
+
+
+async def test_an_interrupted_language_model_leaves_the_turn_owed(bench, monkeypatch):
+    sink = await _judge_with(bench, monkeypatch, _fast_model(), secrets=InMemorySecretsStore())
+    game, _ = await _spoken(bench)
+    LlmJudge(llm_floor("continue_queue"))
+    before = await bench.games.game(game.id)
+    TestProviderControl.cancel_on_call(len(TestProviderControl.history()) + 1)
+    with pytest.raises(DomainError) as cancelled:
+        await bench.step(game.id)
+    assert cancelled.value.code == ErrorCode.E_CANCELLED
+    held = await bench.games.game(game.id)
+    assert (held.floor_queue, held.channel) == (before.floor_queue, before.channel)
+    assert sink.decision().outcome == "cancelled"
+    assert [c["outcome"] for c in await _usage(bench, game.id)] == ["cancelled"]
+    assert _llm_calls()
+
+
+async def _usage(bench, game_id) -> list[dict]:
+    async with bench.env.read() as repos:
+        rows = await repos.usage.list(UsageQuery(game_id=game_id, purpose=Purpose.channel_judge.value), limit=10)
+    return [{"outcome": row.outcome, "model": row.model} for row in rows]
