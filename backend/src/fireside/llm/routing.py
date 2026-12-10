@@ -93,7 +93,14 @@ class Router:
         return auto
 
     def _auto(self, slot: ModelSlot) -> ModelSpec | None:
-        specs = [s for s in self.catalog.specs() if s.provider != "test" and s.auto and not _embed_only(s)]
+        specs = [
+            s
+            for s in self.catalog.specs()
+            if s.provider != "test"
+            and s.auto
+            and not _embed_only(s)
+            and (slot != ModelSlot.default or "tools" in s.capabilities)
+        ]
         for tier in _AUTO_TIERS.get(slot, ()):
             for spec in specs:
                 if spec.tier == tier and self.catalog.availability(spec).ok:

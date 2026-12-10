@@ -149,6 +149,8 @@ fireside --home /path/to/workspace doctor
 
 - The default workspace is `~/.fireside`; during development point `FIRESIDE_HOME` at a separate, already-created directory.
 - `FIRESIDE_MODEL=provider:model` forces one model for the whole table (`FIRESIDE_MODEL=test` runs offline). Without an override, each AI seat chooses its own model.
+- The automatic default slot requires native tools. For official OpenAI models, the SDK profile selects Responses when Chat Completions would reject tools with reasoning enabled. An explicit `llm.thinking: false` keeps Chat Completions on models that can turn reasoning off, including `gpt-6-luna`. Named OpenAI-compatible endpoints use Chat Completions.
+- For an authorized live tool check, set `FIRESIDE_SMOKE_OPENAI_KEY` and run `uv run --locked python scripts/smoke_openai_tools.py MODEL` from `backend/` once for each of `gpt-6.1-sol`, `gpt-6-astra` and `gpt-6-luna`. Each invocation allows one provider request and verifies that it executed the probe tool.
 - Secrets go in environment variables or a local `secrets.yaml` with mode `0600`. Never commit them.
 
 ## Local material: `.data/`
