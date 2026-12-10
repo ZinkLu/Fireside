@@ -8,6 +8,10 @@ GM's tool catalogue is frozen the same way: its only game-specific part, the doc
 offer, follows from the game's snapshots. An unseated figure the AI GM names in a speak handoff is voiced by a
 single-turn fork of the GM's conversation: the same prefix with a short tail, discarded once its line is published.
 
+A seat's private notebook, the GM's included, reaches each of its turns as it stands, after the turn's prompt and in
+that turn's requests only. The seat's own notebook writes are no stage events for it, so no stale copy of the notebook
+settles into its stored conversation.
+
 Every role publishes only what it marks as public: the GM's narration blocks, a character's speech and action blocks.
 A turn's public blocks come from every model response it completes, before, between and after its tool calls, in the
 order the model wrote them; whatever else it writes stays in its own conversation.
@@ -112,6 +116,16 @@ def on_stage(event: GameEvent) -> bool:
 def stage_events(events: Sequence[GameEvent]) -> list[GameEvent]:
     """Main-stage events for agents: side-channel whispers and table talk are not part of the stage."""
     return [e for e in events if on_stage(e)]
+
+
+def stage_input(events: Sequence[GameEvent], seat_id: SeatId) -> list[GameEvent]:
+    """The main-stage events a seat's turn reads: every stage event except the seat's own notebook writes.
+
+    A notebook write is a note the seat authored, whether its AI wrote it or, for the GM, a human at the GM desk. The
+    notebook as it stands follows the turn's prompt as my_note instead, so no stale copy settles into the stored
+    conversation.
+    """
+    return [e for e in stage_events(events) if not (e.kind == "note" and e.author_seat_id == seat_id)]
 
 
 def compaction_focus(seat: Seat) -> str:
@@ -255,6 +269,7 @@ class TurnService(BaseService):
     async def _gm_prompt(
         self,
         game: Game,
+        gm: Seat,
         seats: Sequence[Seat],
         content: ModuleContent,
         fresh: Sequence[GameEvent],
@@ -276,7 +291,7 @@ class TurnService(BaseService):
             delta["judge_reason"] = game.channel.judge_reason
         if brief is not None:
             delta["director_brief_update"] = project_images_for_play(brief.text)
-        delta["events"] = [event_message(e, names) for e in stage_events(fresh)]
+        delta["events"] = [event_message(e, names) for e in stage_input(fresh, gm.id)]
         return json.dumps(delta, ensure_ascii=False)
 
     async def _voice_prompt(
@@ -352,14 +367,12 @@ class TurnService(BaseService):
         )
         character = content.entity(seat.entity_id) if seat.entity_id else None
         overlay = state_overlay(await self.table_service.game_state.for_game(game.id))
-        # Its own notebook writes are the only notes a seat sees. They stay out of its stage input: the notebook as it
-        # stands follows the prompt as my_note, so no stale copy of it settles into the stored conversation.
-        events = [e for e in stage_events(fresh) if not (e.kind == "note" and e.author_seat_id == seat.id)]
+        # Its own notebook writes are the only notes a seat sees, and they stay out of its stage input.
         return json.dumps(
             {
                 "scene": scene,
                 "my_live_attributes": live_attributes(character, overlay) if character else overlay.get(seat.id, {}),
-                "events": [event_message(e, names) for e in events],
+                "events": [event_message(e, names) for e in stage_input(fresh, seat.id)],
             },
             ensure_ascii=False,
         )
@@ -368,8 +381,11 @@ class TurnService(BaseService):
     def _my_note(seat: Seat) -> str:
         """The seat's notebook as it stands, sent after its turn's prompt; nothing when the notebook is empty.
 
-        It goes with this turn's requests only. The stored session keeps the turn's prompt without it, so every turn
-        reads one notebook, the latest, and the next turn's cached prefix still reaches the end of this prompt.
+        An AI seat's turn and the front-stage GM's beat send it alike, whoever wrote the notebook last: the seat's AI
+        or, for the GM, a human at the GM desk. It goes with this turn's requests only. The stored session keeps the
+        turn's prompt without it, so every turn reads one notebook, the latest, and the next turn's cached prefix still
+        reaches the end of this prompt. A voice fork sends none: it repeats the GM's stored conversation and adds only
+        its own tail.
         """
         if not seat.note.strip():
             return ""
@@ -411,7 +427,7 @@ class TurnService(BaseService):
         fresh, horizon = await self._fresh(game_id, seat.id, session)
         brief = await self._pending_brief(game_id, seat.id, briefed) if gm else None
         prompt = (
-            await self._gm_prompt(game, seats, content, fresh, session, brief)
+            await self._gm_prompt(game, seat, seats, content, fresh, session, brief)
             if gm
             else await self._seat_prompt(game, seat, seats, content, fresh)
         )
@@ -448,7 +464,7 @@ class TurnService(BaseService):
             on_response=output.add,
             compaction_focus=compaction_focus(seat),
             append_template_prompt=not gm,
-            ephemeral_prompt="" if gm else self._my_note(seat),
+            ephemeral_prompt=self._my_note(seat),
         )
         if not result.session_json:
             raise RuntimeError("The agent harness did not return a durable message history.")
