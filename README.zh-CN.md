@@ -26,7 +26,7 @@
 FIRESIDE_MODEL=test scripts/dev.sh
 ```
 
-打开终端显示的前端地址，在大厅安装示例模组并安排座位。真实试玩请把 [backend/config.example.yaml](backend/config.example.yaml) 复制到工作区，显式声明每个服务与模型，并设置 `llm.slots.default`。密钥来自服务对应的环境变量或现有的 `secrets.yaml` 文件（权限 `0600`），不要写入提交的示例。工作区默认位于 `~/.fireside`；前端没有设置页，也不会回退读取数据库配置。
+打开终端显示的前端地址，在大厅安装示例模组并安排座位。真实试玩请把 [backend/config.example.yaml](backend/config.example.yaml) 复制到工作区，显式声明每个服务与模型，并设置 `llm.slots.default`。密钥来自服务对应的环境变量或现有的 `secrets.yaml` 文件（权限 `0600`），不要写入提交的示例。示例在频道裁判（`channel_judge`）之前接入 TypeSafe 的 Jev 决策模型，每次裁判都会把这一轮发言和在场角色名发送给 TypeSafe；它需要 `TYPESAFE_API_KEY`，没有密钥时每次裁判都会把发言权交给 GM。删除 `llm.decision_models` 即可让裁判只用它的 LLM。工作区默认位于 `~/.fireside`；前端没有设置页，也不会回退读取数据库配置。
 
 ## 致谢
 

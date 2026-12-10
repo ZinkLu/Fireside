@@ -3,19 +3,23 @@
 from pathlib import Path
 
 import pytest
+import yaml as pyyaml
 from fireside_kernel.errors import ValidationError
 
 from fireside.bootstrap.config import load_settings
-from fireside.models.llm import Purpose
+from fireside.llm.gateway import build_gateway
+from fireside.llm.secrets import InMemorySecretsStore
+from fireside.models.llm import CallContext, DecisionQuestion, DecisionRequest, Purpose
+from fireside.store.orm.transaction import transaction_scope
+from tests.support.env import make_env
 
 API = "/api/v1"
 EXAMPLE = Path(__file__).parents[1] / "config.example.yaml"
-DECISION_EXAMPLE = Path(__file__).parents[1] / "config.decision-model.example.yaml"
 
 
 def test_annotated_example_supports_multiple_providers_models_roles_and_purposes(tmp_path):
     config = load_settings([EXAMPLE], home=tmp_path)
-    assert set(config.llm.providers) == {"anthropic", "openai", "local"}
+    assert set(config.llm.providers) == {"anthropic", "openai", "local", "typesafe"}
     assert len(config.llm.models) == 5
     assert config.llm.slots.default == "anthropic:claude-sonnet-5-5"
     assert config.llm.slots.cheap == "openai:gpt-6-luna"
@@ -103,19 +107,59 @@ def test_incomplete_compatible_provider_fails_before_gateway_construction(tmp_pa
     assert "base_url is required" in str(caught.value.details)
 
 
-def test_the_decision_model_example_merges_over_the_main_example(tmp_path):
-    base = load_settings([EXAMPLE], home=tmp_path)
-    assert base.llm.decision_model(Purpose.channel_judge) is None
-    config = load_settings([EXAMPLE, DECISION_EXAMPLE], home=tmp_path)
-    assert set(config.llm.providers) == {"anthropic", "openai", "local", "typesafe"}
-    assert config.llm.providers["typesafe"].kind == "typesafe"
-    assert config.llm.providers["typesafe"].endpoint("typesafe", 300).base_url == "https://api.typesafe.ai"
+def test_the_annotated_example_puts_jev_in_front_of_the_channel_judge(tmp_path):
+    config = load_settings([EXAMPLE], home=tmp_path)
+    typesafe = config.llm.providers["typesafe"]
+    assert (typesafe.kind, typesafe.timeout_s) == ("typesafe", 10)
+    assert typesafe.endpoint("typesafe", 300).base_url == "https://api.typesafe.ai"
     lane = config.llm.decision_model(Purpose.channel_judge)
     assert lane is not None
     assert (lane.model_id, lane.intervention_threshold, lane.price_in) == ("typesafe:jev-1.14.0", 0.05, 42_000)
     # The judge's LLM stays as configured: it reviews what the decision model flags.
     assert config.llm.purposes["channel_judge"] == "openai:gpt-6-luna"
     assert config.llm.decision_model(Purpose.gm_turn) is None
+    # Every lane value is written out in the example; none comes from a default.
+    raw = pyyaml.safe_load(EXAMPLE.read_text(encoding="utf-8"))["llm"]
+    assert raw["decision_models"] == {
+        "channel_judge": {
+            "provider": "typesafe",
+            "model": "jev-1.14.0",
+            "intervention_threshold": 0.05,
+            "price_in": 42_000,
+        }
+    }
+    assert "typesafe" not in {entry["provider"] for entry in raw["models"].values()}
+
+
+def test_without_the_decision_model_block_the_example_judge_is_its_llm_alone(tmp_path):
+    raw = pyyaml.safe_load(EXAMPLE.read_text(encoding="utf-8"))
+    del raw["llm"]["decision_models"]
+    source = tmp_path / "config.yaml"
+    source.write_text(pyyaml.safe_dump(raw), encoding="utf-8")
+    config = load_settings([source], home=tmp_path)
+    assert config.llm.decision_model(Purpose.channel_judge) is None
+    assert config.llm.purposes["channel_judge"] == "openai:gpt-6-luna"
+
+
+async def test_the_example_decision_model_answers_offline_under_the_test_model(tmp_path):
+    config = load_settings([EXAMPLE], home=tmp_path, overrides={"model": "test"})
+    env = await make_env(tmp_path)
+    try:
+        gateway = build_gateway(
+            config.llm,
+            repos=env.repos,
+            transaction=transaction_scope,
+            clock=env.clock,
+            secrets=InMemorySecretsStore(),
+        )
+        question = DecisionQuestion(instructions="Continue?", options={"gm_intervene": "Yes.", "continue_queue": "No."})
+        result = await gateway.decide(
+            Purpose.channel_judge, DecisionRequest(state={}, questions={"floor": question}), ctx=CallContext()
+        )
+    finally:
+        await env.db.dispose()
+    # No TypeSafe key is needed and nothing leaves the process: the offline provider answers.
+    assert (result.provider, result.model) == ("test", "test:default")
 
 
 LANE_BASE = "llm:\n  model: test\n  providers:\n    typesafe: {kind: typesafe}\n    openai: {kind: openai}\n"
