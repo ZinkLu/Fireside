@@ -18,7 +18,7 @@ from fireside.bootstrap.container import Container
 from fireside.server.authoring_replies import ReplyRegistry
 from fireside.server.broadcaster import Broadcaster
 from fireside.server.frame_mapping import FrameMapper
-from fireside.server.game_worker import GameDrafts, GameWorker
+from fireside.server.game_room import GameRoomRegistry
 from fireside.server.problems import RateLimited
 from fireside.server.tasks import TaskRunner
 
@@ -102,7 +102,7 @@ class AuthFailureLimiter:
 class ServerContainer(Container):
     """The application container plus the components that exist only while the HTTP server runs.
 
-    The server owns its task runner, the broadcaster with its frame mapper, the game worker, the authoring
+    The server owns its task runner, the broadcaster with its frame mapper, the game rooms, the authoring
     reply registry and the request limiters. They depend on the application container, never the reverse.
     """
 
@@ -118,12 +118,13 @@ class ServerContainer(Container):
         self.broadcaster.mapper = FrameMapper(self.repos, self.broadcaster).map
         # Background replies survive disconnects and remain available for the resumption window.
         self.replies = ReplyRegistry(self.broadcaster, self.runner, keep_s=realtime.ring_ttl_s)
-        # A single worker processes pending AI input for each game.
-        self.games = GameWorker(
+        # The AI runtime of each table in play: one room per game, with its main stage and Director lanes.
+        self.rooms = GameRoomRegistry(
             self,
             runner=self.runner,
             broadcaster=self.broadcaster,
-            drafts=GameDrafts(self.broadcaster, interval_s=realtime.draft_interval_s),
+            bus=self.bus,
+            draft_interval_s=realtime.draft_interval_s,
         )
         self.bus.subscribe(DomainEvent, self.broadcaster.on_domain_event)
         self.claim_limiter = RateLimiter(config.server.claim_rate_per_minute)
@@ -143,7 +144,10 @@ class ServerContainer(Container):
 
     @override
     async def shutdown(self) -> None:
-        await self.runner.shutdown(self.config.server.tasks.shutdown_grace_s)
+        grace_s = self.config.server.tasks.shutdown_grace_s
+        # The rooms stop listening and their lanes end first, so no event starts new work while the runner closes.
+        await self.rooms.aclose(grace_s)
+        await self.runner.shutdown(grace_s)
         # Shutdown barrier: every accepted edit is stored, projected and compacted before the database closes.
         await (await self.document_rooms()).close()
         await self.broadcaster.stop()

@@ -1,7 +1,7 @@
 """AI seats on a bundled adventure (#172): the lobby's front page is their shared public introduction.
 
 Spring Pavilion designates a front page of its own beside its GM premise and its GM-only documents. Played through
-the server and its game worker, every AI seat, a player character or a seated NPC, opens each turn with the seat base
+the server and its game rooms, every AI seat, a player character or a seated NPC, opens each turn with the seat base
 and the posture of its role (#180), then the title and the front page exactly as the lobby shows them to players,
 pictures reduced to their captions, followed by its own card. Nothing from the GM's book of the same game reaches a
 seat: not the premise, the GM handbook or any other module document, nor the bound core rules, the Director's briefs

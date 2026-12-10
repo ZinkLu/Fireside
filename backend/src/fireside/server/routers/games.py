@@ -70,8 +70,8 @@ from fireside.server.deps import (
     write,
 )
 from fireside.server.dto import body_images, extended
-from fireside.server.game_worker import PUBLIC_TURN_ERROR, WorkingPhase
 from fireside.server.routers.modules import ModuleFrontPageOut, ModuleVersionOut, card_cover, module_front_page
+from fireside.server.table_status import PUBLIC_TURN_ERROR, WorkingPhase
 from fireside.store.orm.session import close_current_session
 
 if TYPE_CHECKING:
@@ -124,8 +124,11 @@ class TableView:
             before = await c.repos.game_events.last_seq(game_id) if advance else None
             yield
             advanced = before is not None and await c.repos.game_events.last_seq(game_id) > before
+        # The table's room hears its committed events from now on: a write such as a Director request wakes the
+        # Director, and a room that opens here looks for due guidance at once.
+        room = c.rooms.room(game_id)
         if advanced:
-            c.games.kick(game_id)
+            room.kick()
 
     def own_seat(self) -> Seat:
         if self.seat is None:
@@ -158,7 +161,7 @@ class _WorkerActivity:
 
     @classmethod
     def sample(cls, c: ServerContainer, game_id: GameId) -> _WorkerActivity:
-        return cls(c.games.busy(game_id), c.games.working_seat(game_id), c.games.working_phase(game_id))
+        return cls(c.rooms.busy(game_id), c.rooms.working_seat(game_id), c.rooms.working_phase(game_id))
 
     def visible_to(self, seat: Seat | None, known: frozenset[SeatId]) -> bool:
         # A seated player sees the worker only when the actor is a seat they already know (the GM,
@@ -178,11 +181,11 @@ async def _detail(c: ServerContainer, games: GameService, game_id: GameId, princ
     active = next((activity for activity in (after, before) if activity.visible_to(seat, known)), None)
     privileged = seat is None or seat.role == "gm"
     if privileged:
-        error = c.games.error(game_id)
+        error = c.rooms.error(game_id)
     else:
         # Players only learn that a turn they could see failed, and only through sanitized copy.
-        failed = c.games.failed_seat(game_id)
-        error = PUBLIC_TURN_ERROR if (c.games.error(game_id) and failed is not None and failed in known) else None
+        failed = c.rooms.failed_seat(game_id)
+        error = PUBLIC_TURN_ERROR if (c.rooms.error(game_id) and failed is not None and failed in known) else None
     # Backstage preparation while the main stage is idle is shown to the GM side only.
     phase = active.phase if active else (after.phase if privileged else None)
     return extended(
@@ -197,7 +200,7 @@ async def _detail(c: ServerContainer, games: GameService, game_id: GameId, princ
 
 async def _kicked(c: ServerContainer, games: GameService, game_id: GameId, table: TableView) -> GameDetail:
     """Advance one beat and return the updated view."""
-    c.games.kick(game_id)
+    c.rooms.kick(game_id)
     return await _detail(c, games, game_id, table.principal)
 
 
@@ -212,7 +215,7 @@ async def _floor_turn(c: ServerContainer, game_id: GameId) -> AsyncGenerator[Non
         yield
     except DomainError as exc:
         if exc.code == ErrorCode.E_NOT_YOUR_TURN:
-            c.games.kick(game_id)
+            c.rooms.kick(game_id)
         raise
 
 
@@ -446,7 +449,7 @@ async def open_game(
             client_key=key,
         )
     if existing is None:
-        c.games.kick(game.id)
+        c.rooms.kick(game.id)
     return await _detail(c, games, game.id, principal)
 
 
@@ -476,10 +479,11 @@ async def get_game(
 async def delete_game(
     game_id: GameId, c: ServerContainer = Depends(get_container), games: GameService = Depends(game_service)
 ) -> Response:
-    c.games.cancel(game_id)
+    # In-flight AI work stops before the game goes, and its room closes once it is gone.
+    c.rooms.pause(game_id)
     async with write(c):
         await games.delete(game_id)
-    c.games.cancel(game_id)
+    await c.rooms.discard(game_id)
     return Response(status_code=204)
 
 
@@ -890,7 +894,7 @@ async def set_pace(
         await tables.set_pace(game_id, body.pace)
     if body.pace == "paused":
         # Pausing is the brake on AI chains: in-flight turns, the Director and compaction stop now.
-        c.games.cancel(game_id)
+        c.rooms.pause(game_id)
         return await _detail(c, games, game_id, table.principal)
     return await _kicked(c, games, game_id, table)
 
@@ -1027,7 +1031,7 @@ async def request_director(
         await tables.request_director(
             game_id, body.instruction, client_key=user_key(gm_id, body.client_key, "director")
         )
-    c.games.prepare(game_id)
+    # The committed request wakes the table's Director lane; a Director already running serves it right after.
     return await _detail(c, games, game_id, table.principal)
 
 
@@ -1196,8 +1200,7 @@ async def assign_seat(
             from fireside.access.service.invites import InviteService
 
             await (await c.load(InviteService)).revoke_sessions(before)
-    if previous is None or previous.occupant != occupant:
-        c.games.on_seat_changed(game_id, seat_id)
+    # A changed controller reaches the table's room as a seat change: a turn of that seat in flight plays again.
     return await _detail(c, games, game_id, principal)
 
 
@@ -1219,11 +1222,8 @@ async def set_model(
         table.require_gm()
     if body.model_id:
         c.gateway.require_tool_model(body.model_id)  # AI seats run on tools; refuse a tool-less model upfront.
-    previous = await c.repos.seats.get(seat_id)
     async with table.write(c, game_id):
         await tables.set_model(game_id, seat_id, body.model_id)
-    if previous is None or previous.model_id != body.model_id:
-        c.games.on_seat_changed(game_id, seat_id)
     return await _detail(c, games, game_id, table.principal)
 
 
