@@ -372,3 +372,28 @@ def test_the_director_orchestrates_branches_from_the_persona_and_keeps_its_guard
     )
     # The front stage keeps the carried guardrails and clocks in force.
     assert "Its persistent module guardrails and core clocks hold in every scene." in GM_FRONT
+
+
+def test_the_gm_and_director_orient_the_table_on_the_opening_beat():
+    front = _flat(GM_FRONT)
+    for rule in (
+        'When beat is "Open the adventure.", respect how the module stages its opening; by default, unless the module '
+        "deliberately opens another way, orient the table with a brief opening before play moves on",
+        "Never assume the players have read a lobby page or each other's character sheets.",
+        "Set the initial scene with update_scene, and read the opening material with read_doc if the director brief "
+        "does not already supply enough context.",
+        "Briefly establish where and when the story begins, why the starting characters are here and the current state "
+        "of the scene",
+        "using only public framing that leaves each character's private secrets, words, reactions and choices to their "
+        "controller",
+        "then stop at the opening moment and hand the floor to whoever should speak first.",
+    ):
+        assert rule in front, rule
+    director = _flat(DIRECTOR)
+    for rule in (
+        "When trigger is open, also give the brief public framing the opening beat needs to orient the table: respect "
+        "how the module stages its opening, and by default cover where and when the story begins, why the starting "
+        "characters are here and the current state of the scene up to the first speaker",
+        "citing the opening document's ref and keeping each character's private secrets out of that public framing.",
+    ):
+        assert rule in director, rule

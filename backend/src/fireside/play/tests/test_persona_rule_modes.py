@@ -20,7 +20,7 @@ from pydantic_ai.models.function import AgentInfo
 from fireside.llm._pai import _TestModelFunction
 from fireside.llm.testing import TestProviderControl
 from fireside.models.llm import Purpose
-from fireside.models.play import Game, SeatPlan
+from fireside.models.play import Game, Occupant, SeatPlan
 from fireside.module.service.modules import ModuleService
 from fireside.play.prompts import DEFAULT_GM_PERSONA, DIRECTOR_BASE, GM_BASE, RULE_MODES, RuleMode
 from fireside.play.service.agent_tools import TurnTools
@@ -187,6 +187,35 @@ async def test_the_beat_its_voice_fork_and_the_director_share_one_persona(bench,
     # The Director, the beat and the fork all speak with the persona the game opened with, else the default.
     assert {blocks(r.info.instructions)["gm_persona"] for r in (prep, *beats, fork)} == {persona or DEFAULT_GM_PERSONA}
     assert blocks(prep.info.instructions)["engine_kernel"] == DIRECTOR_BASE
+
+
+async def test_only_the_opening_beat_asks_the_gm_to_open_the_adventure(bench, wire):
+    game = await _game(bench, "freeform", bench.me())
+    mara = (await bench.seats(game.id))["Mara"]
+    seen = _script_gm(
+        _speak("the ferryman", "Mara"),
+        "Snow settles along the pier as the two travelers meet by the lantern.",
+        _speak("Mara"),
+        "The bell tolls once across the harbor.",
+    )
+    assert [await bench.step(game.id) for _ in range(2)] == ["gm", "voice"]
+    async with bench.env.write():
+        await bench.table.post(game.id, mara.id, speech="Who sent for us?")
+    assert await bench.step(game.id) == "gm"
+    # The opening Director run carries trigger "open"; the first GM beat opens, and later beats continue play.
+    (prep,) = [r for r in wire if r.purpose == Purpose.gm_prep]
+    assert json.loads(prep.prompt)["trigger"] == "open"
+    prompts = [json.loads(text) for text in seen if '"beat"' in text]
+    assert [p["beat"] for p in prompts] == ["Open the adventure.", "Continue play."]
+    # A table that already has a human GM's opening narration continues play when an AI GM takes over.
+    handed = await _game(bench, "freeform", bench.human_gm())
+    gm = (await bench.seats(handed.id))["GM"]
+    async with bench.env.write():
+        await bench.table.narrate(handed.id, "Rain drums on the inn roof.")
+        await bench.table.assign(handed.id, gm.id, Occupant())
+    resumed = _script_gm(_speak("Mara"), "The shutters rattle.")
+    assert await bench.step(handed.id) == "gm"
+    assert json.loads(resumed[0])["beat"] == "Continue play."
 
 
 # ---------------------------------------------------------------- the Director's brief
