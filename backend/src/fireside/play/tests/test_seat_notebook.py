@@ -17,7 +17,7 @@ import pytest
 from pydantic_ai.messages import CachePoint, ModelMessage, ModelMessagesTypeAdapter, ModelRequest, UserPromptPart
 
 from fireside.agents.host import AgentHost
-from fireside.llm._pai import _TestModelFunction, prompt_cache_key
+from fireside.llm._pai import _TestModelFunction, get_current_metering, prompt_cache_key
 from fireside.llm.config import LlmConfig, ModelConfig, ProviderConfig
 from fireside.llm.gateway import build_gateway
 from fireside.llm.secrets import InMemorySecretsStore
@@ -42,7 +42,7 @@ def wire(monkeypatch) -> list[list[ModelMessage]]:
     answer = _TestModelFunction.__call__
 
     def record(self, messages, info, *, apply_latency=True):
-        if self.m.purpose == Purpose.seat_turn:
+        if get_current_metering().purpose == Purpose.seat_turn:
             seen.append(list(messages))
         return answer(self, messages, info, apply_latency=apply_latency)
 

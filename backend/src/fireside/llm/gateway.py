@@ -22,7 +22,7 @@ from pydantic import BaseModel
 from pydantic_ai import Agent, ModelRetry, RunContext
 from pydantic_ai.messages import AgentStreamEvent, ModelResponse
 
-from fireside.llm._pai import Metering, split_messages
+from fireside.llm._pai import MeteredModel, Metering, ModelPool, split_messages
 from fireside.llm._pai import metered as _metered
 from fireside.llm._providers.anthropic import AnthropicAdapter
 from fireside.llm._providers.base import ProviderAdapter
@@ -196,6 +196,8 @@ class Gateway:
             config.limits.per_provider_concurrency, {k: v for k, v in per_provider.items() if v}
         )
         self.quoter = QuoteEstimator(router, ledger)
+        #: Provider models and their HTTP clients, shared by every call until the gateway closes.
+        self.models = ModelPool(self)
         # Chosen once, here: a route is never switched at runtime, so a failing decision model stays visible.
         self.decision_routes: dict[Purpose, DecisionRoute] = {}
         for purpose in sorted(DECISION_PURPOSES):
@@ -208,6 +210,10 @@ class Gateway:
 
     def resolve_model(self, purpose: Purpose | str, ctx: CallContext) -> ModelSpec:
         return self.router.resolve(purpose, ctx)
+
+    def model(self, spec: ModelSpec) -> MeteredModel:
+        """The shared model of a specification. Its requests are accounted to the `metered()` scope they run in."""
+        return self.models.model(spec)
 
     def supports_tools(self, spec: ModelSpec) -> bool:
         """Whether the model calls tools natively, as its catalog entry states (models.dev or the endpoint)."""
@@ -342,6 +348,11 @@ class Gateway:
 
     def close(self) -> None:
         self.adapters.close()
+
+    async def aclose(self) -> None:
+        """Close the pooled provider clients, then the adapters."""
+        await self.models.aclose()
+        self.close()
 
 
 def build_gateway(

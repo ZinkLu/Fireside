@@ -195,7 +195,7 @@ class Container(ApplicationContainer):
 
     async def shutdown(self) -> None:
         await close_current_session()
-        self.gateway.close()
+        await self.gateway.aclose()
         await self.dispose()
         await self.db.dispose()
         self.process_lock.release()

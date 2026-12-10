@@ -17,7 +17,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic_ai.messages import CachePoint, ModelMessage, ModelMessagesTypeAdapter, ModelRequest, UserPromptPart
 
-from fireside.llm._pai import _TestModelFunction
+from fireside.llm._pai import _TestModelFunction, get_current_metering
 from fireside.llm.testing import TestProviderControl
 from fireside.models.ids import SeatId
 from fireside.models.llm import Purpose
@@ -48,7 +48,7 @@ def gm_requests(monkeypatch) -> list[list[ModelMessage]]:
     answer = _TestModelFunction.__call__
 
     def record(self, messages, info, *, apply_latency=True):
-        if self.m.purpose == Purpose.gm_turn:
+        if get_current_metering().purpose == Purpose.gm_turn:
             seen.append(list(messages))
         return answer(self, messages, info, apply_latency=apply_latency)
 

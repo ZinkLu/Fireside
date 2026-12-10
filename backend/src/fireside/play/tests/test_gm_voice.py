@@ -10,7 +10,7 @@ from fireside_kernel.errors import ValidationError
 from pydantic_ai.messages import ModelMessage, ModelMessagesTypeAdapter, ModelRequest, UserPromptPart
 from pydantic_ai.models.function import AgentInfo
 
-from fireside.llm._pai import _TestModelFunction, prompt_cache_key
+from fireside.llm._pai import _TestModelFunction, get_current_metering, prompt_cache_key
 from fireside.llm.testing import TestProviderControl
 from fireside.models.agents import AgentTemplate
 from fireside.models.llm import CallContext, Purpose
@@ -62,7 +62,7 @@ def wire(monkeypatch) -> list[Request]:
     answer = _TestModelFunction.__call__
 
     def record(self, messages, info, *, apply_latency=True):
-        seen.append(Request(self.m.purpose, self.m.ctx, list(messages), info))
+        seen.append(Request(get_current_metering().purpose, get_current_metering().ctx, list(messages), info))
         return answer(self, messages, info, apply_latency=apply_latency)
 
     monkeypatch.setattr(_TestModelFunction, "__call__", record)
