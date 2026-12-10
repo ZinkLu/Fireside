@@ -52,6 +52,7 @@ from fireside.play.prompts import (
 from fireside.play.reading import reading_beats
 from fireside.play.service.agent_tools import RollSpec, TurnTools, documents_by_path
 from fireside.play.service.director import DirectorService, DirectorTrigger
+from fireside.play.service.seat_agent import SeatAgent
 from fireside.store.orm.session import close_current_session, get_current_session
 from fireside.store.orm.transaction import transaction_scope
 from fireside.world.service.entities import EntityService
@@ -2120,16 +2121,32 @@ def test_compaction_threshold_takes_whichever_gate_fires_first():
     assert HarnessSettings(compact_target_fraction=0.5, compact_trigger_tokens=None).compact_threshold(10_000) == 5_000
 
 
+def _compaction(bench, game_id, seat_id):
+    """The background compaction of the seat's agent, as a table holds it."""
+    return SeatAgent(bench.turns, game_id, seat_id).compaction
+
+
 async def test_compaction_becomes_due_at_the_absolute_trigger(bench):
     game = await bench.open(bench.me())
     gm = (await bench.seats(game.id))["GM"]
     await bench.turns.run(game.id, gm.id)
     await _inflate(bench, gm.id)
-    assert not await bench.turns.compaction_due(game.id, gm.id)
+    compaction = _compaction(bench, game.id, gm.id)
+
+    async def due() -> bool:
+        async with bench.env.read() as repos:
+            return await compaction.due(await repos.seat_agent_sessions.get(gm.id))
+
+    assert not await due()
     bench.turns.agent_host.templates = _Templates(HarnessSettings(compact_trigger_tokens=1_000))
-    assert await bench.turns.compaction_due(game.id, gm.id)
+    assert await due()
     bench.turns.agent_host.templates = _Templates(HarnessSettings(compact=False, compact_trigger_tokens=1_000))
-    assert not await bench.turns.compaction_due(game.id, gm.id)
+    assert not await due()
+    # A paused table stays quiet whatever its conversations hold.
+    bench.turns.agent_host.templates = _Templates(HarnessSettings(compact_trigger_tokens=1_000))
+    async with bench.env.write():
+        await bench.table.set_pace(game.id, "paused")
+    assert not await due()
 
 
 async def test_background_compaction_keeps_turns_committed_meanwhile(bench, monkeypatch):
@@ -2150,7 +2167,7 @@ async def test_background_compaction_keeps_turns_committed_meanwhile(bench, monk
 
     async def compact_in_background() -> bool:
         try:
-            return await bench.turns.compact(game.id, gm.id)
+            return await _compaction(bench, game.id, gm.id).run()
         finally:
             await close_current_session()
 
@@ -2191,7 +2208,7 @@ async def test_a_summary_of_a_rewritten_history_is_discarded(bench, monkeypatch)
         return compacted
 
     monkeypatch.setattr(AgentInstance, "compact", switch_model_meanwhile)
-    assert not await bench.turns.compact(game.id, gm.id)
+    assert not await _compaction(bench, game.id, gm.id).run()
     async with bench.env.read() as repos:
         current = await repos.seat_agent_sessions.get(gm.id)
     assert (current.model_id, current.messages_json) == ("other:model", "[]")
@@ -2201,17 +2218,14 @@ async def test_a_summary_of_a_rewritten_history_is_discarded(bench, monkeypatch)
 
 
 async def test_non_shrinking_compaction_stays_message_count_based_and_records_discarded_trace(bench, monkeypatch):
-    from fireside.agents.compaction import CompactedSession
+    from fireside.agents.compaction import SessionSnapshot
 
     # shrinks remains strictly message-count based, even if the replacement is shorter in characters.
-    assert not CompactedSession(
-        snapshot_json=json.dumps([{"kind": "request", "parts": [{"content": "x" * 500}]}]),
-        messages_json=json.dumps([{"kind": "request", "parts": [{"content": "y"}]}]),
-    ).shrinks
-    assert CompactedSession(
-        snapshot_json=json.dumps([{"a": 1}, {"a": 2}]),
-        messages_json=json.dumps([{"a": 1}]),
-    ).shrinks
+    long_request = json.dumps([{"kind": "request", "parts": [{"content": "x" * 500}]}])
+    assert not SessionSnapshot.of("test:model", long_request).shrinks(
+        json.dumps([{"kind": "request", "parts": [{"content": "y"}]}])
+    )
+    assert SessionSnapshot.of("test:model", json.dumps([{"a": 1}, {"a": 2}])).shrinks(json.dumps([{"a": 1}]))
 
     traces = _Traces()
     monkeypatch.setattr(bench.turns, "agent_host", AgentHost(bench.turns.agent_host.gateway, traces=traces))
@@ -2221,7 +2235,7 @@ async def test_non_shrinking_compaction_stays_message_count_based_and_records_di
     before = await bench.env.repos.seat_agent_sessions.get(gm.id)
     assert before is not None
     # A short session whose summary does not reduce message count is discarded and traced as compaction=False.
-    assert not await bench.turns.compact(game.id, gm.id)
+    assert not await _compaction(bench, game.id, gm.id).run()
     after = await bench.env.repos.seat_agent_sessions.get(gm.id)
     assert after == before
     compact_traces = [t for t in traces.recorded if t.purpose == "compact"]
@@ -2265,7 +2279,7 @@ async def test_background_compaction_is_metered_and_traced_as_compact_on_the_sea
             await bench.table.set_model(game.id, gm.id, override)
         await _inflate(bench, gm.id)
         calls, before = len(TestProviderControl.history()), await ledger()
-        assert await bench.turns.compact(game.id, gm.id)
+        assert await _compaction(bench, game.id, gm.id).run()
         assert [c["purpose"] for c in TestProviderControl.history()[calls:]] == [Purpose.compact]
         recorded = [(u.purpose, u.model) for i, u in (await ledger()).items() if i not in before]
         return recorded, traces.recorded[-1]
@@ -2327,7 +2341,7 @@ async def test_background_compaction_summarizes_the_gm_and_a_seat_with_their_own
     try:
         for seat in (gm, mara):
             await _inflate(bench, seat.id)
-            assert await bench.turns.compact(game.id, seat.id)
+            assert await _compaction(bench, game.id, seat.id).run()
     finally:
         TestProviderControl.unregister_responder(Purpose.compact)
     gm_request, seat_request = requests

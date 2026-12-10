@@ -7,7 +7,7 @@ import logging
 from fireside.agents.config import AgentsConfig
 from fireside.agents.defaults import default_template
 from fireside.agents.instance import AgentInstance
-from fireside.agents.loop import AgentLoop
+from fireside.agents.loop import AgentLoop, LoopAgent
 from fireside.agents.loops import build_loop
 from fireside.agents.sources import TemplateSource, TraceSink
 from fireside.llm.gateway import Gateway
@@ -60,6 +60,10 @@ class AgentHost:
             if found is not None:
                 return found
         return default_template(role)
+
+    async def agent(self, role: AgentRole) -> LoopAgent:
+        """A long-lived agent for one conversation of the role, on the loop its current template selects."""
+        return self.loop_for(await self.template(role)).agent()
 
     async def instance(self, role: AgentRole, purpose: str) -> AgentInstance:
         template = await self.template(role)

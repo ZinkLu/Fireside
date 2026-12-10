@@ -235,9 +235,9 @@ def test_seated_player_never_sees_hidden_seat_working(client, realtime, monkeypa
 
     real_run = TurnService.run
 
-    async def run_once(self, game_id, seat_id, *, on_draft=None):
+    async def run_once(self, game_id, seat_id, **kwargs):
         step["seat"] = None
-        await real_run(self, game_id, seat_id, on_draft=on_draft)
+        return await real_run(self, game_id, seat_id, **kwargs)
 
     monkeypatch.setattr(GameService, "next_step", fake_next_step)
     monkeypatch.setattr(TurnService, "run", run_once)
@@ -292,7 +292,7 @@ def test_public_turn_failure_broadcasts_sanitized_error_to_players(client, realt
     async def fake_next_step(self, game_id):
         return Step(kind="seat", seat_id=step["seat"]) if step["seat"] else Step()
 
-    async def failing_run(self, game_id, seat_id, *, on_draft=None):
+    async def failing_run(self, game_id, seat_id, **kwargs):
         step["seat"] = None
         raise ValidationError(secret)
 
@@ -344,7 +344,7 @@ def test_the_backstage_director_reaches_only_the_gm_and_leaves_a_players_error_i
     async def fake_next_step(self, game_id):
         return Step(kind="seat", seat_id=step["seat"]) if step["seat"] else Step()
 
-    async def failing_run(self, game_id, seat_id, *, on_draft=None):
+    async def failing_run(self, game_id, seat_id, **kwargs):
         step["seat"] = None
         raise ValidationError(secret)
 

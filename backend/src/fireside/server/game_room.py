@@ -10,13 +10,17 @@ due and refreshes the brief, and looks again for whatever arrived while it worke
 runs. An AI GM's opening beat waits for the Director's opening run in that lane, while a human GM's table prepares its
 opening brief in the background. A changed controller or model reaches the room as a seat change: a turn in flight
 for that seat stops and its step plays again on the new state. Pausing the table cancels every lane at once.
+
+Each AI seat that plays gets a long-lived seat agent, reused by every later turn of the seat and, for the GM, by the
+lines it voices. The agent compacts its own conversation in the background, on the server's task runner; the room
+only closes it, when the seat changes and when the room closes.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from functools import partial
 from typing import TYPE_CHECKING, Protocol
 
@@ -29,6 +33,7 @@ from fireside.models.play import Seat, StepKind
 from fireside.play.service.channel import ChannelService
 from fireside.play.service.director import DirectorService
 from fireside.play.service.games import GameService, gm_seat
+from fireside.play.service.seat_agent import SeatAgent
 from fireside.play.service.table import TableService
 from fireside.play.service.turns import TurnService
 from fireside.server.broadcaster import Broadcaster
@@ -134,10 +139,11 @@ def step_guards(max_ai_steps: int, seats: Sequence[Seat]) -> StepGuards:
 
 
 class GameRoom:
-    """One table's AI runtime: the main stage, the backstage Director and session compaction, each in its own lane.
+    """One table's AI runtime: the main stage and the backstage Director, each in its own lane, and the long-lived
+    agents of its AI seats.
 
-    The room holds all of a table's runtime state: who is working, the last failure and whether the Director is
-    preparing. It listens to the committed events of its game from the moment it opens until it closes.
+    The room holds all of a table's runtime state: who is working, the last failure, whether the Director is preparing
+    and the seat agents. It listens to the committed events of its game from the moment it opens until it closes.
     """
 
     def __init__(
@@ -157,7 +163,8 @@ class GameRoom:
         self.status = TableStatus(game_id, broadcaster=broadcaster, draft_interval_s=draft_interval_s)
         self.main = Lane(runner, "game", self._run_main, ref_id=game_id)
         self.director = Lane(runner, "director", self._direct, ref_id=game_id)
-        self._compactions: dict[SeatId, Lane] = {}
+        #: The long-lived agents of the AI seats that have played, created by their first turn.
+        self._agents: dict[SeatId, SeatAgent] = {}
         #: The seat whose step the main stage is playing.
         self.working_seat: SeatId | None = None
         #: The last failure of the main stage, in full for the GM side, and the seat whose step failed.
@@ -186,8 +193,10 @@ class GameRoom:
 
     @property
     def idle(self) -> bool:
-        """Whether no lane of the room has a run queued or in progress."""
-        return not any(lane.active for lane in (self.main, self.director, *self._compactions.values()))
+        """Whether nothing of the room is queued or in progress: no lane run and no seat's background compaction."""
+        if self.main.active or self.director.active:
+            return False
+        return not any(agent.busy for agent in self._agents.values())
 
     def open(self) -> None:
         """Start listening: committed events wake the Director and seat changes reach the main stage.
@@ -210,20 +219,24 @@ class GameRoom:
         self.main.trigger()
 
     def pause(self) -> None:
-        """Stop in-flight AI work now: the main stage, the Director and compaction. A new trigger starts them again."""
+        """Stop in-flight AI work now: the main stage, the Director and the seats' compaction. A new trigger starts
+        them again."""
         self.error = self.failed_seat = None
         self.main.cancel()
         self.director.cancel()
-        for lane in self._compactions.values():
-            lane.cancel()
+        for agent in self._agents.values():
+            agent.cancel()
 
     async def aclose(self) -> None:
-        """Leave the table: stop listening, then stop every lane and wait until each has ended."""
+        """Leave the table: stop listening, then stop every lane and seat agent and wait until each has ended."""
         for unsubscribe in self._unsubscribe:
             unsubscribe()
         self._unsubscribe = []
-        lanes = (self.main, self.director, *self._compactions.values())
-        await asyncio.gather(*(lane.aclose() for lane in lanes))
+        agents = list(self._agents.values())
+        self._agents.clear()
+        await asyncio.gather(
+            *(lane.aclose() for lane in (self.main, self.director)), *(agent.aclose() for agent in agents)
+        )
 
     def _on_game_event(self, event: GameEventAppended | GameUpdated) -> None:
         if event.game_id == self.game_id:
@@ -232,12 +245,15 @@ class GameRoom:
     def _on_seat_changed(self, event: SeatChanged) -> None:
         """A user switched a seat's controller or model: no failure stays on the table for it.
 
-        A turn of that seat in flight stops and its step plays again on the new state; with another seat working,
-        the main stage starts a fresh round, with the new cast, once the current step ends.
+        The seat's agent is closed, so its next turn starts a new one on the new controller and model. A turn of that
+        seat in flight stops and its step plays again on the new state; with another seat working, the main stage
+        starts a fresh round, with the new cast, once the current step ends.
         """
         if event.game_id != self.game_id:
             return
         self.error = self.failed_seat = None
+        if (agent := self._agents.pop(event.seat_id, None)) is not None:
+            agent.close()
         if not self.main.active:
             return
         if self.working_seat == event.seat_id:
@@ -305,10 +321,31 @@ class GameRoom:
         elif kind == "judge":
             await (await self._c.load(ChannelService)).judge(self.game_id)
         elif kind == "voice":
-            await (await self._c.load(TurnService)).voice(self.game_id, on_draft=draft)
+            await (await self._seat_agent(gm_id)).voice(on_draft=draft)
         else:
-            await (await self._c.load(TurnService)).run(self.game_id, seat_id, on_draft=draft)
-            await self._compact_if_due(seat_id)
+            await (await self._seat_agent(seat_id)).take_turn(on_draft=draft)
+
+    async def _seat_agent(self, seat_id: SeatId) -> SeatAgent:
+        """The seat's long-lived agent, created by its first turn."""
+        agent = self._agents.get(seat_id)
+        if agent is None:
+            turns = await self._c.load(TurnService)
+            agent = self._agents[seat_id] = SeatAgent(turns, self.game_id, seat_id, spawn=self._spawn)
+        return agent
+
+    def _spawn(self, job: Callable[[], Awaitable[None]]) -> asyncio.Task[None]:
+        """Run a seat's background job on the server's task runner, which bounds and tracks it."""
+
+        async def run() -> None:
+            try:
+                await job()
+            finally:
+                await close_current_session()
+
+        task = self._runner.submit("compaction", run, ref_id=self.game_id).task
+        if task is None:  # pragma: no cover - the runner starts every task it accepts
+            raise RuntimeError("The task runner did not start the job.")
+        return task
 
     async def await_opening(self, gm_id: SeatId) -> None:
         """Hold the AI GM's opening beat until the Director has prepared the brief it opens from.
@@ -390,36 +427,6 @@ class GameRoom:
 
     async def _narrated(self) -> bool:
         return bool(await self._c.repos.game_events.visible(self.game_id, None, kinds=("narration",), limit=1))
-
-    async def _compact_if_due(self, seat_id: SeatId) -> None:
-        """Start the seat's background compaction once its session has grown past the threshold."""
-        try:
-            lane = self._compactions.get(seat_id)
-            if lane is not None and lane.active:
-                return
-            await close_current_session()
-            game = await self._c.repos.games.get(self.game_id)
-            if game is None or game.status != "active" or game.pace == "paused":
-                return
-            if not await (await self._c.load(TurnService)).compaction_due(self.game_id, seat_id):
-                return
-            if lane is None:
-                lane = Lane(self._runner, "compaction", partial(self._compact, seat_id), ref_id=self.game_id)
-                self._compactions[seat_id] = lane
-            lane.trigger()
-        except Exception:
-            logger.warning("Could not schedule compaction for seat %s in %s", seat_id, self.game_id, exc_info=True)
-        finally:
-            await close_current_session()
-
-    async def _compact(self, seat_id: SeatId) -> None:
-        try:
-            if await (await self._c.load(TurnService)).compact(self.game_id, seat_id):
-                logger.info("Compacted the agent session of seat %s in game %s", seat_id, self.game_id)
-        except Exception:
-            logger.warning("Background compaction failed for seat %s in game %s", seat_id, self.game_id, exc_info=True)
-        finally:
-            await close_current_session()
 
 
 class GameRoomRegistry:
