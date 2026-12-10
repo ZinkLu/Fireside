@@ -176,6 +176,12 @@ class TurnTools:
         self.visibility = visibility
 
     def key(self, action: str, arguments: object) -> str:
+        """The idempotency key of a tool effect that commits on its own while the turn runs.
+
+        Every attempt at a turn starts from the same saved session, so it shares the cursor: an attempt that repeats
+        a call finds what an interrupted one already committed. A saved turn moves the session's horizon past all of
+        its events, so the next turn's cursor, and every key it derives, is new.
+        """
         digest = hashlib.sha256(
             json.dumps([action, arguments], sort_keys=True, ensure_ascii=False).encode()
         ).hexdigest()

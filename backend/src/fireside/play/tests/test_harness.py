@@ -206,10 +206,8 @@ async def test_an_ai_seat_reply_becomes_ordered_speech_and_action_events_without
         ("action", "She kneels by the tracks."),
     ]
     assert all(e.detail.beats == () and e.detail.doc == mara.entity_id for e in events)
-    # One idempotency key per block, in order, under the turn's own prefix.
-    key = events[0].client_key or ""
-    assert key.startswith(f"turn:{mara.id}:") and key.endswith(":0")
-    assert [e.client_key for e in events] == [f"{key[:-2]}:{index}" for index in range(3)]
+    # The blocks commit with the turn's session, so no retry can find them: they carry no idempotency key.
+    assert [e.client_key for e in events] == [None] * 3
     # The floor moves on once, and the judge reads the whole turn from its first block.
     async with bench.env.read() as repos:
         after = await bench.games.game(game.id)
@@ -220,14 +218,6 @@ async def test_an_ai_seat_reply_becomes_ordered_speech_and_action_events_without
     assert {(seat, field, vis.kind) for seat, field, _, vis in drafts} == {(mara.id, "action", "scene")}
     assert all("Mara sets the lantern down.".startswith(text) for _, _, text, _ in drafts)
     assert drafts[-1][2] == "Mara sets the lantern down."
-    # A retried submission finds the events it already published.
-    async with bench.env.write():
-        again = await bench.table.post_segments(
-            game.id, mara.id, [(e.kind, e.text) for e in events], client_key=key[:-2]
-        )
-    assert [e.id for e in again] == [e.id for e in events]
-    async with bench.env.read():
-        assert (await bench.games.game(game.id)).floor_queue == (*_speak(quinn), GM)
 
 
 async def test_an_untagged_ai_seat_reply_is_speech(bench):
@@ -2350,7 +2340,9 @@ async def test_an_overflowing_turn_summarizes_with_the_focus_of_its_role(bench, 
         # still fits the window; the GM's longer prefix needs fewer beats.
         for seat in (gm, mara):
             await bench.env.repos.seat_agent_sessions.put(
-                SeatAgentSession(seat_id=seat.id, model_id="test:window", last_synced_seq=0, messages_json="[]")
+                SeatAgentSession(
+                    seat_id=seat.id, model_id="test:window", last_synced_seq=0, input_seq=0, messages_json="[]"
+                )
             )
     await _inflate(bench, gm.id, beats=34)
     await _inflate(bench, mara.id, beats=38)

@@ -409,21 +409,17 @@ class TableService(BaseService):
         return await self._speak(game, seat, [(kind, text) for kind, text in segments if text.strip()], [client_key])
 
     async def post_segments(
-        self, game_id: GameId, seat_id: SeatId, segments: Sequence[Segment], *, client_key: str | None = None
+        self, game_id: GameId, seat_id: SeatId, segments: Sequence[Segment]
     ) -> tuple[GameEvent, ...]:
-        """Publish a turn as ordered speech and action events, then move the floor on once.
+        """Publish an AI seat's turn as ordered speech and action events, then move the floor on once.
 
         Each segment becomes one event, in the order the seat wrote them, so an action, a line and another action read
-        as they happened. With a client key, segment i is stored under `{client_key}:{i}`: a retried submission
-        returns the events it already published instead of adding or dropping any.
+        as they happened. The turn publishes them in the same write that saves its session, so no retry can find them
+        and they carry no idempotency key.
         """
         game = await self._active(game_id)
         seat = await self.game_service.seat(game_id, seat_id)
-        keys = [f"{client_key}:{index}" for index in range(len(segments))] if client_key else []
-        if keys and (await self.game_events.by_client_key(game_id, keys[0])) is not None:
-            found = [await self.game_events.by_client_key(game_id, key) for key in keys]
-            return tuple(event for event in found if event is not None)
-        return await self._speak(game, seat, segments, keys)
+        return await self._speak(game, seat, segments, [])
 
     async def _speak(
         self, game: Game, seat: Seat, segments: Sequence[Segment], keys: Sequence[str | None]
@@ -1080,13 +1076,14 @@ class TableService(BaseService):
         """Write one runtime value: an attribute of the module document `doc` names, otherwise shared state.
 
         The value is validated against the rule's property schema; null clears the runtime override. A seat's
-        document stays private to that seat and the GM, other documents to the GM, and shared state is public.
+        document stays private to that seat and the GM, other documents to the GM, and shared state is public. A value
+        set by hand at the GM desk has no author, so an AI GM's session reads it as new input on its next beat.
         """
         event, _ = await self._set_state(await self._active(game_id), doc, key, value)
         return event
 
     async def _set_state(
-        self, game: Game, doc: str | None, key: str, value: JsonValue
+        self, game: Game, doc: str | None, key: str, value: JsonValue, *, author: SeatId | None = None
     ) -> tuple[GameEvent, StateChange]:
         key = _text(key, MAX_STATE_KEY_CHARS)
         entity = await self._state_doc(game, doc)
@@ -1127,6 +1124,7 @@ class TableService(BaseService):
             "state",
             f"{entity.name}: {rendered}" if entity is not None else rendered,
             vis,
+            author=author,
             detail=EventDetail(state=change, doc=entity.id if entity is not None else None),
         )
         return event, change
@@ -1195,7 +1193,8 @@ class TableService(BaseService):
         Non-state events (OOC messages, whispers, Director notes, narration, etc.) never reject a calculation.
         Every edit is checked before any is written, so one invalid edit rejects them all. Each edit then writes its
         runtime value with its own state event, and a GM-only calculation event records the code, the reason, the
-        result and the committed edits.
+        result and the committed edits. The GM authors all of them: the state changes are the calculation's own
+        effects, unlike a value set by hand.
         """
         game = await self._active(game_id)
         if client_key and (hit := await self.game_events.by_client_key(game_id, client_key)):
@@ -1216,11 +1215,11 @@ class TableService(BaseService):
                 holder = entity.name if entity is not None else "shared state"
                 raise ValidationError(f'The calculation changes "{key}" of {holder} twice. Change it once.')
             stored.add(slot)
+        gm = gm_seat(await self.seats.for_game(game_id))
         committed: list[JsonValue] = []
         for edit in calc.edits:
-            _, change = await self._set_state(game, edit.doc, edit.key, edit.value)
+            _, change = await self._set_state(game, edit.doc, edit.key, edit.value, author=gm.id)
             committed.append(_committed_edit(change, cleared=edit.value is None))
-        gm = gm_seat(await self.seats.for_game(game_id))
         event = await self._append(
             game,
             "calculation",

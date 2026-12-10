@@ -302,6 +302,23 @@ class TurnService(BaseService):
         delta["task"] = VOICE_TASK
         return json.dumps(delta, ensure_ascii=False)
 
+    async def _fresh(
+        self, game_id: GameId, seat_id: SeatId, session: SeatAgentSession | None
+    ) -> tuple[list[GameEvent], int]:
+        """The events the seat's conversation has not received yet, and the input horizon they bring it to.
+
+        Its last turn received everything up to the session's input_seq and committed its own events before its
+        last_synced_seq. What other writers committed between the two, while that turn ran, is new, and so is every
+        later event, the seat's own included: a GM's voiced lines and what an interrupted attempt at this turn already
+        committed. The seat's own events from a turn it saved never come back to it.
+        """
+        if session is None:
+            fresh = list(await self.table_service.game_events.visible(game_id, seat_id))
+            return fresh, fresh[-1].seq if fresh else 0
+        events = await self.table_service.game_events.visible(game_id, seat_id, after_seq=session.input_seq)
+        fresh = [e for e in events if e.seq > session.last_synced_seq or e.author_seat_id != seat_id]
+        return fresh, max(session.last_synced_seq, events[-1].seq if events else 0)
+
     async def _pending_brief(self, game_id: GameId, gm_id: SeatId, after_seq: int) -> GameEvent | None:
         """The latest Director brief the GM's conversation has not received; it supersedes any earlier one."""
         briefs = await self.table_service.game_events.visible(
@@ -386,8 +403,7 @@ class TurnService(BaseService):
             if gm
             else self._seat_instructions(seat, content)
         )
-        fresh = await self.table_service.game_events.visible(game_id, seat.id, after_seq=cursor)
-        horizon = fresh[-1].seq if fresh else cursor
+        fresh, horizon = await self._fresh(game_id, seat.id, session)
         brief = await self._pending_brief(game_id, seat.id, briefed) if gm else None
         prompt = (
             await self._gm_prompt(game, seats, content, fresh, session, brief)
@@ -428,19 +444,15 @@ class TurnService(BaseService):
             raise RuntimeError("The agent harness did not return a durable message history.")
         async with tools.write():
             await self._publish(tools, result.output)
-            # Advance past the input this turn was shown, its own committed tool effects and whatever never reaches
-            # an agent as stage input. Stage input another writer committed meanwhile arrives on the next beat; so
-            # does a Director brief written meanwhile, through the brief watermark rather than this horizon.
-            own = f"turn:{seat.id}:{cursor}:"
-            for event in await self.table_service.game_events.visible(game_id, seat.id, after_seq=horizon):
-                if on_stage(event) and event.author_seat_id != seat.id and not (event.client_key or "").startswith(own):
-                    break
-                horizon = event.seq
+            # The horizon moves past everything committed so far, this turn's own events included, so the next turn
+            # neither reads them again nor shares this turn's tool keys. Stage input another writer committed while
+            # this turn ran stays new past input_seq; a Director brief written meanwhile waits on the brief watermark.
             await self.seat_agent_sessions.put(
                 SeatAgentSession(
                     seat_id=seat.id,
                     model_id=model.id,
-                    last_synced_seq=horizon,
+                    last_synced_seq=await self.table_service.game_events.last_seq(game_id),
+                    input_seq=horizon,
                     messages_json=result.session_json,
                     brief_seq=brief.seq if brief else briefed,
                 )
@@ -485,7 +497,7 @@ class TurnService(BaseService):
         ctx = CallContext(game_id=game_id, seat_id=gm.id, model_override=gm.model_id)
         instance = await self.agent_host.instance(gm.role, Purpose.gm_voice.value)
         instructions = await self.gm_instructions(game, content, seats, preferences=instance.template.system_prompt)
-        fresh = await self.table_service.game_events.visible(game_id, gm.id, after_seq=cursor)
+        fresh, _ = await self._fresh(game_id, gm.id, session)
         brief = await self._pending_brief(game_id, gm.id, session.brief_seq if session else 0)
         prompt = await self._voice_prompt(game, seats, content, voice, fresh, brief)
         draft = LiveDraft(seat=True)
@@ -529,20 +541,23 @@ class TurnService(BaseService):
         An AI seat's reply becomes its speech and action events in the order it wrote them, with every tag removed;
         a reply with nothing to say yields the floor like pass_turn. A seat whose floor moved on while it wrote, as
         when a human GM asked for a roll first, publishes nothing: the turn is superseded like a voice fork's.
+
+        The text is published in the write that saves the turn's session, so a retry never finds it and it carries no
+        idempotency key: a key could only ever match an earlier turn's events and swallow this one's.
         """
         game_id, seat_id = tools.game.id, tools.seat.id
         game = await self.game_service.game(game_id)
         if game.status != "active":
             return
         if tools.seat.role == "gm":
-            await self.table_service.narrate(game_id, output, client_key=tools.key("narration", None))
+            await self.table_service.narrate(game_id, output)
             handoff = tools.handoff_plan
             if handoff is None:
                 return
             if handoff.kind == "speak":
                 await self.table_service.queue_speakers(game_id, handoff.speakers)
             elif handoff.kind == "roll":
-                await self.table_service.request_rolls(game_id, handoff.rolls, client_key=tools.key("handoff", None))
+                await self.table_service.request_rolls(game_id, handoff.rolls)
             else:
                 # The closing narration is already on the scene; the outcome follows it and the game closes.
                 await self.table_service.end(game_id, outcome=handoff.outcome)
@@ -550,7 +565,7 @@ class TurnService(BaseService):
             if game.floor_head != tools.game.floor_head:
                 raise DomainError(ErrorCode.E_INTERRUPTED, "The floor moved on while this seat wrote its turn.")
             if segments := parse_seat_output(output):
-                await self.table_service.post_segments(game_id, seat_id, segments, client_key=tools.key("text", None))
+                await self.table_service.post_segments(game_id, seat_id, segments)
             else:
                 await self.table_service.pass_turn(game_id, seat_id)
 
