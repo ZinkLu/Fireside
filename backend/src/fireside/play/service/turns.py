@@ -539,8 +539,9 @@ class TurnService(BaseService):
         """Publish the turn's text. A GM beat's handoff takes effect in the same write, after its narration.
 
         An AI seat's reply becomes its speech and action events in the order it wrote them, with every tag removed;
-        a reply with nothing to say yields the floor like pass_turn. A seat whose floor moved on while it wrote, as
-        when a human GM asked for a roll first, publishes nothing: the turn is superseded like a voice fork's.
+        a reply with nothing left to publish keeps the character silent, as a human's pass does, so the scene still
+        sees the turn. A seat whose floor moved on while it wrote, as when a human GM asked for a roll first, publishes
+        nothing: the turn is superseded like a voice fork's.
 
         The text is published in the write that saves the turn's session, so a retry never finds it and it carries no
         idempotency key: a key could only ever match an earlier turn's events and swallow this one's.
@@ -561,7 +562,7 @@ class TurnService(BaseService):
             else:
                 # The closing narration is already on the scene; the outcome follows it and the game closes.
                 await self.table_service.end(game_id, outcome=handoff.outcome)
-        elif not tools.passed:
+        else:
             if game.floor_head != tools.game.floor_head:
                 raise DomainError(ErrorCode.E_INTERRUPTED, "The floor moved on while this seat wrote its turn.")
             if segments := parse_seat_output(output):

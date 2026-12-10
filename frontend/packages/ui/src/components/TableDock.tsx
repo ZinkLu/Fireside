@@ -285,7 +285,7 @@ export interface PlayerComposerBoxProps {
   sendDisabled?: boolean;
   /** Explains why Send is held. */
   sendTitle?: string;
-  /** Optional explicit turn-skip action placed beside Send as a restrained ghost button. */
+  /** Optional explicit silence on the seat's turn, placed beside Send as a restrained ghost button. */
   onSkip?: () => void;
   skipLabel?: string;
   skipDisabled?: boolean;
@@ -312,10 +312,10 @@ export function PlayerComposerBox({
   sendDisabled = false,
   sendTitle = "发送（Enter）",
   onSkip,
-  skipLabel = "跳过",
+  skipLabel = "沉默",
   skipDisabled = false,
   skipLoading = false,
-  skipTitle = "跳过本次发言，让故事继续",
+  skipTitle = "这一轮不开口，在场的人会看到你的沉默",
   onFocusChange,
   loading = false,
   maxLength = 2000,

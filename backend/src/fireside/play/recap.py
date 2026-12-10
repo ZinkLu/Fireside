@@ -282,6 +282,8 @@ def _render_event_line(seat_names: dict[SeatId, str], gm_name: str, event: GameE
         holder = state.doc_name or state.seat_name
         owner = f"{holder}'s " if holder else ""
         return f"> State · {owner}{state.key} -> {_format_state_value(state.value)}"
+    if event.kind == "system" and event.detail.mechanics.get("silence") is True:
+        return f"> Silence · {_speaker_label(seat_names, event)}"
     return None
 
 

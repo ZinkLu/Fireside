@@ -29,7 +29,7 @@ async def test_reasoning_table_uses_native_tools_through_responses(bench, monkey
             ),
             "The ferry docks.",
             "<speech>All aboard.</speech>",
-            function_call("pass_turn", {"reason": "Waiting."}),
+            "<action>Mara steadies herself on the rail.</action>",
         ]
     )
 
@@ -93,5 +93,9 @@ async def test_reasoning_table_uses_native_tools_through_responses(bench, monkey
     ctx = CallContext(game_id=game.id, seat_id=gm)
     assert voice["prompt_cache_key"] == beat["prompt_cache_key"] == prompt_cache_key(ctx, Purpose.gm_turn)
     assert prep["prompt_cache_key"] == prompt_cache_key(ctx, Purpose.gm_prep) != beat["prompt_cache_key"]
-    assert {"write_note", "pass_turn"} <= {t["name"] for t in seat["tools"]}
+    # The seat's reply is its turn: its one tool keeps its notebook, and nothing lets it pass instead.
+    assert "write_note" in {t["name"] for t in seat["tools"]} and "pass_turn" not in {t["name"] for t in seat["tools"]}
+    assert any(
+        e.kind == "action" and e.text == "Mara steadies herself on the rail." for e in await bench.visible(game.id, gm)
+    )
     assert (await bench.games.next_step(game.id)).kind == "gm"

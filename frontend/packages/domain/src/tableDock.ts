@@ -40,7 +40,7 @@ export interface DockResolution {
   readonly canServerContinue: boolean;
   /** True when the seated player holds the floor: the GM called on them and nothing else blocks speaking. */
   readonly canPlayerSpeak: boolean;
-  /** True when a seated player can invoke the explicit POST /games/{id}/pass action beside Send. */
+  /** True when a seated player can keep their character silent on its turn (POST /games/{id}/pass) from beside Send. */
   readonly canPlayerSkip: boolean;
   /** True when a seated player without the floor can ask the AI to take the next step. */
   readonly playerCanAdvance: boolean;
@@ -125,7 +125,7 @@ export function resolveTableDock({
     && !blockedByHumanSpeaker
     && hasAiStep;
 
-  // One floor: a seated player speaks or passes only at the head of the GM's queue.
+  // One floor: a seated player speaks or stays silent only at the head of the GM's queue.
   const myTurn = canPost && game.pending_speakers[0] === game.my_seat_id;
   const canPlayerSpeak = myTurn && game.pace !== "paused" && !game.pending_roll_seat_id;
   const canPlayerSkip = canPlayerSpeak && !hasLocalWork && !game.busy;

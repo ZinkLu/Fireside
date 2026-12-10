@@ -34,7 +34,7 @@ export { attributeKind, attributeKindLabels, attributeText, isEditableAttribute,
 
 export type { AttributeKind, EditableAttributeKind } from "./keyValues";
 
-export { chooseOccupant, continuesAuthor, defaultSeatChoices, humanOccupantLabel, isPrivateEvent, mergeEvents, occupantLabels, ownerDisplayNameOf, paceLabels, presentSeatCount, revealsFor, sceneHeadingOf, seatInitial, seatNameOf, seatPlans, seatRoleLabels, speakerOf, splitSceneText, stateAudienceHint, stateOwnerOf } from "./table";
+export { chooseOccupant, continuesAuthor, defaultSeatChoices, humanOccupantLabel, isPrivateEvent, mergeEvents, occupantLabels, ownerDisplayNameOf, paceLabels, presentSeatCount, revealsFor, sceneHeadingOf, seatInitial, seatNameOf, seatPlans, seatRoleLabels, silenceCueOf, speakerOf, splitSceneText, stateAudienceHint, stateOwnerOf } from "./table";
 
 export type { SceneHeadingParts, SeatChoice } from "./table";
 

@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import AsyncIterable, Callable, Sequence
+from collections.abc import AsyncIterable, Callable
 from dataclasses import replace
 from typing import Any, cast, override
 
 from pydantic import BaseModel
-from pydantic_ai import Agent, ModelRetry, RunContext, Tool, ToolFailed, ToolOutput, capture_run_messages
-from pydantic_ai.capabilities import AbstractCapability, PrepareOutputTools
+from pydantic_ai import Agent, ModelRetry, RunContext, Tool, ToolFailed, capture_run_messages
+from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.messages import (
     AgentStreamEvent,
     CachePoint,
@@ -25,7 +25,6 @@ from pydantic_ai.messages import (
     UserPromptPart,
 )
 from pydantic_ai.settings import ModelSettings
-from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.usage import UsageLimits
 from pydantic_ai_harness.compaction import (
     ClearToolResults,
@@ -254,34 +253,7 @@ def bind_tools(host: ToolHost) -> list[Tool[TurnDeps]]:
             sequential=True,
         )
 
-    return [bind(t) for t in host.tools if not t.terminal]
-
-
-def terminal_output(host: ToolHost, tool: LoopTool) -> ToolOutput[str]:
-    """A successful terminal tool returns the run result without a further model request.
-
-    The output function takes the raw arguments, so the tool host's argument model is their only validation;
-    `terminal_schemas` advertises that model's root schema.
-    """
-
-    async def submit(ctx: RunContext[TurnDeps], **kwargs: object) -> str:
-        reply = await host.call(tool.name, kwargs, call_id=ctx.tool_call_id)
-        if reply.is_error:
-            # An output tool has no failed outcome; a retry carries the same original failure.
-            raise ModelRetry(reply.text)
-        return reply.text
-
-    return ToolOutput(submit, name=tool.name, description=tool.description, sequential=True)
-
-
-def terminal_schemas(tools: Sequence[LoopTool]) -> PrepareOutputTools[TurnDeps]:
-    """Advertise each terminal tool's argument schema in place of its output function's open signature."""
-    schemas = {t.name: t.parameters for t in tools if t.terminal}
-
-    async def prepare(_: RunContext[TurnDeps], defs: list[ToolDefinition]) -> list[ToolDefinition]:
-        return [replace(d, parameters_json_schema=schemas[d.name]) if d.name in schemas else d for d in defs]
-
-    return PrepareOutputTools(prepare)
+    return [bind(t) for t in host.tools]
 
 
 class PydanticAiLoop:
@@ -321,12 +293,10 @@ class PydanticAiLoop:
                         spill_store=spill_store,
                         compaction_focus=request.compaction_focus,
                     )
-                    terminal = [terminal_output(host, t) for t in host.tools if t.terminal]
-                    if terminal:
-                        capabilities.append(terminal_schemas(host.tools))
                     agent: Agent[TurnDeps, OutT] = Agent(
                         m.model,
-                        output_type=cast(Any, [str, *terminal] if terminal else m.output_spec(schema)),
+                        # The spec follows `request.output_type` (OutT), which the checker cannot tie to `schema`.
+                        output_type=cast(Any, m.output_spec(schema)),
                         instructions=request.instructions,
                         deps_type=TurnDeps,
                         tools=bind_tools(host),

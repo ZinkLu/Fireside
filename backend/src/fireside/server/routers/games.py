@@ -656,10 +656,11 @@ async def pass_turn(
     tables: TableService = Depends(table_service),
     table: TableView = Depends(table_view),
 ) -> GameDetail:
-    """Pass only the caller's speaking opportunity, then let whoever holds the floor next act."""
+    """Keep the caller's character silent on its turn, in the scene, then let whoever holds the floor next act."""
     seat = table.own_seat()
     async with _floor_turn(c, game_id), table.write(c, game_id):
         await tables.pass_turn(game_id, seat.id)
+        await games.catch_up_reading(game_id, table.principal.id, seat)
     return await _kicked(c, games, game_id, table)
 
 

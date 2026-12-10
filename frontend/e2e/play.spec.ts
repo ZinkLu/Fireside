@@ -696,7 +696,7 @@ test("An invited player joins, rolls and receives clues from the human GM @consu
   await hostContext.close();
 });
 
-test("Explicit pass works on mobile and preserves the player draft @consumer", async ({ page: friend, browser, request }) => {
+test("Staying silent on a turn works on mobile, shows in the story and preserves the player draft @consumer", async ({ page: friend, browser, request }) => {
   const versionId = await sampleVersion(request);
   const hostContext = await browser.newContext(DESKTOP);
   const host = await hostContext.newPage();
@@ -718,13 +718,16 @@ test("Explicit pass works on mobile and preserves the player draft @consumer", a
     expect((await request.post(`${API}/games/${gameId}/call`, { data: { seat_ids: [mine, other] } })).ok()).toBe(true);
 
     const speech = friend.getByRole("textbox", { name: "方小满说" });
-    await speech.fill("这段草稿在跳过后继续写");
-    const skip = friend.getByRole("button", { name: "跳过", exact: true });
-    await expect(skip).toBeVisible();
+    await speech.fill("这段草稿在沉默后继续写");
+    const silent = friend.getByRole("button", { name: "沉默", exact: true });
+    await expect(silent).toBeVisible();
     const passed = friend.waitForResponse(response => response.url().endsWith(`/games/${gameId}/pass`) && response.request().method() === "POST");
-    await skip.click();
+    await silent.click();
     expect((await passed).status()).toBe(200);
-    await expect(speech).toHaveValue("这段草稿在跳过后继续写");
+    await expect(speech).toHaveValue("这段草稿在沉默后继续写");
+    // The silence stays in the scene: everyone present reads it as a stage cue.
+    await expect(story(friend).getByText("方小满沉默不语。")).toBeVisible();
+    await expect(story(host).getByText("方小满沉默不语。")).toBeVisible();
     await expect.poll(async () => {
       const current: GameSeats = await (await request.get(`${API}/games/${gameId}`)).json();
 

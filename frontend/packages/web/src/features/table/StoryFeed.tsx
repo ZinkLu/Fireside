@@ -1,5 +1,5 @@
 import type { GameDraft, GameEvent, ImageView, SeatPublic } from "@fireside/api-client";
-import { continuesAuthor, isJsonValue, isString, seatNameOf, speakerOf, stateAudienceHint, stateOwnerOf } from "@fireside/domain";
+import { continuesAuthor, isJsonValue, isString, seatNameOf, silenceCueOf, speakerOf, stateAudienceHint, stateOwnerOf } from "@fireside/domain";
 import {
   CalcCue,
   ClueCue,
@@ -93,12 +93,17 @@ function StoryAttachment({ image, alt }: { image: ImageView; alt: string }) {
   );
 }
 
-function renderCalcOrSystem(event: GameEvent): ReactNode {
+function renderCalcOrSystem(event: GameEvent, seats: readonly SeatPublic[]): ReactNode {
   const mechanics = event.detail.mechanics;
 
   if (isString(mechanics?.controller_changed) || mechanics?.requested_roll) return null;
 
   if (mechanics?.screen_roll) return <StageCue>GM 在帷幕后掷了骰。</StageCue>;
+
+  // A silence is the character's own restrained beat: a stage cue, never a line of dialogue.
+  const silence = silenceCueOf(seats, event);
+
+  if (silence) return <StageCue>{silence}</StageCue>;
 
   if (event.kind === "system") return null;
 
@@ -220,7 +225,7 @@ function renderEventBody(
     }
 
     default:
-      return renderCalcOrSystem(event);
+      return renderCalcOrSystem(event, seats);
   }
 }
 
