@@ -24,6 +24,7 @@ from fireside.world.service.entities import EntityService
 from fireside.world.service.worlds import WorldService
 from tests.support.jev import jev
 from tests.support.prompts import blocks
+from tests.support.public_output import narration
 
 GM = GmAction()
 FERRYMAN = VoiceAction(name="the ferryman")
@@ -79,7 +80,7 @@ def _gm(*steps: str, seen: list[str] | None = None) -> None:
     def respond(messages, seed):
         if seen is not None:
             seen.append(messages[-1].content)
-        return queue.pop(0) if queue else "The fog thickens over the water."
+        return queue.pop(0) if queue else narration("The fog thickens over the water.")
 
     TestProviderControl.register_responder(Purpose.gm_turn, respond)
 
@@ -146,7 +147,11 @@ async def test_a_mixed_handoff_is_queued_in_order_and_played_seat_by_seat_and_vo
     game = await bench.open()
     seats = await bench.seats(game.id)
     gm, mara, quinn = seats["GM"], seats["Mara"], seats["Quinn"]
-    _gm(_handoff("the ferryman", "Mara", "the harbormaster", "Quinn"), "The ferry comes in.", _handoff("Mara"))
+    _gm(
+        _handoff("the ferryman", "Mara", "the harbormaster", "Quinn"),
+        narration("The ferry comes in."),
+        _handoff("Mara"),
+    )
     tails = _voices()
     assert await bench.step(game.id) == "gm"
     # The queue persists the voices between the seats, in the order handed over, before the GM sentinel.
@@ -255,7 +260,7 @@ async def test_the_voice_fork_repeats_the_gm_prefix_byte_for_byte_and_leaves_the
     game = await bench.open(bench.me())
     seats = await bench.seats(game.id)
     gm, mara = seats["GM"], seats["Mara"]
-    _gm(_handoff("the ferryman", "Mara"), "The ferry bumps against the pier.", _handoff("Mara"))
+    _gm(_handoff("the ferryman", "Mara"), narration("The ferry bumps against the pier."), _handoff("Mara"))
     assert await bench.step(game.id) == "gm"
     before = await _session(bench, gm.id)
     stored = ModelMessagesTypeAdapter.validate_json(before.messages_json)
@@ -295,12 +300,16 @@ async def test_the_voice_fork_repeats_the_gm_prefix_byte_for_byte_and_leaves_the
         ("GM", "the ferryman", "speech"),
         ("Mara", "", "speech"),
     ]
-    # Nothing of the fork reached the GM's conversation: neither its task nor its tagged reply.
+    # Nothing of the fork reached the GM's conversation: neither its task nor its reply, whose private note
+    # outside the tags reaches no one at all.
+    note = "The figure only knows the path."
+    assert VOICE_REPLY.startswith(f"{note}\n<action>")
     for request in (resumed, *[r for r in wire if r.purpose == Purpose.gm_turn]):
         dumped = ModelMessagesTypeAdapter.dump_json(request.messages).decode()
-        assert VOICE_TASK[:40] not in dumped and "<speech>" not in dumped
+        assert VOICE_TASK[:40] not in dumped and note not in dumped and "<speech>You are" not in dumped
     session = await _session(bench, gm.id)
-    assert VOICE_TASK not in session.messages_json and "<speech>" not in session.messages_json
+    assert VOICE_TASK not in session.messages_json and note not in session.messages_json
+    assert not any(note in e.text for e in await bench.visible(game.id, None))
     assert session.last_synced_seq >= lines[-1].seq
 
 
@@ -314,7 +323,7 @@ async def test_the_owners_gm_prompt_ends_the_beat_and_its_fork_and_never_reaches
     monkeypatch.setattr(bench.turns.agent_host, "templates", Templates())
     game = await bench.open(bench.me())
     TestProviderControl.register_responder(Purpose.gm_prep, lambda messages, seed: "## Now\nThe ferry waits.")
-    _gm(_handoff("the ferryman", "Mara"), "The ferry bumps against the pier.", _handoff("Mara"))
+    _gm(_handoff("the ferryman", "Mara"), narration("The ferry bumps against the pier."), _handoff("Mara"))
     _voices()
     assert [await bench.step(game.id) for _ in range(2)] == ["gm", "voice"]
     (prep,) = [r for r in wire if r.purpose == Purpose.gm_prep]

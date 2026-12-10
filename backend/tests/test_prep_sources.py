@@ -50,6 +50,7 @@ from fireside.samples.service.installs import SampleService
 from fireside.store.orm.transaction import transaction_scope
 from fireside.world.markdown.world import parse_world_folder
 from tests.support.env import Env, make_env
+from tests.support.public_output import narration
 
 #: A creature of the public reference library that neither bundled adventure copies or rewrites.
 LIBRARY_ONLY = "Aboleth"
@@ -286,10 +287,10 @@ async def test_the_gm_reads_a_players_card_before_ruling_on_what_the_character_k
         Purpose.gm_turn,
         [
             {"tool_name": "handoff", "arguments": {"kind": "speak", "speakers": [player.name]}},
-            "The snow ticks against the shutters.",
+            narration("The snow ticks against the shutters."),
             {"tool_name": "read_doc", "arguments": {"ref": path}},
             {"tool_name": "handoff", "arguments": {"kind": "speak", "speakers": [player.name]}},
-            "The room waits on the next word.",
+            narration("The room waits on the next word."),
         ],
     )
     assert await table.step(game.id) == "gm"

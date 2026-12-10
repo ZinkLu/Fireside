@@ -57,7 +57,7 @@ from fireside.play.limits import (
 )
 from fireside.play.live import calculation_docs, checked_attribute, module_doc_refs
 from fireside.play.overlay import Library, LibraryDoc, library, module_docs
-from fireside.play.seat_output import Segment
+from fireside.play.public_output import Segment
 from fireside.play.service.games import gm_seat, judgment_due
 from fireside.store.repos.games import (
     GameEventRepository,

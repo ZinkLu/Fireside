@@ -20,6 +20,7 @@ from fireside.agents.loop import (
     LoopRequest,
     LoopResult,
     LoopTool,
+    TextPartKey,
     ToolChoice,
 )
 from fireside.agents.sources import TraceSink
@@ -82,6 +83,8 @@ class AgentInstance:
         tools: Sequence[LoopTool] = (),
         max_tool_calls: int = 4,
         on_output: Callable[[str], None] | None = None,
+        on_text: Callable[[TextPartKey, str], None] | None = None,
+        on_response: Callable[[tuple[str, ...]], None] | None = None,
         on_tool_status: Callable[[str], None] | None = None,
         max_tokens: int | None = None,
         history_json: str | None = None,
@@ -103,7 +106,9 @@ class AgentInstance:
         loop's generic default. The role template's system prompt follows the instructions unless
         `append_template_prompt` is false: then the instructions are sent as given, because the caller placed that
         prompt in them itself or left it out. An ephemeral prompt follows the prompt behind a cache boundary in this
-        run's requests: the trace records it as sent, and the returned session leaves it out.
+        run's requests: the trace records it as sent, and the returned session leaves it out. `on_text` follows each
+        streamed text part under its own key, and `on_response` receives the text parts of every model response the
+        run completes, before the run acts on it.
         """
         started = self._now()
         capture = LoopCapture()
@@ -137,6 +142,8 @@ class AgentInstance:
             history=history,
             previous_model=previous_model,
             on_output=on_output,
+            on_text=on_text,
+            on_response=on_response,
             on_tool_status=on_tool_status,
             tool_choice=tool_choice,
             compaction_focus=compaction_focus,

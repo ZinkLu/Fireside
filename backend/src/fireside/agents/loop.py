@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Generic, Literal, Protocol, TypeAlias, TypeVar, override
+from typing import TYPE_CHECKING, Any, Generic, Literal, NamedTuple, Protocol, TypeAlias, TypeVar, override
 
 from pydantic import BaseModel
 from pydantic.json_schema import GenerateJsonSchema, JsonSchemaMode, JsonSchemaValue
@@ -24,6 +24,18 @@ ToolFunc: TypeAlias = Callable[..., Awaitable[str | list[str]]]
 #: Whether the model may call the catalogue's tools. `none` still advertises every tool, so a run that repeats
 #: another run's prefix keeps it byte-identical, but asks the provider for a text answer only.
 ToolChoice: TypeAlias = Literal["auto", "none"]
+
+
+class TextPartKey(NamedTuple):
+    """Which streamed text part an update belongs to.
+
+    `stream` counts the run's event streams, one for each model request and each tool step, and `part` counts the
+    parts that stream started. Every part gets its own key, so a consumer never reads text the model writes after a
+    tool call, or in a later response, as the continuation of an earlier part.
+    """
+
+    stream: int
+    part: int
 
 
 class _ArgumentSchema(GenerateJsonSchema):
@@ -104,6 +116,11 @@ class LoopRequest(Generic[OutT]):
     ephemeral_prompt: str = ""
     # Cumulative output for display. This callback never writes table state.
     on_output: Callable[[str], None] | None = None
+    # The cumulative text of each streamed text part, keyed by the part it belongs to. Display only, like on_output.
+    on_text: Callable[[TextPartKey, str], None] | None = None
+    # Each complete model response of the run, as the text of its text parts in order, reported before the run acts
+    # on it, whether or not the run streams. Compacting the history later never takes a response back.
+    on_response: Callable[[tuple[str, ...]], None] | None = None
     # A tool can report progress before its work completes.
     on_tool_status: Callable[[str], None] | None = None
 
@@ -202,6 +219,7 @@ __all__ = [
     "LoopResult",
     "LoopTool",
     "PrefixedToolNames",
+    "TextPartKey",
     "ToolChoice",
     "ToolFunc",
     "ToolNames",

@@ -42,6 +42,7 @@ from fireside.play.service.channel import (
 from fireside.store.orm.transaction import transaction_scope
 from tests.support.env import SECRET, SELF_NOTE, WORLD_FACT
 from tests.support.jev import jev, llm_floor
+from tests.support.public_output import narration
 
 KEY = "ts-test-key-0002"
 GM = GmAction()
@@ -165,7 +166,7 @@ def _gm_resumes(prompts: list[dict], speakers: list[str]):
         if messages[-1].content.startswith('{"beat"'):
             prompts.append(json.loads(messages[-1].content))
             return json.dumps({"tool_name": "handoff", "arguments": {"kind": "speak", "speakers": speakers}})
-        return "Wind moves through the passage."
+        return narration("Wind moves through the passage.")
 
     return gm
 

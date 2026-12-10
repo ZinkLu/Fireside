@@ -31,6 +31,7 @@ from fireside.store.orm.transaction import transaction_scope
 from fireside.world.markdown.module import parse_module_files
 
 from tests.conftest import open_realtime, settle
+from tests.support import public_output
 from tests.support.jev import DECISION_LANE, jev
 
 API = "/api/v1"
@@ -117,8 +118,8 @@ def _scripted_gm(
         try:
             beat = json.loads(messages[-1].content)
         except ValueError:
-            # The handoff's tool result: the beat closes with its narration.
-            return narration
+            # The handoff's tool result: the beat closes with its narration, in the tag the table reads.
+            return public_output.narration(narration)
         beats.append(beat)
         return json.dumps({"tool_name": "handoff", "arguments": handoff(beat)})
 
@@ -148,7 +149,7 @@ def _acting_gm(
         elif results is not None:
             # Anything else is the result of this beat's previous tool call.
             results.append(messages[-1].content)
-        return json.dumps(calls.pop(0)) if calls else narration
+        return json.dumps(calls.pop(0)) if calls else public_output.narration(narration)
 
     return reply
 
@@ -801,7 +802,8 @@ def test_an_ai_gm_ending_reaches_the_players_story_feed_and_transcript(client):
             beat = json.loads(last)
         except ValueError:
             # A handoff's tool result: the beat closes with its narration.
-            return "The rope burns through and the bell drops." if "game ends" in last else "The bell tolls once."
+            closing = "The rope burns through and the bell drops." if "game ends" in last else "The bell tolls once."
+            return public_output.narration(closing)
         if any(event["kind"] == "speech" for event in beat["events"]):
             return json.dumps({"tool_name": "handoff", "arguments": {"kind": "end", "outcome": epilogue}})
         human = [s["name"] for s in beat["scene"]["on_scene"] if s["controller"] == "human"]

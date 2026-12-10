@@ -43,12 +43,34 @@ test("the committed event takes over the line it continues and keeps the reader'
 });
 
 test("an event that does not continue the draft never resumes from it", () => {
-  const drafted = run(draft("gm", "narration", "Let me check the rules"), progress("gm", 12));
+  const drafted = run(draft("gm", "narration", "The bell tolls once"), progress("gm", 12));
 
-  for (const other of [event("gm", "speech", "Let me check the rules."), event("gm", "narration", "The door opens.")]) {
+  for (const other of [event("gm", "speech", "The bell tolls once."), event("gm", "narration", "The door opens.")]) {
     const after = liveDraftsReducer(drafted, other);
     assert.deepEqual([after.drafts, after.shown], [{}, {}]);
   }
+});
+
+test("a GM beat that narrated around its tool calls hands its first block's draft to the one narration of the beat", () => {
+  // The draft is the first reading beat of the beat's first narration block; the committed narration joins every
+  // block the GM wrote before, between and after its tool calls, a blank line apart, so it starts with that beat.
+  const first = "The lamps gutter as the tide turns.";
+  const drafted = run(draft("gm", "narration", "The lamps"), progress("gm", 5), draft("gm", "narration", `${first}\n\nSalt`));
+  assert.deepEqual([drafted.drafts.gm.text, drafted.drafts.gm.part, drafted.shown.gm], [first, 1, 5]);
+
+  const taken = liveDraftsReducer(drafted, event("gm", "narration", `${first}\n\nSalt crusts the rail.\n\nA gull cries over the water.`));
+  assert.deepEqual([taken.drafts, taken.shown.gm], [{}, 5]);
+});
+
+test("an AI seat's later blocks of the same turn never take over or reset the hand-off of its first", () => {
+  const drafted = run(draft("ai1", "action", "Mara glances at the bell tower."), progress("ai1", 10));
+  const taken = liveDraftsReducer(drafted, event("ai1", "action", "Mara glances at the bell tower."));
+
+  for (const later of [event("ai1", "action", "Mara lifts the lantern."), event("ai1", "speech", "Over there.")]) {
+    assert.equal(liveDraftsReducer(taken, later), taken);
+  }
+
+  assert.equal(taken.shown.ai1, 10);
 });
 
 test("a draft that ends without its event is dropped with the reader's progress", () => {

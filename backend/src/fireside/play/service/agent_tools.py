@@ -48,6 +48,31 @@ _EXTRA_RECOVERY: dict[SeatUse, str] = {
     ),
 }
 
+#: The completion check's request for a handoff the GM's beat still owes.
+HANDOFF_DUE = (
+    "Call handoff once before you finish. Use kind speak with exactly the speakers whose words or decisions are due, "
+    "in the established order, seated characters and the extras you voice alike; for an individual turn, name only "
+    "that one. Use kind roll when the beat needs seated characters' checks. If play has reached its agreed "
+    "conclusion, use kind end with the story's closing lines as outcome."
+)
+#: What a beat that owes its handoff and has written no narration block yet does after the handoff.
+NARRATE_AFTER_HANDOFF = (
+    "Then write the beat's narration inside <narration>...</narration>, the only text the table reads. Your earlier "
+    "tool actions have already taken effect."
+)
+#: The completion check's request for the narration of a beat that has written no narration block.
+NARRATION_DUE = (
+    "Nothing in this beat is public yet: the table reads only what you write inside <narration>...</narration>, and "
+    "everything outside that tag stays private. Write the beat's narration in a <narration> block now. Your earlier "
+    "tool actions have already taken effect."
+)
+#: What a beat that has narrated already does once it hands the floor over.
+NARRATED = (
+    "Your earlier tool actions have already taken effect, and every <narration> block you have written is part of "
+    "this beat and is published as written, so never repeat one. After the handoff, write a new <narration> block "
+    "only for what they do not already say; otherwise end with a brief note outside the tags."
+)
+
 
 class RollSpec(BaseModel):
     """One check of a roll handoff, for an on-scene seated character whoever controls it."""
@@ -775,21 +800,23 @@ class TurnTools:
             )
         return "The game ends once your closing narration is published; the outcome follows it as the last lines."
 
-    async def check_handoff(self) -> str | None:
-        """Ask for the beat's handoff when the GM is about to finish without one while seats could act."""
+    async def check_beat(self, *, narrated: bool) -> str | None:
+        """Ask for what the GM's beat still lacks when it is about to finish: its public narration, and its handoff
+        while seats could act.
+
+        `narrated` tells whether the beat has written a <narration> block yet. Every block it wrote is published, so
+        the request never asks for one again, and a handoff it still owes comes first.
+        """
         game = await self.tables.game_service.game(self.game.id)
-        if self.handoff_plan is not None or game.status != "active" or game.waiting:
+        if game.status != "active":
             return None
-        seats = await self.tables.seats.for_game(self.game.id)
-        if any(s.role != "gm" and s.on_scene for s in seats):
-            return (
-                "Call handoff once before you finish. Use kind speak with exactly the speakers whose words or "
-                "decisions are due, in the established order, seated characters and the extras you voice alike; for "
-                "an individual turn, name only that one. Use kind roll when the beat needs seated characters' "
-                "checks. If play has reached its agreed conclusion, use kind end with the story's closing lines as "
-                "outcome. Then deliver your narration. Your earlier tool actions have already taken effect."
-            )
-        return None
+        handoff = self.handoff_plan is None and not game.waiting
+        if handoff:
+            seats = await self.tables.seats.for_game(self.game.id)
+            handoff = any(s.role != "gm" and s.on_scene for s in seats)
+        if handoff:
+            return f"{HANDOFF_DUE} {NARRATED if narrated else NARRATE_AFTER_HANDOFF}"
+        return None if narrated else NARRATION_DUE
 
     async def write_note(
         self,

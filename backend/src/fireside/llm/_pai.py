@@ -585,19 +585,22 @@ class MeteredModel(WrapperModel):
                 m.after_response(stream.get())
 
 
-def _offline_tool_call(text: str, info: AgentInfo) -> ToolCallPart | None:
+def _offline_tool_parts(text: str, info: AgentInfo) -> list[TextPart | ToolCallPart] | None:
+    """The parts of an offline reply that calls a tool: `{"tool_name": ..., "arguments": {...}}`, optionally with the
+    `"text"` the model writes before the call, as a model writes a note before it uses a tool."""
     try:
         parsed = json.loads(text)
     except ValueError:
         return None
     if not isinstance(parsed, dict):
         return None
-    tool, arguments = parsed.get("tool_name"), parsed.get("arguments")
+    tool, arguments, note = parsed.get("tool_name"), parsed.get("arguments"), parsed.get("text")
     named = (*info.function_tools, *info.output_tools)
     if isinstance(tool, str) and isinstance(arguments, dict) and any(t.name == tool for t in named):
-        return ToolCallPart(tool_name=tool, args=arguments)
+        call = ToolCallPart(tool_name=tool, args=arguments)
+        return [TextPart(content=note), call] if isinstance(note, str) and note else [call]
     if info.output_tools:
-        return ToolCallPart(tool_name=info.output_tools[0].name, args=text)
+        return [ToolCallPart(tool_name=info.output_tools[0].name, args=text)]
     return None
 
 
@@ -629,9 +632,9 @@ class _TestModelFunction:
         )
         res = self.adapter.complete(req, apply_latency=apply_latency)
         usage = RequestUsage(input_tokens=res.tokens_in, output_tokens=res.tokens_out)
-        part = _offline_tool_call(res.text, info)
-        if part is not None:
-            return ModelResponse(parts=[part], usage=usage, model_name=m.spec.id)
+        parts = _offline_tool_parts(res.text, info)
+        if parts is not None:
+            return ModelResponse(parts=parts, usage=usage, model_name=m.spec.id)
         return ModelResponse(parts=[TextPart(content=res.text)], usage=usage, model_name=m.spec.id)
 
     async def respond(self, messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:

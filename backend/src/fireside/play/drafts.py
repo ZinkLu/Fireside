@@ -1,19 +1,25 @@
-"""The live draft of an AI turn: the first reading beat of the reply while the model is still writing it.
+"""The live draft of an AI turn: the first reading beat of its public output while the model is still writing it.
 
-A draft never runs ahead of the reader. It shows the first beat of the GM's narration, or of the first block of an AI
-seat's reply, and holds there once the next beat begins; the rest of the reply reaches the table only as committed
-events, which the reader takes one beat at a time. Drafts are presentation only and never touch table state.
+A draft never runs ahead of the reader and never shows what the turn will not publish. It shows the first beat of the
+turn's first public block, the GM's narration or an AI seat's or voiced figure's speech or action, and holds there once
+that beat is settled; the rest of the turn reaches the table only as committed events, which the reader takes one beat
+at a time. Text outside the blocks the role may write never shows. Drafts are presentation only and never touch table
+state.
 """
 
 from __future__ import annotations
 
-from typing import Literal, NamedTuple
+from collections.abc import Hashable
+from typing import NamedTuple
 
+from fireside.play.public_output import BlockKind, PublicOutputParser
 from fireside.play.reading import first_beat
-from fireside.play.seat_output import SeatOutputParser
 
-#: What a draft line shows: GM narration, or an AI seat's speech or action.
-DraftField = Literal["narration", "speech", "action"]
+#: What a draft line shows: GM narration, or a character's speech or action.
+DraftField = BlockKind
+
+#: The part a draft has read before the turn's first update.
+_NO_PART: Hashable = object()
 
 
 class Draft(NamedTuple):
@@ -22,37 +28,47 @@ class Draft(NamedTuple):
 
 
 class LiveDraft:
-    """Follow one AI turn's streamed reply and report its draft: the first beat only, free of any protocol tag.
+    """Follow one AI turn's streamed text parts and report its draft, free of any tag and any private text.
 
-    The model stream reports the cumulative text of the part it is writing. When a new part begins (the model wrote a
-    note before a tool call and now writes its reply), the draft starts over from the new part.
+    Each update names the text part it belongs to, and the stream reports a part's cumulative text. A new part ends
+    the one before it together with any block still open in it, so the text a model writes after a tool call, or in a
+    later response, never continues an earlier block. Every public block of the turn is published, so the first one
+    the turn writes is the first the table will read: once its first beat is settled, the draft holds there.
     """
 
-    def __init__(self, *, seat: bool) -> None:
-        self._seat = seat
+    def __init__(self, kinds: frozenset[BlockKind]) -> None:
+        self._kinds = kinds
+        self._part: Hashable = _NO_PART
         self._seen = ""
-        self._parser = SeatOutputParser()
+        self._parser = PublicOutputParser(kinds)
         self._draft: Draft | None = None
         self._settled = False
 
-    def update(self, cumulative: str) -> Draft | None:
-        """Read the reply so far and return the current draft, or None while there is nothing to show."""
-        if not cumulative.startswith(self._seen):
-            self._seen, self._parser, self._draft, self._settled = "", SeatOutputParser(), None, False
-        delta, self._seen = cumulative[len(self._seen) :], cumulative
+    def update(self, part: Hashable, cumulative: str) -> Draft | None:
+        """Read the text a part holds so far and return the current draft, or None while there is nothing to show."""
         if self._settled:
             return self._draft
-        if self._seat:
-            self._parser.feed(delta)
-            block = self._parser.first()
-            if block is None:
-                return None
-            kind, text, ended = block
-            beat, self._settled = first_beat(text, final=ended)
-            self._draft = Draft(kind, beat) if beat else None
-        else:
-            beat, self._settled = first_beat(cumulative)
-            self._draft = Draft("narration", beat) if beat else None
+        if part != self._part:
+            if self._part is not _NO_PART:
+                # The part before ended: a block still open in it has ended too.
+                self._parser.close()
+                if self._show() is not None:
+                    return self._draft
+            self._part, self._seen, self._parser = part, "", PublicOutputParser(self._kinds)
+        elif not cumulative.startswith(self._seen):
+            # A part's text only grows; should it ever be rewritten, read it again from its start.
+            self._seen, self._parser = "", PublicOutputParser(self._kinds)
+        delta, self._seen = cumulative[len(self._seen) :], cumulative
+        self._parser.feed(delta)
+        return self._show()
+
+    def _show(self) -> Draft | None:
+        block = self._parser.first()
+        if block is None:
+            return None
+        kind, text, ended = block
+        beat, self._settled = first_beat(text, final=ended)
+        self._draft = Draft(kind, beat) if beat else None
         return self._draft
 
 

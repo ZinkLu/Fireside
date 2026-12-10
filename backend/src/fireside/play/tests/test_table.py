@@ -12,6 +12,7 @@ from fireside.play.calculator import run_calculation
 from fireside.play.prompts import GM_BASE
 from fireside.play.dice import parse_formula, roll_check
 from tests.support.env import SECRET
+from tests.support.public_output import narration
 from pydantic_ai.messages import ModelMessagesTypeAdapter
 
 from collections import deque
@@ -530,19 +531,21 @@ async def test_gm_retries_missing_handoff_and_only_selected_initiative_seat_acts
         last = messages[-1].content
         requests.append(last)
         if len(requests) == 1:
-            return "Quinn acts first. What do you do?"
+            return narration("Quinn acts first. What do you do?")
         if len(requests) == 2:
-            assert "Call handoff once before you finish" in last
+            assert "Call handoff once before you finish" in last and "never repeat one" in last
             return json.dumps({"tool_name": "handoff", "arguments": {"kind": "speak", "speakers": ["Quinn"]}})
-        return "Quinn, what do you do?"
+        return "Handed the floor to Quinn; the narration already asks."
 
     TestProviderControl.register_responder(Purpose.gm_turn, respond)
     await bench.turns.run(game.id, seats["GM"].id)
     assert len(requests) == 3
     assert (await bench.games.game(game.id)).floor_queue == (SpeakAction(seat_id=seats["Quinn"].id), GmAction())
     assert (await bench.games.next_step(game.id)).seat_id == seats["Quinn"].id
-    events = await bench.visible(game.id, seats["Mara"].id)
-    assert [e.text for e in events if e.kind == "narration"] == ["Quinn, what do you do?"]
+    # The narration written before the retry is the beat's, published once; the closing note stays private.
+    events = await bench.visible(game.id, None)
+    assert [e.text for e in events if e.kind == "narration"] == ["Quinn acts first. What do you do?"]
+    assert not any("Handed the floor" in e.text for e in events)
     assert await bench.step(game.id) == "seat"
     assert (await bench.games.next_step(game.id)).kind == "gm"
 
@@ -613,7 +616,7 @@ async def test_private_delivery_receipts_identify_both_audiences_without_echoing
             {"tool_name": "give_clue", "arguments": {"seats": ["Mara"], "title": "Code word", "text": "A red key."}},
             {"tool_name": "give_clue", "arguments": {"title": "Gate sign", "text": "Closed at dusk."}},
             {"tool_name": "handoff", "arguments": {"kind": "speak", "speakers": ["Quinn"]}},
-            "The gate is quiet.",
+            narration("The gate is quiet."),
         ]
     )
 
@@ -667,7 +670,7 @@ async def test_gm_tools_use_the_shared_scene_and_reject_a_party_group(bench):
             },
             {"tool_name": "read_doc", "arguments": {"ref": "Mara"}},
             {"tool_name": "handoff", "arguments": {"kind": "speak", "speakers": ["Oren"]}},
-            "Oren waits by the bell.",
+            narration("Oren waits by the bell."),
         ]
     )
 
@@ -696,9 +699,9 @@ async def test_gm_tools_use_the_shared_scene_and_reject_a_party_group(bench):
         if isinstance(p, ToolReturnPart)
     }
     assert json.loads(returns["read_doc"])["seat"] == {"on_scene": False, "controller": "ai"}
-    narration = [e for e in await bench.visible(game.id, None) if e.kind == "narration"][-1]
-    assert narration.text == "Oren waits by the bell."
-    assert narration.visibility == EventVisibility(kind="scene", seat_ids=(gm.id, seats["Quinn"].id, oren.id))
+    told = [e for e in await bench.visible(game.id, None) if e.kind == "narration"][-1]
+    assert told.text == "Oren waits by the bell."
+    assert told.visibility == EventVisibility(kind="scene", seat_ids=(gm.id, seats["Quinn"].id, oren.id))
     assert [e for e in await bench.visible(game.id, None) if e.kind == "scene"][-1].text == "Belfry"
 
 
