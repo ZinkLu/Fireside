@@ -15,6 +15,8 @@ from fireside.llm.config import LlmConfig
 from fireside.llm.config import CompatibleEndpoint, ModelDefaults, ProvidersConfig, RetryConfig
 from pydantic import BaseModel
 
+from tests.support.openai_responses import responses_reply
+
 MSGS = [Message(role="system", content="You are the narrator."), Message(role="user", content="Describe the tavern.")]
 CTX = CallContext(game_id="gam_1", job_id="job_1")
 
@@ -205,9 +207,10 @@ async def test_openai_json_schema(make_gateway):
     seen: list = []
 
     def handler(req: httpx.Request) -> httpx.Response:
+        assert req.url.path == "/v1/responses"
         body = json.loads(req.content)
         seen.append(body)
-        return httpx.Response(200, json=openai_completion(body["model"], '{"speech": "OK"}', 10, 3))
+        return responses_reply(body, '{"speech": "OK"}')
 
     gw = make_gateway(
         LlmConfig(),
@@ -216,11 +219,10 @@ async def test_openai_json_schema(make_gateway):
     )
     gw.router.set_defaults(ModelDefaults(default="openai:gpt-4.1-mini"))
     out, usage = await gw.call(Purpose.seat_turn, MSGS, ctx=CTX, output_schema=Out)
-    assert out.speech == "OK" and usage.tokens_in == 10
-    assert seen[0]["response_format"]["type"] == "json_schema"
-    # Provider defaults first: omit max_tokens, thinking/reasoning_effort and prompt_cache_key by default.
-    assert "max_tokens" not in seen[0] and "max_completion_tokens" not in seen[0]
-    assert "thinking" not in seen[0] and "reasoning_effort" not in seen[0]
+    assert out.speech == "OK" and usage.tokens_in == 120
+    assert seen[0]["text"]["format"]["type"] == "json_schema"
+    # Provider defaults first: omit the output limit, the reasoning effort and prompt_cache_key by default.
+    assert "max_output_tokens" not in seen[0] and "reasoning" not in seen[0]
     assert "prompt_cache_key" not in seen[0]
 
 
@@ -533,22 +535,10 @@ async def test_openai_transmits_seat_cache_key_only_when_prompt_cache_is_configu
     bodies = []
 
     def respond(req):
+        assert req.url.path == "/v1/responses"
         body = json.loads(req.content)
         bodies.append(body)
-        if body.get("stream"):
-            chunk = {
-                "id": "chatcmpl-test",
-                "created": 1700000000,
-                "object": "chat.completion.chunk",
-                "model": body["model"],
-                "choices": [{"index": 0, "delta": {"role": "assistant", "content": "Yes"}}],
-            }
-            return httpx.Response(
-                200,
-                headers={"content-type": "text/event-stream"},
-                text=f"data: {json.dumps(chunk)}\n\ndata: [DONE]\n\n",
-            )
-        return httpx.Response(200, json=openai_completion(body["model"], "Yes", 30, 1))
+        return responses_reply(body, "Yes")
 
     # Default config omits prompt_cache_key.
     default_gw = make_gateway(
@@ -600,7 +590,7 @@ async def test_a_voice_fork_sends_the_gm_beats_tools_and_cache_identity_with_too
         body = json.loads(req.content)
         bodies.append(body)
         if provider == "openai":
-            return httpx.Response(200, json=openai_completion(body["model"], "<speech>Hm.</speech>", 30, 1))
+            return responses_reply(body, "<speech>Hm.</speech>")
         reply = [{"type": "text", "text": "<speech>Hm.</speech>"}]
         return anthropic_reply(req, anthropic_message(body["model"], reply, {"input_tokens": 30, "output_tokens": 1}))
 
@@ -622,11 +612,10 @@ async def test_a_voice_fork_sends_the_gm_beats_tools_and_cache_identity_with_too
             await meter.model.request(history, settings, ModelRequestParameters(function_tools=tools))
     beat, voice = bodies
     # The fork advertises the very same tools under the same system prompt and history; only the choice differs.
-    assert voice["tools"] == beat["tools"] and [t.get("name") or t["function"]["name"] for t in voice["tools"]] == [
-        "handoff"
-    ]
-    assert voice["messages"] == beat["messages"]
-    assert voice.get("system") == beat.get("system")
+    assert voice["tools"] == beat["tools"] and [t["name"] for t in voice["tools"]] == ["handoff"]
+    history = "input" if provider == "openai" else "messages"
+    assert voice[history] == beat[history]
+    assert voice.get("system") == beat.get("system") and voice.get("instructions") == beat.get("instructions")
     if provider == "openai":
         assert (beat.get("tool_choice"), voice["tool_choice"]) == ("auto", "none")
         assert voice["prompt_cache_key"] == beat["prompt_cache_key"] == prompt_cache_key(ctx, Purpose.gm_turn)

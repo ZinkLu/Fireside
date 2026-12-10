@@ -16,7 +16,7 @@ from fireside.llm.testing import TestProviderControl
 from fireside.llm.routing import RoutingPolicy
 
 from tests.support.collab import doc_socket, edit_body
-from tests.support.openai_responses import function_call, responses_reply
+from tests.support.openai_responses import REASONING_EFFORT, THINKING, THINKING_IDS, function_call, responses_reply
 
 API = "/api/v1"
 
@@ -42,7 +42,7 @@ def generate(client, world_id, **body):
     return response.json()
 
 
-@pytest.mark.parametrize("thinking", [None, True], ids=["provider-default", "thinking-on"])
+@pytest.mark.parametrize("thinking", THINKING, ids=THINKING_IDS)
 def test_openai_responses_tools_stage_an_edit_and_return_a_native_answer(client, monkeypatch, thinking):
     workspace = world(client)
     doc = entity(client, workspace["id"], body_markdown="A brass lamp.")
@@ -73,7 +73,7 @@ def test_openai_responses_tools_stage_an_edit_and_return_a_native_answer(client,
     [edit] = proposal["operations"]
     assert edit["action"] == "update_entity" and edit["body_markdown"] == "A copper lamp."
     opening, read, final = bodies
-    assert all(b.get("reasoning", {}).get("effort") == ("medium" if thinking else None) for b in bodies)
+    assert all(b.get("reasoning", {}).get("effort") == REASONING_EFFORT["gpt-6.1-sol"][thinking] for b in bodies)
     assert "A brass lamp." in read["input"][-1]["output"]
     assert final["input"][-1]["call_id"] == "call_edit_document"
     answer = final["text"]["format"]

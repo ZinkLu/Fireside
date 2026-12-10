@@ -185,49 +185,35 @@ def _openai_provider(
     return OpenAIProvider(openai_client=client)
 
 
-def openai_chat_model(
-    model_name: str,
-    *,
-    api_key: str | None,
-    base_url: str | None,
-    http_client: httpx2.AsyncClient,
-    compatible: bool = False,
+def openai_model(
+    model_name: str, *, api_key: str, base_url: str | None, http_client: httpx2.AsyncClient
+) -> OpenAIResponsesModel:
+    """Build a model on OpenAI's own API, which always uses the Responses API.
+
+    Neither the model nor its reasoning setting chooses the API: unified thinking maps to an effort the model accepts,
+    and a failed request is never resent through Chat Completions.
+    """
+    from pydantic_ai.models.openai import OpenAIResponsesModel, OpenAIResponsesModelSettings
+
+    provider = _openai_provider(api_key=api_key, base_url=base_url, http_client=http_client, compatible=False)
+    # Replay the caller's local history, including edits between turns, without storing a server-side copy.
+    settings = OpenAIResponsesModelSettings(openai_store=False)
+    return OpenAIResponsesModel(model_name, provider=provider, settings=settings)
+
+
+def openai_compatible_model(
+    model_name: str, *, api_key: str | None, base_url: str, http_client: httpx2.AsyncClient
 ) -> OpenAIChatModel:
-    """Build a Chat Completions model, including compatible endpoints that serve OpenAI model names."""
+    """Build a Chat Completions model for an OpenAI-compatible endpoint, even one that serves an OpenAI model name."""
     from pydantic_ai.models.openai import OpenAIChatModel
     from pydantic_ai.profiles.openai import OpenAIModelProfile
 
-    provider = _openai_provider(api_key=api_key, base_url=base_url, http_client=http_client, compatible=compatible)
-    if compatible and base_url is not None and is_deepseek_url(base_url):
+    provider = _openai_provider(api_key=api_key, base_url=base_url, http_client=http_client, compatible=True)
+    if is_deepseek_url(base_url):
         return deepseek_chat_model(model_name, provider.client, base_url=base_url)
     # The reasoning/tools restriction is specific to OpenAI's endpoint.
-    profile = OpenAIModelProfile(openai_chat_function_tools_require_reasoning_off=False) if compatible else None
+    profile = OpenAIModelProfile(openai_chat_function_tools_require_reasoning_off=False)
     return OpenAIChatModel(model_name, provider=provider, profile=profile)
-
-
-def openai_model(
-    model_name: str,
-    *,
-    api_key: str,
-    base_url: str | None,
-    http_client: httpx2.AsyncClient,
-    thinking: bool | None = None,
-) -> OpenAIChatModel | OpenAIResponsesModel:
-    """Choose an official OpenAI model's transport once, for every request in its tool loop."""
-    from pydantic_ai.models.openai import OpenAIChatModel, OpenAIResponsesModel, OpenAIResponsesModelSettings
-
-    provider = _openai_provider(api_key=api_key, base_url=base_url, http_client=http_client, compatible=False)
-    settings = OpenAIResponsesModelSettings()
-    if thinking is not None:
-        settings["thinking"] = thinking
-    profile = provider.model_profile(model_name) or {}
-    if profile.get("openai_chat_function_tools_require_reasoning_off") and (
-        thinking is not False or profile.get("thinking_always_enabled")
-    ):
-        # Replay the caller's local history, including edits between turns, without storing a server-side copy.
-        settings["openai_store"] = False
-        return OpenAIResponsesModel(model_name, provider=provider, settings=settings)
-    return OpenAIChatModel(model_name, provider=provider, settings=settings)
 
 
 __all__ = [
@@ -236,7 +222,7 @@ __all__ = [
     "anthropic_model",
     "async_http_client",
     "classify",
-    "openai_chat_model",
+    "openai_compatible_model",
     "openai_model",
     "output_failure",
 ]

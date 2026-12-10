@@ -1,4 +1,4 @@
-"""An OpenAI-only table runs the Director, GM, a voice fork and a seat through Responses."""
+"""An OpenAI-only table runs the Director, GM, a voice fork and a seat through Responses, whatever its reasoning."""
 
 import json
 
@@ -13,11 +13,11 @@ from fireside.llm.secrets import InMemorySecretsStore
 from fireside.models.llm import CallContext, Purpose
 from fireside.play.service.director import DirectorService
 from fireside.store.orm.transaction import transaction_scope
-from tests.support.openai_responses import function_call, responses_reply
+from tests.support.openai_responses import REASONING_EFFORT, THINKING, THINKING_IDS, function_call, responses_reply
 
 
 @pytest.mark.parametrize("model", [None, "openai:gpt-6-astra", "openai:gpt-6-luna"], ids=["auto", "astra", "luna"])
-@pytest.mark.parametrize("thinking", [None, True], ids=["provider-default", "thinking-on"])
+@pytest.mark.parametrize("thinking", THINKING, ids=THINKING_IDS)
 async def test_reasoning_table_uses_native_tools_through_responses(bench, monkeypatch, model, thinking):
     bodies = []
     replies = iter(
@@ -66,12 +66,11 @@ async def test_reasoning_table_uses_native_tools_through_responses(bench, monkey
     assert drafts[-1] == "The ferry docks."
     assert any(e.text == "All aboard." and e.detail.voice == "the ferryman" for e in await bench.visible(game.id, gm))
     prep, read, beat, handoff, voice, seat = bodies
-    assert all(b["model"] == (model or "openai:gpt-6.1-sol").split(":")[1] for b in bodies)
+    # The automatic default of an OpenAI-only workspace is gpt-6.1-sol.
+    name = (model or "openai:gpt-6.1-sol").split(":")[1]
+    assert all(b["model"] == name for b in bodies)
     assert all(b["store"] is False and "previous_response_id" not in b for b in bodies)
-    if thinking is None:
-        assert all("effort" not in b.get("reasoning", {}) for b in bodies)
-    else:
-        assert all(b["reasoning"]["effort"] == "medium" for b in bodies)
+    assert all(b.get("reasoning", {}).get("effort") == REASONING_EFFORT[name][thinking] for b in bodies)
     assert read["input"][-1]["call_id"] == "call_read_doc" and "Mara" in read["input"][-1]["output"]
     assert handoff["input"][-1]["type"] == "function_call_output" and handoff["input"][-1]["call_id"] == "call_handoff"
     for follow_up in (read, handoff):

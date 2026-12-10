@@ -12,7 +12,7 @@ from fireside_llmkit.sdk import (
     anthropic_model,
     async_http_client,
     classify,
-    openai_chat_model,
+    openai_compatible_model,
     openai_model,
     output_failure,
 )
@@ -47,6 +47,28 @@ def chat_completion(model: str, text: str = "Hi there") -> dict:
         "model": model,
         "choices": [{"index": 0, "message": {"role": "assistant", "content": text}, "finish_reason": "stop"}],
         "usage": {"prompt_tokens": 3, "completion_tokens": 2, "total_tokens": 5},
+    }
+
+
+def responses_message(model: str, item: dict | None = None) -> dict:
+    """A Responses API reply holding one output item: a message by default."""
+    if item is None:
+        content = [{"type": "output_text", "text": "Hi there", "annotations": []}]
+        item = {"type": "message", "id": "msg_1", "role": "assistant", "status": "completed", "content": content}
+    return {
+        "id": "resp_1",
+        "object": "response",
+        "created_at": 0,
+        "model": model,
+        "status": "completed",
+        "output": [item],
+        "usage": {
+            "input_tokens": 3,
+            "input_tokens_details": {"cached_tokens": 0},
+            "output_tokens": 2,
+            "output_tokens_details": {"reasoning_tokens": 0},
+            "total_tokens": 5,
+        },
     }
 
 
@@ -140,50 +162,65 @@ def test_sdk_rejections_without_an_http_response_keep_the_cause(error):
     assert isinstance(failure, ProviderRejected) and failure.message == "Check the model configuration"
 
 
-@pytest.mark.parametrize(
-    ("model_name", "thinking", "adapter"),
-    [
-        ("gpt-6.1-sol", None, OpenAIResponsesModel),
-        ("gpt-6-astra", None, OpenAIResponsesModel),
-        ("gpt-6-luna", None, OpenAIResponsesModel),
-        ("gpt-6.1-sol", False, OpenAIResponsesModel),
-        ("gpt-6-astra", False, OpenAIResponsesModel),
-        ("gpt-6-luna", False, OpenAIChatModel),
-        ("gpt-4.1-mini", None, OpenAIChatModel),
-    ],
-)
-async def test_official_adapter_matches_the_reasoning_tool_profile(model_name, thinking, adapter):
-    async with async_http_client(5) as http:
-        model = openai_model(model_name, api_key="test", base_url=None, http_client=http, thinking=thinking)
-        assert type(model) is adapter and model.client.max_retries == 0
+#: The curated official models and one that does not reason, with the reasoning effort that each unified thinking
+#: setting sends: the provider's default sends none, and thinking off sends the least the model accepts.
+OFFICIAL_EFFORTS = {
+    "gpt-6.1-sol": {None: None, True: "medium", False: "low"},
+    "gpt-6-astra": {None: None, True: "medium", False: "low"},
+    "gpt-6-luna": {None: None, True: "medium", False: "none"},
+    "gpt-4.1-mini": {None: None, True: None, False: None},
+}
 
 
-async def test_luna_with_thinking_explicitly_off_accepts_chat_tool_calls():
-    name = "gpt-6-luna"
-    reply = chat_completion(name)
-    call = {"id": "call_1", "type": "function", "function": {"name": "lookup", "arguments": '{"q":"dock"}'}}
-    reply["choices"][0].update(message={"role": "assistant", "tool_calls": [call]}, finish_reason="tool_calls")
+@pytest.mark.parametrize("thinking", [None, True, False], ids=["provider-default", "thinking-on", "thinking-off"])
+@pytest.mark.parametrize("model_name", list(OFFICIAL_EFFORTS))
+async def test_every_official_model_calls_tools_through_the_responses_api(model_name, thinking):
+    call = {"type": "function_call", "id": "fc_1", "call_id": "call_1", "name": "lookup", "arguments": '{"q":"dock"}'}
     seen = []
-    async with async_http_client(5, server(lambda _: httpx.Response(200, json=reply), seen)) as http:
-        model = openai_model(name, api_key="test", base_url=None, http_client=http, thinking=False)
+    transport = server(lambda r: httpx.Response(200, json=responses_message(model_name, call)), seen)
+    settings = {} if thinking is None else {"thinking": thinking}
+    async with async_http_client(5, transport) as http:
+        model = openai_model(model_name, api_key="test", base_url=None, http_client=http)
         response = await model_request(
-            model, PROMPT, model_request_parameters=ModelRequestParameters(function_tools=[TOOL])
+            model,
+            PROMPT,
+            model_settings=settings,
+            model_request_parameters=ModelRequestParameters(function_tools=[TOOL]),
         )
+    assert type(model) is OpenAIResponsesModel and model.client.max_retries == 0
     (request,) = seen
     body = json.loads(request.content)
-    assert request.url.path == "/v1/chat/completions" and body["reasoning_effort"] == "none"
-    assert body["tools"][0]["function"]["name"] == response.tool_calls[0].tool_name == "lookup"
+    assert request.url.path == "/v1/responses" and body["store"] is False
+    assert body.get("reasoning", {}).get("effort") == OFFICIAL_EFFORTS[model_name][thinking]
+    assert body["tools"][0]["name"] == response.tool_calls[0].tool_name == "lookup"
 
 
-async def test_compatible_endpoint_can_serve_the_same_model_name_over_chat_with_tools():
+@pytest.mark.parametrize("base_url", [None, "https://proxy.acme.example/v1", "https://api.deepseek.com/beta"])
+async def test_the_official_provider_uses_the_responses_api_whatever_its_base_url(base_url):
     seen = []
-    name = "gpt-6.1-sol"
-    transport = server(lambda r: httpx.Response(200, json=chat_completion(name)), seen)
+    transport = server(lambda r: httpx.Response(200, json=responses_message("gpt-6-luna")), seen)
     async with async_http_client(5, transport) as http:
-        model = openai_chat_model(
-            name, api_key=None, base_url="https://other.example/v1", http_client=http, compatible=True
+        model = openai_model("gpt-6-luna", api_key="test", base_url=base_url, http_client=http)
+        await model_request(model, PROMPT)
+    assert type(model) is OpenAIResponsesModel and model.system == "openai"
+    assert str(seen[0].url) == f"{base_url or 'https://api.openai.com/v1'}/responses"
+
+
+@pytest.mark.parametrize("thinking", [None, True, False], ids=["provider-default", "thinking-on", "thinking-off"])
+@pytest.mark.parametrize("model_name", ["gpt-6.1-sol", "gpt-6-astra", "gpt-6-luna"])
+async def test_a_compatible_endpoint_serves_official_model_names_over_chat_with_tools(model_name, thinking):
+    seen = []
+    transport = server(lambda r: httpx.Response(200, json=chat_completion(model_name)), seen)
+    settings = {} if thinking is None else {"thinking": thinking}
+    async with async_http_client(5, transport) as http:
+        model = openai_compatible_model(model_name, api_key=None, base_url="https://other.example/v1", http_client=http)
+        await model_request(
+            model,
+            PROMPT,
+            model_settings=settings,
+            model_request_parameters=ModelRequestParameters(function_tools=[TOOL]),
         )
-        await model_request(model, PROMPT, model_request_parameters=ModelRequestParameters(function_tools=[TOOL]))
+    assert type(model) is OpenAIChatModel and model.client.max_retries == 0
     (request,) = seen
     assert str(request.url) == "https://other.example/v1/chat/completions"
     assert json.loads(request.content)["tools"][0]["function"]["name"] == TOOL.name
@@ -242,29 +279,33 @@ async def test_synchronous_transport_failures_reach_the_async_client(raised, exp
 
 async def test_openai_model_calls_the_openai_api():
     seen = []
-    transport = server(lambda r: httpx.Response(200, json=chat_completion("gpt-x")), seen)
+    transport = server(lambda r: httpx.Response(200, json=responses_message("gpt-x")), seen)
     async with async_http_client(10.0, transport) as http:
-        model = openai_chat_model("gpt-x", api_key="sk-openai-test", base_url=None, http_client=http)
+        model = openai_model("gpt-x", api_key="sk-openai-test", base_url=None, http_client=http)
         response = await model_request(model, PROMPT)
-    assert type(model) is OpenAIChatModel and model.system == "openai"
-    assert str(seen[0].url) == "https://api.openai.com/v1/chat/completions"
+    assert str(seen[0].url) == "https://api.openai.com/v1/responses"
     assert seen[0].headers["authorization"] == "Bearer sk-openai-test"
     assert json.loads(seen[0].content)["model"] == "gpt-x"
     assert response.parts[0].content == "Hi there"
 
 
-@pytest.mark.parametrize(("compatible", "sent"), [(False, True), (True, False)], ids=["openai", "compatible endpoint"])
-async def test_only_openai_itself_receives_the_organization_and_project(monkeypatch, compatible, sent):
+@pytest.mark.parametrize(
+    ("build", "reply", "path", "sent"),
+    [
+        (openai_model, responses_message, "/v1/responses", True),
+        (openai_compatible_model, chat_completion, "/v1/chat/completions", False),
+    ],
+    ids=["openai", "compatible endpoint"],
+)
+async def test_only_openai_itself_receives_the_organization_and_project(monkeypatch, build, reply, path, sent):
     monkeypatch.setenv("OPENAI_ORG_ID", "org-from-env")
     monkeypatch.setenv("OPENAI_PROJECT_ID", "proj-from-env")
     seen = []
-    transport = server(lambda r: httpx.Response(200, json=chat_completion("m1")), seen)
+    transport = server(lambda r: httpx.Response(200, json=reply("m1")), seen)
     async with async_http_client(10.0, transport) as http:
-        model = openai_chat_model(
-            "m1", api_key="k", base_url="https://llm.acme.example/v1", http_client=http, compatible=compatible
-        )
+        model = build("m1", api_key="k", base_url="https://llm.acme.example/v1", http_client=http)
         await model_request(model, PROMPT)
-    assert str(seen[0].url) == "https://llm.acme.example/v1/chat/completions" and model.system == "openai"
+    assert str(seen[0].url) == f"https://llm.acme.example{path}" and model.system == "openai"
     assert ("openai-organization" in seen[0].headers) is sent and ("openai-project" in seen[0].headers) is sent
 
 
@@ -285,10 +326,16 @@ async def test_anthropic_model_calls_the_messages_api(base_url):
 @pytest.mark.parametrize(
     ("build", "path"),
     [
-        (lambda http: openai_chat_model("gpt-x", api_key="k", base_url=None, http_client=http), "/v1/chat/completions"),
+        (lambda http: openai_model("gpt-x", api_key="k", base_url=None, http_client=http), "/v1/responses"),
+        (
+            lambda http: openai_compatible_model(
+                "m", api_key="k", base_url="https://llm.acme.example/v1", http_client=http
+            ),
+            "/v1/chat/completions",
+        ),
         (lambda http: anthropic_model("claude-x", api_key="k", base_url=None, http_client=http), "/v1/messages"),
     ],
-    ids=["openai", "anthropic"],
+    ids=["openai", "compatible endpoint", "anthropic"],
 )
 async def test_sdk_clients_leave_retries_to_the_caller(build, path):
     seen = []
@@ -303,22 +350,21 @@ async def test_sdk_clients_leave_retries_to_the_caller(build, path):
 
 
 @pytest.mark.parametrize(
-    ("base_url", "compatible", "system", "beta"),
+    ("base_url", "system", "beta"),
     [
-        ("https://api.deepseek.com/beta", True, "deepseek", True),
-        ("https://api.deepseek.com/beta/", True, "deepseek", True),
-        ("https://api.deepseek.com", True, "deepseek", False),
-        ("https://api.deepseek.com/v1", True, "deepseek", False),
-        ("http://api.deepseek.com/beta", True, "deepseek", False),
-        ("https://api.deepseek.com/beta", False, "openai", False),
-        ("https://deepseek.acme.example/beta", True, "openai", False),
+        ("https://api.deepseek.com/beta", "deepseek", True),
+        ("https://api.deepseek.com/beta/", "deepseek", True),
+        ("https://api.deepseek.com", "deepseek", False),
+        ("https://api.deepseek.com/v1", "deepseek", False),
+        ("http://api.deepseek.com/beta", "deepseek", False),
+        ("https://deepseek.acme.example/beta", "openai", False),
     ],
 )
-async def test_compatible_deepseek_endpoints_get_deepseek_models(base_url, compatible, system, beta):
+async def test_compatible_deepseek_endpoints_get_deepseek_models(base_url, system, beta):
     seen = []
     transport = server(lambda r: httpx.Response(200, json=chat_completion("m")), seen)
     async with async_http_client(10.0, transport) as http:
-        model = openai_chat_model("m", api_key="k", base_url=base_url, http_client=http, compatible=compatible)
+        model = openai_compatible_model("m", api_key="k", base_url=base_url, http_client=http)
         await model_request(model, PROMPT, model_request_parameters=ModelRequestParameters(function_tools=[TOOL]))
     assert model.system == system and isinstance(model, DeepSeekBetaChatModel) is beta
     if system == "deepseek":
@@ -335,9 +381,7 @@ async def test_keyless_compatible_model_omits_authorization_header(monkeypatch):
     seen = []
     transport = server(lambda r: httpx.Response(200, json=chat_completion("m")), seen)
     async with async_http_client(10.0, transport) as http:
-        model = openai_chat_model(
-            "m", api_key=None, base_url="http://127.0.0.1:11434/v1", http_client=http, compatible=True
-        )
+        model = openai_compatible_model("m", api_key=None, base_url="http://127.0.0.1:11434/v1", http_client=http)
         response = await model_request(model, PROMPT)
     assert response.parts[0].content == "Hi there"
     assert "authorization" not in seen[0].headers

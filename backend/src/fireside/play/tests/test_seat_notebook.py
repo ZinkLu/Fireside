@@ -328,11 +328,11 @@ async def test_anthropic_caches_each_turn_up_to_its_prompt_and_never_the_noteboo
     assert _marks(later) == [(len(later["messages"]) - 1, 0)]
 
 
-def _deepseek() -> LlmConfig:
-    model_id = "custom-cloud:deepseek-flash"
-    endpoint = CompatibleEndpoint(name="custom-cloud", base_url="https://api.deepseek.com", discover=False)
+def _compatible(name: str, base_url: str, model_name: str) -> LlmConfig:
+    model_id = f"{name}:{model_name}"
+    endpoint = CompatibleEndpoint(name=name, base_url=base_url, discover=False)
     override = ModelOverride(
-        provider="openai_compatible:custom-cloud", model_name="deepseek-flash", capabilities=["tools"], local=False
+        provider=f"openai_compatible:{name}", model_name=model_name, capabilities=["tools"], local=False
     )
     return LlmConfig(
         model=model_id, prompt_cache=True, providers=ProvidersConfig(compatible=[endpoint]), models={model_id: override}
@@ -342,14 +342,20 @@ def _deepseek() -> LlmConfig:
 @pytest.mark.parametrize(
     ("config", "secrets", "breakpoint"),
     [
-        # Chat Completions takes tools from this model only with reasoning off.
+        # OpenAI's own models take the Responses API whatever their reasoning setting.
         (LlmConfig(model="openai:gpt-6-luna", prompt_cache=True, thinking=False), {"openai": "sk-test"}, True),
         (LlmConfig(model="openai:gpt-6-luna", prompt_cache=True), {"openai": "sk-test"}, True),
         (LlmConfig(model="openai:gpt-6-luna"), {"openai": "sk-test"}, True),
         (LlmConfig(model="openai:gpt-4.1-mini", prompt_cache=True), {"openai": "sk-test"}, False),
-        (_deepseek(), {"custom-cloud": "dummy-deepseek-test-key"}, False),
+        # Compatible endpoints take Chat Completions, even for an OpenAI model name.
+        (_compatible("proxy", "https://proxy.example/v1", "gpt-6-luna"), {"proxy": "test-proxy-key"}, True),
+        (
+            _compatible("custom-cloud", "https://api.deepseek.com", "deepseek-flash"),
+            {"custom-cloud": "dummy-deepseek-test-key"},
+            False,
+        ),
     ],
-    ids=["luna-chat", "luna-responses", "luna-responses-implicit-cache", "gpt-4.1-mini", "deepseek"],
+    ids=["luna-thinking-off", "luna", "luna-implicit-cache", "gpt-4.1-mini", "compatible-luna", "deepseek"],
 )
 async def test_openai_compatible_requests_repeat_each_prompt_and_send_the_notebook_as_a_second_part(
     bench, monkeypatch, config, secrets, breakpoint
@@ -368,10 +374,12 @@ async def test_openai_compatible_requests_repeat_each_prompt_and_send_the_notebo
         await bench.table.write_note(game.id, mara.id, LIE)
     await _turn(bench, game.id, mara)
     first, second = bodies
+    responses = not config.models
+    assert all(("input" in body) is responses for body in bodies)
     # A model that takes explicit cache breakpoints gets one at the end of the prompt; the others read the same text
     # parts, which OpenAI and DeepSeek both accept as user content.
     mark = {"prompt_cache_breakpoint": {"mode": "explicit"}} if breakpoint else {}
-    history, text_part = ("input", "input_text") if "input" in first else ("messages", "text")
+    history, text_part = ("input", "input_text") if responses else ("messages", "text")
     prompt = first[history][-1]["content"][0]["text"]
     assert first[history][-1] == {
         "role": "user",

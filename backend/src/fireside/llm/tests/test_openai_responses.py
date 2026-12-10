@@ -1,27 +1,80 @@
-"""Responses settings, accounting and failure handling at the metered gateway."""
+"""The OpenAI adapter boundary at the metered gateway: settings, accounting and failure handling.
+
+Every official OpenAI model uses the Responses API, for every purpose and reasoning setting. Every OpenAI-compatible
+endpoint uses Chat Completions, even when it serves an OpenAI model name. A failed request stays on its API.
+"""
 
 import json
 
 import httpx
 import pytest
 from fireside_kernel.errors import ErrorCode, ProviderError
-from fireside_llmkit.sdk import openai_chat_model
+from fireside_llmkit.sdk import openai_model
 from pydantic import BaseModel
 from pydantic_ai import Agent
+from pydantic_ai.models.openai import OpenAIChatModel, OpenAIResponsesModel
+from pydantic_ai.providers.openai import OpenAIProvider
 
 from fireside.llm import _pai
-from fireside.llm.config import LlmConfig, ModelOverride, ProviderEndpoint, ProvidersConfig
+from fireside.llm.config import (
+    CompatibleEndpoint,
+    LlmConfig,
+    ModelDefaults,
+    ModelOverride,
+    ProviderEndpoint,
+    ProvidersConfig,
+)
 from fireside.llm.secrets import InMemorySecretsStore
 from fireside.models.llm import CallContext, Message, Purpose
-from tests.support.openai_responses import responses_reply
+from tests.support.openai_responses import REASONING_EFFORT, THINKING, THINKING_IDS, function_call, responses_reply
 
 
 class Ruling(BaseModel):
     result: str
 
 
-@pytest.mark.parametrize(("thinking", "effort"), [(None, None), (True, "medium"), (False, "low")])
-async def test_responses_streams_native_output_and_meters_cached_input(make_gateway, env, usage_rows, thinking, effort):
+def compatible_gateway(make_gateway, model_name: str, handler, *, thinking: bool | None = None):
+    """A workspace whose default model is an OpenAI model name served by an OpenAI-compatible endpoint."""
+    model_id = f"proxy:{model_name}"
+    config = LlmConfig(
+        thinking=thinking,
+        providers=ProvidersConfig(
+            compatible=[CompatibleEndpoint(name="proxy", base_url="https://proxy.example/v1", discover=False)]
+        ),
+        models={
+            model_id: ModelOverride(
+                provider="openai_compatible:proxy",
+                model_name=model_name,
+                capabilities=["tools", "streaming"],
+                local=False,
+            )
+        },
+    )
+    gateway = make_gateway(
+        config, secrets=InMemorySecretsStore({"proxy": "test-proxy-key"}), transport=httpx.MockTransport(handler)
+    )
+    gateway.router.set_defaults(ModelDefaults(default=model_id))
+    return gateway
+
+
+def chat_reply(body: dict, message: dict) -> httpx.Response:
+    finish = "tool_calls" if message.get("tool_calls") else "stop"
+    return httpx.Response(
+        200,
+        json={
+            "id": "chatcmpl-test",
+            "object": "chat.completion",
+            "created": 1700000000,
+            "model": body["model"],
+            "choices": [{"index": 0, "message": {"role": "assistant", **message}, "finish_reason": finish}],
+            "usage": {"prompt_tokens": 12, "completion_tokens": 3, "total_tokens": 15},
+        },
+    )
+
+
+@pytest.mark.parametrize("thinking", THINKING, ids=THINKING_IDS)
+@pytest.mark.parametrize("model", list(REASONING_EFFORT))
+async def test_responses_streams_native_output_and_meters_cached_input(make_gateway, env, usage_rows, model, thinking):
     attempts = []
 
     def reply(request):
@@ -35,7 +88,7 @@ async def test_responses_streams_native_output_and_meters_cached_input(make_gate
 
     gw = make_gateway(
         LlmConfig(
-            model="openai:gpt-6-astra",
+            model=f"openai:{model}",
             thinking=thinking,
             providers=ProvidersConfig(openai=ProviderEndpoint(base_url="https://proxy.example/v1", timeout_s=27)),
         ),
@@ -52,14 +105,61 @@ async def test_responses_streams_native_output_and_meters_cached_input(make_gate
         on_output=chunks.append,
     )
     assert out == Ruling(result="Pass") and len(chunks) >= 2 and json.loads(chunks[-1]) == out.model_dump()
+    # The transient failure is retried on the Responses API with the same request.
     assert len(gw.sleeps) == 1 and len(attempts) == 2 and attempts[0] == attempts[1]
     body = attempts[-1]
-    assert body["stream"] and body["max_output_tokens"] == 256 and body.get("reasoning", {}).get("effort") == effort
+    assert body["stream"] and body["max_output_tokens"] == 256 and body["store"] is False
+    assert body.get("reasoning", {}).get("effort") == REASONING_EFFORT[model][thinking]
     assert body["text"]["format"]["type"] == "json_schema" and body["text"]["format"]["strict"]
     assert (usage.tokens_in, usage.tokens_out, usage.tokens_cache_read) == (120, 9, 80)
     [row] = await usage_rows(env)
     assert (row.tokens_in, row.tokens_out, row.tokens_cache_read, row.outcome) == (120, 9, 80, "ok")
     assert usage.cost_usd_micros == row.cost_usd_micros == gw.catalog.require(row.model).call_cost(120, 9, 80)
+
+
+@pytest.mark.parametrize("thinking", THINKING, ids=THINKING_IDS)
+async def test_every_purpose_builds_the_adapter_of_its_provider(make_gateway, thinking):
+    official = make_gateway(LlmConfig(thinking=thinking), secrets=InMemorySecretsStore({"openai": "test-key"}))
+    assert official.router.effective_defaults() == ModelDefaults(
+        default="openai:gpt-6.1-sol", cheap="openai:gpt-6-luna"
+    )
+    compatible = compatible_gateway(make_gateway, "gpt-6.1-sol", lambda _: pytest.fail("No request expected"))
+    for gateway, adapter in ((official, OpenAIResponsesModel), (compatible, OpenAIChatModel)):
+        for purpose in Purpose:
+            async with gateway.metered(purpose, CallContext(game_id="gam_table", seat_id="seat_one")) as meter:
+                assert isinstance(meter.model, _pai.MeteredModel)
+                assert type(meter.model.wrapped) is adapter, purpose
+
+
+@pytest.mark.parametrize("thinking", THINKING, ids=THINKING_IDS)
+@pytest.mark.parametrize("model", list(REASONING_EFFORT))
+async def test_a_compatible_endpoint_runs_a_tool_loop_over_chat_completions_for_an_openai_model_name(
+    make_gateway, model, thinking
+):
+    requests = []
+    replies = iter(
+        [
+            {"tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "lookup", "arguments": "{}"}}]},
+            {"content": "Found it."},
+        ]
+    )
+
+    def reply(request):
+        requests.append(request)
+        return chat_reply(json.loads(request.content), next(replies))
+
+    gw = compatible_gateway(make_gateway, model, reply, thinking=thinking)
+
+    def lookup() -> str:
+        return "found"
+
+    async with gw.metered(Purpose.gm_turn, CallContext()) as m:
+        result = await Agent(m.model, tools=[lookup]).run("Look it up.", model_settings=m.settings)
+    assert result.output == "Found it."
+    assert [str(r.url) for r in requests] == ["https://proxy.example/v1/chat/completions"] * 2
+    first, second = (json.loads(r.content) for r in requests)
+    assert first["model"] == model and first["tools"][0]["function"]["name"] == "lookup"
+    assert second["messages"][-1] == {"role": "tool", "tool_call_id": "call_1", "content": "found"}
 
 
 @pytest.mark.parametrize(
@@ -68,9 +168,11 @@ async def test_responses_streams_native_output_and_meters_cached_input(make_gate
 async def test_preflight_rejection_reports_the_sdk_cause_without_retry_or_http(
     make_gateway, monkeypatch, model, thinking
 ):
-    # Reproduce the old adapter mismatch using the real Chat Completions preflight.
-    def legacy_chat(model_name, *, thinking, **kwargs):
-        return openai_chat_model(model_name, **kwargs)
+    # The official provider no longer builds Chat Completions models; one still raises the SDK's own preflight
+    # rejection for tools with reasoning on.
+    def legacy_chat(model_name, **kwargs):
+        client = openai_model(model_name, **kwargs).client
+        return OpenAIChatModel(model_name, provider=OpenAIProvider(openai_client=client))
 
     monkeypatch.setattr(_pai, "openai_model", legacy_chat)
     gw = make_gateway(
@@ -106,6 +208,24 @@ async def test_responses_rejection_stays_on_responses_and_surfaces_the_redacted_
     assert paths == ["/v1/responses"] and gw.sleeps == []
     assert caught.value.code == ErrorCode.E_PROVIDER_REJECTED and caught.value.details["status"] == status
     assert key not in caught.value.message and key not in caught.value.details["provider_message"]
+
+
+@pytest.mark.parametrize(("status", "transient", "reason"), [(400, False, "request"), (503, True, "server_error")])
+async def test_a_compatible_endpoint_failure_stays_on_chat_completions(make_gateway, status, transient, reason):
+    paths = []
+
+    def fail(request):
+        paths.append(request.url.path)
+        return httpx.Response(status, json={"error": {"message": "Check the tools."}})
+
+    gw = compatible_gateway(make_gateway, "gpt-6.1-sol", fail)
+    with pytest.raises(ProviderError) as caught:
+        await gw.call(Purpose.gm_turn, [Message(role="user", content="Begin.")], ctx=CallContext())
+    retries = gw.retry_policy.max_retries if transient else 0
+    assert paths == ["/v1/chat/completions"] * (1 + retries) and len(gw.sleeps) == retries
+    details = caught.value.details
+    assert caught.value.code == ErrorCode.E_PROVIDER_REJECTED and "Check the tools" in details["provider_message"]
+    assert (details["status"], details["reason"]) == (status, reason)
 
 
 async def test_rejection_after_a_stream_opens_preserves_the_cause_and_does_not_replay_it(make_gateway):
@@ -148,3 +268,32 @@ def test_automatic_default_skips_models_without_tools_but_cheap_slot_allows_them
     )
     assert gw.router.effective_defaults().default == "openai:gpt-6-astra"
     assert gw.router.effective_defaults().cheap == "openai:gpt-6-luna"
+
+
+async def test_an_official_tool_loop_replays_its_reasoning_and_calls_over_responses(make_gateway):
+    bodies = []
+    replies = iter([function_call("lookup", {}), "Found it."])
+
+    def reply(request):
+        assert request.url.path == "/v1/responses"
+        body = json.loads(request.content)
+        bodies.append(body)
+        return responses_reply(body, next(replies))
+
+    gw = make_gateway(
+        LlmConfig(model="openai:gpt-6-luna", thinking=False),
+        secrets=InMemorySecretsStore({"openai": "test-key"}),
+        transport=httpx.MockTransport(reply),
+    )
+
+    def lookup() -> str:
+        return "found"
+
+    async with gw.metered(Purpose.gm_turn, CallContext()) as m:
+        result = await Agent(m.model, tools=[lookup]).run("Look it up.", model_settings=m.settings)
+    assert result.output == "Found it."
+    first, second = bodies
+    assert first["tools"][0]["name"] == "lookup" and first["reasoning"]["effort"] == "none"
+    reasoning, call, returned = second["input"][-3:]
+    assert reasoning["type"] == "reasoning" and reasoning["encrypted_content"] == "opaque-test-signature"
+    assert call["call_id"] == returned["call_id"] == "call_lookup" and returned["output"] == "found"
