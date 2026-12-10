@@ -643,13 +643,13 @@ async def test_each_purpose_of_a_seat_has_its_own_openai_cache_key_within_the_le
     ctx = CallContext(game_id=new_game_id(), seat_id=new_seat_id())
     assert len(f"{ctx.game_id}:{ctx.seat_id}") == 62
     keys: dict[Purpose, str] = {}
-    for purpose in (Purpose.gm_turn, Purpose.gm_prep, Purpose.channel_judge, Purpose.compact, Purpose.gm_turn):
+    for purpose in (Purpose.gm_turn, Purpose.gm_prep, Purpose.summary_draft, Purpose.compact, Purpose.gm_turn):
         async with gateway.metered(purpose, ctx) as meter:
             assert isinstance(meter.model, MeteredModel)
             key = meter.model._request_settings(None)["openai_prompt_cache_key"]
         assert keys.setdefault(purpose, key) == key
         assert 0 < len(key) <= 64
-    # The front-stage GM, the Director, the channel judge and compaction all call for the GM seat.
+    # The front-stage GM, the Director, a summary draft and compaction each get their own key for the GM seat.
     assert len(set(keys.values())) == 4
     other_seat = ctx.model_copy(update={"seat_id": new_seat_id()})
     assert prompt_cache_key(other_seat, Purpose.gm_turn) not in keys.values()

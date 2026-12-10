@@ -22,6 +22,7 @@ from fireside.play.prompts import DEFAULT_GM_PERSONA, DIRECTOR_BASE, GM_BASE, RU
 from fireside.play.service.agent_tools import documents_by_path
 from fireside.world.service.entities import EntityService
 from fireside.world.service.worlds import WorldService
+from tests.support.jev import jev
 from tests.support.prompts import blocks
 
 GM = GmAction()
@@ -96,13 +97,14 @@ def _voices(reply: str = VOICE_REPLY) -> list[str]:
 
 
 def _judge(decision: str) -> list[dict]:
+    """Have the decision model rule this way on every judged turn; returns the contexts it reads."""
     prompts: list[dict] = []
 
-    def respond(messages, seed):
-        prompts.append(json.loads(messages[-1].content))
-        return json.dumps({"decision": decision, "reason": "Ruled."})
+    def respond(request):
+        prompts.append(request.state)
+        return jev(0.9 if decision == "gm_intervene" else 0.1)
 
-    TestProviderControl.register_responder(Purpose.channel_judge, respond)
+    TestProviderControl.register_decision_responder(Purpose.channel_judge.value, respond)
     return prompts
 
 
@@ -469,7 +471,8 @@ async def test_an_intervention_suspends_the_queued_voices_until_the_gm_answers(b
     _gm(_handoff("the innkeeper"), seen=seen)
     assert await bench.step(game.id) == "gm"
     beat = json.loads(seen[0])
-    assert (beat["paused_queue"], beat["judge_reason"]) == (["the innkeeper"], "Ruled.")
+    assert beat["paused_queue"] == ["the innkeeper"]
+    assert beat["judge_reason"] == after.channel.judge_reason and "advisory evidence" in beat["judge_reason"]
     # The GM's answer resumes with the voice and closes the suspended queue.
     after = await bench.games.game(game.id)
     assert (after.floor_queue, after.channel.paused_queue) == ((VoiceAction(name="the innkeeper"), GM), ())

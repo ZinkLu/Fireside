@@ -90,28 +90,31 @@ llm:
     gm_voice: anthropic:claude-sonnet-5-5
     gm_prep: anthropic:claude-sonnet-5-5
     seat_turn: anthropic:claude-sonnet-5-5
-    channel_judge: openai:gpt-6-luna  # reviews the turns the decision model below flags
     compact: openai:gpt-6-luna
+    # channel_judge takes no model here: only the decision model below answers it.
 
-  # The channel judge's decision model. TypeSafe's Jev rates every judged turn first in typed choices
-  # (intervene or continue, and one of seven reasons) with a probability per option and a confidence.
-  # An intervention probability strictly above intervention_threshold sends the turn to the channel
-  # judge's LLM above, which reads Jev's scores, reason and the threshold and makes the final ruling; at or
-  # below it the floor queue goes on. If Jev fails (no key, rejected, timed out, overloaded after retries
-  # or a malformed answer), the GM takes the floor with the failure stated; the LLM never answers in Jev's
-  # place. Jev receives the judge's compact context: the scene, the seated characters on scene, the
-  # speaker's turn and the queued actions (table speech and character names; no clue, note, whisper,
-  # Director brief, module document or off-scene character). Remove this block to leave the judge on its
-  # LLM alone. Every value is explicit; none has a default.
+  # The channel judge's decision model, the judge's only model. After a seat speaks while others wait,
+  # TypeSafe's Jev answers one typed Choice, intervene or continue, with a probability for each and a
+  # confidence. An intervention probability strictly above intervention_threshold gives the GM the floor
+  # at once, with Jev's model, probability, confidence and the threshold as advisory evidence; at or below
+  # it the floor queue goes on. No text model judges a turn. If Jev fails (no key, rejected, timed out,
+  # overloaded after retries or a malformed answer), or this block is removed, every judged turn hands the
+  # floor to the GM with that stated. Jev receives a small public projection of the table: the adventure's
+  # title, lobby card text and rules title; the game's GM persona; the current scene and its latest public
+  # stage events; the seated characters on scene; the speaker's turn; and the queued actions (table speech
+  # and character names; no clue, note, whisper, Director brief, GM premise, module document or off-scene
+  # character). Every value is explicit; none has a default.
   decision_models:
     channel_judge:
       provider: typesafe
       model: jev-1.14.0             # exact model ID; an alias such as jev-latest is recorded with the version that answered
-      intervention_threshold: 0.05  # 0 <= t < 1. Jev reports probabilities in steps of 0.01. In a bounded live
-                                    # sample (35 synthetic and sample-module turns, English and Chinese) ordinary
-                                    # dialogue scored at most 0.02 and every intervention turn but one scored 0.12
-                                    # or more; 0.5 left 6 of 22 interventions unreviewed. A lower threshold sends
-                                    # more turns to the LLM review, never fewer.
+      intervention_threshold: 0.1   # 0 <= t < 1. Jev reports probabilities in steps of 0.01. In a bounded live
+                                    # sample of this one-question request (35 synthetic and sample-module turns,
+                                    # English and Chinese; the turns nearest the threshold asked three times),
+                                    # on-scene dialogue scored at most 0.03, speech to a queued voice 0.04 to
+                                    # 0.15, and every turn that needed the GM 0.16 or more. An intervention only
+                                    # hands the GM the floor, so the threshold leans low. A sample, not a
+                                    # calibration: tune it on your own tables.
       price_in: 42000               # optional; USD micros per million input tokens ($0.042/Mtok), output is free.
                                     # Omitted, the cost is recorded as unknown
 

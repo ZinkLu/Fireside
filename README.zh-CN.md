@@ -26,7 +26,7 @@
 FIRESIDE_MODEL=test scripts/dev.sh
 ```
 
-打开终端显示的前端地址，在大厅安装示例模组并安排座位。真实试玩请把 [backend/config.example.yaml](backend/config.example.yaml) 复制到工作区，显式声明每个服务与模型，并设置 `llm.slots.default`。密钥来自服务对应的环境变量或现有的 `secrets.yaml` 文件（权限 `0600`），不要写入提交的示例。示例在频道裁判（`channel_judge`）之前接入 TypeSafe 的 Jev 决策模型，每次裁判都会把这一轮发言和在场角色名发送给 TypeSafe；它需要 `TYPESAFE_API_KEY`，没有密钥时每次裁判都会把发言权交给 GM。删除 `llm.decision_models` 即可让裁判只用它的 LLM。工作区默认位于 `~/.fireside`；前端没有设置页，也不会回退读取数据库配置。
+打开终端显示的前端地址，在大厅安装示例模组并安排座位。真实试玩请把 [backend/config.example.yaml](backend/config.example.yaml) 复制到工作区，显式声明每个服务与模型，并设置 `llm.slots.default`。密钥来自服务对应的环境变量或现有的 `secrets.yaml` 文件（权限 `0600`），不要写入提交的示例。示例以 TypeSafe 的 Jev 决策模型作为频道裁判（`channel_judge`），由它判断 GM 是否在下一位排队发言者之前接过发言权；不再有文本模型裁判发言。每次裁判都会把牌桌的一份精简公开投影发送给 TypeSafe：这一轮发言的文本、在场角色名与发言队列、当前场景及其最近的公开事件、模组的标题、大厅卡片文字和规则标题，以及本局的 GM 人设。它需要 `TYPESAFE_API_KEY`；没有密钥或没有 `llm.decision_models` 时，每次裁判都会把发言权交给 GM。工作区默认位于 `~/.fireside`；前端没有设置页，也不会回退读取数据库配置。
 
 ## 致谢
 

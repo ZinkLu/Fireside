@@ -30,6 +30,7 @@ from fireside_llmkit.http import raise_for_status, transport_failure
 from fireside_llmkit.retry import delay_for, pause, retry_schedule
 
 from fireside.llm._pai import ensure_outside_write_transaction
+from fireside.llm._providers.test import injected_failure
 from fireside.llm.config import TEST_MODEL_ID, DecisionModelConfig
 from fireside.llm.errors import to_domain_error
 from fireside.llm.models.tokens import estimate_tokens
@@ -135,14 +136,38 @@ class TypeSafeProvider:
 
 
 class OfflineProvider:
-    """Answers under ``model: test``: a registered responder, else each question's first option with certainty."""
+    """Answers under ``model: test``: a registered responder, else each question's first option with certainty.
+
+    Every answer counts as one call of the offline provider, in its history and its injected faults, as a text call
+    does.
+    """
 
     name = "test"
 
-    def __init__(self, purpose: Purpose) -> None:
+    def __init__(self, purpose: Purpose, ctx: CallContext | None = None) -> None:
         self.purpose = purpose
+        self.ctx = ctx or CallContext()
 
     async def answer(self, model: str, request: DecisionRequest, *, timeout_s: float) -> object:
+        TestProviderControl.check_allowed()
+        n, fail_code, invalid, cancel, latency = TestProviderControl._next_call(
+            {
+                "purpose": self.purpose.value,
+                "model": TEST_MODEL_ID,
+                "seat_id": self.ctx.seat_id,
+                "game_id": self.ctx.game_id,
+                "repair": False,
+                "schema": "decision",
+            }
+        )
+        if latency:
+            await asyncio.sleep(latency / 1000)
+        if cancel:
+            raise DomainError(ErrorCode.E_CANCELLED, "Call cancelled by the test provider", {"call": n})
+        if fail_code:
+            raise injected_failure(self.name, fail_code, n)
+        if invalid:
+            return {"model": model}
         responder = TestProviderControl.decision_responder(self.purpose.value)
         if responder is not None:
             return responder(request)
@@ -223,9 +248,9 @@ def parse_answer(payload: object, request: DecisionRequest) -> tuple[str, dict[s
     )
 
 
-def _provider(gateway: Gateway, purpose: Purpose, lane: DecisionModelConfig) -> DecisionProvider:
+def _provider(gateway: Gateway, purpose: Purpose, lane: DecisionModelConfig, ctx: CallContext) -> DecisionProvider:
     if gateway.config.test_mode:
-        return OfflineProvider(purpose)
+        return OfflineProvider(purpose, ctx)
     # Configuration admits only decision kinds here, and TypeSafe is the one there is.
     endpoint = gateway.config.providers[lane.provider].endpoint(lane.provider, gateway.config.timeout_s)
     return TypeSafeProvider(
@@ -357,7 +382,7 @@ async def decide(gateway: Gateway, purpose: Purpose, request: DecisionRequest, c
     endpoint_timeout = None if offline else gateway.config.providers[lane.provider].timeout_s
     call = _Call(
         purpose=purpose,
-        provider=_provider(gateway, purpose, lane),
+        provider=_provider(gateway, purpose, lane, ctx),
         model="default" if offline else lane.model,
         requested=TEST_MODEL_ID if offline else lane.model_id,
         timeout_s=endpoint_timeout if endpoint_timeout is not None else gateway.config.timeout_s,

@@ -9,7 +9,7 @@ from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from fireside.models.llm import Purpose, Tier
+from fireside.models.llm import DECISION_PURPOSES, Purpose, Tier
 
 TEST_MODEL_ID = "test:default"
 _PROVIDER_NAME = re.compile(r"^[a-z][a-z0-9_-]*$")
@@ -104,11 +104,11 @@ class ModelConfig(BaseModel):
 
 
 class DecisionModelConfig(BaseModel):
-    """The decision model that makes a purpose's first, typed decision, and the threshold applied to its answer.
+    """The decision model that answers a purpose, and the threshold applied to its answer.
 
     A decision model answers predefined questions with a choice, a probability per option and a confidence; it writes
     no text. When its probability of an intervention is strictly greater than ``intervention_threshold``, the
-    purpose's configured LLM reviews the case and decides; at or below it, the decision model's answer stands.
+    intervention happens; at or below it, the queue goes on. No text model answers such a purpose.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -127,7 +127,7 @@ class DecisionModelConfig(BaseModel):
 
 
 class DecisionModelsConfig(BaseModel):
-    """Purposes whose first step is a decision model. Only the channel judge has one."""
+    """Purposes that a decision model answers. Only the channel judge has one."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -226,6 +226,12 @@ class LlmConfig(BaseModel):
             ("llm.slots.cheap", self.slots.cheap),
             *((f"llm.purposes.{purpose.value}", model) for purpose, model in self.purposes.items()),
         ]
+        for purpose in self.purposes:
+            if purpose in DECISION_PURPOSES:
+                raise ValueError(
+                    f"llm.purposes.{purpose.value}: {purpose.value} has no text model; only "
+                    f"llm.decision_models.{purpose.value} answers it"
+                )
         for path, model_id in references:
             if model_id == "test":
                 continue
@@ -255,7 +261,8 @@ class LlmConfig(BaseModel):
         return self
 
     def decision_model(self, purpose: Purpose) -> DecisionModelConfig | None:
-        """The decision model configured for this purpose; None leaves the purpose on its LLM alone."""
+        """The decision model configured for this purpose, or None: a channel judge without one hands every judged
+        turn to the GM."""
         return self.decision_models.channel_judge if purpose == Purpose.channel_judge else None
 
     @property

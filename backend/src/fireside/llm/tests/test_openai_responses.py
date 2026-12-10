@@ -18,7 +18,7 @@ from pydantic_ai.providers.openai import OpenAIProvider
 from fireside.llm import _pai
 from fireside.llm.config import LlmConfig, ModelConfig, ModelDefaults, ProviderConfig
 from fireside.llm.secrets import InMemorySecretsStore
-from fireside.models.llm import CallContext, Message, Purpose
+from fireside.models.llm import DECISION_PURPOSES, CallContext, Message, Purpose
 from tests.support.openai_responses import REASONING_EFFORT, THINKING, THINKING_IDS, function_call, responses_reply
 
 
@@ -100,7 +100,7 @@ async def test_responses_streams_native_output_and_meters_cached_input(make_gate
     )
     chunks = []
     out, usage = await gw.call(
-        Purpose.channel_judge,
+        Purpose.summary_draft,
         [Message(role="user", content="Rule.")],
         ctx=CallContext(),
         output_schema=Ruling,
@@ -128,7 +128,8 @@ async def test_every_purpose_builds_the_adapter_of_its_provider(make_gateway, th
     )
     compatible = compatible_gateway(make_gateway, "gpt-6.1-sol", lambda _: pytest.fail("No request expected"))
     for gateway, adapter in ((official, OpenAIResponsesModel), (compatible, OpenAIChatModel)):
-        for purpose in Purpose:
+        # A decision purpose has no text model, so it builds no adapter at all.
+        for purpose in set(Purpose) - DECISION_PURPOSES:
             async with gateway.metered(purpose, CallContext(game_id="gam_table", seat_id="seat_one")) as meter:
                 assert isinstance(meter.model, _pai.MeteredModel)
                 assert type(meter.model.wrapped) is adapter, purpose

@@ -5,12 +5,12 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 
-from fireside_kernel.errors import ErrorCode, ProviderError
+from fireside_kernel.errors import ErrorCode, ProviderError, ValidationError
 
 from fireside.llm.config import TEST_MODEL_ID, LlmConfig, ModelDefaults
 from fireside.llm.models.catalog import ModelCatalog
 from fireside.llm.purposes import as_purpose, slot_for
-from fireside.models.llm import CallContext, ModelSlot, ModelSpec, Purpose
+from fireside.models.llm import DECISION_PURPOSES, CallContext, ModelSlot, ModelSpec, Purpose
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +52,12 @@ class Router:
 
     def resolve(self, purpose: Purpose | str, ctx: CallContext) -> ModelSpec:
         p = as_purpose(purpose)
+        if p in DECISION_PURPOSES:
+            # Checked before any forced model: no text model ever answers in a decision model's place.
+            raise ValidationError(
+                f"{p.value} is answered only by a decision model and has no text model",
+                {"purpose": p.value, "key": f"llm.decision_models.{p.value}"},
+            )
         if self.policy.force_model:
             return self._pick(self.policy.force_model)
         if ctx.model_override:

@@ -1,4 +1,4 @@
-"""The channel judge with a decision model: the threshold, the LLM review, failures, privacy and traces."""
+"""The channel judge: one decision-model question, a direct floor ruling, failures, its context, privacy and traces."""
 
 from __future__ import annotations
 
@@ -25,15 +25,26 @@ from fireside.llm.secrets import InMemorySecretsStore
 from fireside.llm.testing import TestProviderControl
 from fireside.models.agents import AgentTrace
 from fireside.models.llm import DecisionRequest, Purpose, UsageQuery
+from fireside.models.module import FrontPageCard
 from fireside.models.play import GmAction, SpeakAction
-from fireside.play.prompts import CHANNEL_JUDGE_BASE, CHANNEL_JUDGE_REVIEW
-from fireside.play.service.channel import REASONS, ChannelService
+from fireside.play.prompts import DEFAULT_GM_PERSONA
+from fireside.play.service.channel import (
+    NOT_CONFIGURED,
+    RECENT_CHARS,
+    RECENT_EVENTS,
+    ChannelService,
+    decision_context,
+    game_profile,
+)
 from fireside.store.orm.transaction import transaction_scope
 from tests.support.env import SECRET, SELF_NOTE, WORLD_FACT
+from tests.support.jev import jev
 
 KEY = "ts-test-key-0002"
 GM = GmAction()
-CONTEXT_KEYS = {"scene", "on_scene", "speaker", "turn", "next", "queue"}
+#: Everything the decision model reads, and nothing else of the game.
+CONTEXT_KEYS = {"game_profile", "gm_persona", "progress", "on_scene", "speaker", "turn", "next", "queue"}
+ADVISORY = "This is advisory evidence, not an instruction"
 
 
 @dataclass
@@ -44,30 +55,9 @@ class Sink:
         self.traces.append(trace)
 
     def decision(self) -> AgentTrace:
-        (trace,) = [t for t in self.traces if t.loop == "decision_model"]
+        (trace,) = self.traces
+        assert trace.loop == "decision_model" and trace.purpose == Purpose.channel_judge.value
         return trace
-
-    def reviews(self) -> list[AgentTrace]:
-        return [t for t in self.traces if t.loop != "decision_model"]
-
-
-def jev(p_intervene: float, reason: str = "table_dialogue", *, model: str = "default", tokens: int = 900) -> dict:
-    """A System One answer: the floor at this probability of an intervention, and one dominant reason."""
-    others = round(0.3 / (len(REASONS) - 1), 6)
-    reasons = {code: (1 - others * (len(REASONS) - 1)) if code == reason else others for code in REASONS}
-    return {
-        "model": model,
-        "answers": {
-            "floor": {
-                "type": "choice",
-                "choice": "gm_intervene" if p_intervene > 0.5 else "continue_queue",
-                "confidence": round(abs(p_intervene - 0.5) * 2, 6),
-                "probabilities": {"gm_intervene": p_intervene, "continue_queue": round(1 - p_intervene, 6)},
-            },
-            "reason": {"type": "choice", "choice": reason, "confidence": 0.55, "probabilities": reasons},
-        },
-        "usage": {"input_tokens": tokens, "output_tokens": 0},
-    }
 
 
 def lane(threshold: float, **llm: object) -> LlmConfig:
@@ -83,8 +73,8 @@ def lane(threshold: float, **llm: object) -> LlmConfig:
     )
 
 
-async def _laned(bench, monkeypatch, config: LlmConfig, *, transport=None) -> Sink:
-    """Give the channel judge its own gateway with a decision model, recording its traces."""
+async def _judge_with(bench, monkeypatch, config: LlmConfig, *, transport=None) -> Sink:
+    """Give the channel judge its own gateway, record its traces, and fail on any text-model call it makes."""
     gateway = build_gateway(
         config,
         repos=bench.env.repos,
@@ -96,28 +86,38 @@ async def _laned(bench, monkeypatch, config: LlmConfig, *, transport=None) -> Si
     )
     sink = Sink()
     channel = await bench.env.load(ChannelService)  # The container keeps one instance, which bench.step loads.
-    monkeypatch.setattr(channel, "agent_host", AgentHost(gateway, traces=sink, config=AgentsConfig()))
+    host = AgentHost(gateway, traces=sink, config=AgentsConfig())
+
+    def no_text_model(*args: object, **kwargs: object) -> None:
+        raise AssertionError("the channel judge never runs a text model")
+
+    monkeypatch.setattr(host, "utility", no_text_model)
+    monkeypatch.setattr(host, "agent", no_text_model, raising=False)
+    monkeypatch.setattr(channel, "agent_host", host)
     return sink
 
 
+def _no_text_judge() -> None:
+    """No offline text model answered under the channel judge's purpose: its only offline calls are decisions."""
+    judged = [c for c in TestProviderControl.history() if c["purpose"] == Purpose.channel_judge.value]
+    assert [c for c in judged if c["schema"] != "decision"] == []
+
+
 @pytest.fixture
-def offline_lane(bench, monkeypatch):
+def judge_lane(bench, monkeypatch):
     async def make(threshold: float = 0.5) -> Sink:
-        return await _laned(bench, monkeypatch, lane(threshold, model="test"))
+        return await _judge_with(bench, monkeypatch, lane(threshold, model="test"))
 
     return make
 
 
 class Recorder:
-    """The decision model's and the reviewing LLM's offline answers, and what each was asked."""
+    """The decision model's offline answers, and every request it was asked."""
 
-    def __init__(self, *answers: dict | Exception, review: str | Exception | None = None) -> None:
+    def __init__(self, *answers: dict | Exception) -> None:
         self.answers = list(answers)
         self.asked: list[DecisionRequest] = []
-        self.review = review
-        self.reviewed: list[tuple[str, dict]] = []
         TestProviderControl.register_decision_responder(Purpose.channel_judge.value, self.decide)
-        TestProviderControl.register_responder(Purpose.channel_judge, self.rule)
 
     def decide(self, request: DecisionRequest) -> dict:
         self.asked.append(request)
@@ -125,14 +125,6 @@ class Recorder:
         if isinstance(answer, Exception):
             raise answer
         return answer
-
-    def rule(self, messages, seed) -> str:
-        self.reviewed.append((messages[0].content, json.loads(messages[-1].content)))
-        if isinstance(self.review, Exception):
-            raise self.review
-        if self.review is None:
-            raise AssertionError("the LLM judge was not expected to run")
-        return self.review
 
 
 async def _spoken(bench):
@@ -146,84 +138,104 @@ async def _spoken(bench):
     return game, seats
 
 
+def _spy_judgments(bench, monkeypatch) -> list[dict]:
+    """Record every apply_judgment call with the floor as it stood when the call came: the only floor write."""
+    table = bench.table
+    original = table.apply_judgment
+    calls: list[dict] = []
+
+    async def spy(game_id, *, turn_seq, intervene, reason):
+        before = await bench.games.game(game_id)
+        calls.append({"intervene": intervene, "reason": reason, "floor": before.floor_queue, "channel": before.channel})
+        return await original(game_id, turn_seq=turn_seq, intervene=intervene, reason=reason)
+
+    monkeypatch.setattr(table, "apply_judgment", spy)
+    return calls
+
+
+def _gm_resumes(prompts: list[dict], speakers: list[str]):
+    """An offline GM that records each beat's input and hands the floor back to `speakers`."""
+
+    def gm(messages, seed):
+        if messages[-1].content.startswith('{"beat"'):
+            prompts.append(json.loads(messages[-1].content))
+            return json.dumps({"tool_name": "handoff", "arguments": {"kind": "speak", "speakers": speakers}})
+        return "Wind moves through the passage."
+
+    return gm
+
+
+# ---------------------------------------------------------------- the threshold and the direct ruling
+
+
 @pytest.mark.parametrize("p_intervene", [0.2, 0.5])
-async def test_at_or_below_the_threshold_the_queue_goes_on_without_the_llm(bench, offline_lane, p_intervene):
-    sink = await offline_lane(0.5)
+async def test_at_or_below_the_threshold_the_queue_goes_on_and_no_text_model_runs(
+    bench, judge_lane, monkeypatch, p_intervene
+):
+    sink = await judge_lane(0.5)
     game, seats = await _spoken(bench)
-    recorder = Recorder(jev(p_intervene, "table_dialogue"))
+    calls = _spy_judgments(bench, monkeypatch)
+    recorder = Recorder(jev(p_intervene))
+    last_seq = (await bench.visible(game.id, None))[-1].seq
     assert await bench.step(game.id) == "judge"
+
     after = await bench.games.game(game.id)
     assert after.floor_queue == (SpeakAction(seat_id=seats["Quinn"].id), GM)
     assert (after.channel.unjudged_seq, after.channel.paused_queue, after.channel.judge_reason) == (0, (), "")
-    assert recorder.reviewed == [] and len(recorder.asked) == 1
+    assert len(recorder.asked) == 1 and [c["intervene"] for c in calls] == [False]
+    # The judge writes no event: the ruling is floor state, and the replay reads the same stage as before.
+    assert (await bench.visible(game.id, None))[-1].seq == last_seq
+    _no_text_judge()
     trace = sink.decision()
-    assert sink.reviews() == []
     assert trace.output is not None
     assert trace.output["escalated"] is False
     assert (trace.output["intervene_probability"], trace.output["threshold"]) == (p_intervene, 0.5)
-    assert trace.output["reason"] == "table_dialogue"
-    assert trace.output["final"]["decision"] == "continue_queue"
-    assert trace.output["final"]["by"] == "decision_model"
-    assert trace.output["final"]["reason"].endswith(REASONS["table_dialogue"])
-    assert trace.output["review_trace"] is None
+    assert trace.output["floor"]["probabilities"] == {"gm_intervene": p_intervene, "continue_queue": 1 - p_intervene}
+    assert trace.output["final"]["decision"] == "continue_queue" and trace.output["final"]["by"] == "decision_model"
+    assert set(trace.output) == {"stage", "floor", "intervene_probability", "threshold", "escalated", "final"}
     # The queue goes on to Quinn, who is next.
     assert await bench.step(game.id) == "seat"
 
 
-async def test_above_the_threshold_the_llm_reviews_the_turn_with_the_evidence(bench, offline_lane):
-    sink = await offline_lane(0.5)
+async def test_above_the_threshold_the_gm_takes_the_floor_with_advisory_evidence(bench, judge_lane, monkeypatch):
+    sink = await judge_lane(0.5)
     game, seats = await _spoken(bench)
-    ruling = json.dumps({"decision": "gm_intervene", "reason": "Mara raises a lantern into the unknown passage."})
-    recorder = Recorder(jev(0.51, "uncertain_outcome"), review=ruling)
+    quinn = seats["Quinn"]
+    calls = _spy_judgments(bench, monkeypatch)
+    before = await bench.games.game(game.id)
+    Recorder(jev(0.51, confidence=0.37))
     assert await bench.step(game.id) == "judge"
 
-    after = await bench.games.game(game.id)
-    assert after.floor_queue == (GM,)
-    assert after.channel.paused_queue == (SpeakAction(seat_id=seats["Quinn"].id),)
-    assert after.channel.judge_reason == "Mara raises a lantern into the unknown passage."
-
-    ((instructions, prompt),) = recorder.reviewed
-    assert instructions == f"{CHANNEL_JUDGE_BASE}\n\n{CHANNEL_JUDGE_REVIEW}"
-    (asked,) = recorder.asked
-    # The reviewer reads the same context the decision model read, and the decision model's evidence beside it.
-    assert set(prompt) == {*CONTEXT_KEYS, "decision_model"}
-    assert {key: prompt[key] for key in CONTEXT_KEYS} == asked.state
-    evidence = prompt["decision_model"]
-    assert evidence["model"] == "test:default"
-    assert evidence["choice"] == "gm_intervene"
-    assert evidence["intervene_probability"] == 0.51 and evidence["threshold"] == 0.5
-    assert evidence["probabilities"] == {"gm_intervene": 0.51, "continue_queue": 0.49}
-    assert evidence["confidence"] == pytest.approx(0.02)
-    assert evidence["reason"] == "uncertain_outcome"
-    assert evidence["reason_detail"] == REASONS["uncertain_outcome"]
-    assert evidence["reason_probability"] == pytest.approx(0.7) and evidence["reason_confidence"] == 0.55
-
+    held = await bench.games.game(game.id)
+    assert held.floor_queue == (GM,)
+    assert held.channel.paused_queue == (SpeakAction(seat_id=quinn.id),) and held.channel.unjudged_seq == 0
+    reason = held.channel.judge_reason
+    for part in (
+        "A very lightweight decision model (test:default)",
+        "P(gm_intervene) = 0.510",
+        "confidence 0.370",
+        "threshold 0.5",
+        ADVISORY,
+    ):
+        assert part in reason
+    # One write, through apply_judgment, made after the call returned: the floor stood untouched until then.
+    (call,) = calls
+    assert (call["intervene"], call["reason"]) == (True, reason)
+    assert (call["floor"], call["channel"]) == (before.floor_queue, before.channel)
+    _no_text_judge()
     trace = sink.decision()
-    (review,) = sink.reviews()
-    assert trace.output is not None and review.output is not None
+    assert trace.output is not None and trace.outcome == "ok"
     assert trace.output["escalated"] is True
-    assert trace.output["final"] == {
-        "decision": "gm_intervene",
-        "reason": "Mara raises a lantern into the unknown passage.",
-        "by": "review",
-    }
-    assert trace.output["review_trace"] == review.id
-    assert review.output["_context"] == {"stage": "review", "decision_trace": trace.id}
-    assert review.purpose == trace.purpose == Purpose.channel_judge.value
+    assert trace.output["final"] == {"decision": "gm_intervene", "reason": reason, "by": "decision_model"}
 
-
-async def test_the_review_may_let_a_flagged_turn_go_on(bench, offline_lane):
-    sink = await offline_lane(0.3)
-    game, seats = await _spoken(bench)
-    ruling = json.dumps({"decision": "continue_queue", "reason": "Mara only studies the passage; Quinn answers."})
-    Recorder(jev(0.9, "uncertain_outcome"), review=ruling)
-    assert await bench.step(game.id) == "judge"
-    after = await bench.games.game(game.id)
-    assert after.floor_queue == (SpeakAction(seat_id=seats["Quinn"].id), GM)
-    assert after.channel.paused_queue == ()
-    trace = sink.decision()
-    assert trace.output is not None
-    assert trace.output["final"]["decision"] == "continue_queue" and trace.output["final"]["by"] == "review"
+    # The GM's next beat reads the parked queue and the evidence, decides, and gives the floor back.
+    prompts: list[dict] = []
+    TestProviderControl.register_responder(Purpose.gm_turn, _gm_resumes(prompts, ["Quinn"]))
+    assert await bench.step(game.id) == "gm"
+    assert (prompts[0]["paused_queue"], prompts[0]["judge_reason"]) == (["Quinn"], reason)
+    resumed = await bench.games.game(game.id)
+    assert resumed.floor_queue == (SpeakAction(seat_id=quinn.id), GM)
+    assert (resumed.channel.paused_queue, resumed.channel.judge_reason) == ((), "")
 
 
 @pytest.mark.parametrize(
@@ -236,8 +248,10 @@ async def test_the_review_may_let_a_flagged_turn_go_on(bench, offline_lane):
     ],
     ids=["malformed", "overloaded", "rejected", "timed-out"],
 )
-async def test_a_failed_decision_model_hands_the_floor_to_the_gm_and_never_the_llm(bench, offline_lane, failure, error):
-    sink = await offline_lane(0.5)
+async def test_a_failed_decision_model_hands_the_floor_to_the_gm_and_no_text_model_stands_in(
+    bench, judge_lane, failure, error
+):
+    sink = await judge_lane(0.5)
     game, seats = await _spoken(bench)
     quinn = seats["Quinn"]
     recorder = Recorder(failure)
@@ -249,10 +263,8 @@ async def test_a_failed_decision_model_hands_the_floor_to_the_gm_and_never_the_l
     assert held.channel.unjudged_seq == 0
     assert held.channel.judge_reason.startswith("The decision model failed (")
     assert held.channel.judge_reason.endswith("); handing the floor to the GM.")
-    # The reviewing LLM never stands in for the decision model.
-    assert recorder.reviewed == []
+    _no_text_judge()
     trace = sink.decision()
-    assert sink.reviews() == []
     assert trace.outcome == "failed" and trace.error is not None and trace.error.startswith(error)
     assert trace.output is not None
     assert trace.output["threshold"] == 0.5 and trace.output["floor"] is None
@@ -261,43 +273,41 @@ async def test_a_failed_decision_model_hands_the_floor_to_the_gm_and_never_the_l
 
     # The GM takes the floor with the failure in view and gives it back; no turn is lost or repeated.
     prompts: list[dict] = []
-
-    def gm(messages, seed):
-        if messages[-1].content.startswith('{"beat"'):
-            prompts.append(json.loads(messages[-1].content))
-            return json.dumps({"tool_name": "handoff", "arguments": {"kind": "speak", "speakers": ["Quinn"]}})
-        return "The GM steps in after the decision model failed."
-
-    TestProviderControl.register_responder(Purpose.gm_turn, gm)
+    TestProviderControl.register_responder(Purpose.gm_turn, _gm_resumes(prompts, ["Quinn"]))
     assert await bench.step(game.id) == "gm"
-    assert prompts[0]["paused_queue"] == ["Quinn"]
-    assert prompts[0]["judge_reason"] == held.channel.judge_reason
+    assert (prompts[0]["paused_queue"], prompts[0]["judge_reason"]) == (["Quinn"], held.channel.judge_reason)
     assert (await bench.games.game(game.id)).floor_queue == (SpeakAction(seat_id=quinn.id), GM)
 
 
-async def test_a_failed_review_hands_the_floor_to_the_gm(bench, offline_lane):
-    sink = await offline_lane(0.5)
+async def test_without_a_decision_model_every_judged_turn_goes_to_the_gm_and_no_text_model_runs(bench, monkeypatch):
+    sink = await _judge_with(bench, monkeypatch, LlmConfig(model="test"))
     game, seats = await _spoken(bench)
-    Recorder(jev(0.8, "force"), review="I cannot decide.")
+    recorder = Recorder(jev(0.1))
     assert await bench.step(game.id) == "judge"
+
     held = await bench.games.game(game.id)
-    assert held.floor_queue == (GM,) and held.channel.paused_queue == (SpeakAction(seat_id=seats["Quinn"].id),)
-    assert "channel judge failed" in held.channel.judge_reason.lower()
+    assert held.floor_queue == (GM,)
+    assert (held.channel.paused_queue, held.channel.judge_reason) == (
+        (SpeakAction(seat_id=seats["Quinn"].id),),
+        NOT_CONFIGURED,
+    )
+    assert "No decision model is configured" in NOT_CONFIGURED
+    assert recorder.asked == []
+    _no_text_judge()
     trace = sink.decision()
+    assert trace.outcome == "failed" and trace.error is not None and trace.error.startswith("E_VALIDATION")
     assert trace.output is not None
-    assert trace.output["escalated"] is True and trace.output["final"]["by"] == "failure"
-    assert trace.output["review_trace"] is None
+    assert (trace.output["threshold"], trace.output["floor"], trace.output["final"]["by"]) == (None, None, "failure")
+    assert trace.requests == 0 and trace.requested_model is None
+    async with bench.env.read() as repos:
+        assert await repos.usage.list(UsageQuery(game_id=game.id, purpose=Purpose.channel_judge.value), limit=5) == []
 
 
-@pytest.mark.parametrize("stage", ["decision", "review"])
-async def test_an_interrupted_ruling_leaves_the_turn_owed(bench, offline_lane, stage):
-    sink = await offline_lane(0.5)
+async def test_an_interrupted_ruling_leaves_the_turn_owed_and_the_retry_asks_the_same(bench, judge_lane):
+    sink = await judge_lane(0.5)
     game, seats = await _spoken(bench)
     stop = DomainError(ErrorCode.E_INTERRUPTED, "The server stopped mid-ruling.")
-    if stage == "decision":
-        recorder = Recorder(stop, jev(0.1))
-    else:
-        recorder = Recorder(jev(0.9), review=stop)
+    recorder = Recorder(stop, jev(0.1))
     before = await bench.games.game(game.id)
     with pytest.raises(DomainError) as stopped:
         await bench.step(game.id)
@@ -307,30 +317,41 @@ async def test_an_interrupted_ruling_leaves_the_turn_owed(bench, offline_lane, s
     assert sink.decision().outcome == "cancelled"
     assert sink.decision().output["final"] is None
 
-    # The next step judges the same turn again in full, then the queue goes on.
+    # The next step judges the same turn again in full, from the same context, then the queue goes on.
     sink.traces.clear()
-    recorder.answers, recorder.review = [jev(0.1)], None
     assert await bench.step(game.id) == "judge"
     assert recorder.asked[-1] == recorder.asked[0]
     after = await bench.games.game(game.id)
     assert after.floor_queue == (SpeakAction(seat_id=seats["Quinn"].id), GM) and after.channel.unjudged_seq == 0
 
 
-async def test_without_a_decision_model_the_judge_asks_its_llm_as_before(bench, monkeypatch):
-    sink = await _laned(bench, monkeypatch, LlmConfig(model="test"))
-    game, _ = await _spoken(bench)
-    recorder = Recorder(jev(0.9), review=json.dumps({"decision": "continue_queue", "reason": "They are talking."}))
+async def test_a_ruling_on_a_turn_the_floor_moved_past_is_dropped(bench, judge_lane, monkeypatch):
+    await judge_lane(0.5)
+    game, seats = await _spoken(bench)
+    channel = await bench.env.load(ChannelService)
+    gateway = channel.agent_host.gateway
+    decide = gateway.decide
+    Recorder(jev(0.9))
+
+    async def moved_on(purpose, request, *, ctx):
+        result = await decide(purpose, request, ctx=ctx)
+        # While the decision model answered, the floor moved on: the GM called on Mara again.
+        async with channel.transaction():
+            await bench.table.call_on(game.id, [seats["Mara"].id])
+        return result
+
+    monkeypatch.setattr(gateway, "decide", moved_on)
     assert await bench.step(game.id) == "judge"
-    assert recorder.asked == []
-    ((instructions, prompt),) = recorder.reviewed
-    assert instructions == CHANNEL_JUDGE_BASE
-    assert set(prompt) == CONTEXT_KEYS
-    (trace,) = sink.traces
-    assert trace.loop != "decision_model" and trace.output is not None and "_context" not in trace.output
+    after = await bench.games.game(game.id)
+    assert after.floor_queue == (SpeakAction(seat_id=seats["Mara"].id), GM)
+    assert (after.channel.unjudged_seq, after.channel.paused_queue, after.channel.judge_reason) == (0, (), "")
 
 
-async def test_the_decision_model_reads_only_the_public_turn_context(bench, offline_lane):
-    await offline_lane(0.5)
+# ---------------------------------------------------------------- what the decision model reads
+
+
+async def test_the_decision_model_reads_only_the_public_projection(bench, judge_lane):
+    await judge_lane(0.5)
     game = await bench.open()
     seats = await bench.seats(game.id)
     mara, quinn, gm = seats["Mara"], seats["Quinn"], seats["GM"]
@@ -353,26 +374,121 @@ async def test_the_decision_model_reads_only_the_public_turn_context(bench, offl
     assert asked.state["queue"] == [{"kind": "speak", "seat": "Quinn"}]
     sent = json.dumps(asked.model_dump(mode="json"), ensure_ascii=False)
     brief = (await bench.games.game(game.id)).director_brief
-    private = [whisper, clue, note, "bell tower", SECRET, SELF_NOTE, WORLD_FACT, "Oren"]
+    # Oren is seated but off scene: neither his name nor his card's secret reaches the decision model.
+    private = [whisper, clue, note, "bell tower", "Salted oil", SECRET, SELF_NOTE, WORLD_FACT, "Oren", "ledger"]
     assert [text for text in private if text in sent] == []
-    assert not brief or brief not in sent
+    assert brief and brief not in sent and "Guardrails" not in sent
     assert quinn.name in sent
 
 
-async def test_a_live_decision_model_is_metered_and_traced_under_the_channel_judge(bench, monkeypatch):
+async def test_the_profile_and_persona_come_from_the_frozen_game(bench, judge_lane):
+    await judge_lane(0.5)
+    persona = "Terse and wry. Lets talk breathe; rules only when the dice must decide."
+    async with bench.env.write():
+        game = await bench.games.open(bench.seeded.version_id, gm_persona=persona)
+    assert await bench.step(game.id) == "gm"
+    assert await bench.step(game.id) == "seat"
+    recorder = Recorder(jev(0.1))
+    assert await bench.step(game.id) == "judge"
+    content = (await bench.games.version(game)).content
+    assert content.front_page_card is not None
+    (asked,) = recorder.asked
+    assert asked.state["game_profile"] == {
+        "title": "The Midnight Letter",
+        "description": content.front_page_card.description,
+        "rules": "none: outcomes follow the fiction",
+    }
+    assert asked.state["gm_persona"] == persona
+
+    # A game that chose no persona sends the default, the one its GM and Director use.
+    plain, _ = await _spoken(bench)
+    assert await bench.step(plain.id) == "judge"
+    assert recorder.asked[-1].state["gm_persona"] == DEFAULT_GM_PERSONA
+
+
+def test_the_public_profile_never_reads_the_gm_premise():
+    from fireside.models.module import ModuleContent
+
+    premise = "GM only: the abbot is the smuggler."
+    carded = ModuleContent(
+        title="The Pier",
+        seed=premise,
+        front_page_card=FrontPageCard(description="Fog over the pier.", cover_ref=None, stage_frame=None),
+    )
+    assert game_profile(carded, "Basic Rules") == {
+        "title": "The Pier",
+        "description": "Fog over the pier.",
+        "rules": "Basic Rules",
+    }
+    # A version from before title pages showed its seed in the lobby, so only that public text is excerpted.
+    legacy = ModuleContent(title="Old", seed="A quiet harbor town.\n\nMore lobby text.")
+    assert game_profile(legacy, None)["description"] == "A quiet harbor town."
+
+
+async def test_progress_follows_the_committed_turns_and_the_current_scene(bench, judge_lane):
+    await judge_lane(0.5)
+    game = await bench.open()
+    seats = await bench.seats(game.id)
+    mara, quinn, oren = seats["Mara"], seats["Quinn"], seats["Oren"]
+    assert await bench.step(game.id) == "gm"
+    async with bench.env.write():
+        await bench.table.set_scene(game.id, title="The Bell Tower", time="Dusk", add_members=[oren.id])
+        await bench.table.call_on(game.id, [mara.id, quinn.id, oren.id])
+    recorder = Recorder(jev(0.1))
+    TestProviderControl.register_responder(
+        Purpose.seat_turn, lambda messages, seed: "<speech>Who rang the bell?</speech>"
+    )
+    assert await bench.step(game.id) == "seat"
+    assert await bench.step(game.id) == "judge"
+    first = recorder.asked[-1].state
+    assert first["progress"]["scene"] == "The Bell Tower, Dusk"
+    assert first["progress"]["recent"][-1] == "scene: The Bell Tower, Dusk"
+    assert first["progress"]["recent"][0].startswith("GM narration: ")
+    assert first["turn"] == ["speech: Who rang the bell?"]
+
+    # Quinn's turn is judged next, and Mara's committed turn is now part of the progress before it.
+    TestProviderControl.register_responder(Purpose.seat_turn, lambda messages, seed: "<speech>Not me.</speech>")
+    assert await bench.step(game.id) == "seat"
+    assert await bench.step(game.id) == "judge"
+    second = recorder.asked[-1].state
+    assert second["progress"]["recent"][-1] == "Mara speech: Who rang the bell?"
+    assert (second["speaker"], second["turn"], second["next"]) == ("Quinn", ["speech: Not me."], "Oren")
+
+
+async def test_progress_is_bounded_and_keeps_only_public_stage_events(bench):
+    game, seats = await _spoken(bench)
+    mara, gm = seats["Mara"], seats["GM"]
+    long_text = "The tide climbs the stair. " * 40
+    async with bench.env.write():
+        for index in range(RECENT_EVENTS + 3):
+            await bench.table.narrate(game.id, text=f"Beat {index}. {long_text}End {index}.")
+        await bench.table.whisper(game.id, mara.id, "Only Mara hears this.", sender=gm.id)
+    game = await bench.games.game(game.id)
+    events = await bench.visible(game.id, gm.id)
+    turn = [e for e in events if e.kind in ("speech", "action") and e.author_seat_id == mara.id]
+    context = decision_context(game, list(seats.values()), turn, events, profile={})
+    recent = context["progress"]["recent"]
+    assert len(recent) == RECENT_EVENTS
+    assert all(len(line) <= len("GM narration: ") + RECENT_CHARS for line in recent)
+    # Each line keeps its latest part, and the latest events are the ones kept.
+    assert recent[-1].endswith(f"End {RECENT_EVENTS + 2}.") and recent[0].endswith("End 3.")
+    assert "Only Mara hears this." not in json.dumps(context)
+
+
+# ---------------------------------------------------------------- the provider, metered and traced
+
+
+async def test_a_live_decision_model_is_asked_one_question_and_is_metered_and_traced(bench, monkeypatch):
     calls: list[httpx.Request] = []
 
     def endpoint(request: httpx.Request) -> httpx.Response:
         calls.append(request)
-        return httpx.Response(200, json=jev(0.2, "table_dialogue", model="jev-1.14.0"))
+        return httpx.Response(200, json=jev(0.2, model="jev-1.14.0"))
 
     # The decision model goes over HTTP; text purposes stay on the offline test model.
     config = lane(0.5, slots=ModelDefaults(default="test:default"))
-    sink = await _laned(bench, monkeypatch, config, transport=httpx.MockTransport(endpoint))
+    sink = await _judge_with(bench, monkeypatch, config, transport=httpx.MockTransport(endpoint))
     game, seats = await _spoken(bench)
-    TestProviderControl.register_responder(
-        Purpose.channel_judge, lambda messages, seed: pytest.fail("the LLM judge was not expected to run")
-    )
     assert await bench.step(game.id) == "judge"
 
     (sent,) = calls
@@ -380,16 +496,13 @@ async def test_a_live_decision_model_is_metered_and_traced_under_the_channel_jud
     assert sent.headers["authorization"] == f"Bearer {KEY}"
     body = json.loads(sent.content)
     assert body["model"] == "jev-1.14.0" and set(body["state"]) == CONTEXT_KEYS
-    floor, reason = body["questions"]["floor"], body["questions"]["reason"]
-    assert list(floor["criteria"]) == ["gm_intervene", "continue_queue"]
-    assert list(reason["criteria"]) == list(REASONS) and reason["criteria"] == REASONS
+    (name,) = body["questions"]
+    assert name == "floor" and list(body["questions"]["floor"]["criteria"]) == ["gm_intervene", "continue_queue"]
+    for source in ("progress", "game_profile", "gm_persona"):
+        assert source in body["questions"]["floor"]["instructions"]
 
     trace = sink.decision()
-    assert (trace.requested_model, trace.model, trace.requests) == (
-        "typesafe:jev-1.14.0",
-        "typesafe:jev-1.14.0",
-        1,
-    )
+    assert (trace.requested_model, trace.model, trace.requests) == ("typesafe:jev-1.14.0", "typesafe:jev-1.14.0", 1)
     assert (trace.tokens_in, trace.tokens_out, trace.cost_usd_micros) == (900, 0, 38)
     assert trace.messages_json is not None and json.loads(trace.messages_json)["state"] == body["state"]
     async with bench.env.read() as repos:

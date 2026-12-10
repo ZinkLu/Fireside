@@ -20,6 +20,7 @@ from fireside.models.play import Game, GameEvent, Occupant, Seat, SeatPlan
 from fireside_dice import Dice
 from fireside.store.orm.transaction import transaction_scope
 from tests.support.env import Env, Seeded, make_env, seed
+from tests.support.jev import DECISION_LANE
 
 
 class LoadedDice:
@@ -107,7 +108,7 @@ async def bench(tmp_path) -> AsyncGenerator[Bench]:
     env = await make_env(tmp_path)
     seeded = await seed(env)
     gateway = build_gateway(
-        LlmConfig(model="test"),
+        LlmConfig.model_validate({"model": "test", **DECISION_LANE}),
         repos=env.repos,
         transaction=transaction_scope,
         clock=env.clock,

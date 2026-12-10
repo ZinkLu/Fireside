@@ -23,7 +23,14 @@ parser.add_argument("--home", type=Path, required=True)
 parser.add_argument("command", choices=["serve"])
 parser.add_argument("--port", type=int, required=True)
 args = parser.parse_args()
-config = load_settings([], home=args.home, overrides={"model": "test"})
+#: The channel judge's only model is a decision model; under the test model it answers offline.
+DECISION_LANE = {
+    "providers": {"typesafe": {"kind": "typesafe"}},
+    "decision_models": {
+        "channel_judge": {"provider": "typesafe", "model": "jev-1.14.0", "intervention_threshold": 0.5}
+    },
+}
+config = load_settings([], home=args.home, overrides={"model": "test", "llm": DECISION_LANE})
 app = create_app(config)
 
 

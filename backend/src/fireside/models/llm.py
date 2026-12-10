@@ -274,7 +274,7 @@ class Purpose(StrEnum):
     gm_voice = "gm_voice"  # One unseated figure's line, voiced by a discarded fork of the AI GM's session.
     gm_prep = "gm_prep"  # One backstage Director run: opening preparation and later brief refreshes.
     seat_turn = "seat_turn"  # One AI player or NPC turn.
-    channel_judge = "channel_judge"  # Decide whether the GM must intervene in a speaking queue.
+    channel_judge = "channel_judge"  # Decide whether the GM takes the floor in a speaking queue; a decision model only.
     compact = "compact"  # Summarize a seat's agent session in the background; it uses the seat's turn model.
 
 
@@ -295,7 +295,9 @@ class ModelSlot(StrEnum):
 
 
 #: Lightweight tasks use the cheap model unless the agent specifies a model.
-CHEAP_PURPOSES: Final[frozenset[Purpose]] = frozenset({Purpose.summary_draft, Purpose.channel_judge})
+CHEAP_PURPOSES: Final[frozenset[Purpose]] = frozenset({Purpose.summary_draft})
+#: Purposes that only a decision model (`llm.decision_models`) answers: they have no text model to resolve.
+DECISION_PURPOSES: Final[frozenset[Purpose]] = frozenset({Purpose.channel_judge})
 
 
 class DecisionQuestion(FrozenModel):

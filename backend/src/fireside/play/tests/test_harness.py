@@ -25,7 +25,7 @@ from fireside.llm.secrets import InMemorySecretsStore
 from fireside.llm.testing import TestProviderControl
 from fireside.models.agents import AgentTrace, HarnessSettings
 from fireside.models.ids import EntityId, RuleSnapshotId
-from fireside.models.llm import CHEAP_PURPOSES, CallContext, ModelSlot, Purpose, UsageQuery
+from fireside.models.llm import CHEAP_PURPOSES, DECISION_PURPOSES, CallContext, ModelSlot, Purpose, UsageQuery
 from fireside.models.play import (
     EventDetail,
     EventVisibility,
@@ -42,7 +42,6 @@ from fireside.models.world import CharacterMeta, TreeNode
 from fireside.module.service.modules import ModuleService
 from fireside.play.config import PlayConfig
 from fireside.play.prompts import (
-    CHANNEL_JUDGE_BASE,
     DIRECTOR_BASE,
     GM_BASE,
     GM_COMPACTION_FOCUS,
@@ -57,6 +56,7 @@ from fireside.store.orm.transaction import transaction_scope
 from fireside.world.service.entities import EntityService
 from fireside.world.service.worlds import WorldService
 from sqlalchemy import text
+from tests.support.jev import answer_floor, jev
 from tests.support.prompts import frozen_reference
 
 STAGE_TOOLS = [
@@ -274,9 +274,12 @@ async def test_an_off_scene_seat_drafts_only_to_the_gm_and_itself(bench):
 # ---------------------------------------------------------------- the channel judge
 
 
-def test_the_judge_runs_on_the_cheap_slot():
-    assert Purpose.channel_judge in CHEAP_PURPOSES
-    assert slot_for(Purpose.channel_judge) == ModelSlot.cheap
+async def test_the_judge_has_no_text_model_to_resolve(bench):
+    assert Purpose.channel_judge in DECISION_PURPOSES and Purpose.channel_judge not in CHEAP_PURPOSES
+    gateway = bench.turns.agent_host.gateway
+    # Not even the test model, which every text purpose resolves to under `model: test`, answers the judge.
+    with pytest.raises(ValidationError, match="answered only by a decision model"):
+        gateway.resolve_model(Purpose.channel_judge, CallContext())
 
 
 async def test_channel_judge_runs_only_after_a_seat_spoke_while_others_wait(bench):
@@ -287,11 +290,11 @@ async def test_channel_judge_runs_only_after_a_seat_spoke_while_others_wait(benc
     assert (await bench.games.game(game.id)).floor_queue == (*_speak(mara, quinn), GM)
     judged = []
 
-    def judge(messages, seed):
-        judged.append(json.loads(messages[-1].content))
-        return json.dumps({"decision": "continue_queue", "reason": "They are talking."})
+    def judge(request):
+        judged.append(request.state)
+        return jev(0.1)
 
-    TestProviderControl.register_responder(Purpose.channel_judge, judge)
+    TestProviderControl.register_decision_responder(Purpose.channel_judge.value, judge)
     assert await bench.step(game.id) == "seat"
     # Mara spoke while Quinn still waits: her turn is the one judgment the floor owes before Quinn.
     speech = next(e for e in await bench.visible(game.id, None) if e.author_seat_id == mara.id)
@@ -312,7 +315,7 @@ async def test_channel_judge_runs_only_after_a_seat_spoke_while_others_wait(benc
     ]
     assert prompt["on_scene"] == [{"name": "Mara", "role": "player"}, {"name": "Quinn", "role": "player"}]
     assert prompt["queue"] == [{"kind": "speak", "seat": "Quinn"}]
-    assert set(prompt) == {"scene", "on_scene", "speaker", "turn", "next", "queue"}
+    assert set(prompt) == {"game_profile", "gm_persona", "progress", "on_scene", "speaker", "turn", "next", "queue"}
 
 
 async def test_the_judge_tells_the_seated_cast_on_scene_from_extras_and_reads_the_typed_queue(bench):
@@ -328,13 +331,13 @@ async def test_the_judge_tells_the_seated_cast_on_scene_from_extras_and_reads_th
     assert await bench.step(game.id) == "seat"
     judged = []
 
-    def interrupted_then_ruled(messages, seed):
-        judged.append(json.loads(messages[-1].content))
+    def interrupted_then_ruled(request):
+        judged.append(request.state)
         if len(judged) == 1:
             raise DomainError(ErrorCode.E_INTERRUPTED, "The server stopped mid-ruling.")
-        return json.dumps({"decision": "continue_queue", "reason": "Mara asks a seated character."})
+        return jev(0.1)
 
-    TestProviderControl.register_responder(Purpose.channel_judge, interrupted_then_ruled)
+    TestProviderControl.register_decision_responder(Purpose.channel_judge.value, interrupted_then_ruled)
     with pytest.raises(DomainError) as stopped:
         await bench.step(game.id)
     assert stopped.value.code == ErrorCode.E_INTERRUPTED
@@ -363,16 +366,14 @@ async def test_gm_intervention_suspends_the_queue_until_the_gm_answers(bench):
     seats = await bench.seats(game.id)
     quinn = seats["Quinn"]
     assert await bench.step(game.id) == "gm"
-    TestProviderControl.register_responder(
-        Purpose.channel_judge,
-        lambda messages, seed: json.dumps({"decision": "gm_intervene", "reason": "Mara forces the door."}),
-    )
+    answer_floor(0.9)
     assert await bench.step(game.id) == "seat"
     assert await bench.step(game.id) == "judge"
     held = await bench.games.game(game.id)
     # The remaining typed actions are parked and the GM sentinel alone holds the floor.
     assert held.floor_queue == (GM,)
-    assert (held.channel.paused_queue, held.channel.judge_reason) == (_speak(quinn), "Mara forces the door.")
+    assert held.channel.paused_queue == _speak(quinn)
+    assert "decision model" in held.channel.judge_reason and "P(gm_intervene) = 0.900" in held.channel.judge_reason
     prompts = []
 
     def gm(messages, seed):
@@ -384,7 +385,7 @@ async def test_gm_intervention_suspends_the_queue_until_the_gm_answers(bench):
     TestProviderControl.register_responder(Purpose.gm_turn, gm)
     assert await bench.step(game.id) == "gm"
     delta = json.loads(prompts[0])
-    assert (delta["paused_queue"], delta["judge_reason"]) == (["Quinn"], "Mara forces the door.")
+    assert (delta["paused_queue"], delta["judge_reason"]) == (["Quinn"], held.channel.judge_reason)
     assert "pending_speakers" not in delta
     resumed = await bench.games.game(game.id)
     assert resumed.floor_queue == (*_speak(quinn), GM)
@@ -396,14 +397,14 @@ async def test_failed_judgment_hands_the_floor_to_the_gm_and_surfaces_the_failur
     seats = await bench.seats(game.id)
     quinn = seats["Quinn"]
     assert await bench.step(game.id) == "gm"
-    TestProviderControl.register_responder(Purpose.channel_judge, lambda messages, seed: "I cannot decide.")
+    TestProviderControl.register_decision_responder(Purpose.channel_judge.value, lambda request: "I cannot decide.")
     assert await bench.step(game.id) == "seat"
     assert await bench.step(game.id) == "judge"
     after = await bench.games.game(game.id)
     assert after.floor_queue == (GM,)
     assert after.channel.paused_queue == _speak(quinn)
     assert after.channel.unjudged_seq == 0
-    assert "channel judge failed" in after.channel.judge_reason.lower()
+    assert "decision model failed" in after.channel.judge_reason.lower()
     prompts: list[dict] = []
 
     def gm(messages, seed):
@@ -416,25 +417,26 @@ async def test_failed_judgment_hands_the_floor_to_the_gm_and_surfaces_the_failur
     TestProviderControl.register_responder(Purpose.gm_turn, gm)
     assert await bench.step(game.id) == "gm"
     assert prompts[0]["paused_queue"] == ["Quinn"]
-    assert "channel judge failed" in prompts[0]["judge_reason"].lower()
+    assert "decision model failed" in prompts[0]["judge_reason"].lower()
 
 
 async def test_judge_reason_over_500_chars_is_accepted_without_schema_failure_or_truncation(bench):
     game = await bench.open()
     quinn = (await bench.seats(game.id))["Quinn"]
     assert await bench.step(game.id) == "gm"
-    long_reason = "Mara drew steel and confronted the watchman at the barred pier gate. " * 10
-    assert len(long_reason) > 500
-    TestProviderControl.register_responder(
-        Purpose.channel_judge,
-        lambda messages, seed: json.dumps({"decision": "gm_intervene", "reason": long_reason}),
-    )
+    long_detail = "The decision endpoint answered with a long diagnostic about the request it received. " * 8
+    assert len(long_detail) > 500
+
+    def broken(request):
+        raise RuntimeError(long_detail)
+
+    TestProviderControl.register_decision_responder(Purpose.channel_judge.value, broken)
     assert await bench.step(game.id) == "seat"
     assert await bench.step(game.id) == "judge"
     after = await bench.games.game(game.id)
     assert after.floor_queue == (GM,)
     assert after.channel.paused_queue == _speak(quinn)
-    assert after.channel.judge_reason == long_reason.strip()
+    assert long_detail.strip() in after.channel.judge_reason
 
 
 async def test_the_judge_rules_before_a_human_head_and_only_for_an_ai_gm(bench):
@@ -483,10 +485,7 @@ async def test_a_judged_intervention_parks_a_human_head_until_the_gm_resumes_it(
     seats = await bench.seats(game.id)
     quinn = seats["Quinn"]
     assert await bench.step(game.id) == "gm"
-    TestProviderControl.register_responder(
-        Purpose.channel_judge,
-        lambda messages, seed: json.dumps({"decision": "gm_intervene", "reason": "Mara draws steel."}),
-    )
+    answer_floor(0.9)
     assert await bench.step(game.id) == "seat"
     assert await bench.step(game.id) == "judge"
     held = await bench.games.game(game.id)
@@ -511,7 +510,7 @@ async def test_a_judged_intervention_parks_a_human_head_until_the_gm_resumes_it(
     assert await bench.step(game.id) == "gm"
     rolling = await bench.games.game(game.id)
     assert [a.kind for a in rolling.floor_queue] == ["roll", "gm"]
-    assert (rolling.channel.paused_queue, rolling.channel.judge_reason) == (_speak(quinn), "Mara draws steel.")
+    assert (rolling.channel.paused_queue, rolling.channel.judge_reason) == (_speak(quinn), held.channel.judge_reason)
     assert await bench.step(game.id) == "roll"
     assert await bench.step(game.id) == "gm"
     resumed = await bench.games.game(game.id)
@@ -1791,7 +1790,7 @@ async def test_an_off_scene_seated_npc_stays_hidden_from_the_players_until_it_en
 def test_the_prompts_and_tool_descriptions_keep_the_two_tiers_and_the_narration_boundary():
     for prompt in (GM_BASE, DIRECTOR_BASE):
         assert "npc_speak" not in prompt
-    for prompt in (GM_BASE, DIRECTOR_BASE, CHANNEL_JUDGE_BASE, VOICE_TASK):
+    for prompt in (GM_BASE, DIRECTOR_BASE, VOICE_TASK):
         assert "act_as" not in prompt and "seats=[" not in prompt
     for rule in (
         "You voice extras yourself, through the same speak handoff that gives seated characters the floor",
@@ -1812,9 +1811,15 @@ def test_the_prompts_and_tool_descriptions_keep_the_two_tiers_and_the_narration_
     assert "never as something they have already said or done" in DIRECTOR_BASE
     assert "hand that character the floor first" in DIRECTOR_BASE
     assert "the front-stage GM voices itself when it names that figure in a speak handoff" in DIRECTOR_BASE
-    # The judge lets a turn addressed to a queued voice run on into its line, and still stops for an unqueued one.
-    assert "a voice entry names, as name, an unseated figure the Game Master voices" in CHANNEL_JUDGE_BASE
-    assert "an unseated NPC who is not queued" in CHANNEL_JUDGE_BASE
+    # A floor the decision model handed back is the GM's own call: advisory evidence, light pacing, nothing forced.
+    for rule in (
+        "a very lightweight decision model rated the latest turn as one you may need to answer",
+        "Treat it as advisory evidence, not an instruction: read the latest turn in the full current context",
+        "keep the beat light, with a brief line of pacing or how the surroundings and the extras present react",
+        "let the seated characters react in their own turns",
+        "Never invent a roll, a conflict or a major turn of events just because the floor came back to you.",
+    ):
+        assert rule in GM_BASE
     # The voice tail asks for one figure's tagged line and nothing a beat does.
     for rule in (
         "This is a voice request, not a beat.",

@@ -13,7 +13,7 @@ from importlib import resources
 from typing import Any
 
 from fireside_kernel.errors import DomainError, ErrorCode
-from fireside_llmkit.errors import ProviderRejected, ProviderTransient, ProviderUnavailable
+from fireside_llmkit.errors import ProviderFailure, ProviderRejected, ProviderTransient, ProviderUnavailable
 
 from fireside.llm._providers.base import CompletionRequest, CompletionResult
 from fireside.llm.models.tokens import estimate_messages_tokens, estimate_tokens
@@ -74,6 +74,18 @@ def _field_text(purpose: str, seed: int, field: str, index: int) -> str:
     return pool[(seed + index) % len(pool)]
 
 
+def injected_failure(provider: str, code: str, n: int) -> ProviderFailure:
+    """The provider failure a test injects on call `n`, for text and decision calls alike."""
+    logger.info("test provider injecting failure %s on call #%d", code, n)
+    if code == "transient":
+        return ProviderTransient(provider, "injected transient failure", status=503)
+    if code == "rejected":
+        return ProviderRejected(provider, "injected rejection", status=400)
+    if code == "content_policy":
+        return ProviderRejected(provider, "injected content_policy rejection", status=400, reason="content_policy")
+    return ProviderUnavailable(provider, "injected unavailability", reason="unreachable")
+
+
 class TestAdapter:
     __test__ = False
     name = "test"
@@ -114,14 +126,7 @@ class TestAdapter:
         )
 
     def _raise(self, code: str, n: int) -> None:
-        logger.info("test provider injecting failure %s on call #%d", code, n)
-        if code == "transient":
-            raise ProviderTransient(self.name, "injected transient failure", status=503)
-        if code == "rejected":
-            raise ProviderRejected(self.name, "injected rejection", status=400)
-        if code == "content_policy":
-            raise ProviderRejected(self.name, "injected content_policy rejection", status=400, reason="content_policy")
-        raise ProviderUnavailable(self.name, "injected unavailability", reason="unreachable")
+        raise injected_failure(self.name, code, n)
 
     def _output(self, req: CompletionRequest) -> str:
         purpose = req.purpose.value
