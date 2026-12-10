@@ -76,6 +76,21 @@ def test_client_errors_are_rejections_with_a_reason(status, message, reason):
         (httpx.Response(529, json={"error": {"type": "overloaded_error"}}), "overloaded_error"),
         (httpx.Response(400, json={"error": "plain error"}), "plain error"),
         (httpx.Response(404, json={"error": None, "detail": "Not here"}), "Not here"),
+        (httpx.Response(404, json={"detail": "Not here"}), "Not here"),
+        (httpx.Response(400, json={"message": "Bad model"}), "Bad model"),
+        (httpx.Response(529, json={"type": "overloaded"}), "overloaded"),
+        (
+            httpx.Response(
+                401,
+                json={"detail": {"error_type": "authentication_error", "message": "Check your API key."}},
+            ),
+            "Check your API key.",
+        ),
+        (httpx.Response(429, json={"detail": {"error_type": "rate_limit_error"}}), "rate_limit_error"),
+        (
+            httpx.Response(422, json={"detail": [{"loc": ["body", "model"], "msg": "Field required"}, {"x": 1}]}),
+            "Field required",
+        ),
         (httpx.Response(500, json=["unexpected", "shape"]), "['unexpected', 'shape']"),
         (httpx.Response(502, text="<html>" + "b" * 400), "<html>" + "b" * 294),
     ],

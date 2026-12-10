@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 from fireside.models.ids import GameId, SeatId
-from fireside.models.llm import Message
+from fireside.models.llm import DecisionRequest, Message
 
 logger = logging.getLogger(__name__)
 
@@ -20,6 +20,10 @@ FORBIDDEN_MESSAGE = "LLM call forbidden in this test"
 
 #: The deterministic responder receives messages and a seed derived from their full text.
 OfflineResponder = Callable[[Sequence[Message], int], str]
+
+#: An offline decision responder receives the decision request and returns the provider's raw answer body, which is
+#: validated exactly like an HTTP response. It may raise a provider failure to simulate one.
+DecisionResponder = Callable[[DecisionRequest], Any]
 
 
 @dataclass
@@ -42,6 +46,7 @@ class TestProviderControl:
     _lock = threading.RLock()
     _state = _State()
     _responders: ClassVar[dict[str, OfflineResponder]] = {}
+    _decision_responders: ClassVar[dict[str, DecisionResponder]] = {}
 
     @classmethod
     def forbid_all_calls(cls) -> None:
@@ -156,9 +161,22 @@ class TestProviderControl:
             return cls._responders.get(purpose)
 
     @classmethod
+    def register_decision_responder(cls, purpose: str, responder: DecisionResponder) -> None:
+        """Answer this purpose's offline decision requests; without one, each question gets its first option."""
+        with cls._lock:
+            cls._decision_responders[purpose] = responder
+
+    @classmethod
+    def decision_responder(cls, purpose: str) -> DecisionResponder | None:
+        with cls._lock:
+            return cls._decision_responders.get(purpose)
+
+    @classmethod
     def reset(cls, *, clear_responders: bool = False) -> None:
         with cls._lock:
             cls._state = _State()
+            # Nothing reinstalls decision responders, so a reset always drops them rather than leak one across tests.
+            cls._decision_responders.clear()
             if clear_responders:
                 cls._responders.clear()
         logger.debug("test provider control reset")

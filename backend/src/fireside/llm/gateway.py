@@ -30,6 +30,7 @@ from fireside.llm._providers.openai import OpenAIAdapter
 from fireside.llm._providers.openai_compatible import OpenAICompatibleAdapter
 from fireside.llm._providers.test import TestAdapter
 from fireside.llm.config import LlmConfig, ProviderConfig
+from fireside.llm.decision import decide
 from fireside.llm.ledger import UsageLedger
 from fireside.llm.models.catalog import ModelCatalog
 from fireside.llm.models.models_dev import ModelsDevStore
@@ -40,7 +41,18 @@ from fireside.llm.routing import Router, RoutingPolicy
 from fireside.llm.secrets import SecretsStore
 from fireside.llm.streaming import forward_output
 from fireside.llm.testing import TestProviderControl
-from fireside.models.llm import CallContext, Message, ModelSpec, Purpose, Quote, QuotePlan, Usage, UsageRecord
+from fireside.models.llm import (
+    CallContext,
+    DecisionRequest,
+    DecisionResult,
+    Message,
+    ModelSpec,
+    Purpose,
+    Quote,
+    QuotePlan,
+    Usage,
+    UsageRecord,
+)
 from fireside.store.repositories import Repositories
 
 logger = logging.getLogger(__name__)
@@ -271,6 +283,13 @@ class Gateway:
         return _metered(
             self, p, ctx, output_model=output_model, max_tokens=max_tokens, temperature=temperature, timeout_s=timeout_s
         )
+
+    async def decide(self, purpose: Purpose | str, request: DecisionRequest, *, ctx: CallContext) -> DecisionResult:
+        """Ask the purpose's configured decision model: typed answers with probabilities, never text.
+
+        Only a purpose with an ``llm.decision_models`` entry has one. Failures raise; no text model is tried instead.
+        """
+        return await decide(self, self._check_purpose(purpose), request, ctx)
 
     def _check_purpose(self, purpose: Purpose | str) -> Purpose:
         p = as_purpose(purpose)

@@ -6,9 +6,11 @@ import pytest
 from fireside_kernel.errors import ValidationError
 
 from fireside.bootstrap.config import load_settings
+from fireside.models.llm import Purpose
 
 API = "/api/v1"
 EXAMPLE = Path(__file__).parents[1] / "config.example.yaml"
+DECISION_EXAMPLE = Path(__file__).parents[1] / "config.decision-model.example.yaml"
 
 
 def test_annotated_example_supports_multiple_providers_models_roles_and_purposes(tmp_path):
@@ -99,6 +101,113 @@ def test_incomplete_compatible_provider_fails_before_gateway_construction(tmp_pa
     with pytest.raises(ValidationError) as caught:
         load_settings([source], home=tmp_path)
     assert "base_url is required" in str(caught.value.details)
+
+
+def test_the_decision_model_example_merges_over_the_main_example(tmp_path):
+    base = load_settings([EXAMPLE], home=tmp_path)
+    assert base.llm.decision_model(Purpose.channel_judge) is None
+    config = load_settings([EXAMPLE, DECISION_EXAMPLE], home=tmp_path)
+    assert set(config.llm.providers) == {"anthropic", "openai", "local", "typesafe"}
+    assert config.llm.providers["typesafe"].kind == "typesafe"
+    assert config.llm.providers["typesafe"].endpoint("typesafe", 300).base_url == "https://api.typesafe.ai"
+    lane = config.llm.decision_model(Purpose.channel_judge)
+    assert lane is not None
+    assert (lane.model_id, lane.intervention_threshold, lane.price_in) == ("typesafe:jev-1.14.0", 0.05, 42_000)
+    # The judge's LLM stays as configured: it reviews what the decision model flags.
+    assert config.llm.purposes["channel_judge"] == "openai:gpt-6-luna"
+    assert config.llm.decision_model(Purpose.gm_turn) is None
+
+
+LANE_BASE = "llm:\n  model: test\n  providers:\n    typesafe: {kind: typesafe}\n    openai: {kind: openai}\n"
+
+
+@pytest.mark.parametrize(
+    ("yaml", "path", "message"),
+    [
+        (
+            LANE_BASE + "  decision_models:\n    channel_judge: {provider: missing, model: jev-1.14.0, "
+            "intervention_threshold: 0.5}\n",
+            "llm.decision_models.channel_judge.provider",
+            "unknown provider 'missing'",
+        ),
+        (
+            LANE_BASE + "  decision_models:\n    channel_judge: {provider: openai, model: gpt-6-luna, "
+            "intervention_threshold: 0.5}\n",
+            "llm.decision_models.channel_judge.provider",
+            "'openai' is a openai provider; a decision model needs kind typesafe",
+        ),
+        (
+            LANE_BASE + "  decision_models:\n    channel_judge: {provider: typesafe, model: jev-1.14.0, "
+            "intervention_threshold: 1.0}\n",
+            "llm.decision_models.channel_judge.intervention_threshold",
+            "less than 1",
+        ),
+        (
+            LANE_BASE + "  decision_models:\n    channel_judge: {provider: typesafe, model: jev-1.14.0, "
+            "intervention_threshold: -0.1}\n",
+            "llm.decision_models.channel_judge.intervention_threshold",
+            "greater than or equal to 0",
+        ),
+        (
+            LANE_BASE + "  decision_models:\n    channel_judge: {provider: typesafe, model: jev-1.14.0, "
+            "intervention_threshold: .nan}\n",
+            "llm.decision_models.channel_judge.intervention_threshold",
+            "finite number",
+        ),
+        (
+            LANE_BASE + "  decision_models:\n    channel_judge: {provider: typesafe, model: jev-1.14.0}\n",
+            "llm.decision_models.channel_judge.intervention_threshold",
+            "Field required",
+        ),
+        (
+            LANE_BASE + "  decision_models:\n    channel_judge: {provider: typesafe, intervention_threshold: 0.5}\n",
+            "llm.decision_models.channel_judge.model",
+            "Field required",
+        ),
+        (
+            LANE_BASE + "  decision_models:\n    channel_judge: {provider: typesafe, model: '', "
+            "intervention_threshold: 0.5}\n",
+            "llm.decision_models.channel_judge.model",
+            "at least 1 character",
+        ),
+        (
+            LANE_BASE + "  decision_models:\n    gm_turn: {provider: typesafe, model: jev-1.14.0, "
+            "intervention_threshold: 0.5}\n",
+            "llm.decision_models.gm_turn",
+            "Extra inputs are not permitted",
+        ),
+        (
+            LANE_BASE + "  models:\n    typesafe:jev-1.14.0: {provider: typesafe, model: jev-1.14.0}\n",
+            "llm.models.typesafe:jev-1.14.0.provider",
+            "serves decision models only",
+        ),
+        (
+            "llm:\n  model: test\n  providers:\n    jev: {kind: typesafe}\n",
+            "llm.providers.jev.kind",
+            "official typesafe must use the key 'typesafe'",
+        ),
+    ],
+    ids=[
+        "unknown-provider",
+        "text-provider",
+        "threshold-one",
+        "threshold-negative",
+        "threshold-nan",
+        "threshold-missing",
+        "model-missing",
+        "model-empty",
+        "other-purpose",
+        "typesafe-text-model",
+        "typesafe-other-key",
+    ],
+)
+def test_an_invalid_decision_model_fails_at_load_with_the_configuration_path(tmp_path, yaml, path, message):
+    source = tmp_path / "config.yaml"
+    source.write_text(yaml, encoding="utf-8")
+    with pytest.raises(ValidationError) as caught:
+        load_settings([source], home=tmp_path)
+    detail = str(caught.value.details)
+    assert path in detail and message in detail
 
 
 def test_legacy_provider_settings_file_is_not_a_configuration_source(tmp_path):

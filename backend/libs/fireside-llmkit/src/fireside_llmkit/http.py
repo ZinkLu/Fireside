@@ -9,7 +9,7 @@ from typing import Any, TypeVar
 
 import httpx
 
-from fireside_llmkit.errors import ProviderRejected, ProviderTransient, ProviderUnavailable
+from fireside_llmkit.errors import ProviderFailure, ProviderRejected, ProviderTransient, ProviderUnavailable
 
 logger = logging.getLogger(__name__)
 
@@ -42,14 +42,24 @@ def error_message(resp: httpx.Response) -> str:
     except ValueError:
         return resp.text[:300]
     if isinstance(data, dict):
-        err = data.get("error", data)
+        err = data.get("error")
         if isinstance(err, dict):
             return str(err.get("message") or err.get("type") or err)[:300]
         if isinstance(err, str):
             return err[:300]
+        # FastAPI-style bodies: {"detail": "..."}, {"detail": {"message": ...}} or a list of validation errors.
         detail = data.get("detail") or data.get("message")
+        if isinstance(detail, dict):
+            return str(detail.get("message") or detail.get("error_type") or detail.get("type") or detail)[:300]
+        if isinstance(detail, list):
+            found = [str(item.get("msg") or item.get("message")) for item in detail if isinstance(item, dict)]
+            messages = [text for text in found if text != "None"]
+            if messages:
+                return "; ".join(messages)[:300]
         if detail:
             return str(detail)[:300]
+        if data.get("type"):
+            return str(data["type"])[:300]
     return str(data)[:300]
 
 
@@ -74,19 +84,24 @@ def raise_for_status(resp: httpx.Response, provider: str) -> None:
     raise ProviderRejected(provider, msg, status=status, reason=reason)
 
 
+def transport_failure(provider: str, exc: httpx.HTTPError) -> ProviderFailure:
+    """Classify an HTTP client exception: timeouts and broken connections are transient, the rest unavailable."""
+    if isinstance(exc, httpx.TimeoutException):
+        logger.warning("provider %s timed out: %s", provider, type(exc).__name__)
+        return ProviderTransient(provider, "timeout", kind="timeout")
+    if isinstance(exc, (httpx.ConnectError, httpx.RemoteProtocolError, httpx.ReadError, httpx.WriteError)):
+        logger.warning("provider %s unreachable: %s", provider, type(exc).__name__)
+        return ProviderTransient(provider, "unreachable", kind="unreachable")
+    logger.warning("provider %s http error: %s", provider, type(exc).__name__)
+    return ProviderUnavailable(provider, str(exc), reason="unreachable")
+
+
 def guarded(provider: str, fn: Callable[[], T]) -> T:
     """Classify exceptions raised by the HTTP client."""
     try:
         return fn()
-    except httpx.TimeoutException as exc:
-        logger.warning("provider %s timed out: %s", provider, type(exc).__name__)
-        raise ProviderTransient(provider, "timeout", kind="timeout") from exc
-    except (httpx.ConnectError, httpx.RemoteProtocolError, httpx.ReadError, httpx.WriteError) as exc:
-        logger.warning("provider %s unreachable: %s", provider, type(exc).__name__)
-        raise ProviderTransient(provider, "unreachable", kind="unreachable") from exc
-    except httpx.HTTPError as exc:  # Other transport errors.
-        logger.warning("provider %s http error: %s", provider, type(exc).__name__)
-        raise ProviderUnavailable(provider, str(exc), reason="unreachable") from exc
+    except httpx.HTTPError as exc:
+        raise transport_failure(provider, exc) from exc
 
 
 def make_client(
