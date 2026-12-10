@@ -109,8 +109,6 @@ class LoopRequest(Generic[OutT]):
     previous_model: str | None = None
     max_tokens: int | None = None
     tool_choice: ToolChoice = "auto"
-    # What a summary must keep if this run's history would overflow the context window; empty for the loop's default.
-    compaction_focus: str = ""
     # Text sent after the prompt, behind a cache boundary that ends the prompt, in this run's requests only. The
     # session the run returns keeps the prompt without it, so the next run repeats the cached prefix exactly.
     ephemeral_prompt: str = ""
@@ -135,8 +133,6 @@ class CompactionRequest:
     ctx: CallContext
     deps: TurnDeps
     session_json: str
-    # What the summary must keep, passed to the summarizer as written; empty for the loop's default.
-    compaction_focus: str = ""
 
 
 @dataclass(frozen=True)
@@ -187,6 +183,28 @@ class PrefixedToolNames:
         return reported.removeprefix(self.prefix)
 
 
+class LoopAgent(Protocol):
+    """A long-lived agent of one conversation, reused by every run of it.
+
+    It keeps its model, its frozen instructions and its capabilities from run to run; each run brings its own prompt,
+    history, tools and dependencies. A run whose instructions or model differ from the ones the agent holds rebuilds it
+    first, so the agent never answers with stale configuration. Its runs never overlap, while a background
+    compaction of the conversation may run beside them.
+    """
+
+    async def run[OutT: BaseModel | str](
+        self, request: LoopRequest[OutT], capture: LoopCapture
+    ) -> LoopResult[OutT]: ...
+
+    async def compact(self, request: CompactionRequest, capture: LoopCapture) -> str:
+        "Summarize a stored session of this conversation, under the request's own purpose."
+        ...
+
+    def close(self) -> None:
+        "Release what the agent holds; a later run builds it again."
+        ...
+
+
 class AgentLoop(Protocol):
     "Contract for executing an agent request."
 
@@ -209,10 +227,15 @@ class AgentLoop(Protocol):
         "Return the compacted session: a summary with the private records, then the kept tail."
         ...
 
+    def agent(self) -> LoopAgent:
+        "A long-lived agent for one conversation on this loop."
+        ...
+
 
 __all__ = [
     "AgentLoop",
     "CompactionRequest",
+    "LoopAgent",
     "LoopCapture",
     "LoopName",
     "LoopRequest",

@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import copy
 import itertools
 import logging
 from collections.abc import AsyncIterable, Callable
-from dataclasses import replace
+from contextvars import ContextVar
+from dataclasses import dataclass, replace
 from typing import Any, cast, override
 
 from pydantic import BaseModel
@@ -25,8 +27,9 @@ from pydantic_ai.messages import (
     UserContent,
     UserPromptPart,
 )
-from pydantic_ai.models import ModelRequestContext
+from pydantic_ai.models import Model, ModelRequestContext
 from pydantic_ai.settings import ModelSettings
+from pydantic_ai.toolsets import DynamicToolset, FunctionToolset
 from pydantic_ai.usage import UsageLimits
 from pydantic_ai_harness.compaction import (
     ClearToolResults,
@@ -40,6 +43,7 @@ from pydantic_ai_harness.tool_output_limits import Band, Spill, ToolOutputLimits
 from fireside.agents.config import AgentsConfig
 from fireside.agents.loop import (
     CompactionRequest,
+    LoopAgent,
     LoopCapture,
     LoopRequest,
     LoopResult,
@@ -54,6 +58,7 @@ from fireside.llm.gateway import Gateway
 from fireside.llm.models.tokens import estimate_tokens
 from fireside.llm.streaming import forward_output
 from fireside.models.agents import HarnessSettings
+from fireside.models.llm import ModelSpec
 
 logger = logging.getLogger(__name__)
 
@@ -95,13 +100,24 @@ class TurnSpillStore:
         except KeyError:
             raise FileNotFoundError(handle) from None
 
+    def clear(self) -> None:
+        """Forget every spilled result, so a long-lived agent starts each run with an empty store."""
+        self._data.clear()
+
 
 class SessionSummary(SummarizingCompaction[TurnDeps]):
-    """Attach the caller's current private records, verbatim, after the native history summary."""
+    """Summarize with the compaction focus of the run's dependencies, then attach the caller's current private records,
+    verbatim, after the native history summary.
+
+    The focus travels with each run rather than with the summarizer, so one long-lived agent summarizes every run with
+    that run's own focus. Without dependencies the summary keeps the generic default.
+    """
 
     @override
     async def compact(self, messages: list[ModelMessage], ctx: RunContext[TurnDeps]) -> list[ModelMessage]:
-        compacted = await super().compact(messages, ctx)
+        focused = copy.copy(self)
+        focused.summary_prompt = _summary_prompt(ctx.deps.compaction_focus if ctx.deps else "")
+        compacted = await SummarizingCompaction.compact(focused, messages, ctx)
         if compacted == messages or not ctx.deps or not ctx.deps.private_records:
             return compacted
         records = await ctx.deps.private_records()
@@ -148,11 +164,10 @@ def _summary_prompt(focus: str) -> str:
     return SUMMARY_PROMPT.replace("{focus}", text.replace("{", "{{").replace("}", "}}"))
 
 
-def _summarizer(
-    config: HarnessSettings, tokenizer: Callable[[str], int] | None, focus: str
-) -> SummarizingCompaction[TurnDeps]:
+def _summarizer(config: HarnessSettings, tokenizer: Callable[[str], int] | None) -> SummarizingCompaction[TurnDeps]:
+    """The session summarizer; the focus of each summary comes from the dependencies it summarizes with."""
     return SessionSummary(
-        keep_messages=config.compact_keep_messages, summary_prompt=_summary_prompt(focus), tokenizer=tokenizer
+        keep_messages=config.compact_keep_messages, summary_prompt=_summary_prompt(""), tokenizer=tokenizer
     )
 
 
@@ -163,12 +178,11 @@ def build_capabilities(
     has_tools: bool = True,
     spill_store: TurnSpillStore | None = None,
     tokenizer: Callable[[str], int] | None = estimate_tokens,
-    compaction_focus: str = "",
 ) -> list[AbstractCapability[TurnDeps]]:
     """Configure spill and an overflow guard for the selected model's real context window.
 
     Regular compaction runs in the background between turns; the in-run tiers only fire when a single turn would
-    otherwise overflow the context window, and summarize with the caller's compaction focus.
+    otherwise overflow the context window, and summarize with the compaction focus of the run's dependencies.
     """
     caps: list[AbstractCapability[TurnDeps]] = []
     if has_tools and config.spill:
@@ -180,7 +194,7 @@ def build_capabilities(
             TieredCompaction(
                 tiers=[
                     ClearToolResults(keep_pairs=config.compact_keep_tool_pairs, tokenizer=tokenizer),
-                    _summarizer(config, tokenizer, compaction_focus),
+                    _summarizer(config, tokenizer),
                 ],
                 target_fraction=max(config.compact_target_fraction, OVERFLOW_FRACTION),
                 context_window=context_window,
@@ -285,66 +299,76 @@ def bind_tools(host: ToolHost) -> list[Tool[TurnDeps]]:
     return [bind(t) for t in host.tools]
 
 
-class PydanticAiLoop:
-    "Run a metered tool loop through the model gateway."
+#: The tools of the run in progress. A long-lived agent lists them where an agent's own tools go, ahead of the tools
+#: its capabilities add, so every request advertises the catalogue in the order a fresh agent would.
+_RUN_TOOLS: ContextVar[FunctionToolset[TurnDeps] | None] = ContextVar("fireside_run_tools", default=None)
 
-    name = "pydantic_ai"
-    tool_names = PrefixedToolNames()
 
-    def __init__(self, gateway: Gateway, *, config: AgentsConfig | None = None) -> None:
-        self.gateway = gateway
-        self.config = config or AgentsConfig()
+def _run_tools(_: RunContext[TurnDeps]) -> FunctionToolset[TurnDeps] | None:
+    return _RUN_TOOLS.get()
+
+
+async def _check_completion[T](ctx: RunContext[TurnDeps], output: T) -> T:
+    """Send the run back to the model while its completion check finds the output incomplete; a run without one is
+    complete."""
+    check = ctx.deps.completion_check
+    if check is not None and (feedback := await check()):
+        raise ModelRetry(feedback)
+    return output
+
+
+@dataclass(frozen=True)
+class _Build:
+    """What a long-lived agent was built for; a run that differs in any of it rebuilds the agent first."""
+
+    name: str
+    instructions: str
+    schema: type[BaseModel] | None
+    harness: HarnessSettings
+    has_tools: bool
+    spec: ModelSpec
+
+
+class PydanticAiAgent:
+    """A long-lived pydantic-ai agent of one conversation.
+
+    It holds one `pydantic_ai.Agent`: the gateway's shared model for the conversation, the frozen instructions, the
+    metering observer, the spill limits and the overflow guard, and a completion check read from each run's
+    dependencies. Every run brings its own dependencies, history, settings and limits, its tools through a toolset
+    that stands where the agent's own tools would, and its response observer as a run capability. A run whose
+    instructions, output, harness, tool use or model differ from what the agent was built for rebuilds it first, so an
+    edited role template or a reconfigured provider takes effect on the next run.
+    """
+
+    def __init__(self, loop: PydanticAiLoop) -> None:
+        self._loop = loop
+        self._agent: Agent[TurnDeps, Any] | None = None
+        self._built: _Build | None = None
+        self._model: Model | None = None
+        # Spilled tool results live for one run: the store is emptied before and after each.
+        self._spills = TurnSpillStore()
 
     async def run[OutT: BaseModel | str](self, request: LoopRequest[OutT], capture: LoopCapture) -> LoopResult[OutT]:
+        gateway = self._loop.gateway
         ensure_outside_write_transaction(request.purpose)
         deps = request.deps
-        host = ToolHost.for_request(request)
         captured: list[ModelMessage] = []
         messages: list[ModelMessage] = []
         output: OutT | None = None
         meter: Metering | None = None
-        has_tools = bool(request.tools)
-        if has_tools:
+        if request.tools:
             # A tool-requiring run never starts on a model without native tool calling: no request, no ledger row.
-            self.gateway.require_tools(self.gateway.resolve_model(request.purpose, request.ctx))
+            gateway.require_tools(gateway.resolve_model(request.purpose, request.ctx))
+        tools = _RUN_TOOLS.set(FunctionToolset(bind_tools(ToolHost.for_request(request))))
+        self._spills.clear()
         try:
             schema = request.output_type if issubclass(request.output_type, BaseModel) else None
             with capture_run_messages() as captured:
-                async with self.gateway.metered(
+                async with gateway.metered(
                     request.purpose, request.ctx, output_model=schema, max_tokens=request.max_tokens
                 ) as m:
                     meter = m
-                    spill_store = TurnSpillStore() if has_tools and request.harness.spill else None
-                    capabilities = build_capabilities(
-                        request.harness,
-                        context_window=m.spec.context_window,
-                        has_tools=has_tools,
-                        spill_store=spill_store,
-                        compaction_focus=request.compaction_focus,
-                    )
-                    if request.on_response is not None:
-                        capabilities.append(ResponseObserver(request.on_response))
-                    agent: Agent[TurnDeps, OutT] = Agent(
-                        m.model,
-                        # The spec follows `request.output_type` (OutT), which the checker cannot tie to `schema`.
-                        output_type=cast(Any, m.output_spec(schema)),
-                        instructions=request.instructions,
-                        deps_type=TurnDeps,
-                        tools=bind_tools(host),
-                        capabilities=[m.capability, *capabilities],
-                        retries={"tools": 1, "output": 1},
-                        end_strategy="exhaustive",
-                        name=request.name,
-                    )
-                    if deps.completion_check is not None:
-                        check = deps.completion_check
-
-                        @agent.output_validator
-                        async def verify_completion(output: OutT) -> OutT:
-                            if feedback := await check():
-                                raise ModelRetry(feedback)
-                            return output
-
+                    agent = self._agent_for(request, m, schema)
                     limits = UsageLimits(request_limit=request.max_tool_calls + 3)
                     streams = itertools.count()
 
@@ -364,18 +388,22 @@ class PydanticAiLoop:
                         model_settings=_run_settings(request, m.settings),
                         usage_limits=limits,
                         event_stream_handler=observe if _streams(request) else None,
+                        capabilities=[ResponseObserver(request.on_response)] if request.on_response else None,
                     )
-                    output = result.output
+                    # The agent's output spec follows `request.output_type` (OutT), which the checker cannot tie to it.
+                    output = cast(OutT, result.output)
                     messages = result.all_messages()
         finally:
+            _RUN_TOOLS.reset(tools)
+            self._spills.clear()
             # The meter records usage on exit, including failed requests.
             if meter is not None:
                 capture.usage = meter.usage
             seen = messages or list(captured)
             capture.requests = meter.requests if meter else 0
-            capture.messages_json = self._serialize(seen)
+            capture.messages_json = _trace_messages(self._loop.config, seen)
         if output is None:  # pragma: no cover - failure is raised above
-            raise RuntimeError(f"loop {self.name} finished without output")
+            raise RuntimeError(f"loop {self._loop.name} finished without output")
         # The trace keeps every request as sent; the session drops the ephemeral prompt.
         return LoopResult(
             output=output,
@@ -387,13 +415,78 @@ class PydanticAiLoop:
             else None,
         )
 
+    async def compact(self, request: CompactionRequest, capture: LoopCapture) -> str:
+        """Summarize a stored session of the conversation on the gateway's shared model, under the request's purpose."""
+        return await self._loop.compact(request, capture)
+
+    def close(self) -> None:
+        self._agent = self._built = self._model = None
+        self._spills.clear()
+
+    def _agent_for(
+        self, request: LoopRequest[Any], m: Metering, schema: type[BaseModel] | None
+    ) -> Agent[TurnDeps, Any]:
+        """The agent for this run: the one held, unless the run needs another configuration or model."""
+        has_tools = bool(request.tools)
+        built = _Build(
+            name=request.name,
+            instructions=request.instructions,
+            schema=schema,
+            harness=request.harness,
+            has_tools=has_tools,
+            spec=m.spec,
+        )
+        if self._agent is not None and built == self._built and m.model is self._model:
+            return self._agent
+        capabilities = build_capabilities(
+            request.harness,
+            context_window=m.spec.context_window,
+            has_tools=has_tools,
+            spill_store=self._spills if has_tools and request.harness.spill else None,
+        )
+        agent: Agent[TurnDeps, Any] = Agent(
+            m.model,
+            # The spec follows `request.output_type`, which the checker cannot tie to `schema`.
+            output_type=cast(Any, m.output_spec(schema)),
+            instructions=request.instructions,
+            deps_type=TurnDeps,
+            toolsets=[DynamicToolset(_run_tools, per_run_step=False)],
+            capabilities=[m.capability, *capabilities],
+            retries={"tools": 1, "output": 1},
+            end_strategy="exhaustive",
+            name=request.name,
+        )
+        agent.output_validator(_check_completion)
+        self._agent, self._built, self._model = agent, built, m.model
+        logger.debug("agent %s built for %s on %s", request.name, request.purpose, m.spec.id)
+        return agent
+
+
+class PydanticAiLoop:
+    "Run a metered tool loop through the model gateway."
+
+    name = "pydantic_ai"
+    tool_names = PrefixedToolNames()
+
+    def __init__(self, gateway: Gateway, *, config: AgentsConfig | None = None) -> None:
+        self.gateway = gateway
+        self.config = config or AgentsConfig()
+
+    async def run[OutT: BaseModel | str](self, request: LoopRequest[OutT], capture: LoopCapture) -> LoopResult[OutT]:
+        """Run once on a fresh agent, built as a long-lived agent builds its own."""
+        return await self.agent().run(request, capture)
+
+    def agent(self) -> LoopAgent:
+        return PydanticAiAgent(self)
+
     def session_tokens(self, session_json: str) -> int:
         "Estimate the next request a stored session produces, anchored on provider-reported usage."
         history = ModelMessagesTypeAdapter.validate_json(session_json) if session_json else []
         return estimate_context_tokens(history, estimate_tokens)
 
     async def compact(self, request: CompactionRequest, capture: LoopCapture) -> str:
-        "Summarize a stored session with the request's compaction focus, outside any write transaction."
+        """Summarize a stored session with the compaction focus of the request's dependencies, outside any write
+        transaction."""
         ensure_outside_write_transaction(request.purpose)
         meter: Metering | None = None
         try:
@@ -401,7 +494,7 @@ class PydanticAiLoop:
                 meter = m
                 history = ModelMessagesTypeAdapter.validate_json(request.session_json)
                 compacted = await compact_now(
-                    _summarizer(request.harness, estimate_tokens, request.compaction_focus),
+                    _summarizer(request.harness, estimate_tokens),
                     history,
                     model=m.model,
                     deps=request.deps,
@@ -414,15 +507,17 @@ class PydanticAiLoop:
                 capture.requests = meter.requests
         return ModelMessagesTypeAdapter.dump_json(compacted).decode()
 
-    def _serialize(self, messages: list[ModelMessage]) -> str | None:
-        if not self.config.keep_messages or not messages:
-            return None
-        try:
-            kept = messages if self.config.keep_thinking else _strip_thinking(messages)
-            return ModelMessagesTypeAdapter.dump_json(kept).decode("utf-8")
-        except Exception:  # noqa: BLE001 - trace serialization is best effort
-            logger.warning("could not serialize agent messages for trace", exc_info=True)
-            return None
+
+def _trace_messages(config: AgentsConfig, messages: list[ModelMessage]) -> str | None:
+    """The run's messages as its trace keeps them, if the configuration keeps any."""
+    if not config.keep_messages or not messages:
+        return None
+    try:
+        kept = messages if config.keep_thinking else _strip_thinking(messages)
+        return ModelMessagesTypeAdapter.dump_json(kept).decode("utf-8")
+    except Exception:  # noqa: BLE001 - trace serialization is best effort
+        logger.warning("could not serialize agent messages for trace", exc_info=True)
+        return None
 
 
 def _streams(request: LoopRequest[Any]) -> bool:
@@ -444,6 +539,7 @@ async def _stream_output(request: LoopRequest[Any], events: AsyncIterable[AgentS
 __all__ = [
     "DEFAULT_SUMMARY_FOCUS",
     "SUMMARY_PROMPT",
+    "PydanticAiAgent",
     "PydanticAiLoop",
     "ResponseObserver",
     "TurnSpillStore",

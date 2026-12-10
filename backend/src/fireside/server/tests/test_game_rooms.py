@@ -118,3 +118,40 @@ async def test_closing_the_registry_closes_every_room():
     assert bus.subscribed == 0 and first.idle and second.idle and rooms.get(GAME) is None
     slot.set()
     await runner.wait_idle()
+
+
+class FakeSeatAgent:
+    """Records what the room asks of a seat's long-lived agent."""
+
+    def __init__(self) -> None:
+        self.busy = True
+        self.calls: list[str] = []
+
+    def cancel(self) -> None:
+        self.calls.append("cancel")
+
+    def close(self) -> None:
+        self.calls.append("close")
+
+    async def aclose(self) -> None:
+        self.calls.append("aclose")
+        self.busy = False
+
+
+async def test_a_room_closes_a_seats_agent_when_the_seat_changes_and_every_agent_when_it_closes():
+    bus = InProcessEventBus()
+    rooms = _registry(TaskRunner(), bus)
+    room = rooms.room(GAME)
+    room.pause()
+    await room.director.wait_idle()
+    changed, kept = FakeSeatAgent(), FakeSeatAgent()
+    room._agents = cast(Any, {SeatId("seat_a"): changed, SeatId("seat_b"): kept})
+    # A seat's background compaction keeps the room from being idle.
+    assert not room.idle
+    bus.publish([SeatChanged(game_id=GAME, seat_id=SeatId("seat_a"))])
+    assert changed.calls == ["close"] and list(room._agents) == [SeatId("seat_b")]
+    # Pausing stops the compaction of the seats that stay; their agents stay too.
+    room.pause()
+    assert kept.calls == ["cancel"] and list(room._agents) == [SeatId("seat_b")]
+    await rooms.discard(GAME)
+    assert kept.calls == ["cancel", "aclose"] and not room._agents and room.idle

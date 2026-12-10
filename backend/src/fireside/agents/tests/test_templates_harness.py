@@ -194,10 +194,11 @@ async def test_window_compaction_summarizes_with_the_callers_focus_and_keeps_rec
         HarnessSettings(compact_target_fraction=0.5, compact_keep_messages=2),
         context_window=2048,
         has_tools=False,
-        compaction_focus=focus,
     )
-    agent = Agent(FunctionModel(model), capabilities=caps)
-    result = await agent.run("Latest beat.", message_history=history)
+    agent = Agent(FunctionModel(model), deps_type=TurnDeps, capabilities=caps)
+    # The focus travels with the run's dependencies, so one agent can summarize each run with its own.
+    deps = TurnDeps(role="npc", ctx=CallContext(), config=AgentsConfig(), compaction_focus=focus)
+    result = await agent.run("Latest beat.", message_history=history, deps=deps)
     restored = ModelMessagesTypeAdapter.validate_json(result.all_messages_json())
     assert len(restored) < len(history)
     assert any(isinstance(part, CompactionPart) and "quiet tower" in part.content for m in restored for part in m.parts)

@@ -8,6 +8,7 @@ from fireside.models.play import CalcEdit, EventVisibility, GmAction, RollAction
 from fireside.play.service.agent_tools import TurnTools
 from fireside.play.service.games import is_story_event
 from fireside.play.service.replays import ReplayService
+from fireside.play.service.seat_agent import SeatAgent
 from fireside.play.calculator import run_calculation
 from fireside.play.prompts import GM_BASE
 from fireside.play.dice import parse_formula, roll_check
@@ -461,7 +462,7 @@ async def test_compaction_restores_private_records_to_their_own_seat(bench):
             )
     summaries = {}
     for seat in (mara, quinn):
-        assert await bench.turns.compact(game.id, seat.id)
+        assert await SeatAgent(bench.turns, game.id, seat.id).compaction.run()
         session = await bench.env.repos.seat_agent_sessions.get(seat.id)
         restored = ModelMessagesTypeAdapter.validate_json(session.messages_json)
         summaries[seat.name] = next(p.content for m in restored for p in m.parts if isinstance(p, CompactionPart))

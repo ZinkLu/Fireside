@@ -16,6 +16,7 @@ from fireside.agents.defaults import default_template
 from fireside.agents.loop import (
     AgentLoop,
     CompactionRequest,
+    LoopAgent,
     LoopCapture,
     LoopRequest,
     LoopResult,
@@ -98,6 +99,7 @@ class AgentInstance:
         compaction_focus: str = "",
         append_template_prompt: bool = True,
         ephemeral_prompt: str = "",
+        agent: LoopAgent | None = None,
     ) -> InstanceResult[OutT]:
         """Run the agent and record the trace, including failures.
 
@@ -108,7 +110,8 @@ class AgentInstance:
         prompt in them itself or left it out. An ephemeral prompt follows the prompt behind a cache boundary in this
         run's requests: the trace records it as sent, and the returned session leaves it out. `on_text` follows each
         streamed text part under its own key, and `on_response` receives the text parts of every model response the
-        run completes, before the run acts on it.
+        run completes, before the run acts on it. The run goes to `agent`, a long-lived agent of the conversation, when
+        one is given, and otherwise to a fresh agent of the loop.
         """
         started = self._now()
         capture = LoopCapture()
@@ -125,6 +128,7 @@ class AgentInstance:
             output_budget=output_budget,
             private_records=private_records,
             completion_check=completion_check,
+            compaction_focus=compaction_focus,
         )
         request = LoopRequest(
             purpose=self.purpose,
@@ -146,7 +150,6 @@ class AgentInstance:
             on_response=on_response,
             on_tool_status=on_tool_status,
             tool_choice=tool_choice,
-            compaction_focus=compaction_focus,
             ephemeral_prompt=ephemeral_prompt,
         )
         result: LoopResult[OutT] | None = None
@@ -154,7 +157,7 @@ class AgentInstance:
         outcome: TraceOutcome = "failed"
         error: str | None = None
         try:
-            result = await self.loop.run(request, capture)
+            result = await (agent if agent is not None else self.loop).run(request, capture)
             output = result.output
             outcome = "ok"
         except DomainError as exc:
@@ -198,11 +201,12 @@ class AgentInstance:
         ctx: CallContext,
         private_records: Callable[[], Awaitable[str]] | None = None,
         compaction_focus: str = "",
+        agent: LoopAgent | None = None,
     ) -> CompactionRun:
         """Summarize a stored session in the background; caller records the trace once applied or discarded.
 
         The summary keeps what `compaction_focus` names, or the loop's generic default when it is empty, and the
-        private records follow it verbatim.
+        private records follow it verbatim. It runs on `agent`, the conversation's long-lived agent, when one is given.
         """
         started = self._now()
         capture = LoopCapture()
@@ -211,7 +215,14 @@ class AgentInstance:
             if self.template.model and not ctx.model_override
             else ctx
         )
-        deps = TurnDeps(role=self.role, ctx=ctx, config=self.config, max_tool_calls=0, private_records=private_records)
+        deps = TurnDeps(
+            role=self.role,
+            ctx=ctx,
+            config=self.config,
+            max_tool_calls=0,
+            private_records=private_records,
+            compaction_focus=compaction_focus,
+        )
         request = CompactionRequest(
             purpose=self.purpose,
             name=f"{self.role}.{ctx.seat_id or ctx.game_id or ''}.compaction",
@@ -219,12 +230,11 @@ class AgentInstance:
             ctx=call_ctx,
             deps=deps,
             session_json=session_json,
-            compaction_focus=compaction_focus,
         )
         outcome: TraceOutcome = "failed"
         error: str | None = None
         try:
-            compacted = await self.loop.compact(request, capture)
+            compacted = await (agent if agent is not None else self.loop).compact(request, capture)
             outcome = "ok"
         except DomainError as exc:
             outcome = "cancelled" if exc.code in (ErrorCode.E_CANCELLED, ErrorCode.E_INTERRUPTED) else "failed"

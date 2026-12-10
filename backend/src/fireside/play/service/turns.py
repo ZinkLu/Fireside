@@ -15,6 +15,10 @@ settles into its stored conversation.
 Every role publishes only what it marks as public: the GM's narration blocks, a character's speech and action blocks.
 A turn's public blocks come from every model response it completes, before, between and after its tool calls, in the
 order the model wrote them; whatever else it writes stays in its own conversation.
+
+A seat's conversation is one row of the conversation store: loaded before the turn's model calls and saved in the write
+that publishes the turn. A turn runs on the seat's long-lived agent when the table holds one, and on a fresh agent
+otherwise; both are built the same way.
 """
 
 from __future__ import annotations
@@ -28,9 +32,8 @@ from fireside_ioc import BaseService
 from fireside_kernel.errors import DomainError, ErrorCode, ValidationError
 from fireside_kernel.repositories import TransactionScope
 
-from fireside.agents.compaction import CompactedSession, splice_session
 from fireside.agents.host import AgentHost
-from fireside.agents.loop import TextPartKey
+from fireside.agents.loop import LoopAgent, TextPartKey
 from fireside.models.ids import GameId, SeatId
 from fireside.models.llm import CallContext, Purpose
 from fireside.models.module import ModuleContent
@@ -53,8 +56,8 @@ from fireside.play.prompts import (
 from fireside.play.prompts.assembler import PromptAssembler, rule_attribute_keys, rule_mode
 from fireside.play.public_output import CHARACTER, NARRATION, Block, TurnOutput, segments
 from fireside.play.service.agent_tools import TurnTools, private_records
+from fireside.play.service.conversations import FiresideConversationStore
 from fireside.play.service.games import gm_seat
-from fireside.store.repos.games import SeatAgentSessionRepository
 
 if TYPE_CHECKING:
     from fireside.play.service.games import GameService
@@ -155,7 +158,7 @@ def scene_view(game: Game, seats: Sequence[Seat], content: ModuleContent) -> dic
 class TurnService(BaseService):
     agent_host: AgentHost
     transaction: TransactionScope
-    seat_agent_sessions: SeatAgentSessionRepository
+    conversations: FiresideConversationStore
     game_service: GameService
     table_service: TableService
     rule_tool_service: RuleToolService
@@ -391,14 +394,20 @@ class TurnService(BaseService):
             return ""
         return json.dumps({"my_note": project_images_for_play(seat.note)}, ensure_ascii=False)
 
-    async def run(self, game_id: GameId, seat_id: SeatId, *, on_draft: DraftSink | None = None) -> None:
+    async def run(
+        self, game_id: GameId, seat_id: SeatId, *, on_draft: DraftSink | None = None, agent: LoopAgent | None = None
+    ) -> SeatAgentSession:
+        """Play the AI seat's turn and return the conversation it saved with the turn's events.
+
+        The turn runs on `agent`, the seat's long-lived agent, when one is given.
+        """
         game = await self.game_service.game(game_id)
         seat = await self.game_service.seat(game_id, seat_id)
         if not seat.is_ai:
             raise ValidationError("The seat has a human controller.")
         gm = seat.role == "gm"
         seats = await self.table_service.seats.for_game(game_id)
-        session = await self.seat_agent_sessions.get(seat_id)
+        session = await self.conversations.load(seat_id)
         cursor = session.last_synced_seq if session else 0
         briefed = session.brief_seq if session else 0
         content = (await self.game_service.version(game)).content
@@ -465,6 +474,7 @@ class TurnService(BaseService):
             compaction_focus=compaction_focus(seat),
             append_template_prompt=not gm,
             ephemeral_prompt=self._my_note(seat),
+            agent=agent,
         )
         if not result.session_json:
             raise RuntimeError("The agent harness did not return a durable message history.")
@@ -473,18 +483,20 @@ class TurnService(BaseService):
             # The horizon moves past everything committed so far, this turn's own events included, so the next turn
             # neither reads them again nor shares this turn's tool keys. Stage input another writer committed while
             # this turn ran stays new past input_seq; a Director brief written meanwhile waits on the brief watermark.
-            await self.seat_agent_sessions.put(
-                SeatAgentSession(
-                    seat_id=seat.id,
-                    model_id=model.id,
-                    last_synced_seq=await self.table_service.game_events.last_seq(game_id),
-                    input_seq=horizon,
-                    messages_json=result.session_json,
-                    brief_seq=brief.seq if brief else briefed,
-                )
+            saved = SeatAgentSession(
+                seat_id=seat.id,
+                model_id=model.id,
+                last_synced_seq=await self.table_service.game_events.last_seq(game_id),
+                input_seq=horizon,
+                messages_json=result.session_json,
+                brief_seq=brief.seq if brief else briefed,
             )
+            await self.conversations.save(saved)
+        return saved
 
-    async def voice(self, game_id: GameId, *, on_draft: DraftSink | None = None) -> None:
+    async def voice(
+        self, game_id: GameId, *, on_draft: DraftSink | None = None, agent: LoopAgent | None = None
+    ) -> None:
         """Voice the unseated figure at the head of the floor queue in a single-turn fork of the AI GM's session.
 
         The fork sends the GM's frozen instructions, its tool catalogue and its stored history unchanged, so the
@@ -493,7 +505,8 @@ class TurnService(BaseService):
         character card when it has one, and the task. The tools stay advertised but cannot run. Its speech and action
         blocks are read like an AI seat's and published as the GM's speech and action, labelled with the figure, and
         the fork is then discarded: the GM's session, its event horizon and its brief watermark stay as they were, so
-        the GM's next beat reads the figure's line as an ordinary stage event.
+        the GM's next beat reads the figure's line as an ordinary stage event. The fork runs on `agent`, the GM's
+        long-lived agent, when one is given.
         """
         game = await self.game_service.game(game_id)
         voice = game.floor_head
@@ -503,7 +516,7 @@ class TurnService(BaseService):
         gm = gm_seat(seats)
         if not gm.is_ai:
             raise ValidationError("The GM seat has a human controller.")
-        session = await self.seat_agent_sessions.get(gm.id)
+        session = await self.conversations.load(gm.id)
         cursor = session.last_synced_seq if session else 0
         content = (await self.game_service.version(game)).content
         visibility = await self.table_service.scene_visibility(game)
@@ -546,6 +559,7 @@ class TurnService(BaseService):
             on_text=stream if on_draft is not None else None,
             on_response=output.add,
             append_template_prompt=False,
+            agent=agent,
         )
         # The fork's transcript and reasoning are dropped here: only the figure's published line remains.
         async with tools.write():
@@ -601,57 +615,6 @@ class TurnService(BaseService):
                 await self.table_service.post_segments(game_id, seat_id, line)
             else:
                 await self.table_service.pass_turn(game_id, seat_id)
-
-    # ---------------------------------------------------------------- background compaction
-
-    async def _purpose(self, seat: Seat) -> str:
-        return (Purpose.gm_turn if seat.role == "gm" else Purpose.seat_turn).value
-
-    async def compaction_due(self, game_id: GameId, seat_id: SeatId) -> bool:
-        seat = await self.game_service.seat(game_id, seat_id)
-        session = await self.seat_agent_sessions.get(seat_id)
-        if session is None or not seat.is_ai:
-            return False
-        instance = await self.agent_host.instance(seat.role, await self._purpose(seat))
-        ctx = CallContext(game_id=game_id, seat_id=seat_id, model_override=seat.model_id)
-        model = self.agent_host.context_model(instance.template, instance.purpose, ctx)
-        if model.id != session.model_id:
-            return False
-        return instance.compaction_due(session.messages_json, context_window=model.context_window)
-
-    async def compact(self, game_id: GameId, seat_id: SeatId) -> bool:
-        """Summarize a snapshot of the seat's session and splice it in, keeping turns committed meanwhile.
-
-        The summary keeps what the seat's role focus names. It is metered and traced as `compact`, apart from the
-        turns, and runs on the model the seat's turns use: the seat's own model, else its role template's, else the
-        default slot that turns share.
-        """
-        seat = await self.game_service.seat(game_id, seat_id)
-        snapshot = await self.seat_agent_sessions.get(seat_id)
-        if snapshot is None:
-            return False
-        instance = await self.agent_host.instance(seat.role, Purpose.compact.value)
-        ctx = CallContext(game_id=game_id, seat_id=seat_id, model_override=seat.model_id)
-        run = await instance.compact(
-            session_json=snapshot.messages_json,
-            ctx=ctx,
-            private_records=lambda: self.private_records(seat),
-            compaction_focus=compaction_focus(seat),
-        )
-        applied = False
-        try:
-            summary = CompactedSession(snapshot_json=snapshot.messages_json, messages_json=run.messages_json)
-            if summary.shrinks:
-                async with self.transaction():
-                    current = await self.seat_agent_sessions.get(seat_id)
-                    if current is not None and current.model_id == snapshot.model_id:
-                        spliced = splice_session(summary, current.messages_json)
-                        if spliced is not None:
-                            await self.seat_agent_sessions.put(current.model_copy(update={"messages_json": spliced}))
-                            applied = True
-        finally:
-            await instance.record_compaction(run, applied=applied)
-        return applied
 
 
 __all__ = ["TurnService", "event_message", "gm_persona", "scene_view", "stage_events"]
