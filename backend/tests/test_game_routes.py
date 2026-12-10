@@ -181,7 +181,7 @@ def test_view_stays_busy_for_visible_work_finishing_during_the_read(client, monk
     assert client.post(base + "/scene", json={"title": "Belfry", "members": [first, other]}).is_success
     assert client.put(f"{base}/seats/{gm}/occupant", json={"occupant": "ai"}).is_success
     assert client.put(f"{base}/seats/{first}/occupant", json={"occupant": "me"}).status_code == 200
-    worker = client.container.games
+    rooms = client.container.rooms
     running = {"actor": first}
     original = GameService.view
 
@@ -191,8 +191,8 @@ def test_view_stays_busy_for_visible_work_finishing_during_the_read(client, monk
         return snapshot
 
     monkeypatch.setattr(GameService, "view", finish_during_view)
-    monkeypatch.setattr(worker, "busy", lambda game: running["actor"] is not None)
-    monkeypatch.setattr(worker, "working_seat", lambda game: running["actor"])
+    monkeypatch.setattr(rooms, "busy", lambda game: running["actor"] is not None)
+    monkeypatch.setattr(rooms, "working_seat", lambda game: running["actor"])
     # Work that finishes during the read is still reported from the before-snapshot.
     response = client.get(base).json()
     assert response["busy"] is True and response["working_seat_id"] == first
@@ -214,7 +214,7 @@ def test_view_stays_busy_for_visible_work_finishing_during_the_read(client, monk
 
 
 def test_player_error_is_sanitized_and_hidden_failures_stay_silent(client, monkeypatch):
-    from fireside.server.game_worker import PUBLIC_TURN_ERROR
+    from fireside.server.table_status import PUBLIC_TURN_ERROR
 
     gid = open_game(client, install(client))["id"]
     detail = settle(client, gid)
@@ -225,11 +225,11 @@ def test_player_error_is_sanitized_and_hidden_failures_stay_silent(client, monke
     assert client.post(base + "/scene", json={"title": "Belfry", "members": [first, other]}).is_success
     assert client.put(f"{base}/seats/{gm}/occupant", json={"occupant": "ai"}).is_success
     assert client.put(f"{base}/seats/{first}/occupant", json={"occupant": "me"}).is_success
-    worker = client.container.games
+    rooms = client.container.rooms
     detailed = "provider traceback: secret prompt and tool arguments"
     state = {"failed": other}
-    monkeypatch.setattr(worker, "error", lambda game: detailed)
-    monkeypatch.setattr(worker, "failed_seat", lambda game: state["failed"])
+    monkeypatch.setattr(rooms, "error", lambda game: detailed)
+    monkeypatch.setattr(rooms, "failed_seat", lambda game: state["failed"])
     # A failure of a turn the player could see reaches them only as sanitized copy.
     for actor in (gm, first, other):
         state["failed"] = actor

@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-import asyncio
 import inspect
 import json
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
-from typing import Any, cast
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -25,8 +24,8 @@ from fireside.play import offline
 from fireside.play.service.director import DirectorService, DirectorTrigger
 from fireside.samples.play import load_play_sample
 from fireside.server.app import create_app
-from fireside.server.game_worker import GameWorker, MaxAiSteps, MaxGmBeats, StepGuards, step_guards
-from fireside.server.tasks import TaskRunner
+from fireside.server.game_room import MaxAiSteps, MaxGmBeats, StepGuards, step_guards
+from fireside.server.table_status import public_audience
 from fireside.store.orm.transaction import transaction_scope
 from fireside.world.markdown.module import parse_module_files
 
@@ -267,14 +266,14 @@ def test_a_working_actor_is_announced_only_to_the_seats_that_know_it():
     quinn, oren = _seat("quinn", "player", "ai", on_scene=False), _seat("oren", "npc", "ai", on_scene=False)
     seats = [gm, mara, quinn, oren]
     everyone = {s.id for s in seats}
-    assert GameWorker._public_audience(seats, gm) == everyone
-    assert GameWorker._public_audience(seats, mara) == {gm.id, mara.id}
+    assert public_audience(seats, gm) == everyone
+    assert public_audience(seats, mara) == {gm.id, mara.id}
     # A seated NPC that has not entered, like an away player, is working in secret: nobody else is told.
-    assert GameWorker._public_audience(seats, oren) == set()
-    assert GameWorker._public_audience(seats, quinn) == set()
+    assert public_audience(seats, oren) == set()
+    assert public_audience(seats, quinn) == set()
     entered = oren.model_copy(update={"on_scene": True})
-    assert GameWorker._public_audience([gm, mara, quinn, entered], entered) == {gm.id, mara.id, entered.id}
-    assert GameWorker._public_audience(seats, None) == set()
+    assert public_audience([gm, mara, quinn, entered], entered) == {gm.id, mara.id, entered.id}
+    assert public_audience(seats, None) == set()
 
 
 def test_a_played_table_runs_gm_then_seated_npc_then_gm_in_one_kick_until_the_player_holds_the_floor(client):
@@ -459,14 +458,14 @@ def test_a_trigger_that_arrives_during_a_kick_resets_every_step_guard(tmp_path, 
     assert seat_turn is not None
     # Two AI turns per kick at an all-AI table: after one GM beat and one seat turn both guards refuse the next beat.
     with _server(tmp_path, monkeypatch, play={"max_ai_steps": 2}) as client:
-        worker = client.app.state.container.games
+        rooms = client.app.state.container.rooms
         triggered: list[str] = []
 
         def speak_and_trigger(messages, seed) -> str:
             if rekick and not triggered:
                 # A new trigger, such as a request to continue, lands while this seat's turn is still in flight.
                 triggered.append(gid)
-                worker.kick(gid)
+                rooms.kick(gid)
             return seat_turn(messages, seed)
 
         TestProviderControl.register_responder(Purpose.gm_turn, _acting_gm(_one_seat_per_beat, beats))
@@ -549,18 +548,18 @@ def test_pausing_cancels_the_background_director(client):
 
 def test_a_director_request_made_during_a_director_run_is_served_right_after_it(client, monkeypatch):
     TestProviderControl.register_responder(Purpose.gm_prep, _echo_instruction)
-    worker = client.container.games
+    rooms = client.container.rooms
     asked: list[str] = []
     run = DirectorService.run
 
     async def ask_meanwhile(self: DirectorService, game_id: GameId, trigger: DirectorTrigger) -> None:
         if not asked:
-            # The GM desk asks for guidance while the opening run is in flight, the way its route does.
+            # The GM desk asks for guidance while the opening run is in flight; the committed request wakes the
+            # Director lane, which serves it once this run ends.
             asked.append(trigger.reason)
             async with transaction_scope():
                 await self.table_service.request_director(game_id, "Plan the chase.")
-            worker.prepare(game_id)
-            assert worker.working_phase(game_id) == "preparing"
+            assert rooms.working_phase(game_id) == "preparing"
         await run(self, game_id, trigger)
 
     monkeypatch.setattr(DirectorService, "run", ask_meanwhile)
@@ -581,7 +580,7 @@ def test_a_director_request_made_during_a_director_run_is_served_right_after_it(
 
 
 def test_finished_background_work_leaves_its_lane_and_compaction_is_billed_as_compact(client):
-    worker = client.container.games
+    rooms = client.container.rooms
     # One long GM beat crosses a low compaction trigger, and a short verbatim tail leaves something to summarize.
     client.container.config.agents.roles["gm"] = AgentRoleConfig(compact_trigger_tokens=1000, compact_keep_messages=2)
     long_beat = "The bell tolls over the drowned nave. " * 150
@@ -589,10 +588,7 @@ def test_finished_background_work_leaves_its_lane_and_compaction_is_billed_as_co
     gid = _open(client)["id"]
     settle(client, gid)
     _wait(lambda: Purpose.compact in _purposes(gid), "the GM session to compact")
-    _wait(
-        lambda: not (worker._handles or worker._directors or worker._compactions),
-        "every finished task to leave its lane",
-    )
+    _wait(lambda: (room := rooms.get(gid)) is not None and room.idle, "every finished task to leave its lane")
     traces = client.get(f"{API}/games/{gid}/agent-traces").json()
     compactions = [t for t in traces if t["purpose"] == "compact"]
     assert [(t["role"], t["outcome"]) for t in compactions] == [("gm", "ok")]
@@ -600,24 +596,6 @@ def test_finished_background_work_leaves_its_lane_and_compaction_is_billed_as_co
     calls = {p["purpose"]: p["calls"] for p in usage["by_purpose"]}
     # The compaction has its own line; the GM's line counts its beats alone.
     assert calls["compact"] == 1 and calls["gm_turn"] == len(_events(client, gid, "narration")) == 1
-
-
-async def test_a_kick_cancelled_while_it_waits_for_a_runner_slot_leaves_the_table_idle():
-    runner = TaskRunner(max_concurrency=1)
-    slot = asyncio.Event()
-    runner.submit("other", slot.wait)
-    # Queuing, pausing and releasing a kick touch neither the application nor the broadcaster.
-    worker = GameWorker(cast(Any, None), runner=runner, broadcaster=cast(Any, None), drafts=cast(Any, None))
-    game = GameId("gam_queued")
-    worker.kick(game)
-    await asyncio.sleep(0)
-    assert worker.busy(game) and worker.working_phase(game) == "thinking"
-    worker.cancel(game)
-    await runner.wait_idle(timeout=0.1)
-    assert not worker.busy(game) and worker.working_phase(game) is None
-    assert not (worker._handles or worker._requested)
-    slot.set()
-    await runner.wait_idle()
 
 
 def test_drafts_stream_only_the_first_beat_of_each_ai_turn_and_working_frames_follow_phases(tmp_path, monkeypatch):
@@ -1213,8 +1191,8 @@ def test_user_switches_and_delete_during_in_flight_turn_never_show_interrupted_e
     _wait(lambda: client.get(other_base).json()["busy"], "the opening beat to start")
     deleted = client.delete(other_base)
     assert deleted.status_code == 204
-    _wait(lambda: not client.container.games.busy(other_id), "deleted game worker to stop")
-    assert client.container.games.error(other_id) is None
+    _wait(lambda: not client.container.rooms.busy(other_id), "the deleted game's room to stop")
+    assert client.container.rooms.error(other_id) is None and client.container.rooms.get(other_id) is None
 
 
 def test_director_failure_stays_hidden_from_gm_and_retries_in_background(client):

@@ -75,7 +75,7 @@ class Bench:
             return list(await repos.game_events.visible(game_id, seat_id))
 
     async def step(self, game_id: GameId) -> str:
-        """Run one worker step the way the game worker does and return its kind."""
+        """Run one step the way a game room does and return its kind."""
         async with self.env.read():
             step = await self.games.next_step(game_id)
             if step.kind == "gm" and step.seat_id:

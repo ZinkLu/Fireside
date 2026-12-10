@@ -122,7 +122,7 @@ class Table:
         return tools, TurnDeps(role="gm", ctx=CallContext(game_id=game_id, seat_id=gm.id), config=AgentsConfig())
 
     async def step(self, game_id: GameId) -> str:
-        """Run one worker step the way the game worker does, the Director's opening run included."""
+        """Run one step the way a game room does, the Director's opening run included."""
         async with self.env.read():
             step = await self.games.next_step(game_id)
             if step.kind == "gm" and step.seat_id:

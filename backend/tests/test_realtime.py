@@ -1,6 +1,7 @@
 """Websocket authentication, resumption, visibility and draft updates."""
 
 import json
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -274,7 +275,7 @@ def test_public_turn_failure_broadcasts_sanitized_error_to_players(client, realt
     from fireside.models.play import Step
     from fireside.play.service.games import GameService
     from fireside.play.service.turns import TurnService
-    from fireside.server.game_worker import PUBLIC_TURN_ERROR
+    from fireside.server.table_status import PUBLIC_TURN_ERROR
 
     game = _open(client, gm=True, friend=0)
     gid = game["id"]
@@ -311,3 +312,80 @@ def test_public_turn_failure_broadcasts_sanitized_error_to_players(client, realt
         ]
         assert guest_errors and all(e == PUBLIC_TURN_ERROR for e in guest_errors)
         assert secret not in json.dumps(guest.seen, ensure_ascii=False)
+
+
+def test_the_backstage_director_reaches_only_the_gm_and_leaves_a_players_error_in_place(client, realtime, monkeypatch):
+    from fireside_kernel.errors import ValidationError
+
+    from fireside.llm.testing import TestProviderControl
+    from fireside.models.play import Step
+    from fireside.play.service.games import GameService
+    from fireside.play.service.turns import TurnService
+    from fireside.server.table_status import PUBLIC_TURN_ERROR
+
+    game = _open(client, gm=True, friend=0)
+    gid, gm = game["id"], game["my_seat_id"]
+    base = f"{API}/games/{gid}"
+    settle(client, gid)
+    for _ in range(500):
+        view = client.get(base).json()
+        if view["gm"]["director_brief"] and view["working_phase"] is None:
+            break
+        time.sleep(0.02)
+    seat, token = _guest(client, game)
+    guest_headers = {"Authorization": f"Bearer {token}"}
+    present = next(
+        s["id"] for s in client.get(base).json()["seats"] if s["role"] == "player" and s["occupant_kind"] == "ai"
+    )
+    assert client.post(base + "/scene", json={"title": "Hall", "members": [seat["id"], present]}).is_success
+    step = {"seat": None}
+    secret = "secret provider trace"
+
+    async def fake_next_step(self, game_id):
+        return Step(kind="seat", seat_id=step["seat"]) if step["seat"] else Step()
+
+    async def failing_run(self, game_id, seat_id, *, on_draft=None):
+        step["seat"] = None
+        raise ValidationError(secret)
+
+    monkeypatch.setattr(GameService, "next_step", fake_next_step)
+    monkeypatch.setattr(TurnService, "run", failing_run)
+    broadcaster = client.container.broadcaster
+    emit = broadcaster.emit
+    frames: list[tuple[dict, frozenset]] = []
+
+    def record(topic, event, data, vis, **kwargs):
+        if event == "game.working":
+            frames.append((data["payload"], vis.seats))
+        return emit(topic, event, data, vis, **kwargs)
+
+    monkeypatch.setattr(broadcaster, "emit", record)
+
+    def working(message) -> bool:
+        return message["type"] == "event" and message["event"] == "game.working"
+
+    with realtime(token=token) as guest, realtime() as owner:
+        guest.subscribe("game", gid)
+        owner.subscribe("game", gid)
+        step["seat"] = present
+        assert client.post(base + "/continue").is_success
+        guest.until(lambda m: working(m) and m["data"]["payload"]["error"] == PUBLIC_TURN_ERROR)
+        owner.until(lambda m: working(m) and m["data"]["payload"]["error"] == secret)
+        seen_by_guest = len(guest.events("game.working"))
+        failed_turn = len(frames)
+        # The GM asks the Director for guidance while the main stage is idle.
+        TestProviderControl.latency(200)
+        asked = client.post(base + "/director-requests", json={"instruction": "Plan the chase."})
+        assert asked.is_success, asked.text
+        started = owner.until(lambda m: working(m) and m["data"]["payload"]["phase"] == "preparing")
+        ended = owner.until(lambda m: working(m) and m["data"]["payload"]["phase"] is None)
+        TestProviderControl.latency(0)
+        # The GM side learns that the Director prepares and when it is done, with its own error left as it was.
+        assert started["data"]["payload"] == {"busy": False, "seat_id": None, "error": secret, "phase": "preparing"}
+        assert ended["data"]["payload"] == {"busy": False, "seat_id": None, "error": secret, "phase": None}
+        # Nothing of it reaches the seated player: no frame that would clear their error or show them busy.
+        backstage = frames[failed_turn:]
+        assert [audience for _, audience in backstage] == [frozenset({gm}), frozenset({gm})]
+        assert len(guest.events("game.working")) == seen_by_guest
+    player_view = client.get(base, headers=guest_headers).json()
+    assert (player_view["error"], player_view["working_phase"]) == (PUBLIC_TURN_ERROR, None)

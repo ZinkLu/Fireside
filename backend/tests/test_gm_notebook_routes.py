@@ -1,7 +1,7 @@
 """The GM desk's notebook reaches an AI GM (#209): what a human keeps there arrives with its next beat as my_note.
 
 The owner runs a table as its human GM, revises the GM's notebook at the GM desk and then hands the GM seat to the AI.
-Played through the server, its game worker and the offline GM, the AI GM's first beat reads the notebook as it stands
+Played through the server, its game rooms and the offline GM, the AI GM's first beat reads the notebook as it stands
 after the beat's prompt, behind a cache point, and none of the desk's revisions among its stage events. Its stored
 conversation keeps the prompt without the notebook.
 """
