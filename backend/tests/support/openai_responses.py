@@ -1,8 +1,18 @@
-"""Responses API replies for the gateway's mock HTTP transport."""
+"""Responses API replies for the gateway's mock HTTP transport, and what official OpenAI requests carry."""
 
 import json
 
 import httpx
+
+#: The reasoning effort a request to each curated official OpenAI model carries for each `llm.thinking` setting:
+#: none for the provider's default, and with thinking off the least the model accepts.
+REASONING_EFFORT: dict[str, dict[bool | None, str | None]] = {
+    "gpt-6.1-sol": {None: None, True: "medium", False: "low"},
+    "gpt-6-astra": {None: None, True: "medium", False: "low"},
+    "gpt-6-luna": {None: None, True: "medium", False: "none"},
+}
+THINKING = (None, True, False)
+THINKING_IDS = ("provider-default", "thinking-on", "thinking-off")
 
 
 def function_call(name: str, arguments: dict) -> dict:

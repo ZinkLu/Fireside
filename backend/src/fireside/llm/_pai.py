@@ -22,7 +22,7 @@ from fireside_llmkit.sdk import (
     anthropic_model,
     async_http_client,
     classify,
-    openai_chat_model,
+    openai_compatible_model,
     openai_model,
     output_failure,
 )
@@ -671,25 +671,25 @@ def _resolve_timeout(gateway: Gateway, provider: str, override: float | None) ->
 
 
 def _build_openai_model(gateway: Gateway, m: Metering, provider: str) -> Model:
-    """Bind the selected provider model's HTTP client lifetime to the call."""
+    """Build OpenAI's own models on the Responses API and compatible endpoints on Chat Completions.
+
+    The provider alone decides: an official model uses Responses for every purpose and reasoning setting, and a
+    compatible endpoint uses Chat Completions even when it serves an OpenAI model name. The HTTP client's lifetime is
+    bound to the call.
+    """
     http = async_http_client(m.timeout_s, gateway.adapters.transport)
     m._closers.append(http.aclose)
     if provider == "openai":
         key = gateway.secrets.get("openai")
         if not key:
             raise ProviderUnavailable("openai", "missing api key", reason="missing_key")
-        return openai_model(
-            m.spec.api_model,
-            api_key=key,
-            base_url=gateway.config.providers.openai.base_url or None,
-            http_client=http,
-            thinking=gateway.config.thinking,
-        )
+        base_url = gateway.config.providers.openai.base_url or None
+        return openai_model(m.spec.api_model, api_key=key, base_url=base_url, http_client=http)
     ep = gateway.adapters.compatible_endpoint(provider)
     if ep is None:
         raise ProviderUnavailable(provider, "unknown endpoint", reason="unknown_provider")
-    return openai_chat_model(
-        m.spec.api_model, api_key=gateway.secrets.get(ep.name), base_url=ep.base_url, http_client=http, compatible=True
+    return openai_compatible_model(
+        m.spec.api_model, api_key=gateway.secrets.get(ep.name), base_url=ep.base_url, http_client=http
     )
 
 
