@@ -7,10 +7,17 @@ import pytest
 from fastapi.testclient import TestClient
 from fireside.server.app import create_app
 from fireside.bootstrap.config import load_settings
+from tests.support.jev import DECISION_LANE
 
 #: Collaboration rooms store edits after a short window so that acknowledgements stay fast; projection and
 #: compaction keep their defaults, so reads rely on the flush barriers.
-_TEST_SETTINGS = {"model": "test", "server": {"realtime": {"heartbeat_s": 0.2}}, "collab": {"coalesce_s": 0.02}}
+#: The channel judge's decision model answers offline under the test model.
+_TEST_SETTINGS = {
+    "model": "test",
+    "llm": DECISION_LANE,
+    "server": {"realtime": {"heartbeat_s": 0.2}},
+    "collab": {"coalesce_s": 0.02},
+}
 
 
 @pytest.fixture()

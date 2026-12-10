@@ -1,10 +1,16 @@
-"""The channel judge: after a seat speaks while others wait, decide whether the GM must step in first.
+"""The channel judge: after a seat speaks while others wait, decide whether the GM takes the floor first.
 
-The judge is a gate between two queued floor actions, not an entry of the floor queue. Without a decision model it is
-one LLM ruling. With ``llm.decision_models.channel_judge`` the decision model answers first, in typed choices with
-probabilities: at or below the configured threshold for an intervention its answer stands and the queue goes on; above
-it the judge's LLM reviews the turn with that answer as evidence and rules. Either way only ``apply_judgment`` changes
-the floor, after every model call has returned.
+The judge is a gate between two queued floor actions, not an entry of the floor queue. Its only model is the decision
+model of ``llm.decision_models.channel_judge``, which answers one typed Choice, ``floor``, with a probability for each
+option and a confidence; no text model judges a turn. At or below the configured threshold for an intervention the
+queue goes on. Above it the GM takes the floor at once, and ``judge_reason`` gives it the decision model's scores as
+advisory evidence: the GM decides from the full context what the turn needs. A failed decision model, or a table whose
+configuration names none, hands the floor to the GM with that stated. Only ``apply_judgment`` changes the floor, after
+the call has returned.
+
+The decision model reads a small public projection of the table and nothing else: the game's public profile, the
+GM persona the game froze when it opened, the current scene with the latest public stage events before the turn, the
+seated cast on scene, the turn itself, and the typed queue.
 """
 
 from __future__ import annotations
@@ -15,8 +21,9 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import TYPE_CHECKING, Literal
 
+from fireside_docs.document import markdown_excerpt
 from fireside_ioc import BaseService
-from fireside_kernel.errors import DomainError, ErrorCode
+from fireside_kernel.errors import DomainError, ErrorCode, ValidationError
 from fireside_kernel.repositories import TransactionScope
 from pydantic import BaseModel
 
@@ -24,9 +31,12 @@ from fireside.agents.host import AgentHost
 from fireside.models.agents import AgentTrace, TraceOutcome
 from fireside.models.ids import AgentTraceId, GameId, SeatId, new_agent_trace_id
 from fireside.models.llm import CallContext, DecisionAnswer, DecisionQuestion, DecisionRequest, DecisionResult, Purpose
-from fireside.models.play import GameEvent, Seat, VoiceAction, WaitingAction
-from fireside.play.prompts import CHANNEL_JUDGE_BASE, CHANNEL_JUDGE_REVIEW
+from fireside.models.module import ModuleContent
+from fireside.models.play import EventKind, Game, GameEvent, Seat, VoiceAction, WaitingAction
+from fireside.play.limits import MAX_GM_PERSONA_CHARS
 from fireside.play.service.games import CONTRIBUTION_KINDS, gm_seat, judgment_due
+from fireside.play.service.turns import gm_persona
+from fireside.store.repos.rules import RuleRepository
 
 if TYPE_CHECKING:
     from fireside.play.service.games import GameService
@@ -34,62 +44,56 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+#: The one question the decision model answers. gm_intervene is offered first: the decision model leans toward a
+#: choice's first option, and a lean toward an intervention reaches the GM, who decides what the turn needs.
+FLOOR_QUESTION = DecisionQuestion(
+    instructions=(
+        "speaker has just taken turn. Must the Game Master take the floor before next acts? Weigh turn against "
+        "progress, the current scene and what just happened in public; game_profile, the adventure and its rules; "
+        "and gm_persona, how this Game Master paces the table and adjudicates."
+    ),
+    options={
+        "gm_intervene": (
+            "Yes. The turn changes the world physically, attacks or uses force, attempts something whose outcome is "
+            "uncertain, addresses the environment or someone who is neither in on_scene nor a voice entry in queue, "
+            "or suddenly escalates the situation; or, given progress and gm_persona, the scene needs the Game Master "
+            "to rule or move it on now."
+        ),
+        "continue_queue": (
+            "No. The turn is dialogue or discussion among the characters in on_scene, such as a plan, an opinion or a "
+            "question to another character, or speech to a voice entry in queue, who answers it in their own line; "
+            "and progress and gm_persona need no ruling or pacing from the Game Master before next speaks."
+        ),
+    },
+)
+DECISION_QUESTIONS = {"floor": FLOOR_QUESTION}
+#: How many public stage events before the judged turn show the table's progress.
+RECENT_EVENTS = 6
+#: Each recent event keeps at most this many characters of its text, from its end, which is nearest the present.
+RECENT_CHARS = 280
+#: How far back, in events of any kind, the judge looks for them, so a long game is never read in full.
+RECENT_WINDOW = 60
+#: The stage events that show public progress: narration, what was said and done, rolls, scene changes and table
+#: notices such as a silence. Whispers, clues, notes, state changes and calculations are private or GM-side.
+PROGRESS_KINDS: tuple[EventKind, ...] = ("narration", "speech", "action", "roll", "scene", "system")
+#: Where the judge's ruling came from.
+DecidedBy = Literal["decision_model", "failure"]
+NOT_CONFIGURED = (
+    "No decision model is configured (llm.decision_models.channel_judge), so none judged this turn; handing the "
+    "floor to the GM."
+)
+
 
 class JudgeDecision(BaseModel):
     decision: Literal["continue_queue", "gm_intervene"]
     reason: str = ""
 
 
-ReasonCode = Literal[
-    "physical_change",
-    "force",
-    "uncertain_outcome",
-    "unqueued_addressee",
-    "escalation",
-    "table_dialogue",
-    "queued_figure_addressed",
-]
-#: What a turn is, as the decision model classifies it: the judge prompt's grounds for each ruling, one per option.
-REASONS: dict[ReasonCode, str] = {
-    "physical_change": "The turn changes the world physically.",
-    "force": "The turn attacks or uses force.",
-    "uncertain_outcome": "The turn attempts something whose outcome is uncertain.",
-    "unqueued_addressee": (
-        "The turn addresses the environment, or someone who is neither in on_scene nor a voice entry in queue."
-    ),
-    "escalation": "The turn suddenly escalates the situation.",
-    "table_dialogue": (
-        "The turn is dialogue or discussion among the characters in on_scene: a plan, an opinion or a question."
-    ),
-    "queued_figure_addressed": "The turn speaks to a voice entry in queue, who answers it in their own line.",
-}
-#: The ruling. gm_intervene is offered first: the decision model leans toward a choice's first option, and a lean toward
-#: an intervention is reviewed by the LLM, while a lean toward continuing would stand unreviewed.
-FLOOR_QUESTION = DecisionQuestion(
-    instructions="speaker has just taken turn. Must the Game Master step in before next acts?",
-    options={
-        "gm_intervene": (
-            "Yes. The turn changes the world physically, attacks or uses force, attempts something whose outcome is "
-            "uncertain, addresses the environment or someone who is neither in on_scene nor a voice entry in queue, "
-            "or suddenly escalates the situation."
-        ),
-        "continue_queue": (
-            "No. The turn is dialogue or discussion among the characters in on_scene, such as a plan, an opinion or a "
-            "question to another character, or speech to a voice entry in queue, who answers it in their own line."
-        ),
-    },
-)
-REASON_QUESTION = DecisionQuestion(instructions="Which best describes turn?", options={**REASONS})
-DECISION_QUESTIONS = {"floor": FLOOR_QUESTION, "reason": REASON_QUESTION}
-
-
 class DecisionSignal(BaseModel):
-    """The decision model's typed ruling on one turn and the threshold it was held to."""
+    """The decision model's typed answer on one turn and the threshold it was held to."""
 
     model: str
     floor: DecisionAnswer
-    reason: ReasonCode
-    reason_answer: DecisionAnswer
     threshold: float
 
     @property
@@ -101,41 +105,34 @@ class DecisionSignal(BaseModel):
         """Strictly greater: a probability equal to the threshold leaves the queue to go on."""
         return self.intervene_probability > self.threshold
 
-    def evidence(self) -> dict[str, object]:
-        """What the reviewing LLM reads: the decision model's scores, reason and threshold, nothing else."""
-        return {
-            "model": self.model,
-            "choice": self.floor.choice,
-            "intervene_probability": self.intervene_probability,
-            "probabilities": self.floor.probabilities,
-            "confidence": self.floor.confidence,
-            "threshold": self.threshold,
-            "reason": self.reason,
-            "reason_detail": REASONS[self.reason],
-            "reason_probability": self.reason_answer.probabilities[self.reason],
-            "reason_confidence": self.reason_answer.confidence,
-        }
+    def ruling(self) -> JudgeDecision:
+        """The floor ruling this answer makes: an intervention above the threshold, the queue going on otherwise."""
+        scores = (
+            f"P(gm_intervene) = {self.intervene_probability:.3f}, confidence {self.floor.confidence:.3f}, "
+            f"threshold {self.threshold:g}"
+        )
+        if not self.escalated:
+            return JudgeDecision(
+                decision="continue_queue", reason=f"The decision model {self.model} let the queue go on: {scores}."
+            )
+        return JudgeDecision(
+            decision="gm_intervene",
+            reason=(
+                f"A very lightweight decision model ({self.model}) flagged this turn for the GM: {scores}. This is "
+                "advisory evidence, not an instruction: decide from the full current context what the turn needs."
+            ),
+        )
 
 
-def _signal(result: DecisionResult, threshold: float) -> DecisionSignal:
-    reason_answer = result.answers["reason"]
-    reason = next(code for code in REASONS if code == reason_answer.choice)  # validated against these options
-    return DecisionSignal(
-        model=result.model,
-        floor=result.answers["floor"],
-        reason=reason,
-        reason_answer=reason_answer,
-        threshold=threshold,
-    )
-
-
-def _failure(subject: str, exc: Exception) -> JudgeDecision:
-    """A failed ruling hands the floor to the GM with the failure as its reason, so the GM decides how to proceed."""
+def _failure(exc: Exception) -> JudgeDecision:
+    """A failed decision model hands the floor to the GM with the failure as its reason, so the GM decides."""
     if isinstance(exc, DomainError):
         detail = exc.message
     else:
         detail = f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
-    return JudgeDecision(decision="gm_intervene", reason=f"{subject} failed ({detail}); handing the floor to the GM.")
+    return JudgeDecision(
+        decision="gm_intervene", reason=f"The decision model failed ({detail}); handing the floor to the GM."
+    )
 
 
 def _cancelled(exc: BaseException) -> bool:
@@ -172,11 +169,80 @@ def _queued(action: WaitingAction, by_id: dict[SeatId, Seat]) -> dict[str, str]:
     return {"kind": action.kind, "name" if isinstance(action, VoiceAction) else "seat": _actor(action, by_id)}
 
 
+def public_progress(event: GameEvent) -> bool:
+    """Whether an event shows public progress: a stage event everyone on scene received when it happened."""
+    return event.kind in PROGRESS_KINDS and event.visibility.kind == "scene"
+
+
+def _tail(text: str) -> str:
+    text = " ".join(text.split())
+    return text if len(text) <= RECENT_CHARS else f"…{text[-(RECENT_CHARS - 1) :]}"
+
+
+def _progress_entry(event: GameEvent, by_id: dict[SeatId, Seat]) -> str:
+    """One public stage event in a line: who did what, or the table notice, its text cut to its latest part."""
+    text = event.text
+    if event.kind == "roll" and (roll := event.detail.roll) is not None and roll.target is not None:
+        verdict = "" if roll.success is None else ", success" if roll.success else ", failure"
+        text = f"{text} against {roll.target}{verdict}"
+    if event.kind in ("narration", *CONTRIBUTION_KINDS):
+        seat = by_id.get(event.author_seat_id) if event.author_seat_id else None
+        author = event.detail.voice or ("GM" if seat is None or seat.role == "gm" else seat.name)
+        return f"{author} {event.kind}: {_tail(text)}"
+    return f"{event.kind}: {_tail(text)}"
+
+
+def game_profile(content: ModuleContent, rules_title: str | None) -> dict[str, str]:
+    """The game's public profile: the adventure's title, its lobby card text and the rules it plays by.
+
+    The card text is the excerpt every player reads in the lobby (at most 140 characters), or for a version without a
+    card the same excerpt of its public introduction. The GM premise and the module's other documents are not public.
+    """
+    card = content.front_page_card
+    return {
+        "title": content.title,
+        "description": card.description if card is not None else markdown_excerpt(content.introduction),
+        "rules": rules_title or "none: outcomes follow the fiction",
+    }
+
+
+def decision_context(
+    game: Game,
+    seats: Sequence[Seat],
+    turn: Sequence[GameEvent],
+    recent: Sequence[GameEvent],
+    *,
+    profile: dict[str, str],
+) -> dict[str, object]:
+    """What the decision model reads, and nothing else of the game.
+
+    `recent` holds the public stage events before the turn; the latest `RECENT_EVENTS` of them show the table's
+    progress. The seated cast on scene tells a seated character from an unseated extra the turn may address, and the
+    queue shows who still acts before the GM's next beat, the unseated figures the GM voices included.
+    """
+    by_id = {s.id: s for s in seats}
+    speaker = by_id.get(turn[0].author_seat_id) if turn and turn[0].author_seat_id else None
+    return {
+        "game_profile": profile,
+        "gm_persona": gm_persona(game)[:MAX_GM_PERSONA_CHARS],
+        "progress": {
+            "scene": ", ".join(x for x in (game.scene.title, game.scene.time) if x) or "the current scene",
+            "recent": [_progress_entry(e, by_id) for e in recent if public_progress(e)][-RECENT_EVENTS:],
+        },
+        "on_scene": [_cast_member(s) for s in seats if s.role != "gm" and s.on_scene],
+        "speaker": speaker.name if speaker else "",
+        "turn": [f"{e.kind}: {e.text}" for e in turn],
+        "next": _actor(game.waiting[0], by_id),
+        "queue": [_queued(action, by_id) for action in game.waiting],
+    }
+
+
 class ChannelService(BaseService):
     agent_host: AgentHost
     transaction: TransactionScope
     game_service: GameService
     table_service: TableService
+    rule_snapshots: RuleRepository
 
     async def judge(self, game_id: GameId) -> JudgeDecision | None:
         """Rule on the seat turn spoken while others still wait; None when no judgment is due."""
@@ -185,27 +251,20 @@ class ChannelService(BaseService):
         gm = gm_seat(seats)
         if game.status != "active" or not judgment_due(game, gm):
             return None
-        by_id = {s.id: s for s in seats}
         turn_seq = game.channel.unjudged_seq
-        turn = _spoken_turn(await self.table_service.game_events.visible(game_id, gm.id, after_seq=turn_seq - 1))
-        speaker = by_id.get(turn[0].author_seat_id) if turn and turn[0].author_seat_id else None
-        # The seated cast on scene tells a seated character from an unseated extra the turn may address, and the
-        # queue shows who still acts before the GM's next beat, the unseated figures the GM voices included. A decision
-        # model reads exactly this context too, and nothing else of the game.
-        context: dict[str, object] = {
-            "scene": ", ".join(x for x in (game.scene.title, game.scene.time) if x) or "the current scene",
-            "on_scene": [_cast_member(s) for s in seats if s.role != "gm" and s.on_scene],
-            "speaker": speaker.name if speaker else "",
-            "turn": [f"{e.kind}: {e.text}" for e in turn],
-            "next": _actor(game.waiting[0], by_id),
-            "queue": [_queued(action, by_id) for action in game.waiting],
-        }
-        ctx = CallContext(game_id=game_id, seat_id=gm.id)
-        lane = self.agent_host.gateway.config.decision_model(Purpose.channel_judge)
-        if lane is None:
-            decision, _ = await self._review(context, ctx)
-        else:
-            decision = await self._decide(context, ctx, lane.intervention_threshold)
+        events = self.table_service.game_events
+        turn = _spoken_turn(await events.visible(game_id, gm.id, after_seq=turn_seq - 1))
+        recent = await events.visible(
+            game_id,
+            gm.id,
+            after_seq=max(0, turn_seq - 1 - RECENT_WINDOW),
+            before_seq=turn_seq,
+            kinds=PROGRESS_KINDS,
+            where=public_progress,
+            limit=RECENT_EVENTS,
+        )
+        context = decision_context(game, seats, turn, recent, profile=await self.public_profile(game))
+        decision = await self._decide(context, CallContext(game_id=game_id, seat_id=gm.id))
         async with self.transaction():
             await self.table_service.apply_judgment(
                 game_id,
@@ -215,37 +274,17 @@ class ChannelService(BaseService):
             )
         return decision
 
-    async def _review(
-        self, context: dict[str, object], ctx: CallContext, signal: DecisionSignal | None = None
-    ) -> tuple[JudgeDecision, AgentTraceId | None]:
-        """The judge's LLM ruling, and its trace; a flagged turn's review also reads the decision model's evidence."""
-        prompt = context if signal is None else {**context, "decision_model": signal.evidence()}
-        instructions = CHANNEL_JUDGE_BASE if signal is None else f"{CHANNEL_JUDGE_BASE}\n\n{CHANNEL_JUDGE_REVIEW}"
-        trace_context: dict[str, str | int] | None = (
-            None if signal is None else {"stage": "review", "decision_trace": str(ctx.trace_id)}
-        )
-        review_ctx = ctx.model_copy(update={"trace_id": None})
-        try:
-            result = await self.agent_host.utility("gm", Purpose.channel_judge.value).run(
-                prompt=json.dumps(prompt, ensure_ascii=False),
-                instructions=instructions,
-                output_type=JudgeDecision,
-                ctx=review_ctx,
-                max_tool_calls=0,
-                trace_context=trace_context,
-            )
-        except Exception as exc:
-            if _cancelled(exc):
-                raise
-            logger.warning(
-                "channel judge failed for %s: %s", ctx.game_id, exc, exc_info=not isinstance(exc, DomainError)
-            )
-            return _failure("The channel judge", exc), None
-        return result.output, result.trace.id
+    async def public_profile(self, game: Game) -> dict[str, str]:
+        """The game's public profile from its frozen module version and the title of its frozen rule snapshot."""
+        content = (await self.game_service.version(game)).content
+        title = await self.rule_snapshots.snapshot_title(game.rule_snapshot_id) if game.rule_snapshot_id else None
+        return game_profile(content, title)
 
-    async def _decide(self, context: dict[str, object], ctx: CallContext, threshold: float) -> JudgeDecision:
-        """Ask the decision model first; only a flagged turn reaches the LLM review, and a failure reaches the GM."""
+    async def _decide(self, context: dict[str, object], ctx: CallContext) -> JudgeDecision:
+        """Ask the decision model and apply its threshold; a failure, or no decision model, reaches the GM."""
         gateway = self.agent_host.gateway
+        lane = gateway.config.decision_model(Purpose.channel_judge)
+        threshold = lane.intervention_threshold if lane is not None else None
         trace_id = new_agent_trace_id()
         ctx = ctx.model_copy(update={"trace_id": trace_id})
         started = gateway.clock.now()
@@ -253,10 +292,18 @@ class ChannelService(BaseService):
         result: DecisionResult | None = None
         signal: DecisionSignal | None = None
         decision: JudgeDecision | None = None
-        decided_by = ""
-        review_trace: AgentTraceId | None = None
+        decided_by: DecidedBy = "failure"
         failure: BaseException | None = None
         try:
+            if lane is None:
+                # Never a text model in its place: without a decision model every judged turn goes to the GM.
+                logger.warning("no decision model is configured for the channel judge of %s", ctx.game_id)
+                failure = ValidationError(
+                    "No decision model is configured for channel_judge",
+                    {"key": f"llm.decision_models.{Purpose.channel_judge.value}"},
+                )
+                decision = JudgeDecision(decision="gm_intervene", reason=NOT_CONFIGURED)
+                return decision
             try:
                 result = await gateway.decide(Purpose.channel_judge, request, ctx=ctx)
             except Exception as exc:
@@ -266,24 +313,12 @@ class ChannelService(BaseService):
                     "decision model failed for %s: %s", ctx.game_id, exc, exc_info=not isinstance(exc, DomainError)
                 )
                 failure = exc
-                # Never the LLM in its place: a failed decision model hands the floor to the GM, as a failed judge does.
-                decision, decided_by = _failure("The decision model", exc), "failure"
+                decision = _failure(exc)
                 return decision
-            signal = _signal(result, threshold)
-            if not signal.escalated:
-                decision, decided_by = (
-                    JudgeDecision(
-                        decision="continue_queue",
-                        reason=(
-                            f"The decision model put an intervention at {signal.intervene_probability:.3f}, "
-                            f"not above the threshold {threshold}: {REASONS[signal.reason]}"
-                        ),
-                    ),
-                    "decision_model",
-                )
-                return decision
-            decision, review_trace = await self._review(context, ctx, signal)
-            decided_by = "review" if review_trace is not None else "failure"
+            signal = DecisionSignal(
+                model=result.model, floor=result.answers["floor"], threshold=lane.intervention_threshold
+            )
+            decision, decided_by = signal.ruling(), "decision_model"
             return decision
         except BaseException as exc:
             failure = failure or exc
@@ -300,7 +335,6 @@ class ChannelService(BaseService):
                     signal=signal,
                     decision=decision,
                     decided_by=decided_by,
-                    review_trace=review_trace,
                     failure=failure,
                 )
             )
@@ -311,16 +345,15 @@ class ChannelService(BaseService):
         ctx: CallContext,
         *,
         started: datetime,
-        threshold: float,
+        threshold: float | None,
         request: DecisionRequest,
         result: DecisionResult | None,
         signal: DecisionSignal | None,
         decision: JudgeDecision | None,
-        decided_by: str,
-        review_trace: AgentTraceId | None,
+        decided_by: DecidedBy,
         failure: BaseException | None,
     ) -> AgentTrace:
-        """The decision stage of one judged turn: who answered, the scores, the threshold, and the final ruling."""
+        """One judged turn: who answered, the floor answer, the threshold, and the ruling with where it came from."""
         host = self.agent_host
         details = failure.details if isinstance(failure, DomainError) else {}
         outcome: TraceOutcome = "ok"
@@ -348,15 +381,12 @@ class ChannelService(BaseService):
             output={
                 "stage": "decision_model",
                 "floor": signal.floor.model_dump(mode="json") if signal else None,
-                "reason": signal.reason if signal else None,
-                "reason_answer": signal.reason_answer.model_dump(mode="json") if signal else None,
                 "intervene_probability": signal.intervene_probability if signal else None,
                 "threshold": threshold,
                 "escalated": signal.escalated if signal else False,
                 "final": {"decision": decision.decision, "reason": decision.reason, "by": decided_by}
                 if decision
                 else None,
-                "review_trace": review_trace,
             },
             messages_json=json.dumps(request.model_dump(mode="json"), ensure_ascii=False)
             if host.config.keep_messages
@@ -377,4 +407,13 @@ def _text(value: object) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
-__all__ = ["ChannelService", "DecisionSignal", "JudgeDecision"]
+__all__ = [
+    "DECISION_QUESTIONS",
+    "FLOOR_QUESTION",
+    "ChannelService",
+    "DecisionSignal",
+    "JudgeDecision",
+    "decision_context",
+    "game_profile",
+    "public_progress",
+]

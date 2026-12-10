@@ -33,10 +33,6 @@ REQUEST = DecisionRequest(
             instructions="Must the Game Master step in?",
             options={"gm_intervene": "Yes.", "continue_queue": "No."},
         ),
-        "reason": DecisionQuestion(
-            instructions="Which best describes turn?",
-            options={"force": "The turn uses force.", "table_dialogue": "The turn is dialogue."},
-        ),
     },
 )
 
@@ -70,14 +66,12 @@ def body(
     *,
     model: str = "jev-1.14.0",
     floor: dict | None = None,
-    reason: dict | None = None,
     usage: dict | None = None,
 ) -> dict:
     return {
         "model": model,
         "answers": {
             "floor": floor or answer("continue_queue", {"gm_intervene": 0.2, "continue_queue": 0.8}, 0.6),
-            "reason": reason or answer("table_dialogue", {"force": 0.1, "table_dialogue": 0.9}, 0.85),
         },
         "usage": usage if usage is not None else {"input_tokens": 512, "output_tokens": 0},
     }
@@ -127,11 +121,6 @@ async def test_the_request_follows_the_system_one_contract_and_the_answer_is_typ
                 "instructions": "Must the Game Master step in?",
                 "criteria": {"gm_intervene": "Yes.", "continue_queue": "No."},
             },
-            "reason": {
-                "type": "choice",
-                "instructions": "Which best describes turn?",
-                "criteria": {"force": "The turn uses force.", "table_dialogue": "The turn is dialogue."},
-            },
         },
     }
     # Criteria keep the caller's option order, which is the order the model reads them in.
@@ -146,7 +135,7 @@ async def test_the_request_follows_the_system_one_contract_and_the_answer_is_typ
     assert result.answers["floor"] == DecisionAnswer(
         choice="continue_queue", confidence=0.6, probabilities={"gm_intervene": 0.2, "continue_queue": 0.8}
     )
-    assert result.answers["reason"].choice == "table_dialogue"
+    assert set(result.answers) == {"floor"}
     assert result.attempts == 1
     # Input is priced per million tokens and output is free: 512 tokens at $0.042 per million is 22 micro-dollars.
     assert (result.usage.tokens_in, result.usage.tokens_out, result.usage.cost_usd_micros) == (512, 0, 22)
@@ -207,8 +196,10 @@ MALFORMED = {
     "not an object": ["answers"],
     "no model": _with(("model",), ...),
     "blank model": _with(("model",), "  "),
-    "a missing answer": _with(("answers", "reason"), ...),
-    "an extra answer": _with(("answers", "addressee"), answer("force", {"force": 1.0, "table_dialogue": 0.0})),
+    "a missing answer": _with(("answers", "floor"), ...),
+    "an extra answer": _with(
+        ("answers", "addressee"), answer("gm_intervene", {"gm_intervene": 1.0, "continue_queue": 0.0})
+    ),
     "a text answer": _with(("answers", "floor", "type"), "text"),
     "a choice not offered": _with(("answers", "floor", "choice"), "maybe"),
     "a missing probability": _with(("answers", "floor", "probabilities"), {"continue_queue": 1.0}),
@@ -395,5 +386,26 @@ async def test_test_mode_uses_a_registered_responder_and_retries_its_transient_f
     result = await gateway.decide(Purpose.channel_judge, REQUEST, ctx=ctx())
     assert asked == [REQUEST, REQUEST] and result.attempts == 2
     assert result.answers["floor"].choice == "continue_queue"
-    TestProviderControl.reset()
+    TestProviderControl.reset(clear_responders=True)
     assert TestProviderControl.decision_responder(Purpose.channel_judge.value) is None
+
+
+async def test_an_offline_decision_is_one_call_of_the_test_provider_with_its_injected_faults(make_gateway):
+    gateway = make_gateway(lane_config().model_copy(update={"model": "test"}))
+    call = ctx()
+    await gateway.decide(Purpose.channel_judge, REQUEST, ctx=call)
+    (served,) = TestProviderControl.history()
+    assert (served["purpose"], served["game_id"], served["seat_id"]) == ("channel_judge", call.game_id, call.seat_id)
+    # Injected faults reach the decision lane as they reach a text call: a failure is retried, a malformed answer is
+    # refused, and a cancellation propagates.
+    TestProviderControl.fail_on_call(2, code="transient")
+    assert (await gateway.decide(Purpose.channel_judge, REQUEST, ctx=call)).attempts == 2
+    TestProviderControl.invalid_output_on_call(4)
+    with pytest.raises(ProviderError) as invalid:
+        await gateway.decide(Purpose.channel_judge, REQUEST, ctx=call)
+    assert invalid.value.code == ErrorCode.E_MODEL_OUTPUT_INVALID
+    TestProviderControl.cancel_on_call(5)
+    with pytest.raises(DomainError) as cancelled:
+        await gateway.decide(Purpose.channel_judge, REQUEST, ctx=call)
+    assert cancelled.value.code == ErrorCode.E_CANCELLED
+    assert [c["purpose"] for c in TestProviderControl.history()] == ["channel_judge"] * 5

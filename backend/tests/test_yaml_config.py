@@ -23,7 +23,7 @@ def test_annotated_example_supports_multiple_providers_models_roles_and_purposes
     assert len(config.llm.models) == 5
     assert config.llm.slots.default == "anthropic:claude-sonnet-5-5"
     assert config.llm.slots.cheap == "openai:gpt-6-luna"
-    assert config.llm.purposes["channel_judge"] == "openai:gpt-6-luna"
+    assert "channel_judge" not in config.llm.purposes
     assert config.agents.roles["gm"].model == "anthropic:claude-sonnet-5-5"
     assert config.agents.roles["player"].compact_trigger_tokens == 100_000
     assert config.llm.providers["local"].base_url == "http://127.0.0.1:11434/v1"
@@ -107,16 +107,16 @@ def test_incomplete_compatible_provider_fails_before_gateway_construction(tmp_pa
     assert "base_url is required" in str(caught.value.details)
 
 
-def test_the_annotated_example_puts_jev_in_front_of_the_channel_judge(tmp_path):
+def test_the_annotated_example_makes_jev_the_channel_judge(tmp_path):
     config = load_settings([EXAMPLE], home=tmp_path)
     typesafe = config.llm.providers["typesafe"]
     assert (typesafe.kind, typesafe.timeout_s) == ("typesafe", 10)
     assert typesafe.endpoint("typesafe", 300).base_url == "https://api.typesafe.ai"
     lane = config.llm.decision_model(Purpose.channel_judge)
     assert lane is not None
-    assert (lane.model_id, lane.intervention_threshold, lane.price_in) == ("typesafe:jev-1.14.0", 0.05, 42_000)
-    # The judge's LLM stays as configured: it reviews what the decision model flags.
-    assert config.llm.purposes["channel_judge"] == "openai:gpt-6-luna"
+    assert (lane.model_id, lane.intervention_threshold, lane.price_in) == ("typesafe:jev-1.14.0", 0.1, 42_000)
+    # Jev is the judge's only model: the example routes no text model to it.
+    assert "channel_judge" not in config.llm.purposes
     assert config.llm.decision_model(Purpose.gm_turn) is None
     # Every lane value is written out in the example; none comes from a default.
     raw = pyyaml.safe_load(EXAMPLE.read_text(encoding="utf-8"))["llm"]
@@ -124,21 +124,22 @@ def test_the_annotated_example_puts_jev_in_front_of_the_channel_judge(tmp_path):
         "channel_judge": {
             "provider": "typesafe",
             "model": "jev-1.14.0",
-            "intervention_threshold": 0.05,
+            "intervention_threshold": 0.1,
             "price_in": 42_000,
         }
     }
     assert "typesafe" not in {entry["provider"] for entry in raw["models"].values()}
 
 
-def test_without_the_decision_model_block_the_example_judge_is_its_llm_alone(tmp_path):
+def test_without_the_decision_model_block_the_example_has_no_channel_judge_model(tmp_path):
     raw = pyyaml.safe_load(EXAMPLE.read_text(encoding="utf-8"))
     del raw["llm"]["decision_models"]
     source = tmp_path / "config.yaml"
     source.write_text(pyyaml.safe_dump(raw), encoding="utf-8")
     config = load_settings([source], home=tmp_path)
+    # The configuration still loads; every judged turn then hands the floor to the GM, and no text model judges.
     assert config.llm.decision_model(Purpose.channel_judge) is None
-    assert config.llm.purposes["channel_judge"] == "openai:gpt-6-luna"
+    assert "channel_judge" not in config.llm.purposes
 
 
 async def test_the_example_decision_model_answers_offline_under_the_test_model(tmp_path):
@@ -230,6 +231,13 @@ LANE_BASE = "llm:\n  model: test\n  providers:\n    typesafe: {kind: typesafe}\n
             "llm.providers.jev.kind",
             "official typesafe must use the key 'typesafe'",
         ),
+        (
+            "llm:\n  model: test\n  providers: {openai: {kind: openai}}\n"
+            "  models:\n    openai:gpt-6-luna: {provider: openai, model: gpt-6-luna}\n"
+            "  purposes: {channel_judge: openai:gpt-6-luna}\n",
+            "llm.purposes.channel_judge",
+            "channel_judge has no text model; only llm.decision_models.channel_judge answers it",
+        ),
     ],
     ids=[
         "unknown-provider",
@@ -243,6 +251,7 @@ LANE_BASE = "llm:\n  model: test\n  providers:\n    typesafe: {kind: typesafe}\n
         "other-purpose",
         "typesafe-text-model",
         "typesafe-other-key",
+        "text-model-judge",
     ],
 )
 def test_an_invalid_decision_model_fails_at_load_with_the_configuration_path(tmp_path, yaml, path, message):

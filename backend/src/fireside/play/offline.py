@@ -4,7 +4,7 @@ import json
 from collections.abc import Sequence
 
 from fireside.llm.testing import TestProviderControl
-from fireside.models.llm import Message, Purpose
+from fireside.models.llm import DecisionRequest, Message, Purpose
 
 
 def _gm(messages: Sequence[Message], seed: int) -> str:
@@ -18,6 +18,22 @@ def _gm(messages: Sequence[Message], seed: int) -> str:
         if seats:
             return json.dumps({"tool_name": "handoff", "arguments": {"kind": "speak", "speakers": seats}})
     return "The passage opens ahead.\n\nCold air drifts up from below. What do you examine first?"
+
+
+def _continue_queue(request: DecisionRequest) -> dict[str, object]:
+    """The channel judge's offline decision model: the characters are still talking, so the queue goes on."""
+    return {
+        "model": "default",
+        "answers": {
+            "floor": {
+                "type": "choice",
+                "choice": "continue_queue",
+                "confidence": 1.0,
+                "probabilities": {"gm_intervene": 0.0, "continue_queue": 1.0},
+            }
+        },
+        "usage": {"input_tokens": len(json.dumps(request.state, ensure_ascii=False)) // 4, "output_tokens": 0},
+    }
 
 
 #: An unseated figure's line, as a voice fork of the GM's session answers in the seat reply's tags.
@@ -36,10 +52,8 @@ def install() -> None:
             "<speech>I examine the passage before moving forward.</speech>"
         ),
         Purpose.gm_voice: VOICE_REPLY,
-        Purpose.channel_judge: json.dumps(
-            {"decision": "continue_queue", "reason": "The characters are still talking among themselves."}
-        ),
     }
     for purpose, reply in replies.items():
         TestProviderControl.register_responder(purpose, lambda messages, seed, text=reply: text)
     TestProviderControl.register_responder(Purpose.gm_turn, _gm)
+    TestProviderControl.register_decision_responder(Purpose.channel_judge.value, _continue_queue)

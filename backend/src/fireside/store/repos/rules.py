@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from sqlalchemy import insert, select, update
+from sqlalchemy import func, insert, select, update
 from sqlalchemy.dialects.sqlite import insert as upsert
 
 from fireside.models.ids import RuleSnapshotId, WorldId, stable_id
@@ -29,6 +29,17 @@ class RuleRepository(BaseRepository):
         return (
             await self._execute(select(RuleSnapshotEntity.content).where(RuleSnapshotEntity.id == snapshot_id))
         ).scalar_one_or_none()
+
+    async def snapshot_title(self, snapshot_id: RuleSnapshotId) -> str | None:
+        """Only the title of a frozen rule snapshot, without reading its documents."""
+        title = (
+            await self._execute(
+                select(func.json_extract(RuleSnapshotEntity.content, "$.title")).where(
+                    RuleSnapshotEntity.id == snapshot_id
+                )
+            )
+        ).scalar_one_or_none()
+        return title if isinstance(title, str) else None
 
     async def rule(self, system: str) -> Rule | None:
         row = (

@@ -35,9 +35,6 @@ RULE_MODES: Final[Mapping[RuleMode, str]] = {
 SEAT_BASE = _read("seat.md")
 #: What an AI seat's character is at the table, by seat role: a companion of the human players or an independent NPC.
 SEAT_POSTURES: Final[Mapping[str, str]] = {"player": _read("seat_player.md"), "npc": _read("seat_npc.md")}
-CHANNEL_JUDGE_BASE = _read("channel_judge.md")
-#: Follows the judge's base when a decision model flagged the turn for an intervention and the judge reviews it.
-CHANNEL_JUDGE_REVIEW = _read("channel_judge_review.md")
 #: The task of a voice fork, sent in its short tail after the GM's unchanged prefix.
 VOICE_TASK = _read("voice.md")
 #: What a summary of the GM's conversation keeps; its private records follow the summary verbatim.

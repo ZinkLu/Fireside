@@ -6,7 +6,7 @@ from dataclasses import replace
 from typing import Literal
 
 import pytest
-from fireside_kernel.errors import DomainError, ErrorCode
+from fireside_kernel.errors import DomainError, ErrorCode, ValidationError
 from fireside.models.events import UsageRecorded
 from fireside.models.llm import CallContext, Message, Purpose, QuoteItem, QuotePlan, UsageQuery
 from fireside.llm.config import LlmConfig, ModelConfig, ModelDefaults, ProviderConfig
@@ -239,8 +239,10 @@ async def test_routing_rules(make_gateway):
     gw = make_gateway(cfg)
     assert gw.resolve_model(Purpose.seat_turn, ctx()).id == "test:default"
     assert gw.resolve_model(Purpose.summary_draft, ctx()).id == "test:cheap"
-    # The channel judge is a small structured decision and rides the cheap slot.
-    assert gw.resolve_model(Purpose.channel_judge, ctx()).id == "test:cheap"
+    # The channel judge is a decision model's alone: it has no text model, in any slot or by any override.
+    for selection in (ctx(), ctx(model_override="test:seat")):
+        with pytest.raises(ValidationError, match="answered only by a decision model"):
+            gw.resolve_model(Purpose.channel_judge, selection)
     assert gw.resolve_model(Purpose.summary_draft, ctx(model_override="test:seat")).id == "test:seat"
     gw.router.set_defaults(ModelDefaults(default="test:default"))
     assert gw.resolve_model(Purpose.authoring_chat, ctx()).id == "test:default"

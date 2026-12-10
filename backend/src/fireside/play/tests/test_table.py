@@ -805,18 +805,14 @@ async def test_a_seat_that_leaves_the_scene_loses_its_queued_and_suspended_actio
     )
     assert await bench.step(game.id) == "roll"
     # Mara speaks while Oren still waits, the judge steps in, and the rest of the queue is suspended as typed actions.
-    from fireside.models.llm import Purpose
-    from fireside.llm.testing import TestProviderControl
+    from tests.support.jev import answer_floor
 
-    TestProviderControl.register_responder(
-        Purpose.channel_judge,
-        lambda messages, seed: json.dumps({"decision": "gm_intervene", "reason": "Oren is cornered."}),
-    )
+    answer_floor(0.9)
     assert [await bench.step(game.id) for _ in range(2)] == ["seat", "judge"]
     parked = await bench.games.game(game.id)
     assert parked.floor_queue == (GmAction(),)
     assert parked.channel.paused_queue == (SpeakAction(seat_id=oren.id),)
-    assert parked.channel.judge_reason == "Oren is cornered."
+    assert "advisory evidence" in parked.channel.judge_reason
     async with bench.env.write():
         left = await bench.table.set_scene(game.id, remove_members=[oren.id])
     # The suspended seat left as well, so nothing is parked and no reason is carried into the GM's beat.

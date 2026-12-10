@@ -31,6 +31,7 @@ from fireside.store.orm.transaction import transaction_scope
 from fireside.world.markdown.module import parse_module_files
 
 from tests.conftest import open_realtime, settle
+from tests.support.jev import DECISION_LANE, jev
 
 API = "/api/v1"
 SAMPLE = "sunken-belfry"
@@ -53,7 +54,12 @@ def _server(tmp_path, monkeypatch, **overrides: Any) -> Iterator[TestClient]:
     monkeypatch.delenv("FIRESIDE_CONFIG", raising=False)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    settings = {"model": "test", "server": {"realtime": {"heartbeat_s": 0.2, "draft_interval_s": 0}}, **overrides}
+    settings = {
+        "model": "test",
+        "llm": DECISION_LANE,
+        "server": {"realtime": {"heartbeat_s": 0.2, "draft_interval_s": 0}},
+        **overrides,
+    }
     app = create_app(load_settings([], home=tmp_path, overrides=settings))
     with TestClient(app, base_url="http://localhost") as client:
         yield client
@@ -996,12 +1002,7 @@ def test_a_player_next_in_line_waits_for_the_judgment_the_previous_speaker_owes(
 
 def test_a_players_turn_is_judged_before_the_next_player_holds_the_floor(client):
     beats: list[dict[str, Any]] = []
-    rulings = iter(
-        [
-            {"decision": "gm_intervene", "reason": "The lever changes the room."},
-            {"decision": "continue_queue", "reason": "They are only talking."},
-        ]
-    )
+    rulings = iter([jev(0.9), jev(0.1)])
 
     def handoff(beat: dict[str, Any]) -> dict[str, Any]:
         return {
@@ -1010,7 +1011,7 @@ def test_a_players_turn_is_judged_before_the_next_player_holds_the_floor(client)
         }
 
     TestProviderControl.register_responder(Purpose.gm_turn, _scripted_gm(handoff, beats))
-    TestProviderControl.register_responder(Purpose.channel_judge, lambda messages, seed: json.dumps(next(rulings)))
+    TestProviderControl.register_decision_responder(Purpose.channel_judge.value, lambda request: next(rulings))
     game = _open_as_player(client, guest=True)
     gid = game["id"]
     base = f"{API}/games/{gid}"
@@ -1025,7 +1026,8 @@ def test_a_players_turn_is_judged_before_the_next_player_holds_the_floor(client)
     held = settle(client, gid)
     # The judge stepped in: in the same kick the GM read who was suspended, answered and dealt the floor again.
     assert (len(beats), _purposes(gid).count(Purpose.channel_judge)) == (2, 1)
-    assert (beats[1]["paused_queue"], beats[1]["judge_reason"]) == ([names[second]], "The lever changes the room.")
+    assert beats[1]["paused_queue"] == [names[second]]
+    assert "P(gm_intervene) = 0.900" in beats[1]["judge_reason"] and "advisory evidence" in beats[1]["judge_reason"]
     assert held["pending_speakers"] == [first, second]
     assert client.post(base + "/posts", json={"speech": "I wait."}, headers=headers[first]).is_success
     passed_on = settle(client, gid, headers[second])

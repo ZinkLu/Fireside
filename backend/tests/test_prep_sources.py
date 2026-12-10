@@ -308,3 +308,20 @@ async def test_the_gm_reads_a_players_card_before_ruling_on_what_the_character_k
     assert "every starting player character's card, noting each one's starting knowledge with its document path" in (
         DIRECTOR_BASE
     )
+
+
+async def test_the_channel_judge_reads_the_frozen_public_card_and_rule_title(table):
+    from fireside.play.service.channel import ChannelService
+
+    version = await table.install("spring-pavilion")
+    game, _, content = await table.open(version)
+    async with table.env.read():
+        profile = await (await table.env.load(ChannelService)).public_profile(game)
+    assert content.front_page_card is not None
+    assert profile == {
+        "title": content.title,
+        "description": content.front_page_card.description,
+        "rules": "D&D SRD 5.2.1",
+    }
+    # Only the lobby card: the GM premise of module.md never reaches the decision model.
+    assert content.seed.strip() and content.seed.strip()[:40] not in json.dumps(profile, ensure_ascii=False)
