@@ -34,6 +34,7 @@ async def env(tmp_path):
         ("11", "11", ["sunken-belfry", "spring-pavilion"]),
         ("12", "12", ["spring-pavilion"]),
         ("12", "13", ["spring-pavilion"]),
+        ("12", "14", ["spring-pavilion"]),
     ],
 )
 async def test_only_factory_installations_of_earlier_versions_upgrade(env, monkeypatch, belfry, pavilion, expected):
