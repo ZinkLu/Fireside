@@ -308,7 +308,8 @@ async def test_the_migration_indexes_the_stored_snapshots_and_retires_the_rule_i
     finally:
         await env.db.dispose()
 
-    # The same workspace as the previous release left it: no snapshot index, and the retired rule index in place.
+    # The same workspace as the previous release left it: no snapshot index, the retired rule index in place, and
+    # sessions without the input watermark a later revision adds.
     path = tmp_path / "fireside.db"
     with sqlite3.connect(path) as conn:
         conn.execute("DROP TABLE snapshot_document_fts")
@@ -316,12 +317,13 @@ async def test_the_migration_indexes_the_stored_snapshots_and_retires_the_rule_i
             "CREATE VIRTUAL TABLE rule_document_fts USING fts5(snapshot_id UNINDEXED, path, name, body_markdown)"
         )
         conn.execute("INSERT INTO rule_document_fts VALUES ('rsn_old', 'Checks', 'Checks', 'Roll for perception.')")
+        conn.execute("ALTER TABLE seat_agent_sessions DROP COLUMN input_seq")
         conn.execute("UPDATE alembic_version SET version_num = '0014_session_brief_seq'")
     command.upgrade(alembic_config(path), "head")
     with sqlite3.connect(path) as conn:
         assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
         assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
-        assert conn.execute("SELECT version_num FROM alembic_version").fetchone() == ("0016_drop_operational_settings",)
+        assert conn.execute("SELECT version_num FROM alembic_version").fetchone() == ("0017_session_input_seq",)
         tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
         assert "snapshot_document_fts" in tables and not any(name.startswith("rule_document_fts") for name in tables)
         # What the migration wrote is what storing each snapshot writes.

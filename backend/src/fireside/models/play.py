@@ -302,8 +302,13 @@ class StateItem(FrozenModel):
 class SeatAgentSession(FrozenModel):
     seat_id: SeatId
     model_id: str
-    #: The event horizon the conversation has accounted for: the input it was shown and its own committed effects.
+    #: The event horizon the conversation has accounted for: everything committed before its last turn was saved,
+    #: that turn's own events included. A turn's tool keys derive from it, so every attempt at one turn shares them and
+    #: the next turn, which starts past the last one's events, never does.
     last_synced_seq: int
+    #: The last event its last turn received as input. Stage events another writer committed after it, while that turn
+    #: ran, are still new to the conversation even before last_synced_seq.
+    input_seq: int
     messages_json: str
     #: Director briefs up to this sequence number have reached the conversation. Briefs travel outside the stage
     #: events, so one written during a GM beat still reaches the next beat after the horizon has moved past it.

@@ -318,6 +318,7 @@ class SeatAgentSessionRepository(BaseEntityRepository[SeatAgentSessionEntity]):
             seat_id=session.seat_id,
             model_id=session.model_id,
             last_synced_seq=session.last_synced_seq,
+            input_seq=session.input_seq,
             messages_json=session.messages_json,
             brief_seq=session.brief_seq,
         )
@@ -327,6 +328,7 @@ class SeatAgentSessionRepository(BaseEntityRepository[SeatAgentSessionEntity]):
                 set_={
                     "model_id": stmt.excluded.model_id,
                     "last_synced_seq": stmt.excluded.last_synced_seq,
+                    "input_seq": stmt.excluded.input_seq,
                     "messages_json": stmt.excluded.messages_json,
                     "brief_seq": stmt.excluded.brief_seq,
                 },

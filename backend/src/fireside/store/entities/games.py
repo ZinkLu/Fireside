@@ -310,6 +310,7 @@ class SeatAgentSessionEntity(Base):
     __table_args__ = (
         CheckConstraint("last_synced_seq >= 0", name="last_synced_seq"),
         CheckConstraint("brief_seq >= 0", name="brief_seq"),
+        CheckConstraint("input_seq >= 0", name="input_seq"),
     )
 
     seat_id: Mapped[SeatId] = mapped_column(Text, ForeignKey("seats.id", ondelete="CASCADE"), primary_key=True)
@@ -317,12 +318,14 @@ class SeatAgentSessionEntity(Base):
     last_synced_seq: Mapped[int]
     messages_json: Mapped[str]
     brief_seq: Mapped[int] = mapped_column(server_default=text("0"))
+    input_seq: Mapped[int] = mapped_column(server_default=text("0"))
 
     def to_domain(self) -> SeatAgentSession:
         return SeatAgentSession(
             seat_id=self.seat_id,
             model_id=self.model_id,
             last_synced_seq=self.last_synced_seq,
+            input_seq=self.input_seq,
             messages_json=self.messages_json,
             brief_seq=self.brief_seq,
         )
