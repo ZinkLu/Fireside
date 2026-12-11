@@ -498,6 +498,8 @@ async def test_tables_are_classified(tmp_path):
         "game_reading_cursors",
         "game_state",
         "seat_agent_sessions",
+        "seat_agent_messages",
+        "seat_agent_instructions",
     }
     ledger = {"llm_usage", "agent_traces"}
     jobs_access = {

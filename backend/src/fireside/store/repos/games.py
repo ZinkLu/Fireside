@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 
 from fireside_kernel.errors import ValidationError
 from fireside_kernel.paging import Page, decode_cursor, paginate
-from sqlalchemy import ColumnElement, delete, func, select, tuple_, update
+from sqlalchemy import ColumnElement, delete, func, insert, select, tuple_, update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from fireside.models.ids import GameEventId, GameId, ModuleId, PrincipalId, SeatId
@@ -27,10 +27,13 @@ from fireside.store.entities.games import (
     GameEventEntity,
     GameReadingCursorEntity,
     GameStateEntity,
+    SeatAgentInstructionsEntity,
+    SeatAgentMessageEntity,
     SeatAgentSessionEntity,
     SeatEntity,
 )
 from fireside.store.orm.repository import BaseEntityRepository
+from fireside.store.session_messages import StoredMessage, decode_messages, encode_messages
 
 logger = logging.getLogger(__name__)
 
@@ -303,23 +306,62 @@ class GameStateRepository(BaseEntityRepository[GameStateEntity]):
 
 
 class SeatAgentSessionRepository(BaseEntityRepository[SeatAgentSessionEntity]):
+    async def _messages(self, seat_id: SeatId) -> list[StoredMessage]:
+        message = SeatAgentMessageEntity
+        rows = await self._execute(
+            select(message.message_json, message.instructions_key)
+            .where(message.seat_id == seat_id)
+            .order_by(message.position)
+        )
+        return [StoredMessage(content, key) for content, key in rows]
+
     async def get(self, seat_id: SeatId) -> SeatAgentSession | None:
-        row = (
+        # One SELECT gives readers a consistent window even if a compaction commits while it is loaded.
+        # Separate reads of metadata, instructions and messages could combine different committed windows.
+        message = SeatAgentMessageEntity
+        instruction = SeatAgentInstructionsEntity
+        rows = (
             await self._execute(
-                select(SeatAgentSessionEntity)
+                select(SeatAgentSessionEntity, message.message_json, message.instructions_key, instruction.content)
+                .outerjoin(message, message.seat_id == SeatAgentSessionEntity.seat_id)
+                .outerjoin(
+                    instruction,
+                    (instruction.seat_id == message.seat_id) & (instruction.key == message.instructions_key),
+                )
                 .where(SeatAgentSessionEntity.seat_id == seat_id)
+                .order_by(message.position)
                 .execution_options(populate_existing=True)
             )
-        ).scalar_one_or_none()
-        return row.to_domain() if row else None
+        ).all()
+        if not rows:
+            return None
+        instructions = {key: content for _, _, key, content in rows if key is not None and content is not None}
+        messages = [StoredMessage(content, key) for _, content, key, _ in rows if content is not None]
+        return rows[0][0].to_domain(decode_messages(messages, instructions))
 
     async def put(self, session: SeatAgentSession) -> None:
+        """Keep the common prefix in place and replace only the changed suffix, in the caller's write.
+
+        Publishing normally appends messages and updates the small watermark row. Compaction, an in-turn rewrite
+        or a model switch can replace the window; obsolete messages and unused instructions are removed in the same
+        transaction, so neither the old window nor duplicate instructions accumulate as an archive.
+        """
+        messages, instructions = encode_messages(session.messages_json)
+        current = await self._messages(session.seat_id)
+        prefix = 0
+        for old, new in zip(current, messages, strict=False):
+            if old != new:
+                break
+            prefix += 1
+        instruction = SeatAgentInstructionsEntity
+        known = set(
+            (await self._execute(select(instruction.key).where(instruction.seat_id == session.seat_id))).scalars()
+        )
         stmt = sqlite_insert(SeatAgentSessionEntity).values(
             seat_id=session.seat_id,
             model_id=session.model_id,
             last_synced_seq=session.last_synced_seq,
             input_seq=session.input_seq,
-            messages_json=session.messages_json,
             brief_seq=session.brief_seq,
         )
         await self._execute(
@@ -329,8 +371,30 @@ class SeatAgentSessionRepository(BaseEntityRepository[SeatAgentSessionEntity]):
                     "model_id": stmt.excluded.model_id,
                     "last_synced_seq": stmt.excluded.last_synced_seq,
                     "input_seq": stmt.excluded.input_seq,
-                    "messages_json": stmt.excluded.messages_json,
                     "brief_seq": stmt.excluded.brief_seq,
                 },
             )
         )
+        if new_instructions := [
+            {"seat_id": session.seat_id, "key": key, "content": content}
+            for key, content in instructions.items()
+            if key not in known
+        ]:
+            await self._execute(insert(instruction), new_instructions)
+        message = SeatAgentMessageEntity
+        if prefix < len(current):
+            await self._execute(delete(message).where(message.seat_id == session.seat_id, message.position >= prefix))
+        if appended := [
+            {
+                "seat_id": session.seat_id,
+                "position": position,
+                "message_json": stored.message_json,
+                "instructions_key": stored.instructions_key,
+            }
+            for position, stored in enumerate(messages[prefix:], start=prefix)
+        ]:
+            await self._execute(insert(message), appended)
+        if unused := known - instructions.keys():
+            await self._execute(
+                delete(instruction).where(instruction.seat_id == session.seat_id, instruction.key.in_(unused))
+            )

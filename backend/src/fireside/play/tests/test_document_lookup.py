@@ -212,15 +212,17 @@ async def _everything(bench, game_id) -> dict[str, object]:
     async with bench.env.read() as repos:
         session = get_current_session()
         indexed = await session.execute(text("SELECT count(*), max(rowid) FROM snapshot_document_fts"))
-        sessions = await session.execute(
-            text("SELECT seat_id, last_synced_seq, messages_json FROM seat_agent_sessions")
-        )
+        sessions = await session.execute(text("SELECT * FROM seat_agent_sessions ORDER BY seat_id"))
+        messages = await session.execute(text("SELECT * FROM seat_agent_messages ORDER BY seat_id, position"))
+        instructions = await session.execute(text("SELECT * FROM seat_agent_instructions ORDER BY seat_id, key"))
         return {
             "game": (await bench.games.game(game_id)).model_dump(),
             "seats": [seat.model_dump() for seat in await repos.seats.for_game(game_id)],
             "events": [event.model_dump() for event in await repos.game_events.visible(game_id, None)],
             "state": [item.model_dump() for item in await repos.game_state.for_game(game_id)],
             "sessions": [tuple(row) for row in sessions],
+            "messages": [tuple(row) for row in messages],
+            "instructions": [tuple(row) for row in instructions],
             "index": tuple(indexed.one()),
         }
 
