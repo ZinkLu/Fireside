@@ -1,7 +1,6 @@
 """Cached input is billed at the cache-read rate."""
 
 from fireside.models.llm import ModelInfo, ModelSpec
-from fireside.models.llm import Tier
 
 
 def _spec(*, cache_read: int | None = None, with_info: bool = True) -> ModelSpec:
@@ -9,7 +8,6 @@ def _spec(*, cache_read: int | None = None, with_info: bool = True) -> ModelSpec
     return ModelSpec(
         id="openai_compatible:deepseek-flash",
         provider="openai_compatible:deepseek",
-        tier=Tier.standard,
         price_in=150_000,
         price_out=600_000,
         info=info,
@@ -42,5 +40,5 @@ def test_output_tokens_unaffected_by_cache():
 
 
 def test_free_model_costs_zero():
-    spec = ModelSpec(id="test:test", provider="test", tier=Tier.standard)
+    spec = ModelSpec(id="test:test", provider="test")
     assert spec.call_cost(1_000_000, 1_000_000, 900_000) == 0

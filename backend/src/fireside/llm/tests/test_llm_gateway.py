@@ -8,7 +8,8 @@ from typing import Literal
 import pytest
 from fireside_kernel.errors import DomainError, ErrorCode, ValidationError
 from fireside.models.events import UsageRecorded
-from fireside.models.llm import CallContext, Message, Purpose, QuoteItem, QuotePlan, UsageQuery
+from fireside.models.ids import new_usage_id
+from fireside.models.llm import CallContext, Message, Purpose, UsageQuery, UsageRecord
 from fireside.llm.config import LlmConfig, ModelConfig, ModelDefaults, ProviderConfig
 from fireside.llm import _pai
 from fireside.llm.secrets import InMemorySecretsStore
@@ -87,11 +88,7 @@ async def test_deterministic_and_ledger(env, make_gateway, usage_rows):
 
 async def test_routing_hits_model_and_ledger_has_ctx(env, make_gateway, usage_rows):
     cfg = LlmConfig(
-        models={
-            "test:strong": ModelConfig(
-                provider="test", model="strong", tier="strong", price_in=1_000_000, price_out=2_000_000
-            )
-        },
+        models={"test:strong": ModelConfig(provider="test", model="strong", price_in=1_000_000, price_out=2_000_000)},
         slots=ModelDefaults(default="test:strong", cheap="test:default"),
     )
     gw = make_gateway(cfg)
@@ -231,8 +228,8 @@ async def test_cache_hits_count_when_only_prompt_cache_hit_tokens_is_sent(make_g
 async def test_routing_rules(make_gateway):
     cfg = LlmConfig(
         models={
-            "test:cheap": ModelConfig(provider="test", model="cheap", tier="cheap"),
-            "test:seat": ModelConfig(provider="test", model="seat", tier="standard"),
+            "test:cheap": ModelConfig(provider="test", model="cheap"),
+            "test:seat": ModelConfig(provider="test", model="seat"),
         },
         slots=ModelDefaults(default="test:default", cheap="test:cheap"),
     )
@@ -324,12 +321,31 @@ async def test_aggregate_by_purpose(env, make_gateway):
     assert {p.purpose for p in agg.by_purpose} == {"summary_draft", "seat_turn"}
 
 
+async def test_game_ledger_totals_preserve_unknown_price(env):
+    async with env.write() as u:
+        for unknown, cost in [(True, 0), (False, 125_000)]:
+            await u.usage.add(
+                UsageRecord(
+                    id=new_usage_id(),
+                    ts=env.clock.now(),
+                    purpose="seat_turn",
+                    provider="remote",
+                    game_id="gam_unknown",
+                    cost_usd_micros=cost,
+                    cost_unknown=unknown,
+                )
+            )
+    aggregate = await env.repos.usage.aggregate(UsageQuery(game_id="gam_unknown"))
+    assert aggregate.cost_unknown is True
+    assert aggregate.cost_usd_micros == 125_000
+    assert aggregate.calls == 2
+
+
 async def test_call_on_read_path(env, make_gateway, usage_rows):
     gw = make_gateway()
     async with env.read() as u:
         await u.worlds.list()
         await gw.call(Purpose.summary_draft, MSGS, ctx=ctx())
-        await gw.quote(QuotePlan(items=(QuoteItem(purpose="summary_draft"),)), ctx())
     assert len(await usage_rows(env)) == 1
 
 

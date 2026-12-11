@@ -250,7 +250,6 @@ export interface ModelInfo {
 export interface ModelSpec {
   id: string;
   provider: string;
-  tier: "strong" | "standard" | "cheap" | "local";
   context_window?: number;
   /** USD micros per million tokens. A null price is unknown. */
   price_in?: number | null;
@@ -258,8 +257,6 @@ export interface ModelSpec {
   capabilities?: string[];
   max_output_tokens?: number;
   local?: boolean;
-  /** Always false: Fireside never selects a model automatically. */
-  auto?: boolean;
   /** models.dev metadata is absent for an explicitly declared unlisted model. */
   info?: ModelInfo | null;
   availability?: Availability | null;

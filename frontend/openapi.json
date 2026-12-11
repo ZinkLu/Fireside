@@ -7095,7 +7095,6 @@
           "E_PROVIDER_UNAVAILABLE",
           "E_PROVIDER_REJECTED",
           "E_MODEL_OUTPUT_INVALID",
-          "E_BUDGET_EXCEEDED",
           "E_INTERRUPTED",
           "E_CANCELLED",
           "E_STORAGE_LOCKED",

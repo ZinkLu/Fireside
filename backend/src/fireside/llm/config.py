@@ -9,7 +9,7 @@ from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from fireside.models.llm import DECISION_PURPOSES, Purpose, Tier
+from fireside.models.llm import DECISION_PURPOSES, Purpose
 
 TEST_MODEL_ID = "test:default"
 _PROVIDER_NAME = re.compile(r"^[a-z][a-z0-9_-]*$")
@@ -91,7 +91,6 @@ class ModelConfig(BaseModel):
 
     provider: str
     model: str = Field(min_length=1)
-    tier: Tier | None = None
     context_window: int | None = Field(default=None, gt=0)
     max_output_tokens: int | None = Field(default=None, gt=0)
     price_in: int | None = Field(default=None, ge=0)

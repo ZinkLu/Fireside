@@ -15,7 +15,6 @@ export const errorTexts = {
   E_PROVIDER_UNAVAILABLE: "无法连接文本服务",
   E_PROVIDER_REJECTED: "服务拒绝了请求",
   E_MODEL_OUTPUT_INVALID: "本次生成内容无效，请重试",
-  E_BUDGET_EXCEEDED: "已达花费上限",
   E_INTERRUPTED: "这次回应被打断了，请点「继续」重试",
   E_CANCELLED: "已停止",
   E_STORAGE_LOCKED: "数据目录正在被另一个 Fireside 进程使用，请关闭该进程后重试",

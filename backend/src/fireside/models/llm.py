@@ -122,36 +122,6 @@ class UsageAggregate(FrozenModel):
     by_purpose: tuple[PurposeAggregate, ...] = ()
 
 
-class QuoteItem(FrozenModel):
-    purpose: Purpose | str
-    count: int = 1
-    est_tokens_in: int | None = None
-    model: str | None = None  # A missing agent model uses the purpose's default slot.
-
-
-class QuotePlan(FrozenModel):
-    items: tuple[QuoteItem, ...] = ()
-    parallel_factor: int = 1
-
-
-class QuoteLine(FrozenModel):
-    purpose: Purpose
-    model: str
-    count: int
-    est_tokens_in: int
-    est_tokens_out: int
-    est_usd_micros: int
-    cost_unknown: bool = False
-
-
-class Quote(FrozenModel):
-    calls: tuple[QuoteLine, ...] = ()
-    total_usd_micros: int = 0
-    basis: Literal["history", "default"] = "default"
-    parallel_factor: int = 1
-    cost_unknown: bool = False
-
-
 class ModelInfo(FrozenModel):
     """Public model catalog entry."""
 
@@ -192,7 +162,6 @@ class ModelInfo(FrozenModel):
 class ModelSpec(FrozenModel):
     id: str  # Unique catalog identifier in provider:model format.
     provider: str  # anthropic | openai | openai_compatible:<name> | test
-    tier: Tier
     context_window: int = 128_000
     price_in: int | None = None  # Micro-USD per million input tokens. None means unknown.
     price_out: int | None = None
@@ -200,7 +169,6 @@ class ModelSpec(FrozenModel):
     max_output_tokens: int = 4096
     model_name: str = ""  # Provider-side model name. Defaults to the model ID without its provider prefix.
     local: bool = False
-    auto: bool = False  # Retained in the public model view; explicit configuration never auto-selects.
     info: ModelInfo | None = None
     thinking: bool | None = None
     prompt_cache: bool | None = None
@@ -239,14 +207,12 @@ class ModelSpec(FrozenModel):
         return {
             "id": self.id,
             "provider": self.provider,
-            "tier": self.tier.value,
             "context_window": self.context_window,
             "price_in": self.price_in,
             "price_out": self.price_out,
             "capabilities": sorted(self.capabilities),
             "max_output_tokens": self.max_output_tokens,
             "local": self.local,
-            "auto": self.auto,
             "info": self.info.to_dict() if self.info else None,
         }
 
@@ -276,15 +242,6 @@ class Purpose(StrEnum):
     seat_turn = "seat_turn"  # One AI player or NPC turn.
     channel_judge = "channel_judge"  # Decide whether the GM takes the floor in a speaking queue; a decision model only.
     compact = "compact"  # Summarize a seat's agent session in the background; it uses the seat's turn model.
-
-
-class Tier(StrEnum):
-    """Catalog tier used for automatic model selection."""
-
-    strong = "strong"
-    standard = "standard"
-    cheap = "cheap"
-    local = "local"
 
 
 class ModelSlot(StrEnum):

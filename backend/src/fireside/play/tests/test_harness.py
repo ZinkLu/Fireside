@@ -2310,7 +2310,7 @@ async def test_background_compaction_is_metered_and_traced_as_compact_on_the_sea
     gm = (await bench.seats(game.id))["GM"]
     await bench.turns.run(game.id, gm.id)
     models = {
-        "test:cheap": ModelConfig(provider="test", model="cheap", tier="cheap"),
+        "test:cheap": ModelConfig(provider="test", model="cheap"),
         "test:seat": ModelConfig(provider="test", model="seat"),
     }
     gateway = build_gateway(

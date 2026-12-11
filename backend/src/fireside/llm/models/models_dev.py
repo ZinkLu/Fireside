@@ -30,7 +30,7 @@ from fireside_llmkit.models_dev import (
 )
 
 from fireside.llm.config import is_local_url
-from fireside.models.llm import ModelInfo, ModelSpec, Tier
+from fireside.models.llm import ModelInfo, ModelSpec
 
 logger = logging.getLogger(__name__)
 
@@ -120,13 +120,11 @@ def to_spec(m: DevModel, *, model_id: str, provider: str, source: str) -> ModelS
     return ModelSpec(
         id=model_id,
         provider=provider,
-        tier=Tier.standard,
         context_window=_context_window(m),
         price_in=price_in,
         price_out=price_out,
         capabilities=frozenset(caps),
         max_output_tokens=0 if embed else (m.limit.output if m.limit and m.limit.output else 4096),
-        auto=False,
         info=model_info(m, source=source),
     )
 

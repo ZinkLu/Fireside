@@ -276,9 +276,9 @@ def test_context_model_resolves_through_gateway():
 
     from fireside.models.agents import AgentTemplate
     from fireside_kernel.errors import ProviderError
-    from fireside.models.llm import ModelSpec, Tier
+    from fireside.models.llm import ModelSpec
 
-    known_spec = ModelSpec(id="openai:gpt-4.1", provider="openai", tier=Tier.strong, context_window=1_000_000)
+    known_spec = ModelSpec(id="openai:gpt-4.1", provider="openai", context_window=1_000_000)
 
     class NoModelGw(_Gw):
         catalog = SimpleNamespace(get=lambda model_id: known_spec if model_id == known_spec.id else None)
