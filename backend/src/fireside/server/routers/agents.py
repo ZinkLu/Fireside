@@ -115,4 +115,12 @@ async def get_trace(
     if trace.game_id is not None:
         await _not_playing(c, principal, trace.game_id)
     messages = json.loads(trace.messages_json) if trace.messages_json else None
+    if trace.loop == "decision_model" and isinstance(messages, dict):
+        # Stored decision requests also appear in the trace viewer's message timeline, including existing traces.
+        messages = [
+            {
+                "kind": "request",
+                "parts": [{"part_kind": "user-prompt", "content": json.dumps(messages, ensure_ascii=False, indent=2)}],
+            }
+        ]
     return AgentTraceDto.of(trace, output=trace.output, messages=messages)
