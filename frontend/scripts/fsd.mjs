@@ -36,7 +36,7 @@ export const fsd = {
           if (!node.source || node.source.type !== "Literal" || !path) return;
           const violation = importViolation(context.filename, path);
 
-          if (violation === "imports a higher layer" || violation === "imports a sibling slice") context.report({ node, messageId: "invalid", data: { violation } });
+          if (violation) context.report({ node, messageId: "invalid", data: { violation } });
         }
 
         return { ImportDeclaration: check, ExportNamedDeclaration: check, ExportAllDeclaration: check, ImportExpression: check };

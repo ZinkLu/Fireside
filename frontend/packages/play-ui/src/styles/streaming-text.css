@@ -1,3 +1,4 @@
+@layer components {
 /* Reserve no inline space for the pen so line breaks stay identical after it leaves. */
 .fs-stream-caret {
   display: inline;
@@ -23,4 +24,5 @@
 
 @media (prefers-reduced-motion: reduce) {
   .fs-stream-caret::after { animation: none; }
+}
 }

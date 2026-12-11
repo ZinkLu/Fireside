@@ -64,7 +64,7 @@ function documentAttributes(
   invalid: ReturnType<typeof useFieldAria>["aria-invalid"],
 ): NonNullable<EditorProps["attributes"]> {
   const attributes: NonNullable<EditorProps["attributes"]> = {
-    class: "fs-document-content", role: "textbox", "aria-label": label, "aria-multiline": "true",
+    "data-testid": "document-text", class: "fs-document-content", role: "textbox", "aria-label": label, "aria-multiline": "true",
     "aria-readonly": String(!editable), "aria-disabled": String(disabled), "data-document-editor": "",
   };
 
@@ -516,12 +516,12 @@ export function DocumentEditor({
 
   return <div
     data-measure={measure}
-    className={`fs-document-editor${compact ? " is-compact" : ""}${readOnly ? " is-readonly" : ""}${disabled ? " is-disabled" : ""}${foldLeadingH1 ? " has-folded-h1" : ""}${className ? ` ${className}` : ""}`}
+    data-testid="document-editor" data-folded-title={foldLeadingH1 || undefined} className={`fs-document-editor${compact ? " is-compact" : ""}${readOnly ? " is-readonly" : ""}${disabled ? " is-disabled" : ""}${foldLeadingH1 ? " has-folded-h1" : ""}${className ? ` ${className}` : ""}`}
   >
     {/* Reading and compact sidebar notes omit the sticky format bar; disabled full editors keep it locked in place. */}
     {editor && !readOnly && !compact ? <DocumentFormatBar ref={formatBar} editor={editor} disabled={disabled} onInsertImage={imageTools?.onPickImage} /> : null}
     <DocumentImageContext.Provider value={imageTools?.resolve ?? null}>
-      <EditorContent editor={editor} className="fs-document-surface" />
+      <EditorContent editor={editor} data-testid="document-surface" className="fs-document-surface" />
     </DocumentImageContext.Provider>
     {/* Mounted for the editor's lifetime: registering the bubble's plugin later would reset a caret the author just moved. */}
     {editor && selectionTools ? <SelectionBubble editor={editor} {...selectionTools}

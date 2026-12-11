@@ -8,7 +8,7 @@ import { APP_MODULES } from "@/entities/navigation";
 import { QueryState } from "@/entities/queries";
 import { AdventureCard, GameActionMenu, GameDeleteDialog, RecentGamesMenu, SampleCard } from "@/widgets/gameLibrary";
 import { CurrentGame } from "@/widgets/hearth";
-import "../../features/modules/library.css";
+import "@/features/modules";
 
 export function HomePage() {
   const library = usePlayLibrary();
@@ -46,7 +46,7 @@ export function HomePage() {
                 <RecentGamesMenu firstPage={data.games} updatedAt={library.dataUpdatedAt} currentId={current?.id} onDelete={setDeleting} />
               ) : null}
               {current ? (
-                <div className="lobby-current">
+                <div data-testid="lobby-current" className="lobby-current">
                   <CurrentGame
                     summary={current}
                     module={data.modules.find((m) => m.id === current.module_id)}
@@ -93,7 +93,7 @@ export function HomePage() {
                       tone="invite"
                       icon="module"
                       title="书架上还是空的。"
-                      action={<Link className="fs-btn fs-btn--primary" to={APP_MODULES.modules.to}>前往工坊</Link>}
+                      action={<Link data-variant="primary" className="fs-btn fs-btn--primary" to={APP_MODULES.modules.to}>前往工坊</Link>}
                     />
                   )}
                 </section>

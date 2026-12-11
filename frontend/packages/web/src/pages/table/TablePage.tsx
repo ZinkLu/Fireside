@@ -52,7 +52,6 @@ import { errorText } from "@/shared/i18n/errors";
 import { useAppTheme } from "@/entities/preferences";
 import { QueryState } from "@/entities/queries";
 import { TraceList } from "@/widgets/agentTraces";
-import "../../widgets/table/play.css";
 
 function toPlaybackEvent(
   event: GameEvent,
@@ -621,7 +620,7 @@ function Table({ game, isGuest }: { game: GameDetail; isGuest: boolean }) {
   };
 
   return (
-    <ThemeScope theme={tableTheme.theme} className="table-layout">
+    <ThemeScope theme={tableTheme.theme} data-testid="table-layout" className="table-layout">
       {isPhone ? <PhoneLayout ctx={ctx} /> : <TableLayout ctx={ctx} />}
       {seatsOpen && !isGuest ? (
         <Dialog open title="座位与邀请" onClose={() => { setSeatsOpen(false); }} wide>

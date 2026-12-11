@@ -26,8 +26,7 @@ import { useAction } from "@/entities/mutations";
 import { APP_MODULES } from "@/entities/navigation";
 import { useAppTheme } from "@/entities/preferences";
 import { QueryState } from "@/entities/queries";
-import "../../features/modules/modules.css";
-import "../../widgets/editor/studio-desk.css";
+import "@/widgets/editor";
 
 /** Module creation payload; rules is sent only when a rule system is chosen. */
 interface ModuleCreateBody {
@@ -46,7 +45,7 @@ function ModuleStudioCard({ module, worldName, index }: { module: ModuleListItem
   return (
     <MotionReveal variant="rise" delayIndex={index}>
       <ThemeScope theme={theme} className="studio-module-scope">
-        <Link className="module-card studio-module-card fs-motion-card is-interactive" to={`/modules/${module.id}`}>
+        <Link className="studio-module-card fs-motion-card is-interactive" to={`/modules/${module.id}`}>
           <ProceduralCover className="studio-module-cover" title={module.title} seed={module.id} variant="studio">
             <div className="studio-cover-chips">
               <span className="studio-chip-glass">

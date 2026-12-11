@@ -14,7 +14,7 @@ export function ClueAttachment({ detail, images }: {
   if (!image || failedKey === image.key) return null;
 
   return (
-    <figure className="fs-clue-attachment">
+    <figure data-testid="clue-attachment" className="fs-clue-attachment">
       <img
         src={mediaImageUrl(image.key, "medium")}
         srcSet={bodyImageSrcSet(image)}

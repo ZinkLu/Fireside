@@ -1,3 +1,4 @@
+@layer components {
 /* One property per row. Reveal its input outline on hover or focus. */
 .fs-props { display: grid; }
 .fs-props__row { display: grid; grid-template-columns: minmax(96px, 128px) minmax(0, 1fr) var(--size-control-sm); align-items: center; min-height: var(--size-control-md); column-gap: var(--space-2); }
@@ -14,3 +15,4 @@
 .fs-props__name .fs-input { color: var(--text-3); }
 .fs-props .fs-select-wrap, .fs-props .fs-select { width: auto; }
 .fs-props .fs-check { min-height: var(--size-control-sm); padding-inline: var(--space-2); }
+}

@@ -7,8 +7,8 @@ interface StaggerStyle extends CSSProperties {
 }
 
 /** List container for GameRow items. */
-export function GameList({ children, className }: { children: ReactNode; className?: string }) {
-  return <ul className={className ? `fs-game-list ${className}` : "fs-game-list"}>{children}</ul>;
+export function GameList({ children, className, ...attributes }: React.ComponentPropsWithoutRef<"ul">) {
+  return <ul {...attributes} className={className ? `fs-game-list ${className}` : "fs-game-list"}>{children}</ul>;
 }
 
 /** Responsive card grid for ModuleCard items. */
@@ -143,7 +143,7 @@ export function ModuleCard({
   const showCoverImage = shouldShowCoverImage(coverImage, failedSrc);
 
   return (
-    <article className={className ? `fs-module-card ${className}` : "fs-module-card"}>
+    <article data-testid="module-card" className={className ? `fs-module-card ${className}` : "fs-module-card"}>
       {showCoverImage && coverImage ? (
         <div className="fs-module-card__cover fs-module-card__cover--image" data-cover-kind="image">
           <img

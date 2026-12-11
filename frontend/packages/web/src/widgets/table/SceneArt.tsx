@@ -95,11 +95,11 @@ export function SceneBackdrop({ image }: { image: ImageView | null }) {
   if (!current && !leaving) return null;
 
   return (
-    <div className="fs-table-backdrop" aria-hidden="true">
+    <div data-testid="table-backdrop" className="fs-table-backdrop" aria-hidden="true">
       {leaving ? (
         <img
           key={`leave:${leaving.key}`}
-          className="fs-table-backdrop__img is-leaving"
+          data-testid="table-backdrop-img" data-leaving="true" className="fs-table-backdrop__img is-leaving"
           src={stageImageUrl(leaving, false)}
           srcSet={backdropSrcSet(leaving)}
           sizes={BACKDROP_SIZES}
@@ -110,7 +110,7 @@ export function SceneBackdrop({ image }: { image: ImageView | null }) {
       {current ? (
         <img
           key={`enter:${current.key}`}
-          className="fs-table-backdrop__img is-entering"
+          data-testid="table-backdrop-img" className="fs-table-backdrop__img is-entering"
           src={stageImageUrl(current, false)}
           srcSet={backdropSrcSet(current)}
           sizes={BACKDROP_SIZES}
@@ -139,11 +139,11 @@ export function StandingPortrait({ speaker }: { speaker: ActiveSpeaker | null })
   if (!wideDesktop || (!current && !leaving)) return null;
 
   return (
-    <div className="fs-table-portrait" aria-hidden="true">
+    <div data-testid="table-portrait" className="fs-table-portrait" aria-hidden="true">
       {leaving ? (
         <img
           key={`leave:${leaving.image.key}`}
-          className="fs-table-portrait__img is-leaving"
+          data-testid="table-portrait-img" data-leaving="true" className="fs-table-portrait__img is-leaving"
           src={stageImageUrl(leaving.image, true)}
           alt=""
           decoding="async"
@@ -152,7 +152,7 @@ export function StandingPortrait({ speaker }: { speaker: ActiveSpeaker | null })
       {current ? (
         <img
           key={`enter:${current.image.key}`}
-          className="fs-table-portrait__img is-entering"
+          data-testid="table-portrait-img" className="fs-table-portrait__img is-entering"
           src={stageImageUrl(current.image, true)}
           alt=""
           decoding="async"

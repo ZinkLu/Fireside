@@ -1,3 +1,4 @@
+@layer ui-primitives {
 /* Pure-CSS 3D layered D20 emblem: ordered breathing micro-tremor & busy spin.
  * Geometry matches the b7059152 baseline; only offsets and overall cadence are retimed.
  * At 1.8s: first pose 90ms, strongest shake 756ms, low-amplitude tail 180ms, rest 144ms. */
@@ -149,7 +150,7 @@
   position: absolute;
   inset: 2px;
   border-radius: var(--radius-full);
-  border: 1px solid color-mix(in srgb, var(--accent-hover) 72%, #ffffff);
+  border: 1px solid color-mix(in srgb, var(--accent-hover) 72%, var(--ink-white));
   opacity: 0;
   pointer-events: none;
   will-change: transform, opacity;
@@ -206,7 +207,7 @@
 }
 
 .fs-d20-emblem__facets {
-  stroke: color-mix(in srgb, var(--accent-hover) 68%, #ffffff);
+  stroke: color-mix(in srgb, var(--accent-hover) 68%, var(--ink-white));
   stroke-width: 0.95;
   stroke-linecap: round;
   opacity: 0.84;
@@ -415,4 +416,29 @@
   .fs-d20-btn:hover .fs-d20-btn__arrow {
     transform: none !important;
   }
+}
+
+.fs-d20-emblem--outline .fs-d20-emblem__back-shell,
+.fs-d20-emblem--outline .fs-d20-emblem__body {
+  fill: transparent;
+  stroke: currentColor;
+}
+
+.fs-d20-emblem--outline .fs-d20-emblem__back-struts,
+.fs-d20-emblem--outline .fs-d20-emblem__facets,
+.fs-d20-emblem--outline .fs-d20-emblem__core {
+  stroke: currentColor;
+}
+
+.fs-d20-emblem--outline .fs-d20-emblem__core {
+  stroke-width: var(--die-core-width, 1.05);
+  fill: var(--die-core-fill, transparent);
+}
+
+.fs-d20-emblem--outline .fs-d20-emblem__glint {
+  fill: var(--die-glint-fill, currentColor);
+}
+
+
+.fs-d20-emblem--outline .fs-d20-emblem__body { stroke-width: var(--die-body-width, 1.3); }
 }

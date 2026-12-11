@@ -57,13 +57,13 @@ export function SeatCard({
 
   return (
     <li
-      className={classes}
+      data-testid="seat-card" className={classes}
       style={seatStyle}
     >
       <div className="fs-seat-card__top">
         <div className="fs-seat-card__avatar">{avatar}</div>
         <div className="fs-seat-card__who">
-          <div className="fs-seat-card__name">
+          <div data-testid="seat-card-name" className="fs-seat-card__name">
             <strong>{name}</strong>
             {badge}
           </div>

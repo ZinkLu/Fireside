@@ -138,7 +138,7 @@ export function LobbyHero({
   ].filter(Boolean).join(" ");
 
   return (
-    <article className={classes}>
+    <article data-testid="lobby-hero" className={classes}>
       {backdropSrc ? (
         <div className="fs-lobby-hero__art" aria-hidden="true">
           <img src={backdropSrc} alt="" />

@@ -9,7 +9,7 @@ import { faceImageUrl } from "@/entities/media";
 import { useAction } from "@/entities/mutations";
 import { errorText } from "@/shared/i18n/errors";
 import { useLaunchTransition } from "@/features/launch";
-import "../../widgets/table/play.css";
+import "@/widgets/table";
 
 function apiErrorToJoinError(error: ApiError): JoinRequestError {
   return { status: error.status, code: error.code, message: errorText(error) };

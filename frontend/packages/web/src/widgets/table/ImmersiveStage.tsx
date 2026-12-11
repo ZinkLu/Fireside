@@ -25,7 +25,7 @@ export function ImmersiveStage({ speaker, title, time, onBack }: {
       {speaker && src && src !== failedKey ? (
         <img
           key={src}
-          className="fs-immersive-stage__portrait"
+          data-testid="immersive-stage-portrait" className="fs-immersive-stage__portrait"
           src={src}
           alt={speaker.name}
           decoding="async"

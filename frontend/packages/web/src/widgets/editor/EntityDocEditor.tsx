@@ -1,3 +1,4 @@
+import workspaceEditorStyles from "./workspace-editor.module.css";
 import { createDocument, findDocTypeSchema, formatAttrValue, seatOptionOf, toIconName, type SeatOption } from "@/entities/documents";
 import { restoreDocument } from "@/entities/modules";
 import { uploadMedia, useMediaAsset, useMediaImages, faceImageUrl, stageImageUrl, toDocumentImageAsset } from "@/entities/media";
@@ -245,18 +246,18 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, frontPageTi
     window.setTimeout(() => { URL.revokeObjectURL(url); }, 1000);
   };
 
-  return <article className="ed-doc" onKeyDown={event => {
+  return <article className={workspaceEditorStyles["ed-doc"]} onKeyDown={event => {
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
       event.preventDefault();
 
       if (editor.dirty && !editor.busy && !editor.changedExternally && fields.name.trim()) editor.save.mutate();
     }
   }}>
-    <header className="ed-head">
-      <div className="ed-title-row">
+    <header data-testid="document-header" className={workspaceEditorStyles["ed-head"]}>
+      <div className={workspaceEditorStyles["ed-title-row"]}>
         <Button
           variant="ghost"
-          className={frontPageTitle ? "ed-front-cover" : "ed-avatar-btn"}
+          data-testid="editor-avatar-btn" className={frontPageTitle ? workspaceEditorStyles["ed-front-cover"] : workspaceEditorStyles["ed-avatar-btn"]}
           aria-label={imageLabel}
           title={imageLabel}
           disabled={disabled}
@@ -265,19 +266,19 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, frontPageTi
           {frontPageTitle ? <>
             {avatarImage && <img src={stageImageUrl(avatarImage, false)} alt="" />}
             <span>{imageLabel}</span>
-          </> : <span className={`fs-avatar fs-avatar--lg${fields.avatar_ref ? "" : " fs-avatar--empty"}`}>
-            {avatarUrl ? <img src={avatarUrl} alt="" /> : <span className="fs-avatar__char" aria-hidden="true">{seatInitial(fields.name)}</span>}
+          </> : <span data-testid="avatar" className={`fs-avatar fs-avatar--lg${fields.avatar_ref ? "" : " fs-avatar--empty"}`}>
+            {avatarUrl ? <img src={avatarUrl} alt="" /> : <span data-testid="avatar-char" className="fs-avatar__char" aria-hidden="true">{seatInitial(fields.name)}</span>}
           </span>}
         </Button>
-        <div className="ed-title-main">
-          <div className="ed-title-line">
-            {frontPageTitle ? <h1 className="ed-title">{frontPageTitle}</h1> : <TextInput className="ed-title" aria-label="标题" placeholder="未命名" value={fields.name} readOnly={readingMode} disabled={disabled} onChange={name => { if (!readingMode) editor.change({name}); }} />}
-            <div className="ed-title-actions">
-              <span className="ed-saved" role="status">{sync.failure ? "正文无法保存" : sync.disconnected ? "正在重新连接" : !sync.ready ? "正在同步正文…" : sync.dirty || editor.dirty ? "保存中…" : "已保存"}</span>
+        <div className={workspaceEditorStyles["ed-title-main"]}>
+          <div className={workspaceEditorStyles["ed-title-line"]}>
+            {frontPageTitle ? <h1 className={workspaceEditorStyles["ed-title"]}>{frontPageTitle}</h1> : <TextInput className={workspaceEditorStyles["ed-title"]} aria-label="标题" placeholder="未命名" value={fields.name} readOnly={readingMode} disabled={disabled} onChange={name => { if (!readingMode) editor.change({name}); }} />}
+            <div data-testid="editor-title-actions" className={workspaceEditorStyles["ed-title-actions"]}>
+              <span data-testid="editor-saved" className={workspaceEditorStyles["ed-saved"]} role="status">{sync.failure ? "正文无法保存" : sync.disconnected ? "正在重新连接" : !sync.ready ? "正在同步正文…" : sync.dirty || editor.dirty ? "保存中…" : "已保存"}</span>
               <Button
                 variant="ghost"
                 size="sm"
-                className="ed-read-toggle"
+                className={workspaceEditorStyles["ed-read-toggle"]}
                 aria-pressed={readingMode}
                 disabled={disabled}
                 onClick={() => { setReadingMode((prev) => !prev); }}
@@ -289,7 +290,7 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, frontPageTi
                 <Button
                   variant="ghost"
                   size="sm"
-                  className="ed-core-toggle"
+                  className={workspaceEditorStyles["ed-core-toggle"]}
                   aria-pressed={isCore}
                   disabled={disabled}
                   onClick={() => { editor.change({attributes: {...fields.attributes, core: !isCore}}); }}
@@ -306,7 +307,7 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, frontPageTi
           </div>
           {!frontPageTitle && showSummary ? (
             <TextInput
-              className="ed-summary"
+              className={workspaceEditorStyles["ed-summary"]}
               aria-label="公开简介"
               autoFocus={addingSummary && !fields.summary}
               placeholder={isCharacter ? "选座时公开的一句话简介…" : "一句话简介…"}
@@ -319,16 +320,16 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, frontPageTi
         </div>
       </div>
 
-      {frontPageTitle ? <div className="ed-meta-bar">
-        <span className="ed-meta-pill is-static"><Icon name="book" size={14} />玩家扉页</span>
+      {frontPageTitle ? <div className={workspaceEditorStyles["ed-meta-bar"]}>
+        <span className={`${workspaceEditorStyles["ed-meta-pill"]} is-static`}><Icon name="book" size={14} />玩家扉页</span>
         <span className="muted">大厅卡片摘录正文首段</span>
         <Button size="sm" disabledReason={!sync.ready || sync.dirty || editor.dirty || editor.busy ? "正在保存扉页" : undefined}
           onClick={() => { setPreviewOpen(true); }}>预览发布效果</Button>
-      </div> : <div className="ed-meta-bar">
+      </div> : <div className={workspaceEditorStyles["ed-meta-bar"]}>
         <Button
           variant="ghost"
           size="sm"
-          className={`ed-meta-pill ed-props-toggle${propsOpen ? " is-open" : ""}`}
+          className={`${workspaceEditorStyles["ed-meta-pill"]} ${workspaceEditorStyles["ed-props-toggle"]}${propsOpen ? " is-open" : ""}`}
           aria-expanded={propsOpen}
           ref={propsTrigger}
           aria-controls={propsOpen ? propsPanelId : undefined}
@@ -340,39 +341,39 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, frontPageTi
               <Icon name={toIconName(typeSchema.icon)} size={13} />
               <span>{typeLabel}</span>
               {scope === "module" && isCharacter ? (
-                <span className={`ed-meta-pill-sub${seat !== "none" ? " is-seat-active" : ""}`}>
+                <span className={`${workspaceEditorStyles["ed-meta-pill-sub"]}${seat !== "none" ? " is-seat-active" : ""}`}>
                   {SEAT_LABELS[seat]}
                 </span>
               ) : null}
-              <span className="ed-meta-pill-sub ed-props-label">
+              <span className={`${workspaceEditorStyles["ed-meta-pill-sub"]} ${workspaceEditorStyles["ed-props-label"]}`}>
                 <span>属性</span>
-                {attrCount > 0 ? <span className="ed-count-badge">{attrCount}</span> : null}
+                {attrCount > 0 ? <span className={workspaceEditorStyles["ed-count-badge"]}>{attrCount}</span> : null}
               </span>
             </>
           ) : (
             <>
               <Icon name="sliders" size={13} />
               <span>属性</span>
-              {attrCount > 0 ? <span className="ed-count-badge">{attrCount}</span> : null}
+              {attrCount > 0 ? <span className={workspaceEditorStyles["ed-count-badge"]}>{attrCount}</span> : null}
             </>
           )}
-          <Icon name="chevron" size={12} className="ed-props-chevron" />
+          <Icon name="chevron" size={12} className={workspaceEditorStyles["ed-props-chevron"]} />
         </Button>
-        <div className="ed-meta-details">
+        <div className={workspaceEditorStyles["ed-meta-details"]}>
           {source && moduleId ? (
-            <span className="ed-meta-source">
-              <span className="ed-meta-pill is-static">{source.overridden ? "模组改写" : "引用自世界"}</span>
+            <span className={workspaceEditorStyles["ed-meta-source"]}>
+              <span className={`${workspaceEditorStyles["ed-meta-pill"]} is-static`}>{source.overridden ? "模组改写" : "引用自世界"}</span>
               <Button variant="ghost" size="sm" onClick={() => { setSourceOpen(true); }}>查看来源</Button>
             </span>
           ) : null}
           {aliases.map(alias => (
-            <span key={alias} className="ed-alias-chip">
+            <span key={alias} className={workspaceEditorStyles["ed-alias-chip"]}>
               <span>{alias}</span>
               <Button
                 variant="ghost"
                 size="sm"
                 icon
-                className="ed-alias-remove"
+                className={workspaceEditorStyles["ed-alias-remove"]}
                 aria-label={`移除别名 ${alias}`}
                 disabled={disabled}
                 onClick={() => { commitAliases(aliases.filter(item => item !== alias)); }}
@@ -383,7 +384,7 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, frontPageTi
           ))}
           {addingAlias ? (
             <TextInput
-              className="ed-alias-input"
+              className={workspaceEditorStyles["ed-alias-input"]}
               aria-label="添加别名"
               placeholder="输入别名，回车添加"
               autoFocus
@@ -408,7 +409,7 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, frontPageTi
             <Button
               variant="ghost"
               size="sm"
-              className="ed-meta-add"
+              className={workspaceEditorStyles["ed-meta-add"]}
               disabled={disabled}
               onClick={() => { setAddingAlias(true); }}
             >
@@ -420,7 +421,7 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, frontPageTi
             <Button
               variant="ghost"
               size="sm"
-              className="ed-meta-add"
+              className={workspaceEditorStyles["ed-meta-add"]}
               disabled={disabled}
               onClick={() => { setAddingSummary(true); }}
             >
@@ -433,9 +434,9 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, frontPageTi
     </header>
 
     {propsOpen ? (
-      <section id={propsPanelId} aria-label="文档属性" className="ed-props-panel">
-        <div className="ed-props-panel-head">
-          <span className="ed-props-panel-title">文档属性</span>
+      <section id={propsPanelId} aria-label="文档属性" className={workspaceEditorStyles["ed-props-panel"]}>
+        <div className={workspaceEditorStyles["ed-props-panel-head"]}>
+          <span className={workspaceEditorStyles["ed-props-panel-title"]}>文档属性</span>
           <Button variant="ghost" size="sm" onClick={() => {
             setPropsOpen(false);
             propsTrigger.current?.focus();
@@ -449,7 +450,7 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, frontPageTi
     ) : null}
 
     {editor.changedExternally || Boolean(editor.save.error) || sync.failure || sync.draftProblem ? (
-      <div className="ed-notices">
+      <div className={workspaceEditorStyles["ed-notices"]}>
         {editor.changedExternally && <Banner tone="warning">文档属性已在别处更新。<Button onClick={editor.cancel}>载入最新属性</Button></Banner>}
         {Boolean(editor.save.error) && <Banner tone="danger">{errorText(editor.save.error)} <Button onClick={() => { editor.save.mutate(); }}>重试</Button></Banner>}
         {sync.failure && <Banner tone="danger">{bodyFailureText(sync.failure)}</Banner>}
@@ -458,7 +459,7 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, frontPageTi
     ) : null}
 
     <div>
-      {sync.ready && <DocumentEditor key={`${entity.id}:${String(sync.generation)}`} className="ed-body" label="正文" documentTitle={fields.name} readOnly={readingMode || Boolean(sync.failure)} onMount={onEditorMount}
+      {sync.ready && <DocumentEditor key={`${entity.id}:${String(sync.generation)}`} className={workspaceEditorStyles["ed-body"]} label="正文" documentTitle={fields.name} readOnly={readingMode || Boolean(sync.failure)} onMount={onEditorMount}
         collaboration={collaboration} disabled={deleting}
         mentions={mentions.filter(m => m.id !== entity.id)} onMentionClick={onOpenDoc} resolveMention={resolveMention}
         imageTools={imageTools}

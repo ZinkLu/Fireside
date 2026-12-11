@@ -1,3 +1,4 @@
+@layer components {
 /* Full-viewport ceremonial dice tray stage: curtain mask, wall impacts, hero reveal, and FLIP card contraction. */
 
 .fs-roll-stage {
@@ -336,7 +337,7 @@
 /* Phase 3: FLIP morphing card contracting straight into the feed RollCard slot (synced to ROLL_STAGE_SETTLE_MS / --motion-roll-settle). */
 .fs-roll-stage__flight {
   position: fixed;
-  z-index: 4;
+  z-index: var(--z-marker);
   pointer-events: none;
   transform-origin: center center;
   will-change: transform, opacity;
@@ -434,7 +435,7 @@
   50% { opacity: 1; }
 }
 
-@media (max-width: 719px) {
+@media (max-width: 720px) {
   .fs-roll-stage__frame {
     inset: 10px;
   }
@@ -446,4 +447,5 @@
   .fs-roll-stage__hint.is-ready {
     animation: none !important;
   }
+}
 }

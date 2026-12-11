@@ -141,16 +141,16 @@ function isPlainString(node: ReactNode): node is string {
 function CrestGeometry({ variant }: { variant: CrestVariant }) {
   if (variant === "diamond") {
     return (
-      <span className="fs-spotlight__orbit fs-spotlight__orbit--diamond">
-        <span className="fs-spotlight__orbit-frame" />
+      <span data-testid="spotlight-orbit" data-variant="diamond" className="fs-spotlight__orbit fs-spotlight__orbit--diamond">
+        <span data-testid="spotlight-orbit-frame" className="fs-spotlight__orbit-frame" />
       </span>
     );
   }
 
   if (variant === "hex") {
     return (
-      <span className="fs-spotlight__orbit fs-spotlight__orbit--hex">
-        <svg className="fs-spotlight__orbit-svg" viewBox="0 0 260 260" fill="none">
+      <span data-testid="spotlight-orbit" data-variant="hex" className="fs-spotlight__orbit fs-spotlight__orbit--hex">
+        <svg data-testid="spotlight-orbit-svg" className="fs-spotlight__orbit-svg" viewBox="0 0 260 260" fill="none">
           <polygon points="130,10 234,70 234,190 130,250 26,190 26,70" className="fs-spotlight__orbit-outer" />
           <polygon points="130,36 211,83 211,177 130,224 49,177 49,83" className="fs-spotlight__orbit-inner" />
         </svg>
@@ -160,8 +160,8 @@ function CrestGeometry({ variant }: { variant: CrestVariant }) {
 
   if (variant === "compass") {
     return (
-      <span className="fs-spotlight__orbit fs-spotlight__orbit--compass">
-        <svg className="fs-spotlight__orbit-svg" viewBox="0 0 260 260" fill="none">
+      <span data-testid="spotlight-orbit" data-variant="compass" className="fs-spotlight__orbit fs-spotlight__orbit--compass">
+        <svg data-testid="spotlight-orbit-svg" className="fs-spotlight__orbit-svg" viewBox="0 0 260 260" fill="none">
           <circle cx="130" cy="130" r="118" className="fs-spotlight__orbit-dash" />
           <circle cx="130" cy="130" r="96" className="fs-spotlight__orbit-outer" />
           <path d="M130 6V24M130 236V254M6 130H24M236 130H254" className="fs-spotlight__orbit-ticks" />
@@ -171,7 +171,7 @@ function CrestGeometry({ variant }: { variant: CrestVariant }) {
     );
   }
 
-  return <span className="fs-spotlight__orbit fs-spotlight__orbit--ring" />;
+  return <span data-testid="spotlight-orbit" data-variant="ring" className="fs-spotlight__orbit fs-spotlight__orbit--ring" />;
 }
 
 /** Fixed-geometry full-width hero with seamless portrait/crest showcase, swipe switching, and centered dossier. */
@@ -253,10 +253,10 @@ export function CharacterSpotlight({
       onTouchEnd={canSwipe ? onTouchEnd : undefined}
       onTouchCancel={canSwipe ? onTouchCancel : undefined}
     >
-      <div className="fs-spotlight__visual" key={`art-${characterKey}`}>
+      <div data-testid="spotlight-visual" className="fs-spotlight__visual" key={`art-${characterKey}`}>
         {showPortrait && portraitSrc ? (
           <img
-            className="fs-spotlight__portrait"
+            data-testid="character-portrait" className="fs-spotlight__portrait"
             src={portraitSrc}
             alt=""
             onError={() => { setFailedSrc(portraitSrc); }}
@@ -264,9 +264,9 @@ export function CharacterSpotlight({
         ) : (
           <div className="fs-spotlight__crest" aria-hidden="true">
             <CrestGeometry variant={crestVariant} />
-            <span className="fs-spotlight__watermark">{watermark}</span>
-            <span className="fs-spotlight__medallion">
-              <span className="fs-spotlight__medallion-ring" />
+            <span data-testid="spotlight-watermark" className="fs-spotlight__watermark">{watermark}</span>
+            <span data-testid="spotlight-medallion" className="fs-spotlight__medallion">
+              <span data-testid="spotlight-medallion-ring" className="fs-spotlight__medallion-ring" />
               {emblemIcon ? (
                 <Icon name={emblemIcon} size={40} className="fs-spotlight__medallion-icon" />
               ) : (
@@ -388,13 +388,13 @@ export function LineupPip({
   return (
     <button
       type="button"
-      className={classes}
+      data-testid="launch-bar-pip" className={classes}
       style={pipStyle}
       aria-label={label}
       aria-pressed={active}
       onClick={onClick}
     >
-      <span className="fs-launch-bar__pip-ring">
+      <span data-testid="launch-bar-pip-ring" className="fs-launch-bar__pip-ring">
         {children}
         {badge ? (
           <span className={badgeTone === "muted" ? "fs-launch-bar__pip-badge is-open" : "fs-launch-bar__pip-badge"} aria-hidden="true">
@@ -472,7 +472,7 @@ export function LaunchBar({
         ) : null}
         <div className="fs-launch-bar__launch">
           <div className="fs-launch-bar__copy">
-            <strong className="fs-launch-bar__headline">{headline}</strong>
+            <strong data-testid="launch-bar-headline" className="fs-launch-bar__headline">{headline}</strong>
             {meta ? <span className="fs-launch-bar__meta">{meta}</span> : null}
           </div>
           <D20ActionButton

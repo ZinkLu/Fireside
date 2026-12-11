@@ -1,3 +1,4 @@
+@layer ui-primitives {
 .fs-hover-card { display: inline-flex; min-width: 0; }
 .fs-hover-card__panel[popover] {
   position: fixed;
@@ -14,3 +15,4 @@
   box-shadow: var(--shadow-dialog);
 }
 .fs-hover-card__panel::backdrop { background: transparent; }
+}

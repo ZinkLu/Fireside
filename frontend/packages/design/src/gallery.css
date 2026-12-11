@@ -1,3 +1,4 @@
+@layer features {
 /* Component gallery layout and specimen styles using @fireside/theme tokens. */
 
 .fs2-shell {
@@ -1051,4 +1052,5 @@
     grid-template-columns: 1fr;
     gap: var(--space-2);
   }
+}
 }

@@ -183,7 +183,7 @@ export function ChatThreadView({
           {messages.map((item) => {
             if (item.kind === "reveal") {
               return (
-                <li key={item.id} className="fs-whisper__reveal">
+                <li key={item.id} data-testid="whisper-reveal" className="fs-whisper__reveal">
                   <small>
                     <Icon name="eye" size={13} />
                     GM 透露{item.title ? `：${item.title}` : ""}
@@ -263,7 +263,7 @@ export function ChatComposerBar({
     <div className="fs-chat__foot">
       {error}
       <form
-        className="fs-chat__composer fs-whisper__input"
+        data-testid="whisper-input" className="fs-chat__composer fs-whisper__input"
         onSubmit={(event) => {
           event.preventDefault();
           triggerSubmit();

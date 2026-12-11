@@ -83,7 +83,7 @@ export function DiceTray({
 /** The check's recorded derivation: a quiet labelled line, clamped in place with the full text on hover. */
 function RollBasis({ className, text }: { className: string; text: string }) {
   return (
-    <p className={className} title={text}>
+    <p data-testid="roll-basis" className={className} title={text}>
       <span className="fs-roll-basis__label">依据</span>
       <span className="fs-roll-basis__text">{text}</span>
     </p>
@@ -152,7 +152,7 @@ export function RollCard({ roll, actor, avatar, live, staging = false, landed = 
   const valueTitle = [verdict.label, secret ? "暗骰" : null].filter(Boolean).join(" · ") || undefined;
 
   return (
-    <article className={classes} aria-label={accessibleLabel} aria-hidden={staging || undefined}>
+    <article data-testid="roll-result" data-settled={compact || undefined} data-verdict={verdict.outcome} className={classes} aria-label={accessibleLabel} aria-hidden={staging || undefined}>
       {avatar}
       <div className="fs-roll__dice">
         <DiceTray roll={roll} moving={Boolean(live) && !reduced && !staging} size={dieSize} />
@@ -299,11 +299,11 @@ export function RollPromptCard({
 
   return (
     <section
-      className={`fs-roll-prompt${waiting ? " fs-roll-prompt--waiting" : mine ? " is-mine" : " fs-roll-prompt--gm"}`}
+      data-testid="roll-prompt" data-mode={mode} className={`fs-roll-prompt${waiting ? " fs-roll-prompt--waiting" : mine ? " is-mine" : " fs-roll-prompt--gm"}`}
       aria-label={label}
     >
       {waiting ? (
-        <div className="fs-roll-prompt__die" aria-hidden="true">
+        <div data-testid="roll-prompt-die" className="fs-roll-prompt__die" aria-hidden="true">
           <D20Emblem framed breathing size={20} />
         </div>
       ) : null}
@@ -321,7 +321,7 @@ export function RollPromptCard({
       </div>
       {waiting ? (
         <span className="fs-thinking" role="status" title={`等${who}掷骰`} aria-label={`等${who}掷骰`}>
-          <span className="fs-thinking__dots" aria-hidden="true"><i /><i /><i /></span>
+          <span data-testid="thinking-dots" className="fs-thinking__dots" aria-hidden="true"><i /><i /><i /></span>
         </span>
       ) : (
         <div className="fs-roll-prompt__act">

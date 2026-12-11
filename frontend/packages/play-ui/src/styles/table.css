@@ -1,3 +1,4 @@
+@layer components {
 /* Dialogue and narration follow printed script conventions. Cues sit in the margin on wide screens and move inline on mobile. See --cue-w and --cue-gap in layout.css. */
 
 /* Name badges fall back to the initial character. */
@@ -260,7 +261,7 @@
 .fs-thinking--compact .fs-thinking__dots { gap: 2px; }
 .fs-thinking--line { align-self: flex-start; font-size: 15px; line-height: 26px; }
 .fs-thinking__pen { position: relative; display: inline-grid; width: 28px; height: 24px; flex: none; align-content: center; color: var(--accent-ink); }
-.fs-thinking__quill { position: relative; z-index: 1; transform-origin: 80% 80%; animation: fs-quill-write 1.8s var(--ease-standard) infinite; }
+.fs-thinking__quill { position: relative; z-index: var(--z-content); transform-origin: 80% 80%; animation: fs-quill-write 1.8s var(--ease-standard) infinite; }
 .fs-thinking__rule { position: absolute; right: 0; bottom: 1px; left: 0; height: 1px; background: var(--fire); transform-origin: left; animation: fs-writing-rule 1.8s var(--ease-standard) infinite; }
 .fs-thinking__dots { display: inline-flex; gap: var(--space-1); }
 .fs-thinking__dots i { width: 3px; height: 3px; border-radius: 50%; background: currentColor; opacity: .25; animation: fs-dot 1.2s infinite; }
@@ -979,10 +980,10 @@
   gap: var(--space-2);
 }
 
-@media (max-width: 719px), (pointer: coarse) {
+@media (max-width: 720px), (pointer: coarse) {
   .fs-dock-advance__kbd { display: none; }
 }
-@media (max-width: 719px) {
+@media (max-width: 720px) {
   .fs-dock-advance { min-height: 50px; padding: var(--space-3); }
   .fs-dock-notice { padding: var(--space-2) var(--space-3); }
   .fs-dock-status { padding: var(--space-2) var(--space-3); }
@@ -1069,7 +1070,7 @@
   opacity: 1;
   transform: scaleY(1);
 }
-@media (max-width: 719px) {
+@media (max-width: 720px) {
   .fs-composer__box::before { display: none; }
 }
 .fs-composer__who {
@@ -1590,7 +1591,7 @@
   position: absolute;
   top: 10px;
   right: 12px;
-  z-index: 2;
+  z-index: var(--z-foreground);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1719,3 +1720,294 @@
 .fs-module__blurb { display: -webkit-box; margin: 2px 0 0; overflow: hidden; color: var(--text-2); font: 400 14px/24px var(--font-story); -webkit-line-clamp: 4; -webkit-box-orient: vertical; }
 .fs-module__foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: auto; padding-top: var(--space-3); }
 .fs-module__foot small { margin-right: auto; color: var(--text-3); font: var(--type-caption); }
+
+/* Story Table visual assets: scene backdrop, standing portrait, speaker faces, roll avatars, character sheet portrait, and clue attachments.
+ */
+
+/* Raise reading and dock layers above backdrop (z-index: var(--z-base)) and standing portrait (z-index: var(--z-content)). */
+.fs-story-surface > :is(.fs-read, .fs-phone__feed) {
+  position: relative;
+  z-index: var(--z-foreground);
+}
+
+/* Both presentations use this single plate behind the story and its controls. */
+.fs-table-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-base);
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+
+.fs-table-backdrop__img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+}
+
+.fs-table-backdrop__img.is-entering {
+  animation: fs-table-art-in 500ms var(--ease-standard) both;
+}
+
+.fs-table-backdrop__img.is-leaving {
+  animation: fs-table-art-out 500ms var(--ease-standard) both;
+}
+
+/* Standing portrait: desktop >1360px right-margin full portrait for the active speaker. */
+.fs-table-portrait {
+  display: none;
+}
+
+@media (min-width: 1361px) {
+  .fs-table-portrait {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    z-index: var(--z-content);
+    display: block;
+    width: clamp(160px, 16vw, 272px);
+    height: min(62vh, 520px);
+    overflow: hidden;
+    pointer-events: none;
+    user-select: none;
+    -webkit-mask-image: linear-gradient(to right, transparent 0%, var(--ink-black) 28%, var(--ink-black) 100%), linear-gradient(to top, transparent 0%, var(--ink-black) 26%, var(--ink-black) 84%, transparent 100%);
+    -webkit-mask-composite: source-in;
+    mask-image: linear-gradient(to right, transparent 0%, var(--ink-black) 28%, var(--ink-black) 100%), linear-gradient(to top, transparent 0%, var(--ink-black) 26%, var(--ink-black) 84%, transparent 100%);
+    mask-composite: intersect;
+  }
+
+  .fs-table-portrait__img {
+    --portrait-opacity: 0.34;
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    object-position: center bottom;
+    opacity: var(--portrait-opacity);
+    transition: opacity 360ms var(--ease-standard);
+  }
+
+  .fs-table-portrait__img.is-entering {
+    animation: fs-table-portrait-in 360ms var(--ease-standard) both;
+  }
+
+  .fs-table-portrait__img.is-leaving {
+    animation: fs-table-portrait-out 300ms var(--ease-standard) both;
+  }
+}
+
+@media (min-width: 1640px) {
+  .fs-table-portrait__img {
+    --portrait-opacity: 0.68;
+  }
+}
+
+/* Speaker face (28px) next to speaker name in story feed (first line of consecutive runs only). */
+.fs-read__col,
+.fs-dock__col {
+  --cue-w: 7.5rem;
+}
+
+@media (max-width: 1360px) {
+  .fs-read__col,
+  .fs-dock__col {
+    --cue-w: 6.25rem;
+  }
+}
+
+.fs-speaker-cue {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  vertical-align: middle;
+}
+
+.fs-speaker-cue__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fs-speaker-cue__face {
+  flex: none;
+}
+
+.fs-read__col .fs-line__who:has(.fs-speaker-cue) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  overflow: visible;
+}
+
+.fs-read__col .fs-speaker-cue {
+  flex-direction: row-reverse;
+}
+
+.fs-phone__col .fs-speaker-cue {
+  margin-right: 4px;
+}
+
+/* RollCard face avatar (48px). */
+.fs-roll--card:has(.fs-roll__avatar) {
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+}
+
+.fs-roll__avatar {
+  flex: none;
+}
+
+@media (max-width: 480px) {
+  .fs-roll--card:has(.fs-roll__avatar) {
+    gap: var(--space-2);
+    padding: var(--space-2);
+  }
+}
+
+/* Character card & GM seat modal lazy full portrait (medium). */
+.fs-sheet__portrait {
+  margin: 0 0 var(--space-4);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--bg-sunken);
+}
+
+.fs-sheet__portrait > img {
+  display: block;
+  width: 100%;
+  max-height: 300px;
+  object-fit: cover;
+  object-position: 50% 18%;
+}
+
+/* Clue picture in private threads, clue lists and notebooks (thumb/medium srcset, lazy). Handouts stay whole. */
+.fs-clue-attachment {
+  margin: var(--space-2) 0 0;
+  overflow: hidden;
+  border: 1px solid var(--paper-line);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--paper-2) 60%, transparent);
+}
+
+.fs-clue-attachment > img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 260px;
+  object-fit: contain;
+  margin-inline: auto;
+}
+
+/* Illustrated story narration event (dispatched document image, lazy medium/thumb srcset). */
+.fs-narration-illustrated {
+  max-width: var(--layout-measure);
+}
+
+.fs-story-attachment {
+  margin: var(--space-3) 0 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--bg-panel);
+}
+
+.fs-story-attachment > img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 360px;
+  object-fit: contain;
+  margin-inline: auto;
+}
+
+/* Body images rendered inside character sheets and knowledge Markdown blocks. */
+.fs-reading-image {
+  margin: var(--space-3) 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel);
+}
+
+.fs-reading-image > img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 320px;
+  object-fit: contain;
+  margin-inline: auto;
+}
+
+.fs-reading-image > figcaption {
+  padding: var(--space-2) var(--space-3);
+  border-top: 1px solid var(--line-subtle, var(--line));
+  color: var(--text-2);
+  font: 400 12px/1.4 var(--font-sans);
+  text-align: center;
+}
+
+.fs-reading-image__missing {
+  display: grid;
+  place-items: center;
+  min-height: 88px;
+  padding: var(--space-3);
+  color: var(--text-3);
+  font: 500 12px/1.4 var(--font-sans);
+}
+
+/* Small preview thumbnail inside human GM dispatch dialogs. */
+.fs-gm-image-preview {
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg-sunken, var(--bg-base));
+}
+
+.fs-gm-image-preview > img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 160px;
+  object-fit: contain;
+  margin-inline: auto;
+}
+
+@keyframes fs-table-art-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes fs-table-portrait-in {
+  from { opacity: 0; }
+  to { opacity: var(--portrait-opacity, 0.34); }
+}
+
+@keyframes fs-table-portrait-out {
+  from { opacity: var(--portrait-opacity, 0.34); }
+  to { opacity: 0; }
+}
+
+@keyframes fs-table-art-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fs-table-backdrop__img.is-entering,
+  .fs-table-backdrop__img.is-leaving,
+  .fs-table-portrait__img,
+  .fs-table-portrait__img.is-entering,
+  .fs-table-portrait__img.is-leaving {
+    animation: none;
+    transition: none;
+  }
+}
+}

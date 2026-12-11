@@ -7,7 +7,7 @@ import { markdownPreview } from "@fireside/domain";
 import { AuthoringDrawerBody, useAuthoringHost, type AuthoringEditorContext } from "@/features/authoring";
 import { ancestorsOf, descendantsOf, docIconFor, folderPathOf, toFileTreeNodes, useDocumentSearch } from "@/entities/documents";
 import { errorText } from "@/shared/i18n/errors";
-import "./workspace-editor.css";
+import workspaceEditorStyles from "./workspace-editor.module.css";
 
 export interface WorkspaceShellProps {
   containerId: string;
@@ -254,27 +254,27 @@ export function WorkspaceShell({
     : (docsById.get(deletingId ?? "")?.name ?? "");
 
   return (
-    <div className="ed-work" onKeyDown={event => {
+    <div className={workspaceEditorStyles["ed-work"]} onKeyDown={event => {
       if (assistantOpen && event.key === "Escape" && !event.nativeEvent.isComposing && !event.defaultPrevented
         && event.target instanceof Node && event.currentTarget.contains(event.target)) {
         event.preventDefault();
         setAssistantOpen(false);
       }
     }}>
-      <aside className="ed-files" inert={deleting || covered} aria-label={treeLabel}>
-        <div className="ed-files-head">
-          <div className="ed-files-row">
-            <Link className="ed-back-link" to={backTo} aria-label={backLabel} title={backLabel}>
+      <aside data-testid="editor-files" className={workspaceEditorStyles["ed-files"]} inert={deleting || covered} aria-label={treeLabel}>
+        <div className={workspaceEditorStyles["ed-files-head"]}>
+          <div className={workspaceEditorStyles["ed-files-row"]}>
+            <Link className={workspaceEditorStyles["ed-back-link"]} to={backTo} aria-label={backLabel} title={backLabel}>
               <Icon name="back" size={15} />
             </Link>
-            <Menu label={menuLabel} className="ed-module-menu" items={[...menuItems]}>
-              <span className="ed-module-title" title={title}>{title}</span>
-              <Icon name="chevron" size={14} />
+            <Menu label={menuLabel} className={workspaceEditorStyles["ed-module-menu"]} triggerClassName={workspaceEditorStyles["ed-module-trigger"]} items={[...menuItems]}>
+              <span className={workspaceEditorStyles["ed-module-title"]} title={title}>{title}</span>
+              <Icon name="chevron" size={14} className={workspaceEditorStyles["ed-module-chevron"]} />
             </Menu>
             {primaryAction}
           </div>
-          <div className="ed-files-row">
-            <Button variant="ghost" size="sm" className="ed-search" onClick={() => { setPaletteOpen(true); }}>
+          <div className={workspaceEditorStyles["ed-files-row"]}>
+            <Button variant="ghost" size="sm" className={workspaceEditorStyles["ed-search"]} onClick={() => { setPaletteOpen(true); }}>
               <Icon name="search" size={16} />
               <span>搜索</span>
               <kbd className="fs-kbd">Ctrl K</kbd>
@@ -288,7 +288,7 @@ export function WorkspaceShell({
           </div>
         </div>
 
-        <div className="ed-files-scroll" ref={setFilesScroll}>
+        <div className={workspaceEditorStyles["ed-files-scroll"]} ref={setFilesScroll}>
           <FileTree
             scrollParent={filesScroll}
             label={treeLabel}
@@ -326,17 +326,17 @@ export function WorkspaceShell({
           />
         </div>
 
-        {footer ? <footer className="ed-files-foot">{footer}</footer> : null}
+        {footer ? <footer className={workspaceEditorStyles["ed-files-foot"]}>{footer}</footer> : null}
       </aside>
 
-      <main className="ed-main" inert={covered} aria-label="文档">
+      <main data-testid="workspace-main" className="ed-main" inert={covered} aria-label="文档">
         {children}
       </main>
 
       {assistantOpen ? (
         <aside
           ref={assistantRef}
-          className="ed-assistant"
+          className={workspaceEditorStyles["ed-assistant"]}
           aria-label="创作助手"
           onFocus={event => {
             const previous = event.relatedTarget;
@@ -344,13 +344,13 @@ export function WorkspaceShell({
             if (previous instanceof HTMLElement && !event.currentTarget.contains(previous)) returnFocus.current = previous;
           }}
         >
-          <div className="ed-assistant-head">
+          <div className={workspaceEditorStyles["ed-assistant-head"]}>
             <h2>创作助手</h2>
             <Button variant="ghost" size="sm" icon aria-label="收起创作助手" onClick={() => { setAssistantOpen(false); }}>
               <Icon name="close" size={16} />
             </Button>
           </div>
-          <div className="ed-assistant-body">
+          <div className={workspaceEditorStyles["ed-assistant-body"]}>
             <AuthoringDrawerBody />
           </div>
         </aside>

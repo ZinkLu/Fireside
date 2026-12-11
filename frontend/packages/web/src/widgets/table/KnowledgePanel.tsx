@@ -15,7 +15,7 @@ function ReadingImage({ image, alt }: { image: ImageView | null; alt: string }) 
   const broken = !image || failedKey === image.key;
 
   return (
-    <figure className="fs-reading-image">
+    <figure data-testid="reading-image" className="fs-reading-image">
       {!broken ? (
         <img
           src={mediaImageUrl(image.key, "medium")}

@@ -1,7 +1,7 @@
 import { keyNameProblem, renameKey, withKeyValue, withoutKey } from "@fireside/domain";
 import { Button, TextInput } from "@fireside/ui";
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import "./key-value-table.css";
+import keyValueTableStyles from "./key-value-table.module.css";
 
 /** The value control of an existing row. */
 export interface KeyValueCell<V> {
@@ -124,14 +124,14 @@ export function KeyValueTable<V>({ label, noun, record, onChange, disabled = fal
   };
 
   if (!onChange) {
-    return rows.length ? <table className="key-value-table is-readonly" aria-label={label}>
+    return rows.length ? <table className={`${keyValueTableStyles["key-value-table"]} is-readonly`} aria-label={label}>
       <thead><tr><th scope="col">名称</th>{kind ? <th scope="col">{kind.header}</th> : null}<th scope="col">值</th></tr></thead>
       <tbody>{rows.map(({ name, value, key }) => <tr key={key}>
         <th scope="row">{name}</th>
-        {kind ? <td className="key-value-kind">{kind.of(value)}</td> : null}
+        {kind ? <td className={keyValueTableStyles["key-value-kind"]}>{kind.of(value)}</td> : null}
         <td className="key-value-value">{displayValue(value)}</td>
       </tr>)}</tbody>
-    </table> : <p className="key-value-empty">{empty}</p>;
+    </table> : <p className={keyValueTableStyles["key-value-empty"]}>{empty}</p>;
   }
 
   const rename = (from: string, to: string) => {
@@ -165,18 +165,18 @@ export function KeyValueTable<V>({ label, noun, record, onChange, disabled = fal
 
   const newValueLabel = `新${noun}的值`;
 
-  return <table ref={table} className="key-value-table" aria-label={label}>
-    <colgroup><col className="key-value-name-column" />{kind ? <col className="key-value-kind-column" /> : null}<col /><col className="key-value-action-column" /></colgroup>
+  return <table ref={table} className={keyValueTableStyles["key-value-table"]} aria-label={label}>
+    <colgroup><col className={keyValueTableStyles["key-value-name-column"]} />{kind ? <col className={keyValueTableStyles["key-value-kind-column"]} /> : null}<col /><col className={keyValueTableStyles["key-value-action-column"]} /></colgroup>
     <thead><tr>
       <th scope="col">名称</th>{kind ? <th scope="col">{kind.header}</th> : null}<th scope="col">值</th><th scope="col"><span className="sr-only">操作</span></th>
     </tr></thead>
     <tbody>{rows.map(({ name, value, key }, index) => <tr key={key}>
       <td><KeyName name={name} label={`${noun}名称 ${name}`} validate={draft => keyNameProblem(record, draft, noun, name)} disabled={disabled} onRename={rename} /></td>
-      {kind ? <td className="key-value-kind">{kind.of(value)}</td> : null}
+      {kind ? <td className={keyValueTableStyles["key-value-kind"]}>{kind.of(value)}</td> : null}
       <td className="key-value-value">{renderValue({ name, value, label: `${noun} ${name}`, disabled, onChange: (next) => { onChange(withKeyValue(record, name, next)); } })}</td>
-      <td><Button className="key-value-remove" aria-label={`移除${noun} ${name}`} title={`移除${noun}`} disabled={disabled} onClick={() => { remove(name, index); }}>×</Button></td>
+      <td><Button className={keyValueTableStyles["key-value-remove"]} aria-label={`移除${noun} ${name}`} title={`移除${noun}`} disabled={disabled} onClick={() => { remove(name, index); }}>×</Button></td>
     </tr>)}</tbody>
-    <tfoot><tr className="key-value-new">
+    <tfoot><tr className={keyValueTableStyles["key-value-new"]}>
       <td data-new-key="">
         <TextInput id={newNameId} value={newName} aria-label={`新${noun}名称`} placeholder={namePlaceholder} disabled={disabled}
           aria-invalid={nameProblem ? true : undefined} aria-describedby={nameProblem ? problemId : undefined}
@@ -189,12 +189,12 @@ export function KeyValueTable<V>({ label, noun, record, onChange, disabled = fal
           }} />
         {nameProblem ? <p id={problemId} className="key-value-problem" role="alert">{nameProblem}</p> : null}
       </td>
-      {kind ? <td className="key-value-kind">{addition.kind}</td> : null}
+      {kind ? <td className={keyValueTableStyles["key-value-kind"]}>{addition.kind}</td> : null}
       <td data-new-value="" className="key-value-value">
         {addition.render({ label: newValueLabel, disabled, onKeyDown: (event) => { if (pressedEnter(event)) { event.preventDefault(); add(); } } })}
         {valueProblem ? <p className="key-value-problem" role="alert">{valueProblem}</p> : null}
       </td>
-      <td><Button className="key-value-add" disabled={!canAdd} onClick={add}>添加{noun}</Button></td>
+      <td><Button className={keyValueTableStyles["key-value-add"]} disabled={!canAdd} onClick={add}>添加{noun}</Button></td>
     </tr></tfoot>
   </table>;
 }

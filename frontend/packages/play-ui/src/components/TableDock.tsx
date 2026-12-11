@@ -104,7 +104,7 @@ export function TableDockCard({
   ].filter(Boolean).join(" ");
 
   return (
-    <div className={classes}>
+    <div data-testid="dock-card" className={classes}>
       {ended ? endedStrip : (
         <>
           {errorStrip}
@@ -168,7 +168,7 @@ export function TablePlaybackCard({
   return (
     <button
       type="button"
-      className={classes}
+      data-testid="story-advance" className={classes}
       style={progressStyle(progress)}
       disabled={disabled || loading}
       aria-label={accessibleLabel}
@@ -216,7 +216,7 @@ export function TablePlaybackNotice({
   return (
     <button
       type="button"
-      className="fs-dock-notice"
+      data-testid="dock-notice" className="fs-dock-notice"
       style={progressStyle(progress)}
       aria-label={accessibleLabel}
       onClick={onAdvance}
@@ -346,10 +346,10 @@ export function PlayerComposerBox({
       {error}
       <div className="fs-composer__box">
         <div className="fs-composer__who" aria-hidden="true">
-          <span className="fs-composer__name">{speakerName}</span>
+          <span data-testid="composer-name" className="fs-composer__name">{speakerName}</span>
         </div>
         <TextArea
-          className="fs-composer__speech"
+          data-testid="composer-speech" className="fs-composer__speech"
           aria-label={`${speakerName}说`}
           rows={1}
           value={speech}
@@ -360,7 +360,7 @@ export function PlayerComposerBox({
         />
         <div className="fs-composer__row">
           <TextInput
-            className="fs-composer__action"
+            data-testid="composer-action" className="fs-composer__action"
             aria-label={`${speakerName}做`}
             value={action}
             onChange={onActionChange}
@@ -445,10 +445,10 @@ export function GmComposerBox({
       {error}
       <div className="fs-composer__box">
         <div className="fs-composer__who fs-composer__who--gm" aria-hidden="true">
-          <span className="fs-composer__name">GM</span>
+          <span data-testid="composer-name" className="fs-composer__name">GM</span>
         </div>
         <TextArea
-          className="fs-composer__speech"
+          data-testid="composer-speech" className="fs-composer__speech"
           aria-label="GM 说"
           rows={1}
           value={text}

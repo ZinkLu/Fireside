@@ -25,12 +25,12 @@ test("Reading mode, QuickOpen highlights, assistant starter chips, and rule sand
   await page.goto(`/worlds/${srd.id}?doc=${aboleth.id}`);
   await expect(page.getByRole("textbox", { name: "标题" })).toHaveValue("Aboleth");
   await expect(page.getByRole("toolbar", { name: "正文格式" })).toHaveCount(0);
-  const editorShell = page.locator(".fs-document-editor");
+  const editorShell = page.getByTestId("document-editor");
   await expect(editorShell).toHaveAttribute("data-measure", "latin");
-  await expect(editorShell).toHaveClass(/has-folded-h1/);
+  await expect(editorShell).toHaveAttribute("data-folded-title", "true");
 
   // Selection toolbar ("问助手") remains available in read-only mode.
-  const body = page.locator(".fs-document-content");
+  const body = page.getByTestId("document-text");
   await body.locator("p em").first().dblclick();
   const selectionToolbar = page.getByRole("toolbar", { name: "选区操作" });
   await expect(selectionToolbar).toBeVisible();
@@ -41,23 +41,23 @@ test("Reading mode, QuickOpen highlights, assistant starter chips, and rule sand
   await page.getByRole("button", { name: "打开创作助手" }).click();
   const panel = page.getByRole("complementary", { name: "创作助手" });
   await expect(panel.getByRole("heading", { name: "正在翻阅《Aboleth》，想从哪开始？" })).toBeVisible();
-  await expect(panel.locator(".authoring-starter-chip").first()).toBeVisible();
+  await expect(panel.getByTestId("authoring-starter-chip").first()).toBeVisible();
   await panel.getByRole("button", { name: "收起创作助手" }).click();
 
   // QuickOpen highlights matched keyword and renders bottom shortcut footer.
   await page.keyboard.press("Control+k");
   const palette = page.getByRole("combobox", { name: "搜索文件和正文" });
   await palette.fill("Aboleth");
-  await expect(page.locator(".fs-quick-open__match").first()).toHaveText(/aboleth/i);
-  await expect(page.locator(".fs-quick-open__foot")).toContainText("移动");
-  await expect(page.locator(".fs-quick-open__foot")).toContainText("打开");
+  await expect(page.getByTestId("quick-open-match").first()).toHaveText(/aboleth/i);
+  await expect(page.getByTestId("quick-open-help")).toContainText("移动");
+  await expect(page.getByTestId("quick-open-help")).toContainText("打开");
   await page.keyboard.press("Escape");
 
   // Rule sandbox collapses <=1 attribute inside Disclosure and offers formula presets.
   await page.goto("/rules/dnd5e_srd");
   await page.getByRole("button", { name: "规则试跑" }).click();
   const sandbox = page.getByRole("dialog", { name: "规则试跑" });
-  const attrsDisclosure = sandbox.locator("details.rule-sandbox-attrs");
+  const attrsDisclosure = sandbox.locator("details[data-testid='rule-sandbox-attrs']");
   await expect(attrsDisclosure).toBeVisible();
   await expect(attrsDisclosure).not.toHaveAttribute("open", "");
   await sandbox.getByRole("button", { name: "查看全部属性" }).click();
@@ -121,7 +121,7 @@ test("Table narrative empty states and end-of-game recap summarize events and ex
   await expect(recap.getByText("店小二")).toBeVisible();
   await expect(recap.getByText("这一刀，留给明夜的雪。")).toBeVisible();
   await expect(recap.getByRole("link", { name: "再开一局" })).toBeVisible();
-  await expect(page.locator(".fs-dock-ended")).toContainText("1 次检定");
+  await expect(page.getByTestId("dock-ended")).toContainText("1 次检定");
   expect(recapRequests.length).toBeGreaterThanOrEqual(1);
   expect(paginatedEventRequests).toEqual([]);
 
@@ -139,7 +139,7 @@ test("Table narrative empty states and end-of-game recap summarize events and ex
 
   const [dockDownload] = await Promise.all([
     page.waitForEvent("download"),
-    page.locator(".fs-dock-ended").getByRole("button", { name: "导出记录" }).click(),
+    page.getByTestId("dock-ended").getByRole("button", { name: "导出记录" }).click(),
   ]);
 
   expect(dockDownload.suggestedFilename()).toMatch(/\.md$/);

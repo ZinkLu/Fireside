@@ -29,14 +29,14 @@ export function Narration({
 
   if (who) {
     return (
-      <div className="fs-narration fs-narration--block">
+      <div data-testid="narration" className="fs-narration fs-narration--block">
         <span className="fs-narration__by">{who}</span>
         {body}
       </div>
     );
   }
 
-  return <div className="fs-narration">{body}</div>;
+  return <div data-testid="narration" className="fs-narration">{body}</div>;
 }
 
 export function Speech({
@@ -59,9 +59,9 @@ export function Speech({
   const body = isString(children) ? <StoryMarkdown text={children} mode="inline" /> : children;
 
   return (
-    <p className={`fs-line fs-line--speech${wrapped ? " is-quoted" : ""}${streaming ? " is-streaming" : ""}`} style={seatStyle(seat)}>
-      {speaker ? <span className="fs-line__who" title={isString(speaker) ? speaker : undefined}>{speaker}</span> : null}
-      <span className="fs-line__text">{body}</span>
+    <p data-testid="story-line" data-kind="speech" data-quoted={wrapped || undefined} className={`fs-line fs-line--speech${wrapped ? " is-quoted" : ""}${streaming ? " is-streaming" : ""}`} style={seatStyle(seat)}>
+      {speaker ? <span data-testid="line-who" className="fs-line__who" title={isString(speaker) ? speaker : undefined}>{speaker}</span> : null}
+      <span data-testid="line-text" className="fs-line__text">{body}</span>
       {note ? <span className="fs-line__note">{note}</span> : null}
     </p>
   );
@@ -85,9 +85,9 @@ export function Action({
   const body = isString(children) ? <StoryMarkdown text={children} mode="inline" /> : children;
 
   return (
-    <p className={`fs-line fs-line--action${wrapped ? " is-quoted" : ""}${streaming ? " is-streaming" : ""}`} style={seatStyle(seat)}>
-      {actor ? <span className="fs-line__who" title={isString(actor) ? actor : undefined}>{actor}</span> : null}
-      <span className="fs-line__text">{body}</span>
+    <p data-testid="story-line" data-kind="action" data-quoted={wrapped || undefined} className={`fs-line fs-line--action${wrapped ? " is-quoted" : ""}${streaming ? " is-streaming" : ""}`} style={seatStyle(seat)}>
+      {actor ? <span data-testid="line-who" className="fs-line__who" title={isString(actor) ? actor : undefined}>{actor}</span> : null}
+      <span data-testid="line-text" className="fs-line__text">{body}</span>
     </p>
   );
 }

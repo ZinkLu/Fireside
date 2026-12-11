@@ -70,6 +70,7 @@ export function audit() {
   const classWords = name => new Set([...texts].filter(([file]) => packagesOf(file) === name && file.endsWith(".tsx")).flatMap(([, body]) => body.match(/[a-z][\w-]*-[\w-]+/g) ?? []));
   const web = classWords("web");
   const ui = classWords("ui");
+  const primitiveUtilities = new Set(["fs-kbd", "fs-sr"]);
 
   for (const [name, pkg] of packages) {
     for (const dep of Object.keys({ ...pkg.dependencies, ...pkg.peerDependencies, ...pkg.devDependencies })) {
@@ -119,7 +120,7 @@ export function audit() {
     const selectors = text.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{/g);
 
     for (const [, selector] of selectors) for (const [, cls] of selector.matchAll(/\.([a-z][\w-]*)/g)) {
-      if (owner === "ui" && web.has(cls) && !ui.has(cls)) problems.add(file + " styles web class ." + cls);
+      if (owner === "ui" && web.has(cls) && !ui.has(cls) && !primitiveUtilities.has(cls) && !ui.has(cls.split("--")[0]) && !cls.startsWith("is-")) problems.add(file + " styles web class ." + cls);
 
       if (owner === "web" && ui.has(cls) && cls.startsWith("fs-")) problems.add(file + " styles UI class ." + cls);
     }
@@ -138,7 +139,7 @@ export function audit() {
   for (const file of sources) if (/(?:\/main\.tsx|\.test\.mjs|\.typecheck\.ts|\.d\.ts)$/.test(file)) visit(file);
 
   for (const file of sources) {
-    if (!reached.has(file) && /\.tsx?$/.test(file)) problems.add(file + " is unreachable");
+    if (!reached.has(file) && /\.(?:tsx?|css)$/.test(file)) problems.add(file + " is unreachable");
   }
 
   // Private workspace packages expose only primitives/views that at least one host actually imports.

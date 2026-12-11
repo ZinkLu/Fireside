@@ -133,7 +133,7 @@ export function RecentGamesMenu({ firstPage, updatedAt, currentId, onDelete }: {
   }, [hasNextPage, isFetching, isError, fetchNextPage, wide]);
 
   const list = (
-    <GameList className={`lobby-recent__list${wide ? "" : " fs-scroll-reveal"}`}>
+    <GameList data-testid="lobby-recent-list" className={`lobby-recent__list${wide ? "" : " fs-scroll-reveal"}`}>
       {games.map(game => (
         <GameRow
           key={game.id}

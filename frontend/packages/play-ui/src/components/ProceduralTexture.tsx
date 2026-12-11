@@ -6,7 +6,7 @@ export function ProceduralTexture() {
 
   return (
     <svg
-      className="fs-procedural-texture"
+      data-testid="procedural-texture" className="fs-procedural-texture"
       viewBox="0 0 160 160"
       preserveAspectRatio="none"
       aria-hidden="true"

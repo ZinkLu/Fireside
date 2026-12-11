@@ -41,7 +41,7 @@ export function SeatCardView({
   return (
     <section className="fs-sheet" aria-label={`${seat.name}的人物文档`}>
       {showPortrait && image ? (
-        <figure className="fs-sheet__portrait">
+        <figure data-testid="sheet-portrait" className="fs-sheet__portrait">
           <img
             src={mediaImageUrl(image.key, "medium")}
             alt={seat.name}
@@ -53,7 +53,7 @@ export function SeatCardView({
           />
         </figure>
       ) : null}
-      <header className="fs-sheet__head">
+      <header data-testid="sheet-head" className="fs-sheet__head">
         <SeatAvatar seat={{ name: seat.name, entity_id: seat.entity_id, role: seat.role }} image={image} color={seatColor} size="lg" />
         <div><h3>{seat.name}</h3><p>{seatRoleLabels[seat.role]}</p></div>
       </header>

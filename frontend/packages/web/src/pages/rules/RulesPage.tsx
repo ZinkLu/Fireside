@@ -11,8 +11,8 @@ import { useAction } from "@/entities/mutations";
 import { errorText } from "@/shared/i18n/errors";
 import { APP_MODULES, rulePath } from "@/entities/navigation";
 import { useAppTheme } from "@/entities/preferences";
-import "../../features/modules/modules.css";
-import "../../widgets/editor/studio-desk.css";
+import "@/features/modules";
+import "@/widgets/editor";
 
 
 function RuleStudioCard({
@@ -34,7 +34,7 @@ function RuleStudioCard({
   return (
     <MotionReveal variant="rise" delayIndex={index}>
       <ThemeScope theme={theme} className="studio-module-scope">
-        <Link className="module-card studio-module-card fs-motion-card is-interactive" to={rulePath(item.system)}>
+        <Link className="studio-module-card fs-motion-card is-interactive" to={rulePath(item.system)}>
           <ProceduralCover className="studio-module-cover" title={item.title} seed={item.system} variant="studio">
             <div className="studio-cover-chips">
               <span className="studio-chip-glass">

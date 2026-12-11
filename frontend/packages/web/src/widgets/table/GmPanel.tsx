@@ -1,3 +1,4 @@
+import playStyles from "./play.module.css";
 import { callSeats, endGame, requestDirector, requestRoll, setPace, updateState, assignSeat, updateScene, reveal as revealClue, useGameBook } from "@/entities/play";
 import type { GameDetail, GamePace, SeatDetail } from "@fireside/api-client";
 import { paceLabels, type JsonValue } from "@fireside/domain";
@@ -275,8 +276,8 @@ function SceneForm({ game }: { game: GameDetail }) {
   const selected = members ?? game.seats.filter((seat) => seat.role !== "gm" && seat.on_scene).map((seat) => seat.id);
 
   return (
-    <div className="gm-scene-form">
-      <div className="gm-scene-members">
+    <div data-testid="gm-scene-form" className={playStyles["gm-scene-form"]}>
+      <div className={playStyles["gm-scene-members"]}>
         {game.seats.filter((seat) => seat.role !== "gm").map((seat) => (
           <Checkbox
             key={seat.id}

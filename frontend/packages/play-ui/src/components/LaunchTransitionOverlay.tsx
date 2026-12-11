@@ -17,13 +17,13 @@ export function LaunchTransitionOverlay({
 
   return (
     <div
-      className={`fs-launch-curtain is-${phase}`}
+      data-testid="launch-curtain" className={`fs-launch-curtain is-${phase}`}
       style={style}
       aria-hidden={phase === "revealing" ? true : undefined}
     >
       <div className="fs-launch-curtain__disk" aria-hidden="true" />
       {/* A single expanding ring accompanies entry. */}
-      <div className="fs-launch-curtain__fire" aria-hidden="true" />
+      <div data-testid="launch-curtain-fire" className="fs-launch-curtain__fire" aria-hidden="true" />
       {phase === "holding" ? (
         <div className="fs-launch-curtain__hold" role="status">
           <span>{holdLabel}</span>

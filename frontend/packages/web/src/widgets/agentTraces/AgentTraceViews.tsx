@@ -7,7 +7,7 @@ import { useState } from "react";
 import { useAgentTrace, useAgentTraces } from "@/entities/agents";
 import { purposeLabel } from "@/shared/i18n/purposes";
 import { QueryState } from "@/entities/queries";
-import "./agentTraces.css";
+import agentTracesStyles from "./agentTraces.module.css";
 
 const json = (v: JsonValue) => JSON.stringify(v, null, 2);
 
@@ -40,7 +40,7 @@ function Thinking({ messages }: { messages?: AgentTrace["messages"] }) {
   return segments.length ? (
     <div className="stack trace-thinking">
       {segments.map((s, i) => (
-        <blockquote key={`${String(s.messageIndex)}:${String(i)}`} className="trace-thinking-block">
+        <blockquote key={`${String(s.messageIndex)}:${String(i)}`} className={agentTracesStyles["trace-thinking-block"]}>
           <cite>思考 · 第 {String(s.messageIndex + 1)} 条应答</cite>
           <p>{s.content}</p>
         </blockquote>
@@ -55,11 +55,11 @@ function MessageTimeline({ messages }: { messages?: AgentTrace["messages"] }) {
   const timeline = messageTimeline(traceMessages(messages));
 
   return (
-    <ol className="trace-timeline">
+    <ol className={agentTracesStyles["trace-timeline"]}>
       {timeline.map((m) => (
         <li key={String(m.index)} className={m.role === "response" ? "is-response" : "is-request"}>
-          <span className="trace-timeline-role">{m.role === "response" ? "应答" : "请求"}</span>
-          <div className="trace-timeline-parts">
+          <span className={agentTracesStyles["trace-timeline-role"]}>{m.role === "response" ? "应答" : "请求"}</span>
+          <div className={agentTracesStyles["trace-timeline-parts"]}>
             {m.parts.map((p, i) => (
               <p key={String(i)} data-kind={p.kind}>
                 {p.kind === "tool-call" ? `🔧 ${p.text}` : p.kind === "tool-return" ? `↩ ${p.text}` : p.text}
@@ -114,7 +114,7 @@ export function TraceList({ gameId, seatName, seatId }: { gameId: string; seatNa
   const [open, setOpen] = useState<string | null>(null);
 
   // SAFETY: Object.keys enumerates exactly the keys of the closed `terms.agentRole` literal, whose keys are the AgentRole enum members.
-  return <div className="trace-list">
+  return <div className={agentTracesStyles["trace-list"]}>
     <div className="toolbar"><Button loading={q.isFetching} onClick={() => { void q.refetch(); }}>刷新记录</Button><Select aria-label="筛选角色" value={role} placeholder="所有角色" options={(Object.keys(terms.agentRole) as AgentRole[]).map((r) => ({ value: r, label: terms.agentRole[r] }))} onChange={(r) => { setRole(r); setLimit(50); setOpen(null); }} /></div>
     <QueryState q={q}>{(items) => {
       const visible = items.filter((t) => !role || t.role === role);

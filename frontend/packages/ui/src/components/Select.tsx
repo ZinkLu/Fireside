@@ -19,13 +19,14 @@ export interface SelectProps<V extends string = string> {
   disabled?: boolean;
   id?: string;
   className?: string;
+  triggerClassName?: string;
   "aria-label"?: string;
   "aria-labelledby"?: string;
   "aria-describedby"?: string;
   "aria-invalid"?: boolean;
 }
 
-export function Select<V extends string>({ value, options, onChange, placeholder, disabled = false, className, ...rest }: SelectProps<V>) {
+export function Select<V extends string>({ value, options, onChange, placeholder, disabled = false, className, triggerClassName, ...rest }: SelectProps<V>) {
   const { containerRef, anchorRef, popoverRef, listId, open, show, close, onToggle } = useChoicePopover<HTMLButtonElement>(disabled);
   const [active, setActive] = useState(-1);
   const typeahead = useRef({ text: "", at: 0 });
@@ -84,7 +85,7 @@ export function Select<V extends string>({ value, options, onChange, placeholder
   };
 
   return <span ref={containerRef} className={`fs-select-wrap${open ? " is-open" : ""}${className ? ` ${className}` : ""}`}>
-    <button {...rest} {...aria} ref={anchorRef} type="button" className="fs-input fs-select" role="combobox" aria-haspopup="listbox" aria-controls={listId} aria-expanded={open} aria-activedescendant={open && active >= 0 ? `${listId}-${String(active)}` : undefined} disabled={disabled} onKeyDown={keyDown} onClick={() => { if (open) close(); else openAt(); }}>
+    <button {...rest} {...aria} ref={anchorRef} type="button" className={`fs-input fs-select${triggerClassName ? ` ${triggerClassName}` : ""}`} role="combobox" aria-haspopup="listbox" aria-controls={listId} aria-expanded={open} aria-activedescendant={open && active >= 0 ? `${listId}-${String(active)}` : undefined} disabled={disabled} onKeyDown={keyDown} onClick={() => { if (open) close(); else openAt(); }}>
       <span className={`fs-select__value${selected ? "" : " is-placeholder"}`}>{selected?.label ?? placeholder ?? "请选择"}</span>
       <Icon name="chevron" size={14} />
     </button>

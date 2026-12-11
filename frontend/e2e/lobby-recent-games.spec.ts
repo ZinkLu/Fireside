@@ -47,7 +47,7 @@ async function createHumanGmGame(request: APIRequestContext, versionId: string, 
 
 async function assertLobbyNavigation(page: Page) {
   const nav = page.getByRole("navigation", { name: "主导航" });
-  await expect(nav.locator(".fs-nav__brand")).toHaveText("Fireside");
+  await expect(nav.getByTestId("brand")).toHaveText("Fireside");
   await expect(nav.getByRole("link", { name: "最近对局" })).toHaveCount(0);
   await expect(nav.getByRole("link", { name: "大厅", exact: true })).toHaveAttribute("aria-current", "page");
   const viewportWidth = page.viewportSize()!.width;
@@ -65,7 +65,7 @@ async function assertLobbyNavigation(page: Page) {
 }
 
 async function expectCenteredInitial(avatar: Locator, initial: string) {
-  const label = avatar.locator(".fs-avatar__char");
+  const label = avatar.getByTestId("avatar-char");
   await expect(label).toHaveText(initial);
 
   const offset = await label.evaluate(async el => {
@@ -122,14 +122,14 @@ for (const viewport of viewports) {
     await page.goto("/");
     const menu = page.getByRole("navigation", { name: "最近对局" });
     const entries = menu.getByRole("link");
-    const hero = page.locator(".lobby-current .fs-lobby-hero");
+    const hero = page.locator("[data-testid='lobby-current'] [data-testid='lobby-hero']");
     await expect(hero.getByRole("link", { name: "继续这一局" })).toHaveAttribute("href", `/play/${current}`);
-    await expect(page.locator(".fs-page-head")).toContainText("2 局进行中");
+    await expect(page.getByTestId("page-header")).toContainText("2 局进行中");
     expect(calls).toEqual([]);
 
     if (viewport.width < 901) await menu.locator("summary").click();
     await expect(entries).toHaveCount(20);
-    const body = viewport.width > 900 ? menu.locator(".fs-panel-section__body") : menu.locator(".lobby-recent__list");
+    const body = viewport.width > 900 ? menu.getByTestId("panel-section-body") : menu.getByTestId("lobby-recent-list");
     const workspace = page.locator("#workspace");
     const transparent = "rgba(0, 0, 0, 0) rgba(0, 0, 0, 0)";
     await page.mouse.move(0, 0);
@@ -165,7 +165,7 @@ for (const viewport of viewports) {
     await page.getByRole("menuitem", { name: "删除这一局" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "确认删除" }).click();
     await expect(entries).toHaveCount(23);
-    await expect(page.locator(".fs-page-head")).toContainText("1 局进行中");
+    await expect(page.getByTestId("page-header")).toContainText("1 局进行中");
     await expect(menu.getByRole("link", { name: /较早的进行中对局/ })).toHaveCount(0);
     expect(errors).toEqual([]);
   });
@@ -190,7 +190,7 @@ test("The lobby features the latest active game and puts all other games in its 
   expect((await request.post(`${API}/games/${current}/scene`, { data: { title: "灯下" } })).ok()).toBe(true);
   expect((await request.post(`${API}/games/${ended}/end`)).ok()).toBe(true);
 
-  const hero = page.locator(".lobby-current .fs-lobby-hero");
+  const hero = page.locator("[data-testid='lobby-current'] [data-testid='lobby-hero']");
   const menu = page.getByRole("navigation", { name: "最近对局" });
   const entries = menu.getByRole("link");
   const adventures = page.getByRole("region", { name: "全部冒险" });
@@ -199,12 +199,12 @@ test("The lobby features the latest active game and puts all other games in its 
     await page.setViewportSize(viewport);
     await page.goto("/");
     await expect(page.getByRole("heading", { name: "大厅", level: 1 })).toBeVisible();
-    await expect(page.locator(".fs-page-head__meta")).toHaveText("2 局进行中");
+    await expect(page.getByTestId("page-head-meta")).toHaveText("2 局进行中");
     await expect(hero).toHaveCount(1);
     await expect(hero.getByRole("link", { name: "继续这一局" })).toHaveAttribute("href", `/play/${current}`);
     await expect(hero.getByRole("img", { name: player.name }).locator("img")).toBeVisible();
     await expect(adventures.getByRole("article").first()).toBeVisible();
-    await expect(page.locator("main .fs-procedural-seal, main .fs-procedural-cover__spine")).toHaveCount(0);
+    await expect(page.locator("main [data-testid='procedural-seal'], main [data-testid='procedural-cover-spine']")).toHaveCount(0);
     await assertLobbyNavigation(page);
 
     if (viewport.width === 390) {
@@ -246,7 +246,7 @@ test("The lobby features the latest active game and puts all other games in its 
 test("The recent menu appears only when the lobby has another game to open", async ({ page, request }) => {
   const versionId = await sampleVersion(request);
   const menu = page.getByRole("navigation", { name: "最近对局" });
-  const hero = page.locator(".fs-lobby-hero");
+  const hero = page.getByTestId("lobby-hero");
   const adventures = page.getByRole("heading", { name: "全部冒险", level: 2 });
 
   for (const viewport of viewports) {
@@ -303,7 +303,7 @@ test("Recent games stay within the featured card and preview a game on demand", 
     if (older.some(id => new URL(req.url()).pathname === `${API}/games/${id}`)) requested.push(req.url());
   });
 
-  const hero = page.locator(".lobby-current .fs-lobby-hero");
+  const hero = page.locator("[data-testid='lobby-current'] [data-testid='lobby-hero']");
   const menu = page.getByRole("navigation", { name: "最近对局" });
   const entries = menu.getByRole("link");
 
@@ -319,7 +319,7 @@ test("Recent games stay within the featured card and preview a game on demand", 
     expect(Math.abs(headingBox.y - heroBox.y)).toBeLessThan(1);
     expect(Math.abs(menuBox.y + menuBox.height - heroBox.y - heroBox.height)).toBeLessThan(1);
 
-    const body = menu.locator(".fs-panel-section__body");
+    const body = menu.getByTestId("panel-section-body");
     expect(await body.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
   }
 
@@ -351,10 +351,10 @@ test("Recent games stay within the featured card and preview a game on demand", 
 
   await target.focus();
   await expect(preview).toBeVisible();
-  await menu.locator(".fs-panel-section__body").evaluate(el => { el.scrollTop = el.scrollHeight; });
+  await menu.getByTestId("panel-section-body").evaluate(el => { el.scrollTop = el.scrollHeight; });
   await page.keyboard.press("Escape");
   await expect(preview).toBeHidden();
-  await menu.locator(".fs-panel-section__body").evaluate(el => { el.scrollTop = 0; });
+  await menu.getByTestId("panel-section-body").evaluate(el => { el.scrollTop = 0; });
   await entries.last().focus();
   await expect(entries.last()).toBeInViewport();
   await expect(page.getByRole("tooltip")).toBeVisible();

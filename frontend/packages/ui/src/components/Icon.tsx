@@ -108,7 +108,7 @@ export function Icon({ name, size, weight = "regular", className = "fs-icon", st
       viewBox="0 0 24 24"
       width={size ?? 20}
       height={size ?? 20}
-      className={`${className} fs-icon--glyph`}
+      data-icon={name} className={`${className} fs-icon--glyph`}
       style={size === undefined ? style : { width: size, height: size, ...style }}
       aria-hidden="true"
       focusable="false"

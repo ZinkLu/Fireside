@@ -76,7 +76,7 @@ function Sandbox({rule, close}: {rule: RuleSystem; close: () => void}) {
     {doc ? (
       <Disclosure
         key={doc.id}
-        className="rule-sandbox-attrs"
+        data-testid="rule-sandbox-attrs" className="rule-sandbox-attrs"
         label={attrEntries.length > 0 ? `样本文档属性（${String(attrEntries.length)} 项）` : "样本文档属性"}
         defaultOpen={attrEntries.length > 1}
       >

@@ -227,11 +227,11 @@ function ModuleEditorContent({ workspace }: { workspace: ModuleWorkspace }) {
         menu={menuItems}
         notice={moduleSaveError && dialog !== "info" && <Banner tone="danger">{moduleSaveError}</Banner>}
         primaryAction={
-          <div className="ed-play-cluster">
+          <div data-testid="editor-play-cluster" className="ed-play-cluster">
             <Button
               variant="ghost"
               size="sm"
-              className="ed-version-pill"
+              data-testid="editor-version-pill" className="ed-version-pill"
               aria-label={latest_version ? `第 ${String(latest_version.number)} 版，查看版本与开局` : "未保存版本，查看版本与开局"}
               title={latest_version ? `第 ${String(latest_version.number)} 版 · 版本与开局` : "未保存版本 · 版本与开局"}
               onClick={() => { setDialog("versions"); }}

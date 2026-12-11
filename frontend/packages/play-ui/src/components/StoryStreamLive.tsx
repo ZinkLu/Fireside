@@ -64,7 +64,7 @@ export function ThinkingCue({
     return (
       <span className="fs-thinking fs-thinking--compact" role="status" title={text} aria-label={text}>
         <Icon name="quill" size={12} className="fs-thinking__quill" />
-        <span className="fs-thinking__dots" aria-hidden="true"><i /><i /><i /></span>
+        <span data-testid="thinking-dots" className="fs-thinking__dots" aria-hidden="true"><i /><i /><i /></span>
       </span>
     );
   }
@@ -75,10 +75,10 @@ export function ThinkingCue({
     <p className="fs-thinking fs-thinking--line" role="status">
       <span className="fs-thinking__pen" aria-hidden="true">
         <Icon name="quill" size={18} className="fs-thinking__quill" />
-        <span className="fs-thinking__rule" />
+        <span data-testid="thinking-rule" className="fs-thinking__rule" />
       </span>
       <span>{text}</span>
-      <span className="fs-thinking__dots" aria-hidden="true"><i /><i /><i /></span>
+      <span data-testid="thinking-dots" className="fs-thinking__dots" aria-hidden="true"><i /><i /><i /></span>
     </p>
   );
 }

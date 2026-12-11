@@ -1,3 +1,4 @@
+@layer components {
 /* Game-lobby headers, hero banner, session rows, adventure cards, seat cards, and sidebar sections. */
 
 /* Page and section headers */
@@ -109,7 +110,7 @@
 .fs-lobby-hero__art {
   position: absolute;
   inset: 0;
-  z-index: -1;
+  z-index: var(--z-behind);
   overflow: hidden;
 }
 .fs-lobby-hero__art img {
@@ -869,4 +870,5 @@
   .fs-game-row__meta {
     white-space: normal;
   }
+}
 }

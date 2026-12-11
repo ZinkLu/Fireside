@@ -26,7 +26,7 @@ export function SceneHeading({ title, meta }: SceneHeadingProps) {
   return (
     <div className="fs-scene">
       {title ? <h2 className="fs-scene__title">{preventOrphanMiddleDot(title)}</h2> : null}
-      {meta ? <p className="fs-scene__meta">{meta}</p> : null}
+      {meta ? <p data-testid="scene-meta" className="fs-scene__meta">{meta}</p> : null}
     </div>
   );
 }
@@ -100,7 +100,7 @@ export function CastMemberList({ items, ariaLabel = "在场人物" }: CastMember
         return (
           <li
             key={member.id}
-            className={`fs-cast__row${turn ? (mine ? " is-turn" : " is-up") : ""}${away ? " is-away" : ""}`}
+            data-testid="cast-row" data-away={away || undefined} className={`fs-cast__row${turn ? (mine ? " is-turn" : " is-up") : ""}${away ? " is-away" : ""}`}
             title={turn ? (mine ? "轮到你" : "轮到发言") : undefined}
           >
             <div className="fs-cast__main">

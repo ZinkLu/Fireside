@@ -11,7 +11,7 @@ export function NotFoundPage() {
         heading="h1"
         title="这条线索断了。"
         hint="这一页不存在，或者已经被收进旧档案里了。"
-        action={<Link className="fs-btn fs-btn--primary" to={APP_MODULES.home.to}>{`返回${APP_MODULES.home.label}`}</Link>}
+        action={<Link data-variant="primary" className="fs-btn fs-btn--primary" to={APP_MODULES.home.to}>{`返回${APP_MODULES.home.label}`}</Link>}
       />
     </main>
   );

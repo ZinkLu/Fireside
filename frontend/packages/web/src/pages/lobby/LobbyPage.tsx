@@ -26,7 +26,6 @@ import { APP_MODULES } from "@/entities/navigation";
 import { useAppTheme } from "@/entities/preferences";
 import { useLaunchTransition } from "@/features/launch";
 import { QueryState } from "@/entities/queries";
-import "../../widgets/table/play.css";
 
 interface SeatEntry {
   key: string;
@@ -267,7 +266,7 @@ function Lobby({ versionId, lobby }: { versionId: string; lobby: LobbyData }) {
           <Link className="fs-btn fs-btn--sm" to="#seats">直接选角</Link>
         </nav>
         <ModuleTitlePage page={lobby} moduleId={lobby.version.module_id}
-          action={<Link className="fs-btn fs-btn--primary" to="#seats">选择角色 <Icon name="arrow" size={16} /></Link>} />
+          action={<Link data-variant="primary" className="fs-btn fs-btn--primary" to="#seats">选择角色 <Icon name="arrow" size={16} /></Link>} />
       </main>
     </ThemeScope>
   );

@@ -103,7 +103,7 @@ export function CurrentGame({ summary, module, menu }: { summary: GameSummary; m
           excerptSpeaker={who}
           excerpt={speechLine}
           action={
-            <Link className="fs-btn fs-btn--primary fs-btn--lg" to={href}>
+            <Link data-variant="primary" className="fs-btn fs-btn--primary fs-btn--lg" to={href}>
               继续这一局
               <Icon name="arrow" size={16} />
             </Link>

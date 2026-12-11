@@ -616,20 +616,20 @@ function StorySurface({ ctx, phone = false, children }: { ctx: TableCtx; phone?:
   const hideDock = !immersive && follow.away;
 
   return (
-    <section ref={host} className={`${phone ? "fs-phone__stage" : "fs-col fs-col--main"} fs-story-surface${immersive ? " fs-story--immersive" : ""}`} aria-label="故事">
+    <section ref={host} data-testid="story-surface" data-layout={phone ? "phone" : "desktop"} data-view={immersive ? "immersive" : "stream"} className={`${phone ? "fs-phone__stage" : "fs-col fs-col--main"} fs-story-surface${immersive ? " fs-story--immersive" : ""}`} aria-label="故事">
       <SceneBackdrop image={frame.scene} />
       {immersive ? <ImmersiveStage {...frame} onBack={switchView} /> : !phone && <StandingPortrait speaker={frame.speaker} />}
       {children}
       <div ref={scroller} className={phone ? "fs-phone__feed" : "fs-read"} role="region"
         aria-label={immersive ? "此刻的故事" : "这一局的记录"} aria-keyshortcuts={immersive ? "PageUp" : "PageDown"} tabIndex={0} onClick={ctx.playback.onFeedClick}>
-        <div className={`${phone ? "fs-phone__col" : "fs-read__col"} table-feed`} aria-live="polite">
+        <div data-testid="story-lines" className={`${phone ? "fs-phone__col" : "fs-read__col"} table-feed`} aria-live="polite">
           <QueryState q={ctx.events}>{() => <FeedLines ctx={ctx} focus={focus} />}</QueryState>
           {!immersive && <Button variant="ghost" size="sm" className="fs-story-enter" onClick={switchView} title="在记录末尾继续下滚，或按 Page Down">
             进入沉浸视图 <Icon name="down" size={16} />
           </Button>}
         </div>
       </div>
-      <div ref={dock} className={`${phone ? "fs-phone__dock" : "fs-dock"}${hideDock ? " is-away" : ""}`} aria-hidden={hideDock || undefined} inert={hideDock || undefined}>
+      <div ref={dock} data-testid="story-dock" className={`${phone ? "fs-phone__dock" : "fs-dock"}${hideDock ? " is-away" : ""}`} aria-hidden={hideDock || undefined} inert={hideDock || undefined}>
         <div className={phone ? "fs-phone__dock-col" : "fs-dock__col"}>
           <UnifiedDock ctx={ctx} phone={phone} onJumpToSummary={follow.jumpToLatest} />
         </div>
@@ -730,7 +730,7 @@ export function PhoneLayout({ ctx }: { ctx: TableCtx }) {
         })}
       </nav>
       {sheet ? (
-        <Drawer open title={panelLabel(sheet, ctx.roleMode)} closeLabel="关闭" onClose={ctx.closeSheet}>
+        <Drawer open fill={sheet === "messages" || sheet === "ooc" || sheet === "note"} title={panelLabel(sheet, ctx.roleMode)} closeLabel="关闭" onClose={ctx.closeSheet}>
           <div className="fs-phone__sheet">
             <WingPanelBody ctx={ctx} page={sheet} />
           </div>

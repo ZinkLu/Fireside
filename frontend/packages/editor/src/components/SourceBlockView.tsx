@@ -27,7 +27,7 @@ export function SourceBlockView({ node, editor, updateAttributes, deleteNode, se
   return (
     <NodeViewWrapper
       as="figure"
-      className={`fs-doc-image${selected ? " is-selected" : ""}`}
+      data-testid="document-image" className={`fs-doc-image${selected ? " is-selected" : ""}`}
       data-asset-id={parsed.assetId}
       contentEditable={false}
     >

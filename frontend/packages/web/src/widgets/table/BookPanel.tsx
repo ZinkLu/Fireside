@@ -1,3 +1,4 @@
+import playStyles from "./play.module.css";
 import { qk } from "@/shared/api/qk";
 import { readGameRules, searchGameRules, useGameBook } from "@/entities/play";
 import { documentLabel } from "@/shared/i18n/documentLabels";
@@ -25,7 +26,7 @@ function Entry({ entry, path, images }: { entry: ModuleBookEntry; path: string; 
   const attributes = Object.entries(attributeRecord(entry.attributes));
   const imageTools = useMemo(() => ({ resolve: scopedImageResolver(images) }), [images]);
 
-  return <Disclosure lazy className="book-entry" label={path}>
+  return <Disclosure lazy data-testid="book-entry" className={playStyles["book-entry"]} label={path}>
     <small>{entry.doc_type}</small>
     {entry.summary ? <p>{entry.summary}</p> : null}
     {attributes.length ? <dl className="fs-facts">{attributes.map(([key, value]) =>
@@ -112,7 +113,7 @@ function RuleLookup({ gameId, core, coreImages }: { gameId: string; core: string
 export function BookPanel({ game }: { game: GameDetail }) {
   const book = useGameBook(game, true);
 
-  return <div className="book-panel"><QueryState q={book}>{content => <>
+  return <div className={playStyles["book-panel"]}><QueryState q={book}>{content => <>
     <BookDocuments content={content} />
     {content.world_sources.length > 0 && <Disclosure lazy label="查阅世界资料"><WorldResources scope={{kind: "game", id: game.id}} sources={content.world_sources} /></Disclosure>}
     {content.has_rule_snapshot ? <RuleLookup gameId={game.id} core={content.core_markdown} coreImages={content.images} /> : null}

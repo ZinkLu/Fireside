@@ -15,13 +15,13 @@ test("Lobby adventure covers keep their themed gradient and bounded grain @smoke
   expect((await request.post(`${API}/play/samples/sunken-belfry`)).ok()).toBe(true);
   await page.goto("/");
 
-  const card = page.locator(".fs-module-card").filter({ hasText: "沉钟礼拜堂" }).first();
-  const cover = card.locator(".fs-procedural-cover");
+  const card = page.getByTestId("module-card").filter({ hasText: "沉钟礼拜堂" }).first();
+  const cover = card.getByTestId("procedural-cover");
   await expect(cover).toBeVisible();
-  await expect(page.locator(".fs-module-card .fs-procedural-seal, .fs-module-card .fs-procedural-cover__spine")).toHaveCount(0);
+  await expect(page.locator("[data-testid='module-card'] [data-testid='procedural-seal'], [data-testid='module-card'] [data-testid='procedural-cover-spine']")).toHaveCount(0);
   await expect(cover.locator("img")).toHaveCount(0);
   await expect(cover.locator("feTurbulence")).toHaveCount(1);
-  await expect(cover.locator(".fs-procedural-texture")).toHaveCSS("opacity", "0.025");
+  await expect(cover.getByTestId("procedural-texture")).toHaveCSS("opacity", "0.025");
 
   const palette = await cover.evaluate((element) => {
     const style = getComputedStyle(element);
@@ -51,14 +51,14 @@ test("Reduced motion keeps hearth and GM waiting static and skips the launch cur
   const versionId = await sampleVersion(request);
 
   const url = await openGame(page, versionId, { "方小满": "me" });
-  await expect(page.locator(".fs-launch-curtain")).toHaveCount(0);
+  await expect(page.getByTestId("launch-curtain")).toHaveCount(0);
   const gameId = url.split("/").at(-1) ?? "";
   // Read the AI opening first so only the mocked GM work below is live on return.
   await awaitFloor(request, gameId, "方小满");
   await readToLatest(page, gameId);
 
   await page.goto("/");
-  await expect(page.locator(".fs-procedural-cover__hearth").first()).toHaveCSS("animation-name", "none");
+  await expect(page.getByTestId("procedural-cover-hearth").first()).toHaveCSS("animation-name", "none");
 
   await page.route(`**/api/v1/games/${gameId}`, async (route) => {
     const response = await route.fetch();
@@ -82,11 +82,11 @@ test("Reduced motion keeps hearth and GM waiting static and skips the launch cur
   // Live working frames may still name backstage preparation; every GM waiting cue stays static.
   const waiting = page.getByRole("status").filter({ hasText: /GM 正在(铺陈|构思|幕后准备)/ });
   await expect(waiting).toBeVisible();
-  await expect(waiting.locator(".fs-thinking__quill")).toHaveCSS("animation-name", "none");
-  await expect(waiting.locator(".fs-thinking__rule")).toHaveCSS("animation-name", "none");
-  await expect(waiting.locator(".fs-thinking__dots i").first()).toHaveCSS("animation-name", "none");
+  await expect(waiting.locator("[data-icon='quill']")).toHaveCSS("animation-name", "none");
+  await expect(waiting.getByTestId("thinking-rule")).toHaveCSS("animation-name", "none");
+  await expect(waiting.locator("[data-testid='thinking-dots'] i").first()).toHaveCSS("animation-name", "none");
 
-  await expect(page.locator(".fs-scene__meta")).toHaveText("雪夜 · 三更");
+  await expect(page.getByTestId("scene-meta")).toHaveText("雪夜 · 三更");
 });
 
 test("Normal motion expands one themed fire ring before entering the table", async ({ page, request }) => {
@@ -94,13 +94,13 @@ test("Normal motion expands one themed fire ring before entering the table", asy
   await page.goto(`/play/new/${versionId}#seats`);
   await page.getByRole("button", { name: "开始这一局" }).click();
 
-  const fire = page.locator(".fs-launch-curtain__fire");
+  const fire = page.getByTestId("launch-curtain-fire");
   await expect(fire).toBeVisible();
   await expect(fire).toHaveCSS("animation-name", "fs-curtain-fire-expand");
   await page.waitForURL(/\/play\/gam_/);
-  await expect(page.locator(".fs-launch-curtain")).toHaveCount(0);
+  await expect(page.getByTestId("launch-curtain")).toHaveCount(0);
 
   await page.getByRole("button", { name: "牌桌选项" }).click();
   await page.getByRole("region", { name: "切换全局主题色" }).getByRole("button", { name: "赤红夜城", exact: true }).click();
-  await expect(page.locator(".table-layout")).toHaveAttribute("data-module-theme", "cyberpunk-red");
+  await expect(page.getByTestId("table-layout")).toHaveAttribute("data-module-theme", "cyberpunk-red");
 });

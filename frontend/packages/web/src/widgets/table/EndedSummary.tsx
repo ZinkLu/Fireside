@@ -56,7 +56,7 @@ export function EndedSummary({
 
   if (!summary) {
     return (
-      <section id="story-ended-recap" className="fs-ended fs-ended--recap" aria-label="本局小结">
+      <section id="story-ended-recap" data-testid="ended-recap" className="fs-ended fs-ended--recap" aria-label="本局小结">
         <QueryState q={recap} loading="正在整理本局小结…">{() => null}</QueryState>
       </section>
     );
@@ -77,7 +77,7 @@ export function EndedSummary({
       actions={(
         <>
           {!isGuest && game.module_version_id ? (
-            <Link className="fs-btn fs-btn--primary fs-btn--sm" to={`/play/new/${encodeURIComponent(game.module_version_id)}`}>
+            <Link data-variant="primary" className="fs-btn fs-btn--primary fs-btn--sm" to={`/play/new/${encodeURIComponent(game.module_version_id)}`}>
               再开一局
             </Link>
           ) : null}

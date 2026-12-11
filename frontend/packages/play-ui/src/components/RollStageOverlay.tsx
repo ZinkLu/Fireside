@@ -634,7 +634,7 @@ function RollStageOverlayView({
   const overlay = (
     <div
       ref={stageRef}
-      className={stageClasses}
+      data-testid="roll-stage" data-verdict={outcomeRevealed ? verdict.outcome : "neutral"} className={stageClasses}
       style={themeStyle}
       data-phase={phase}
       role="dialog"

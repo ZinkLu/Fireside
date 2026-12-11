@@ -1,7 +1,8 @@
+@layer components {
 /* The document surface: rich editing and read-only reading share one stylesheet. */
 .fs-document-editor { position: relative; color: var(--text); min-width: 0; }
 /* Document prose shares the reading type ramp and adapts line measure per script. */
-.fs-document-content { min-height: 1.85em; padding: var(--space-2) 0 var(--space-6); outline: none; caret-color: var(--accent-ink); font: var(--type-read); overflow-wrap: anywhere; white-space: pre-wrap; }
+.fs-document-content { min-height: var(--document-text-min-height, 1.85em); padding: var(--space-2) 0 var(--space-6); outline: none; caret-color: var(--accent-ink); font: var(--type-read); overflow-wrap: anywhere; white-space: pre-wrap; }
 .fs-document-editor[data-measure="cjk"] .fs-document-content { max-width: var(--layout-measure); margin-inline: auto; }
 .fs-document-editor[data-measure="latin"] .fs-document-content { max-width: 68ch; margin-inline: auto; }
 .fs-document-editor.is-readonly .fs-document-content { padding-top: var(--space-1); }
@@ -198,7 +199,7 @@ button.fs-document-menu-option[aria-selected="true"] small { color: var(--text-2
   flex: 1;
   max-width: none;
   margin-inline: 0;
-  min-height: 160px;
+  min-height: var(--document-text-min-height, 160px);
   padding: var(--space-1) 0 var(--space-5);
   color: var(--text);
   font: 400 14.5px/1.72 var(--font-story);
@@ -220,3 +221,4 @@ button.fs-document-menu-option[aria-selected="true"] small { color: var(--text-2
 .fs-compact-format-bubble { padding: var(--space-1); }
 .fs-compact-format-bubble button.fs-selection-tool { min-width: 28px; min-height: 28px; padding: 0 7px; justify-content: center; font-size: 12.5px; }
 .fs-compact-format-bubble button.fs-selection-tool[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent-ink); }
+}

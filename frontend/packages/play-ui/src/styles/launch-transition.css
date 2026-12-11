@@ -1,3 +1,4 @@
+@layer components {
 /* Pure-CSS concentric circular scene transition: GPU-scaled obsidian disk + concentric clip-path reveal. */
 
 @keyframes fs-curtain-disk-expand {
@@ -30,7 +31,7 @@
 .fs-launch-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 0;
+  z-index: var(--z-base);
   background: radial-gradient(circle at var(--origin-x, 50vw) var(--origin-y, 50vh), color-mix(in srgb, var(--fire) 14%, var(--bg-sunken)), var(--bg-sunken) 68%);
   pointer-events: none;
 }
@@ -41,7 +42,7 @@
 
 .fs-launch-host.is-revealing {
   position: relative;
-  z-index: 1;
+  z-index: var(--z-content);
   animation: fs-curtain-reveal-circle var(--launch-reveal-ms, 420ms) cubic-bezier(0.35, 0, 0.15, 1) both;
   will-change: clip-path;
 }
@@ -122,4 +123,5 @@
     animation: none !important;
     will-change: auto;
   }
+}
 }

@@ -97,7 +97,7 @@ export function TableColumns({ topBar, left, right, children }: TableColumnsProp
   return (
     <div className="fs-table-shell">
       {topBar}
-      <div ref={tableRef} className={tableClass} style={tableStyle}>
+      <div ref={tableRef} data-testid="table-columns" data-left-collapsed={left.collapsed || undefined} data-right-collapsed={right.collapsed || undefined} className={tableClass} style={tableStyle}>
         {!left.hidden && left.content}
         {children(<>{handle("left", left, rendered.leftWidth, rightVisible ? rendered.rightWidth : 0, "调整左栏宽度")}{handle("right", right, rendered.rightWidth, leftVisible ? rendered.leftWidth : 0, "调整右栏宽度")}</>)}
         {!right.hidden && right.content}

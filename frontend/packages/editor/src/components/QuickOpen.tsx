@@ -35,7 +35,7 @@ function Highlighted({ text, query }: { text: string; query: string }) {
     <>
       {spans.map((span, idx) => (
         span.hit
-          ? <mark key={idx} className="fs-quick-open__match">{span.text}</mark>
+          ? <mark key={idx} data-testid="quick-open-match" className="fs-quick-open__match">{span.text}</mark>
           : <Fragment key={idx}>{span.text}</Fragment>
       ))}
     </>
@@ -147,7 +147,7 @@ function QuickOpenPanel({ onClose, query, onQueryChange, items, onPick, label, p
             );
           })}
         </ul>
-        <footer className="fs-quick-open__foot" aria-hidden="true">
+        <footer data-testid="quick-open-help" className="fs-quick-open__foot" aria-hidden="true">
           <span><kbd className="fs-kbd">↑</kbd><kbd className="fs-kbd">↓</kbd> 移动</span>
           <span className="fs-quick-open__sep">·</span>
           <span><kbd className="fs-kbd">↵</kbd> 打开</span>

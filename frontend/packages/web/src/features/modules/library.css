@@ -1,3 +1,4 @@
+@layer features {
 /* Shared page spacing for the lobby view. Core cards and grids live in @fireside/ui. */
 .lobby-page,
 .lobby-current,
@@ -9,7 +10,7 @@
   margin-bottom: var(--space-4);
 }
 
-.lobby-recent .fs-disclosure__summary {
+.lobby-recent summary {
   margin: 0;
   min-height: var(--size-control-md);
 }
@@ -48,7 +49,7 @@
     align-items: start;
   }
 
-  .lobby-page > .fs-page-head { grid-area: heading; }
+  .lobby-page > header { grid-area: heading; }
   .lobby-page:has(.lobby-current) {
     grid-template-areas: ". heading ." "recent current ." ". content .";
   }
@@ -90,6 +91,7 @@
   height: 100%;
 }
 
-.module-card-scope > .fs-module-card {
+.module-card-scope > :first-child {
   width: 100%;
+}
 }

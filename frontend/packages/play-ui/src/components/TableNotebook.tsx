@@ -75,7 +75,7 @@ export function TableNotebookShell({
           {revealsOpen ? (
             <ul id={cluesId} className="fs-notebook__clues">
               {reveals.map((item) => (
-                <li key={item.id} className="fs-notebook__clue">
+                <li key={item.id} data-testid="notebook-clue" className="fs-notebook__clue">
                   <div className="fs-notebook__clue-head">
                     <h4>{item.title}</h4>
                     {item.isNew ? <Tag tone="private">新</Tag> : null}

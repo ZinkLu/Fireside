@@ -15,7 +15,7 @@ import { formatAuthoringStatus } from "./model";
 import type { AuthoringDetail, AuthoringLaunch, AuthoringReply } from "./types";
 import { clearPendingReply, loadPendingReply, savePendingReply } from "./pendingReply";
 import { useConversationDrafts } from "./useConversationDrafts";
-import "./authoring.css";
+import "./authoring.module.css";
 
 // Remember the selected conversation per workspace scope in this tab. Conversation data lives on the server.
 const SESSIONS_KEY = storageKeys.sessions;

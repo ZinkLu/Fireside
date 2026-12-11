@@ -55,7 +55,7 @@ const NO_IMAGES: Readonly<Record<string, ImageView>> = {};
 
 function SpeakerCue({ name, image, role, seat }: { name: string; image: ImageView | null; role: SeatPublic["role"]; seat?: string }) {
   return (
-    <span className="fs-speaker-cue">
+    <span data-testid="speaker-cue" className="fs-speaker-cue">
       <SeatAvatar
         seat={{ name, role }}
         image={image}
@@ -76,7 +76,7 @@ function StoryAttachment({ image, alt }: { image: ImageView; alt: string }) {
   if (failedKey === image.key) return null;
 
   return (
-    <figure className="fs-story-attachment">
+    <figure data-testid="story-attachment" className="fs-story-attachment">
       <img
         src={mediaImageUrl(image.key, "medium")}
         srcSet={bodyImageSrcSet(image)}
@@ -145,7 +145,7 @@ function renderEventBody(
   switch (event.kind) {
     case "narration":
       return storyImage ? (
-        <div className="fs-narration-illustrated">
+        <div data-testid="narration-illustrated" className="fs-narration-illustrated">
           <StoryProseLine kind="narration" text={text} seat={seat} reveal={reveal} from={from} onComplete={onRevealComplete} />
           <StoryAttachment image={storyImage} alt={event.text} />
         </div>

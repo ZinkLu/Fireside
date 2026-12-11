@@ -33,5 +33,5 @@ test("resolveTableWidths preserves compressed preferences and scales oversized p
   assert.equal(fitted.leftWidth + fitted.rightWidth, 1120 - TABLE_WING_LIMITS.minMain);
   assert.equal(TABLE_BREAKPOINTS.compact, "(max-width: 1100px)");
   assert.equal(TABLE_BREAKPOINTS.narrow, "(max-width: 900px)");
-  assert.equal(TABLE_BREAKPOINTS.phone, "(max-width: 719px)");
+  assert.equal(TABLE_BREAKPOINTS.phone, "(max-width: 720px)");
 });

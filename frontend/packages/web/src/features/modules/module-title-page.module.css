@@ -1,5 +1,6 @@
-.module-opening { min-height: 0; overflow: auto; }
-.module-opening-nav {
+@layer features {
+:global(.module-opening) { min-height: 0; overflow: auto; }
+:global(.module-opening-nav) {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -29,7 +30,7 @@
   height: auto;
   object-fit: contain;
 }
-.module-intro-fallback.fs-procedural-cover { height: clamp(5rem, 15vw, 9rem); }
+.module-intro-fallback { height: clamp(5rem, 15vw, 9rem); }
 .module-intro-copy {
   max-width: 48rem;
   min-width: 0;
@@ -41,15 +42,16 @@
   font: 650 clamp(1.75rem, 4.8cqw, 3.5rem)/1.16 var(--font-display);
   color: var(--text);
 }
-.module-intro-copy .fs-document-editor { min-width: 0; }
+.module-intro-copy > :first-child { min-width: 0; }
 .module-intro-action { margin-top: var(--space-5); }
 @container (min-width: 44rem) {
-  .module-intro.is-portrait {
+  .module-intro:global(.is-portrait) {
     display: grid;
     grid-template-columns: minmax(12rem, 34%) minmax(0, 1fr);
     align-items: start;
   }
-  .is-portrait .module-intro-art { margin: var(--space-5) 0 var(--space-5) var(--space-5); }
-  .is-portrait .module-intro-art img { max-height: 68vh; }
+  :global(.is-portrait) .module-intro-art { margin: var(--space-5) 0 var(--space-5) var(--space-5); }
+  :global(.is-portrait) .module-intro-art img { max-height: 68vh; }
 }
 .module-card-preview { max-width: 23rem; margin: var(--space-3) auto; }
+}

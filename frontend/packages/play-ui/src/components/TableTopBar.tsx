@@ -137,7 +137,7 @@ export function TableOptionsMenu({
                 <Button
                   key={preset.id}
                   variant="ghost"
-                  className="fs-swatch-dot"
+                  data-testid="swatch-dot" className="fs-swatch-dot"
                   style={{ backgroundColor: preset.accentColor }}
                   title={preset.name}
                   aria-label={preset.name}
@@ -238,7 +238,7 @@ export function TableTopBar({
         <span className="fs-topbar__sep" aria-hidden="true" />
         <h1 className="fs-topbar__title">{title}</h1>
         {sceneTitle ? (
-          <span className="fs-topbar__scene" title={sceneTitle}>
+          <span data-testid="topbar-scene" className="fs-topbar__scene" title={sceneTitle}>
             {preventOrphanMiddleDot(sceneTitle)}
           </span>
         ) : null}

@@ -19,7 +19,7 @@ export const TABLE_BREAKPOINTS = {
   /** Collapse the left reference wing into the drawer below 900px. */
   narrow: "(max-width: 900px)",
   /** Switch to the mobile Story Table layout below 720px. */
-  phone: "(max-width: 719px)",
+  phone: "(max-width: 720px)",
 } as const;
 
 /** Clamp one wing width within its hard bounds and optional container budget. */

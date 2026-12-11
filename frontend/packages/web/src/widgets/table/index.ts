@@ -1,3 +1,5 @@
+import "./play.module.css";
+
 export { GmComposer, PlayerComposer, RollPrompt } from "./Composer";
 
 export { GmPersonaDialog } from "./GmPersonaDialog";

@@ -41,7 +41,7 @@ export function StoryFeedItem({
   ].filter(Boolean).join(" ");
 
   return (
-    <div id={id} data-story-seq={seq} className={classes} hidden={hidden}>
+    <div id={id} data-story-seq={seq} data-testid="feed-item" data-current={current || undefined} data-highlighted={highlighted || undefined} className={classes} hidden={hidden}>
       {children}
     </div>
   );
@@ -60,9 +60,9 @@ export function SceneCue({ title, meta }: SceneCueProps) {
   if (!cleanTitle && !cleanMeta) return null;
 
   return (
-    <h2 className="fs-scene-cue">
-      {cleanMeta ? <span className="fs-scene-cue__meta">{cleanMeta}</span> : null}
-      {cleanTitle ? <span className="fs-scene-cue__title">{preventOrphanMiddleDot(cleanTitle)}</span> : null}
+    <h2 data-testid="scene-cue" className="fs-scene-cue">
+      {cleanMeta ? <span data-testid="scene-cue-meta" className="fs-scene-cue__meta">{cleanMeta}</span> : null}
+      {cleanTitle ? <span data-testid="scene-cue-title" className="fs-scene-cue__title">{preventOrphanMiddleDot(cleanTitle)}</span> : null}
     </h2>
   );
 }
@@ -82,7 +82,7 @@ export function ClueCue({ title, text, media }: ClueCueProps) {
   const cleanText = text?.trim() ?? "";
 
   return (
-    <aside className="fs-clue-cue" aria-label={cleanTitle ? `线索：${cleanTitle}` : "线索"}>
+    <aside data-testid="clue-cue" className="fs-clue-cue" aria-label={cleanTitle ? `线索：${cleanTitle}` : "线索"}>
       <p className="fs-clue-cue__head">
         <Icon name="bookmark" size={13} />
         <span className="fs-clue-cue__label">线索</span>
@@ -134,9 +134,9 @@ export function StateChangeChip({
   ].filter(Boolean).join(" ");
 
   return (
-    <div id={id} className={classes}>
+    <div id={id} data-testid="state" className={classes}>
       <span className="fs-state__label">
-        {owner ? <span className="fs-state__who">{owner}</span> : null}
+        {owner ? <span data-testid="state-who" className="fs-state__who">{owner}</span> : null}
         {owner ? <span className="fs-state__sep" aria-hidden="true">·</span> : null}
         <span className="fs-state__key">{label}</span>
       </span>
@@ -150,7 +150,7 @@ export function StateChangeChip({
         <span className="fs-state__to" title={to?.full}>{cleared ? "已清除" : to?.text ?? "—"}</span>
       </span>
       {privateHint ? (
-        <span className="fs-state__priv" title={privateHint} aria-label={privateHint}>
+        <span data-testid="state-priv" className="fs-state__priv" title={privateHint} aria-label={privateHint}>
           <Icon name="eye" size={11} />
         </span>
       ) : null}
@@ -188,7 +188,7 @@ export function CalcCue({ reason, code, result, committedEdits, gmOnly }: CalcCu
   );
 
   return (
-    <Collapsible className="fs-calc-cue" summary={summary}>
+    <Collapsible data-testid="calc-cue" className="fs-calc-cue" summary={summary}>
       {code ? <pre>{code}</pre> : null}
       <p>直接修改 docs 或 rolls 的内容会被丢弃；只有通过 set_doc 提交的属性改动会保存。</p>
       {committedEdits ? (
@@ -249,10 +249,10 @@ export function EndedRecapCard({
   const hasCrits = stats.critSuccessCount > 0 || stats.critFailCount > 0;
 
   return (
-    <section id={id} className="fs-ended fs-ended--recap" aria-label="本局小结">
+    <section id={id} data-testid="ended-recap" className="fs-ended fs-ended--recap" aria-label="本局小结">
       <header className="fs-ended__head">
         <div className="fs-ended__finial" aria-hidden="true">
-          <span className="fs-ended__mark">
+          <span data-testid="ended-mark" className="fs-ended__mark">
             <Icon name="flame" size={18} weight="duotone" />
           </span>
         </div>
@@ -343,7 +343,7 @@ export function EndedDockStrip({
   actions,
 }: EndedDockStripProps) {
   return (
-    <div className="fs-dock-ended">
+    <div data-testid="dock-ended" className="fs-dock-ended">
       <div className="fs-dock-ended__copy">
         <span className="fs-dock-ended__dot" aria-hidden="true" />
         <span>这一局已落幕 · {sceneCount} 幕 · {rollCount} 次检定</span>

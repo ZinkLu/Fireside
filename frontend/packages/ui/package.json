@@ -11,7 +11,8 @@
     "./glyphs": "./src/components/iconGlyphs.ts",
     "./motion": "./src/motion/index.tsx",
     "./primitives": "./src/primitives.ts",
-    "./styles.css": "./src/styles/system.css"
+    "./styles.css": "./src/styles/system.css",
+    "./layers.css": "./src/styles/layers.css"
   },
   "scripts": {
     "build": "tsc --noEmit",

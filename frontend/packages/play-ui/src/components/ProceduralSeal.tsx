@@ -25,7 +25,7 @@ export function ProceduralSeal({ title, tone = "accent", className, style, ...re
   return (
     <span
       {...rest}
-      className={className ? `fs-procedural-seal ${className}` : "fs-procedural-seal"}
+      data-testid="procedural-seal" className={className ? `fs-procedural-seal ${className}` : "fs-procedural-seal"}
       style={sealStyle}
       aria-hidden="true"
       data-seal-initial={sealInitial(title)}

@@ -1,3 +1,4 @@
+@layer ui-primitives {
 /* Buttons, segmented controls, forms, selection, tabs, disclosures, tags, and banners. */
 
 @keyframes fs-check-pop {
@@ -118,7 +119,7 @@
   background: var(--bg-raised-hover);
   box-shadow: inset 0 1px 0 #ffffff12, 0 1px 3px #0000004d;
   pointer-events: none;
-  z-index: 0;
+  z-index: var(--z-base);
 }
 .fs-seg__thumb.is-ready {
   transition:
@@ -134,7 +135,7 @@
 }
 .fs-seg__opt {
   position: relative;
-  z-index: 1;
+  z-index: var(--z-content);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -169,7 +170,7 @@
 /* The whole option row is clickable, including its description. */
 
 /* Forms */
-.fs-field { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; margin-bottom: var(--space-4); }
+.fs-field { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; margin-bottom: var(--field-margin-bottom, var(--space-4)); }
 .fs-field__label { color: var(--text-2); font: var(--type-label); }
 .fs-field__control { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
 .fs-field__hint { color: var(--text-3); font: var(--type-caption); }
@@ -199,7 +200,7 @@ textarea.fs-input { resize: vertical; line-height: 22px; }
   transition: border-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
 }
 .fs-search-row:hover { border-color: var(--text-3); color: var(--text-2); }
-.toolbar > .fs-search-row, .library-search-row > .fs-search-row { flex: 1 1 220px; }
+.toolbar > .fs-search-row { flex: 1 1 220px; }
 .fs-search-row:focus-within { border-color: var(--line-bright); color: var(--text); }
 .fs-search-row .fs-input, .fs-search-row .fs-input:hover, .fs-search-row .fs-input:focus { padding-inline: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
 
@@ -323,7 +324,7 @@ textarea.fs-input { resize: vertical; line-height: 22px; }
   position: absolute;
   left: 0;
   bottom: 0;
-  z-index: 1;
+  z-index: var(--z-content);
   height: 2px;
   border-radius: var(--radius-full);
   background: var(--accent);
@@ -349,11 +350,7 @@ textarea.fs-input { resize: vertical; line-height: 22px; }
 .fs-count { display: inline-grid; place-items: center; min-width: 16px; height: 16px; padding: 0 var(--space-1); border-radius: var(--radius-full); background: var(--bg-chip); color: var(--text-2); font: 700 11px/16px var(--font-sans); font-variant-numeric: tabular-nums; }
 .fs-count--private { background: var(--private-soft); color: var(--private); }
 .fs-count--accent { background: var(--accent); color: var(--on-accent); }
-.fs-tabbar { display: flex; border-top: 1px solid var(--line); background: var(--bg-panel); padding-bottom: env(safe-area-inset-bottom, 0px); }
-.fs-tabbar__item { position: relative; display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-1); height: 56px; border: 0; border-radius: 0; background: none; color: var(--text-3); font: 500 11px/14px var(--font-sans); transition: color var(--duration-fast) var(--ease-standard); }
-.fs-tabbar__item[aria-selected="true"], .fs-tabbar__item[aria-pressed="true"] { color: var(--text); font-weight: 700; }
-.fs-tabbar__item[aria-selected="true"]::before, .fs-tabbar__item[aria-pressed="true"]::before { content: ""; position: absolute; top: -1px; right: 28%; left: 28%; height: 2px; background: var(--line-bright); }
-.fs-tabbar__item .fs-count { position: absolute; top: 6px; left: calc(50% + 6px); }
+
 
 /* Disclosures */
 .fs-disclosure { min-width: 0; }
@@ -431,3 +428,11 @@ textarea.fs-input { resize: vertical; line-height: 22px; }
 .fs-banner--danger { border-color: var(--danger-line); background: color-mix(in srgb, var(--danger-soft) 52%, var(--bg-panel)); }
 .fs-banner--danger > .fs-icon { color: var(--danger); }
 .fs-banner--muted { color: var(--text-2); }
+
+.fs-check--paper { color: var(--paper-ink); padding: 2px 0; min-height: 24px; }
+.fs-check--paper:disabled { color: var(--paper-muted); opacity: .82; }
+.fs-check--paper .fs-check__copy { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 4px; text-align: left; }
+.fs-check--paper .fs-check__box { border-color: var(--paper-dim); background: var(--paper-surface); color: var(--paper); }
+.fs-check--paper:hover:not(:disabled) .fs-check__box { border-color: var(--paper-ink); box-shadow: 0 0 0 3px color-mix(in srgb, var(--paper-ink) 10%, transparent); }
+.fs-check--paper[aria-checked="true"] .fs-check__box { border-color: var(--paper-ink); background: var(--paper-ink); color: var(--paper); }
+}

@@ -23,7 +23,7 @@ async function switchView(page: Page, immersive: boolean) {
 
 /** The panel section under a visible heading. */
 function sectionOf(page: Page, title: string) {
-  return page.getByRole("heading", { name: title, exact: true }).locator("xpath=ancestor::section[contains(@class, 'fs-panel-section')][1]");
+  return page.getByRole("heading", { name: title, exact: true }).locator("xpath=ancestor::section[@data-testid='panel-section'][1]");
 }
 
 /** Open a human-GM Spring Pavilion table with 马长顺 played by AI and 方小满 left open for a friend. */
@@ -77,14 +77,14 @@ test("Calculation cues separate discarded direct mutations from saved set_doc ch
     await page.goto(`/play/${gameId}`);
     await readToLatest(page, gameId);
     const story = page.getByRole("region", { name: "这一局的记录" });
-    const discarded = story.locator(".fs-calc-cue").filter({ hasText: "临时修改" });
+    const discarded = story.getByTestId("calc-cue").filter({ hasText: "临时修改" });
     await discarded.getByRole("button").click();
     await expect(discarded.getByText("本次未保存属性改动。", { exact: true })).toBeVisible();
     await expect(discarded).toContainText("直接修改 docs 或 rolls 的内容会被丢弃");
     await expect(discarded).toContainText("计算返回值（不代表已保存的属性）");
     await expect(discarded.locator("pre").last()).toHaveText("1");
 
-    const saved = story.locator(".fs-calc-cue").filter({ hasText: "保存修改" });
+    const saved = story.getByTestId("calc-cue").filter({ hasText: "保存修改" });
     await saved.getByRole("button").click();
     await expect(saved.getByText("已保存的属性改动", { exact: true })).toBeVisible();
     await expect(saved.locator("pre").nth(1)).toHaveText(JSON.stringify([
@@ -124,16 +124,16 @@ test("GM desk labels document state, shows roll basis, keeps scene presence in s
     await readToLatest(page, gameId);
 
     const story = page.getByRole("region", { name: "这一局的记录" });
-    const docState = story.locator(".fs-state").filter({ hasText: "戒备" });
-    await expect(docState.locator(".fs-state__who")).toHaveText("杜知礼");
-    await expect(docState.locator(".fs-state__priv")).toHaveAttribute("aria-label", "仅 GM 可见");
-    const seatState = story.locator(".fs-state").filter({ hasText: "伤势" });
-    await expect(seatState.locator(".fs-state__who")).toHaveText("方小满");
-    await expect(seatState.locator(".fs-state__priv")).toHaveAttribute("aria-label", "仅 方小满 与 GM 可见");
+    const docState = story.getByTestId("state").filter({ hasText: "戒备" });
+    await expect(docState.getByTestId("state-who")).toHaveText("杜知礼");
+    await expect(docState.getByTestId("state-priv")).toHaveAttribute("aria-label", "仅 GM 可见");
+    const seatState = story.getByTestId("state").filter({ hasText: "伤势" });
+    await expect(seatState.getByTestId("state-who")).toHaveText("方小满");
+    await expect(seatState.getByTestId("state-priv")).toHaveAttribute("aria-label", "仅 方小满 与 GM 可见");
 
     // The GM roll card and the open seat's pending roll both explain how the check was set.
-    await expect(story.locator(".fs-roll--card").filter({ hasText: "察觉" }).locator(".fs-roll__basis")).toHaveText("依据感知（察觉）+3，熟练");
-    await expect(page.locator(".fs-roll-prompt--gm .fs-roll-prompt__basis")).toHaveText("依据敏捷（隐匿）+2，未熟练");
+    await expect(story.getByTestId("roll-result").filter({ hasText: "察觉" }).getByTestId("roll-basis")).toHaveText("依据感知（察觉）+3，熟练");
+    await expect(page.locator("[data-testid='roll-prompt'][data-mode='gm'] [data-testid='roll-basis']")).toHaveText("依据敏捷（隐匿）+2，未熟练");
 
     await openPanel(page, "GM");
     const states = sectionOf(page, "本局状态");
@@ -141,14 +141,14 @@ test("GM desk labels document state, shows roll basis, keeps scene presence in s
     await expect(states).toContainText("按刀不动");
 
     // An off-scene seat cannot be called on, and says why.
-    const maCall = page.locator(".fs-seat-card").filter({ hasText: "马长顺" }).getByRole("button", { name: "点名", exact: true });
+    const maCall = page.getByTestId("seat-card").filter({ hasText: "马长顺" }).getByRole("button", { name: "点名", exact: true });
     await expect(maCall).toBeDisabled();
     await expect(maCall).toHaveAccessibleDescription("不在场，先在「场景与在场人物」里加入场景再点名");
-    await expect(page.locator(".fs-seat-card").filter({ hasText: "方小满" }).getByRole("button", { name: "点名", exact: true })).toBeEnabled();
+    await expect(page.getByTestId("seat-card").filter({ hasText: "方小满" }).getByRole("button", { name: "点名", exact: true })).toBeEnabled();
 
     // Saving only a membership change resets the form, so later presence changes show up in it.
     await page.getByRole("button", { name: /^切换场景/ }).click();
-    const sceneForm = page.locator(".gm-scene-form");
+    const sceneForm = page.getByTestId("gm-scene-form");
     const maMember = sceneForm.getByRole("checkbox", { name: "马长顺", exact: true });
     await expect(maMember).not.toBeChecked();
     await maMember.check();
@@ -208,11 +208,11 @@ test("An AI seat's reply reads as its own action and speech lines without protoc
     const tags = /<\/?\s*(?:speech|action)/i;
 
     await readToLatest(page, gameId);
-    await expect(story.locator(".fs-line__text")).toContainText([action, speech]);
+    await expect(story.getByTestId("line-text")).toContainText([action, speech]);
     await expect(story).not.toContainText(tags);
 
     await page.reload();
-    await expect(story.locator(".fs-line__text")).toContainText([action, speech]);
+    await expect(story.getByTestId("line-text")).toContainText([action, speech]);
     await expect(story).not.toContainText(tags);
     expect(errors).toEqual([]);
   } finally {
@@ -242,13 +242,13 @@ test("Clue illustrations stay on the immersive stage and render in every clue pa
     await readToLatest(page, gameId);
     await switchView(page, true);
     const stage = page.getByRole("region", { name: "此刻的故事" });
-    const clue = stage.locator(".fs-clue-cue").filter({ hasText: "柜台下的血迹" });
+    const clue = stage.getByTestId("clue-cue").filter({ hasText: "柜台下的血迹" });
     await expect(stage.getByText("冯二娘若无其事地擦着酒碗。")).toBeVisible();
     await expect(clue).toBeVisible();
     await loaded(clue.getByRole("img", { name: "柜台下的血迹" }));
     await expect(stage.getByText("炭盆里的火压得很低。")).toBeHidden();
     // The current line leads the reading box; the clue of its moment follows it.
-    const current = stage.locator(".fs-feed-item.is-current");
+    const current = stage.locator("[data-testid='feed-item'][data-current]");
     await expect(current).toHaveText("冯二娘若无其事地擦着酒碗。");
 
     const leads = async () => {
@@ -263,25 +263,25 @@ test("Clue illustrations stay on the immersive stage and render in every clue pa
     await page.screenshot({ path: testInfo.outputPath("immersive-clue.png") });
     // Crossing into the phone layout remounts the stage at the same current line.
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(page.locator(".fs-phone__stage")).toBeVisible();
+    await expect(page.locator("[data-testid='story-surface'][data-layout='phone']")).toBeVisible();
     await expect.poll(leads).toBe(true);
     await page.screenshot({ path: testInfo.outputPath("immersive-clue-390.png") });
     await page.setViewportSize({ width: 1440, height: 900 });
-    await expect(page.locator(".fs-phone__stage")).toHaveCount(0);
+    await expect(page.locator("[data-testid='story-surface'][data-layout='phone']")).toHaveCount(0);
     await switchView(page, false);
-    await loaded(page.getByRole("region", { name: "这一局的记录" }).locator(".fs-clue-cue").getByRole("img", { name: "柜台下的血迹" }));
+    await loaded(page.getByRole("region", { name: "这一局的记录" }).getByTestId("clue-cue").getByRole("img", { name: "柜台下的血迹" }));
 
     // The GM sees the private clue's illustration in the whisper thread and the seat's clue list.
     await openPanel(page, "私信");
     await page.getByRole("radiogroup", { name: "和谁的私信" }).getByRole("radio", { name: "方小满" }).click();
-    await loaded(page.locator(".fs-whisper__reveal").filter({ hasText: "沈宅的风灯" }).locator(".fs-clue-attachment > img"));
+    await loaded(page.getByTestId("whisper-reveal").filter({ hasText: "沈宅的风灯" }).locator("[data-testid='clue-attachment'] > img"));
     await openPanel(page, "GM");
     await page.getByRole("button", { name: "方小满的操作" }).click();
     await page.getByRole("menuitem", { name: "查看人物文档和线索" }).click();
     const sheet = page.getByRole("dialog", { name: "方小满" });
     const known = sheet.getByRole("list", { name: "线索" });
-    await loaded(known.locator(".fs-clue-attachment").getByRole("img", { name: "沈宅的风灯" }));
-    await loaded(known.locator(".fs-clue-attachment").getByRole("img", { name: "柜台下的血迹" }));
+    await loaded(known.getByTestId("clue-attachment").getByRole("img", { name: "沈宅的风灯" }));
+    await loaded(known.getByTestId("clue-attachment").getByRole("img", { name: "柜台下的血迹" }));
     await page.screenshot({ path: testInfo.outputPath("gm-knowledge.png") });
     await sheet.getByRole("button", { name: "关闭" }).click();
 
@@ -299,10 +299,10 @@ test("Clue illustrations stay on the immersive stage and render in every clue pa
     const toggle = reveals.getByRole("button", { name: /GM 透露/ });
 
     if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
-    await loaded(reveals.locator(".fs-notebook__clue").filter({ hasText: "沈宅的风灯" }).locator(".fs-clue-attachment > img"));
+    await loaded(reveals.getByTestId("notebook-clue").filter({ hasText: "沈宅的风灯" }).locator("[data-testid='clue-attachment'] > img"));
     await guest.screenshot({ path: testInfo.outputPath("player-notebook.png") });
     await openPanel(guest, "私信");
-    await loaded(guest.locator(".fs-whisper__reveal").filter({ hasText: "沈宅的风灯" }).locator(".fs-clue-attachment > img"));
+    await loaded(guest.getByTestId("whisper-reveal").filter({ hasText: "沈宅的风灯" }).locator("[data-testid='clue-attachment'] > img"));
     expect(guestErrors).toEqual([]);
     expect(errors).toEqual([]);
   } finally {
@@ -313,7 +313,7 @@ test("Clue illustrations stay on the immersive stage and render in every clue pa
 
 /** Collect the staged roll with this reason; another queued roll may take the stage right after it. */
 async function collectStagedRoll(page: Page, reason: string) {
-  const staged = page.locator(".fs-roll-stage").filter({ hasText: reason });
+  const staged = page.getByTestId("roll-stage").filter({ hasText: reason });
   await expect(staged).toBeVisible();
   await expect(staged).toHaveAttribute("data-phase", "revealed");
   await staged.click();
@@ -351,8 +351,8 @@ test("Queued checks are rolled in order: the player's prompt first, then the AI 
     const rollButton = prompt.getByRole("button", { name: "掷 1d20+2", exact: true });
     await expect(rollButton).toBeVisible();
     await expect(prompt).toContainText("潜行");
-    await expect(page.locator(".fs-roll-prompt--gm")).toContainText("潜行");
-    await expect(page.locator(".fs-roll-prompt")).toHaveCount(1);
+    await expect(page.locator("[data-testid='roll-prompt'][data-mode='gm']")).toContainText("潜行");
+    await expect(page.getByTestId("roll-prompt")).toHaveCount(1);
     await guest.screenshot({ path: testInfo.outputPath("queued-roll-player-prompt.png") });
 
     // The player rolls; the worker then rolls for the AI seat without the GM continuing, and both play in order.
@@ -361,10 +361,10 @@ test("Queued checks are rolled in order: the player's prompt first, then the AI 
     await Promise.all([collectStagedRoll(guest, "望风"), collectStagedRoll(page, "望风")]);
 
     for (const view of [page, guest]) {
-      const cards = view.getByRole("region", { name: "这一局的记录" }).locator(".fs-roll--card");
+      const cards = view.getByRole("region", { name: "这一局的记录" }).getByTestId("roll-result");
       await expect(cards.filter({ hasText: "潜行" })).toBeVisible();
       await expect(cards.filter({ hasText: "望风" })).toBeVisible();
-      await expect(view.locator(".fs-roll-prompt")).toHaveCount(0);
+      await expect(view.getByTestId("roll-prompt")).toHaveCount(0);
     }
 
     const settled: { pending_roll: unknown } = await (await request.get(endpoint)).json();

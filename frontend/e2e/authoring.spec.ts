@@ -53,7 +53,7 @@ async function openModuleMenu(page: Page, itemName: string) {
 async function openProperties(page: Page) {
   const panel = page.getByRole("region", { name: "文档属性" });
 
-  if (!(await panel.isVisible())) await page.locator(".ed-head").getByRole("button", { name: /属性/ }).click();
+  if (!(await panel.isVisible())) await page.getByTestId("document-header").getByRole("button", { name: /属性/ }).click();
   await expect(panel).toBeVisible();
 
   return panel;
@@ -85,8 +85,8 @@ test("Create a world, link a character, freeze a module and start a game", async
   await expect(page.getByRole("textbox", { name: "标题" })).toHaveValue(/^Untitled/);
   await page.keyboard.press("Escape");
   await page.getByRole("textbox", { name: "标题" }).fill("雾港码头");
-  await expect(page.locator(".ed-head").getByRole("button", { name: /^正文\s*属性/ })).toBeVisible();
-  const body = page.locator(".fs-document-content").first();
+  await expect(page.getByTestId("document-header").getByRole("button", { name: /^正文\s*属性/ })).toBeVisible();
+  const body = page.getByTestId("document-text").first();
   await body.click();
   await page.keyboard.press("Control+End");
   await page.keyboard.type("码头的灯在雾里只亮半边。");
@@ -107,7 +107,7 @@ test("Create a world, link a character, freeze a module and start a game", async
   await expect(body.getByRole("link", { name: "阿澈" })).toBeVisible();
   await page.getByRole("tree", { name: "世界文件" }).getByRole("treeitem", { name: /阿澈/ }).click();
   await expect(page.getByRole("textbox", { name: "标题" })).toHaveValue("阿澈");
-  await page.locator(".fs-document-content").first().click();
+  await page.getByTestId("document-text").first().click();
   await page.keyboard.type("要找到失踪的兄长。");
   await expect(page.getByRole("status").filter({ hasText: "已保存" })).toBeVisible();
 
@@ -122,8 +122,8 @@ test("Create a world, link a character, freeze a module and start a game", async
   await expect(page.getByRole("textbox", { name: "标题" })).toHaveValue(/^Untitled/);
   await page.keyboard.press("Escape");
   await page.getByRole("textbox", { name: "标题" }).fill("灯灭之前");
-  await expect(page.locator(".ed-head").getByRole("button", { name: /^正文\s*属性/ })).toBeVisible();
-  await page.locator(".fs-document-content").first().click();
+  await expect(page.getByTestId("document-header").getByRole("button", { name: /^正文\s*属性/ })).toBeVisible();
+  await page.getByTestId("document-text").first().click();
   await page.keyboard.type("最后一班渡船还没靠岸。");
   await expect(page.getByRole("status").filter({ hasText: "已保存" })).toBeVisible();
 
@@ -149,7 +149,7 @@ test("Create a world, link a character, freeze a module and start a game", async
   await page.getByRole("button", { name: "开始这一局" }).click();
   await page.waitForURL(/\/play\/gam_/);
   const feed = page.getByRole("region", { name: "这一局的记录" });
-  await expect(feed.locator(".fs-narration p").first()).toHaveText(/\S+/, { timeout: 20_000 });
+  await expect(feed.locator("[data-testid='narration'] p").first()).toHaveText(/\S+/, { timeout: 20_000 });
   await expect(feed.getByText("最后一班渡船还没靠岸。", { exact: true })).toHaveCount(0);
   expect(errors).toEqual([]);
 });
@@ -162,7 +162,7 @@ test("Preview Markdown imports before adding them to the tree", async ({ page, r
   await page.getByRole("menuitem", { name: "导入 Markdown…" }).click();
   const file = join(mkdtempSync(join(tmpdir(), "fireside-md-")), "灯塔.md");
   writeFileSync(file, "灯塔守着港口。\n");
-  await page.locator(".markdown-import input[type=file]").setInputFiles(file);
+  await page.locator("[data-testid='markdown-import'] input[type=file]").setInputFiles(file);
   await expect(page.getByRole("list").getByText("灯塔", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "导入", exact: true }).click();
   await expect(page.getByRole("status").getByText("已新建 1 个词条")).toBeVisible();
@@ -198,7 +198,7 @@ test("Export and import a playable module", async ({ page, request }) => {
   expect(page.url()).not.toContain(versionId);
   await page.getByRole("button", { name: "开始这一局" }).click();
   await page.waitForURL(/\/play\/gam_/);
-  await expect(page.getByRole("region", { name: "这一局的记录" }).locator(".fs-narration p").first()).toHaveText(/\S+/);
+  await expect(page.getByRole("region", { name: "这一局的记录" }).locator("[data-testid='narration'] p").first()).toHaveText(/\S+/);
   expect(errors).toEqual([]);
 });
 
@@ -290,7 +290,7 @@ test("Sample rules supply document types, attributes and a working calculator", 
   await page.getByRole("textbox", { name: "力量" }).fill("16");
   await page.getByRole("textbox", { name: "敏捷" }).fill("14");
   await closeProperties(page);
-  const body = page.locator(".fs-document-content").first();
+  const body = page.getByTestId("document-text").first();
   await body.click();
   await page.keyboard.press("Control+End");
   await page.keyboard.type("随身携带 [[霜月长剑]]。");

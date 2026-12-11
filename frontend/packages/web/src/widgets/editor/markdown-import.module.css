@@ -1,9 +1,11 @@
+@layer features {
 /* Importing entries by name: each decision sits next to the item it concerns. */
 .markdown-import { display: grid; gap: var(--space-4); min-width: min(620px, 86vw); }
 .markdown-import h3 { margin: 0 0 6px; font-size: 14px; }
-.markdown-import .muted { margin: 0 0 6px; font-size: 13px; }
+.markdown-import :global(.muted) { margin: 0 0 6px; font-size: 13px; }
 .markdown-import-list { display: grid; margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
 .markdown-import-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3); padding: var(--space-2) 0; border-bottom: 1px solid var(--line); }
 .markdown-import-list li > span { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); min-width: 0; }
 .markdown-import-list small { color: var(--text-2); font-size: 12px; }
-.markdown-import-list .fs-select-wrap { min-width: 200px; }
+.markdown-import-list .markdown-import-kind { min-width: 200px; }
+}

@@ -74,7 +74,7 @@ export function FollowLatestCue({
   return (
     <button
       type="button"
-      className={classes}
+      data-testid="latest-cue" className={classes}
       aria-label={displayText === "回到最新" ? displayText : `${displayText}，回到最新`}
       aria-hidden={isLeaving || undefined}
       tabIndex={isLeaving ? -1 : undefined}

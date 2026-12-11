@@ -1,3 +1,4 @@
+@layer ui-primitives {
 /* The trigger lives in controls.css and .fs-menu in overlays.css. These rules style options and empty states. */
 .fs-menu[popover] { scrollbar-color: var(--line) transparent; color-scheme: dark; }
 .fs-menu__item { text-align: left; overflow-wrap: anywhere; user-select: none; white-space: normal; }
@@ -17,3 +18,4 @@
 }
 .fs-menu__empty { color: var(--text-3); font: 400 13px/20px var(--font-sans); max-width: 300px; padding: var(--space-3); margin: 0; }
 @media (prefers-reduced-motion: reduce) { .fs-menu[popover] { animation: none; } }
+}

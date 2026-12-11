@@ -21,7 +21,7 @@ export function SampleAction({ sample, primary = false }: { sample: Sample; prim
 
     return <>
       <Link className="fs-btn fs-btn--ghost fs-btn--sm" to={`${opening}#seats`}>直接选角</Link>
-      <Link className={`fs-btn fs-btn--sm${primary ? " fs-btn--primary" : ""}`} to={opening}>开一局</Link>
+      <Link data-variant="primary" className={`fs-btn fs-btn--sm${primary ? " fs-btn--primary" : ""}`} to={opening}>开一局</Link>
     </>;
   }
 

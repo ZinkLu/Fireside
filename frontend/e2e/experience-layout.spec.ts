@@ -27,14 +27,14 @@ for (const viewport of viewports) {
 
     await roll(1);
     await collectRollStage(page);
-    const cards = page.locator(".fs-roll--card");
+    const cards = page.getByTestId("roll-result");
     await expect(cards.filter({ hasText: "三宽度检定 1" })).toBeVisible();
 
     const sheetButton = page.getByRole("button", { name: /^座位/ }).first();
 
     if (await sheetButton.isVisible()) await sheetButton.click();
     else await openPanel(page, "座位");
-    const name = page.locator(".table-seat").filter({ hasText: "马长顺" }).locator(".fs-seat-card__name strong");
+    const name = page.getByRole("list", { name: "座位列表", exact: true }).getByTestId("seat-card").filter({ hasText: "马长顺" }).locator("[data-testid='seat-card-name'] strong");
     await expect(name).toBeVisible();
     await expect(name).toHaveCSS("white-space", "nowrap");
     expect((await name.boundingBox())?.height).toBeLessThanOrEqual(24);
@@ -45,12 +45,12 @@ for (const viewport of viewports) {
     expect(bounds?.x).toBeGreaterThanOrEqual(0);
     expect((bounds?.x ?? 0) + (bounds?.width ?? 0)).toBeLessThanOrEqual(viewport.width);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    await expect(page.locator(".table-layout .fs-btn--primary")).toHaveCount(1);
+    await expect(page.locator("[data-testid='table-layout'] [data-variant='primary']")).toHaveCount(1);
 
     await page.emulateMedia({ reducedMotion: "reduce" });
     await roll(2);
     const reducedCard = cards.filter({ hasText: "三宽度检定 2" });
-    await expect(reducedCard).toHaveClass(/is-settled/);
+    await expect(reducedCard).toHaveAttribute("data-settled", "true");
     const canvas = reducedCard.locator("canvas").first();
     expect((await canvas.boundingBox())?.width).toBe(50);
     await expect(reducedCard).toHaveCSS("animation-duration", "0s");
@@ -128,7 +128,7 @@ test("Character select aligns avatars and frames across crest variants, portrait
 
     for (const entry of crestCases) {
       await page.getByRole("button", { name: `查看 ${entry.name}`, exact: true }).click();
-      await expect(page.locator(`.fs-spotlight__orbit--${entry.variant}`)).toBeVisible();
+      await expect(page.locator(`[data-testid='spotlight-orbit'][data-variant='${entry.variant}']`)).toBeVisible();
 
       const metrics = await page.evaluate(() => {
         const box = (element: Element | null): BoxMetrics | null => {
@@ -138,7 +138,7 @@ test("Character select aligns avatars and frames across crest variants, portrait
           return { cx: rect.x + rect.width / 2, cy: rect.y + rect.height / 2, width: rect.width, height: rect.height };
         };
 
-        const svg = document.querySelector(".fs-spotlight__orbit-svg");
+        const svg = document.querySelector("[data-testid='spotlight-orbit-svg']");
         let svgGraphics: BoxMetrics | null = null;
 
         if (svg) {
@@ -158,20 +158,20 @@ test("Character select aligns avatars and frames across crest variants, portrait
           svgGraphics = { cx: (minX + maxX) / 2, cy: (minY + maxY) / 2, width: maxX - minX, height: maxY - minY };
         }
 
-        const pips = [...document.querySelectorAll(".fs-launch-bar__pip")].map((pip) => ({
-          ring: box(pip.querySelector(".fs-launch-bar__pip-ring")),
-          avatar: box(pip.querySelector(".fs-avatar")),
+        const pips = [...document.querySelectorAll("[data-testid='launch-bar-pip']")].map((pip) => ({
+          ring: box(pip.querySelector("[data-testid='launch-bar-pip-ring']")),
+          avatar: box(pip.querySelector("[data-testid='avatar']")),
         }));
 
         return {
           overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-          medallion: box(document.querySelector(".fs-spotlight__medallion")),
-          medallionRing: box(document.querySelector(".fs-spotlight__medallion-ring")),
-          orbit: box(document.querySelector(".fs-spotlight__orbit")),
-          orbitFrame: box(document.querySelector(".fs-spotlight__orbit-frame")),
+          medallion: box(document.querySelector("[data-testid='spotlight-medallion']")),
+          medallionRing: box(document.querySelector("[data-testid='spotlight-medallion-ring']")),
+          orbit: box(document.querySelector("[data-testid='spotlight-orbit']")),
+          orbitFrame: box(document.querySelector("[data-testid='spotlight-orbit-frame']")),
           orbitSvg: box(svg),
           svgGraphics,
-          watermark: box(document.querySelector(".fs-spotlight__watermark")),
+          watermark: box(document.querySelector("[data-testid='spotlight-watermark']")),
           pips,
         };
       });
@@ -264,7 +264,7 @@ test("Character select aligns avatars and frames across crest variants, portrait
       { name: "方小满", ratio: 450 / 800 },
     ]) {
       await page.getByRole("button", { name: `查看 ${sample.name}`, exact: true }).click();
-      const portrait = page.locator(".fs-spotlight__portrait");
+      const portrait = page.getByTestId("character-portrait");
       await expect(portrait).toBeVisible();
       await expect.poll(() => portrait.evaluate((el) => el instanceof HTMLImageElement && el.complete && el.naturalWidth > 0)).toBe(true);
 
@@ -276,23 +276,23 @@ test("Character select aligns avatars and frames across crest variants, portrait
           return { cx: rect.x + rect.width / 2, cy: rect.y + rect.height / 2, width: rect.width, height: rect.height };
         };
 
-        const img = document.querySelector(".fs-spotlight__portrait");
+        const img = document.querySelector("[data-testid='character-portrait']");
         const style = img ? getComputedStyle(img) : null;
         const loaded = img instanceof HTMLImageElement ? { w: img.naturalWidth, h: img.naturalHeight } : null;
 
-        const pipImages = [...document.querySelectorAll(".fs-launch-bar__pip")].map((pip) => {
-          const avImg = pip.querySelector(".fs-avatar > img");
+        const pipImages = [...document.querySelectorAll("[data-testid='launch-bar-pip']")].map((pip) => {
+          const avImg = pip.querySelector("[data-testid='avatar'] > img");
 
           return {
-            ring: box(pip.querySelector(".fs-launch-bar__pip-ring")),
-            avatar: box(pip.querySelector(".fs-avatar")),
+            ring: box(pip.querySelector("[data-testid='launch-bar-pip-ring']")),
+            avatar: box(pip.querySelector("[data-testid='avatar']")),
             image: box(avImg),
             fit: avImg ? getComputedStyle(avImg).objectFit : null,
           };
         });
 
         return {
-          visual: box(document.querySelector(".fs-spotlight__visual")),
+          visual: box(document.querySelector("[data-testid='spotlight-visual']")),
           portrait: box(img),
           fit: style?.objectFit ?? null,
           position: style?.objectPosition ?? null,
@@ -326,7 +326,7 @@ test("Character select aligns avatars and frames across crest variants, portrait
     avatars[1] = portraits.missing;
     await page.reload();
     await page.getByRole("button", { name: "查看 方小满", exact: true }).click();
-    await expect(page.locator(".fs-spotlight__orbit--diamond")).toBeVisible();
+    await expect(page.locator("[data-testid='spotlight-orbit'][data-variant='diamond']")).toBeVisible();
 
     const fallback = await page.evaluate(() => {
       const box = (element: Element | null): BoxMetrics | null => {
@@ -337,8 +337,8 @@ test("Character select aligns avatars and frames across crest variants, portrait
       };
 
       return {
-        medallion: box(document.querySelector(".fs-spotlight__medallion")),
-        orbitFrame: box(document.querySelector(".fs-spotlight__orbit-frame")),
+        medallion: box(document.querySelector("[data-testid='spotlight-medallion']")),
+        orbitFrame: box(document.querySelector("[data-testid='spotlight-orbit-frame']")),
       };
     });
 
@@ -355,7 +355,7 @@ test("Character select aligns avatars and frames across crest variants, portrait
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.getByRole("button", { name: "查看 方小满", exact: true }).click();
   await page.getByRole("radiogroup", { name: "方小满由谁来" }).getByRole("radio", { name: "由我扮演", exact: true }).click();
-  await expect(page.locator(".fs-launch-bar__headline")).toHaveText("你扮演 方小满");
+  await expect(page.getByTestId("launch-bar-headline")).toHaveText("你扮演 方小满");
   await page.getByRole("button", { name: "开始这一局" }).click();
   await page.waitForURL(/\/play\/gam_/);
   await expect(page.getByRole("textbox", { name: "方小满说" })).toBeVisible();

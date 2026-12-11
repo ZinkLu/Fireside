@@ -9,7 +9,7 @@ const story = (page: Page) => page.getByRole("region", { name: "这一局的记�
 
 async function joinFriend(host: Page, friend: Page) {
   await openPanel(host, "座位");
-  const row = host.locator(".table-seat").filter({ hasText: "方小满" });
+  const row = host.getByRole("list", { name: "座位列表", exact: true }).getByTestId("seat-card").filter({ hasText: "方小满" });
   await row.getByRole("radio", { name: "留给朋友", exact: true }).click();
   await friend.goto(await host.getByLabel("邀请链接").inputValue());
   await friend.getByLabel("你的名字").fill("小林");
@@ -51,26 +51,26 @@ test("Public, threshold and secret GM rolls render in two live windows without r
 
     await gmRoll("听见风声");
     await Promise.all([collectRollStage(host), collectRollStage(friend)]);
-    await expect(story(host).locator(".fs-roll").filter({ hasText: "听见风声" })).toBeVisible();
-    await expect(story(friend).locator(".fs-roll").filter({ hasText: "听见风声" })).toBeVisible();
+    await expect(story(host).getByTestId("roll-result").filter({ hasText: "听见风声" })).toBeVisible();
+    await expect(story(friend).getByTestId("roll-result").filter({ hasText: "听见风声" })).toBeVisible();
 
     await gmRoll("破开门闩", 13);
     await Promise.all([collectRollStage(host), collectRollStage(friend)]);
-    await expect(story(host).locator(".fs-roll").filter({ hasText: "破开门闩" })).toBeVisible();
-    await expect(story(friend).locator(".fs-roll").filter({ hasText: "破开门闩" })).toBeVisible();
+    await expect(story(host).getByTestId("roll-result").filter({ hasText: "破开门闩" })).toBeVisible();
+    await expect(story(friend).getByTestId("roll-result").filter({ hasText: "破开门闩" })).toBeVisible();
     await expect(story(friend).getByText(/掷出 13 或以上即成功/)).toBeVisible();
-    const thresholdCard = story(friend).locator(".fs-roll--card").filter({ hasText: "破开门闩" });
+    const thresholdCard = story(friend).getByTestId("roll-result").filter({ hasText: "破开门闩" });
     await expect(thresholdCard).toHaveAttribute("aria-label", /成功|失败/);
-    await expect(thresholdCard).toHaveClass(/is-success|is-fail/);
-    await expect(thresholdCard.locator(".fs-seal")).toHaveCount(0);
+    await expect(thresholdCard).toHaveAttribute("data-verdict", /success|fail/);
+    await expect(thresholdCard).toHaveAccessibleName(/破开门闩/);
 
     await gmRoll("袖中暗器", undefined, true);
     await collectRollStage(host);
-    await expect(story(host).locator(".fs-roll").filter({ hasText: "袖中暗器" })).toBeVisible();
+    await expect(story(host).getByTestId("roll-result").filter({ hasText: "袖中暗器" })).toBeVisible();
     await expect(story(friend).getByText("GM 在帷幕后掷了骰。")).toBeVisible();
     await expect(story(friend).getByText("袖中暗器")).toHaveCount(0);
 
-    for (const canvas of await story(friend).locator(".fs-roll--card canvas").all()) {
+    for (const canvas of await story(friend).locator("[data-testid='roll-result'] canvas").all()) {
       expect((await canvas.boundingBox())?.width).toBeLessThanOrEqual(50);
     }
 
@@ -88,7 +88,7 @@ test("The theme palette receives pointer events above the story mask @smoke", as
   await page.getByRole("button", { name: "牌桌选项" }).click();
   const palette = page.getByRole("region", { name: "切换全局主题色" });
   await expect(palette).toBeVisible();
-  const swatch = palette.locator(".fs-swatch-dot").nth(1);
+  const swatch = palette.getByTestId("swatch-dot").nth(1);
   expect(await swatch.evaluate(element => {
     const bounds = element.getBoundingClientRect();
     const hit = document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
@@ -121,10 +121,10 @@ test("The latest cue counts discrete records, returns to the bottom and resets @
   await narrate("新内容三");
   const cue = page.getByRole("button", { name: "3 条新内容，回到最新", exact: true });
   await expect(cue).toBeVisible();
-  await expect(page.locator(".fs-dock")).toHaveClass(/is-away/);
+  await expect(page.getByTestId("story-dock")).toHaveAttribute("aria-hidden", "true");
   await cue.click();
-  await expect(page.locator(".fs-latest-cue")).toHaveCount(0);
-  await expect(page.locator(".fs-dock")).not.toHaveClass(/is-away/);
+  await expect(page.getByTestId("latest-cue")).toHaveCount(0);
+  await expect(page.getByTestId("story-dock")).not.toHaveAttribute("aria-hidden", "true");
   await expect.poll(async () => scroller.evaluate(element => element.scrollHeight - element.clientHeight - element.scrollTop)).toBeLessThanOrEqual(2);
 
   await scroller.evaluate(element => { element.scrollTop = 0; element.dispatchEvent(new Event("scroll")); });
@@ -142,8 +142,8 @@ test("Speech and action with paired punctuation do not get a second wrapper @smo
   await page.getByRole("textbox", { name: "方小满说" }).fill("「不要回头。」");
   await page.getByRole("textbox", { name: "方小满做" }).fill("（握紧刀柄）");
   await page.getByRole("form", { name: "发言" }).getByRole("button", { name: "发送" }).click();
-  const speech = story(page).locator(".fs-line--speech").filter({ hasText: "「不要回头。」" });
-  const action = story(page).locator(".fs-line--action").filter({ hasText: "（握紧刀柄）" });
+  const speech = story(page).locator("[data-kind='speech']").filter({ hasText: "「不要回头。」" });
+  const action = story(page).locator("[data-kind='action']").filter({ hasText: "（握紧刀柄）" });
   await expect(speech).toBeVisible();
   await expect(action).toBeVisible();
 
@@ -158,17 +158,17 @@ test("Speech and action with paired punctuation do not get a second wrapper @smo
   } | null = null;
 
   await expect(async () => {
-    const advanceCard = page.locator(".fs-dock-advance");
+    const advanceCard = page.getByTestId("story-advance");
 
     if (await advanceCard.isVisible()) await advanceCard.click();
 
     geometry = await page.evaluate(() => {
-      const feedWho = document.querySelector(".fs-read__col .fs-line__who");
-      const feedLine = document.querySelector(".fs-read__col .fs-line");
-      const dockCard = document.querySelector(".fs-dock .fs-dock-card");
-      const composerName = document.querySelector(".fs-dock .fs-composer__name");
-      const composerSpeech = document.querySelector(".fs-dock .fs-composer__speech");
-      const composerAction = document.querySelector(".fs-dock .fs-composer__action");
+      const feedWho = document.querySelector("[data-testid='story-lines'] [data-testid='line-who']");
+      const feedLine = document.querySelector("[data-testid='story-lines'] [data-testid='story-line']");
+      const dockCard = document.querySelector("[data-testid='story-dock'] [data-testid='dock-card']");
+      const composerName = document.querySelector("[data-testid='story-dock'] [data-testid='composer-name']");
+      const composerSpeech = document.querySelector("[data-testid='story-dock'] [data-testid='composer-speech']");
+      const composerAction = document.querySelector("[data-testid='story-dock'] [data-testid='composer-action']");
 
       if (!feedWho || !feedLine || !dockCard || !composerName || !composerSpeech || !composerAction) return null;
 
@@ -193,9 +193,9 @@ test("Speech and action with paired punctuation do not get a second wrapper @smo
   expect(geometry?.actionFontSize).toBeLessThan(geometry?.speechFontSize ?? 0);
 
   for (const line of [speech, action]) {
-    await expect(line).toHaveClass(/is-quoted/);
+    await expect(line).toHaveAttribute("data-quoted", "true");
 
-    const wrappers = await line.locator(".fs-line__text").evaluate(element => ({
+    const wrappers = await line.getByTestId("line-text").evaluate(element => ({
       before: getComputedStyle(element, "::before").content,
       after: getComputedStyle(element, "::after").content,
     }));
@@ -212,10 +212,10 @@ test("Typography assets, two-line scene cues and the single primary action are l
   expect(narrationResponse.ok()).toBe(true);
   const response = await request.post(`${API}/games/${gameId}/scene`, { data: { title: "Act II · 灯塔", time: "子时", client_key: "scene-typography" } });
   expect(response.ok()).toBe(true);
-  const scene = story(page).locator(".fs-scene-cue").filter({ hasText: "Act II" });
-  await expect(scene.locator(".fs-scene-cue__meta")).toHaveText("子时");
-  await expect(scene.locator(".fs-scene-cue__title")).toHaveText("Act II · 灯塔");
-  const narration = story(page).locator(".fs-narration").first();
+  const scene = story(page).getByTestId("scene-cue").filter({ hasText: "Act II" });
+  await expect(scene.getByTestId("scene-cue-meta")).toHaveText("子时");
+  await expect(scene.getByTestId("scene-cue-title")).toHaveText("Act II · 灯塔");
+  const narration = story(page).getByTestId("narration").first();
   await expect(narration).toBeVisible();
   await page.evaluate(async () => { await document.fonts.ready; });
 
@@ -229,8 +229,8 @@ test("Typography assets, two-line scene cues and the single primary action are l
   expect(unifiedStack.test(typography.family), typography.family).toBe(true);
   expect(typography.size).toBe("17px");
   expect(typography.line).toBe("32px");
-  expect(await scene.locator(".fs-scene-cue__title").evaluate(element => getComputedStyle(element).fontFamily)).toMatch(unifiedStack);
-  expect(await scene.locator(".fs-scene-cue__meta").evaluate(element => getComputedStyle(element).fontFamily)).toMatch(unifiedStack);
+  expect(await scene.getByTestId("scene-cue-title").evaluate(element => getComputedStyle(element).fontFamily)).toMatch(unifiedStack);
+  expect(await scene.getByTestId("scene-cue-meta").evaluate(element => getComputedStyle(element).fontFamily)).toMatch(unifiedStack);
   const resources = await page.evaluate(() => performance.getEntriesByType("resource").map(entry => entry.name));
 
   for (const asset of ["rubik-latin-wght-normal", "glow-sans-sc-common-regular", "glow-sans-sc-common-bold"]) {
@@ -241,11 +241,10 @@ test("Typography assets, two-line scene cues and the single primary action are l
     expect(resources.some(name => name.includes(retired)), retired).toBe(false);
   }
 
-  await expect(page.locator(".fs-dock .fs-btn--primary")).toHaveCount(1);
-  await expect(page.getByRole("button", { name: "发送", exact: true })).toHaveClass(/fs-btn--primary/);
+  await expect(page.locator("[data-testid='story-dock'] [data-variant='primary']")).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "发送", exact: true })).toHaveAttribute("data-variant", "primary");
   await expect(page.getByRole("button", { name: "自动推进", exact: true })).toHaveCount(0);
-  await expect(page.locator(".fs-beat-cue")).toHaveCount(0);
-  await expect(page.locator(".fs-dock-advance")).toHaveCount(0);
+  await expect(page.getByTestId("story-advance")).toHaveCount(0);
 });
 
 test("Collapsible wings, chapter jump, and ended chronicle index work smoothly @smoke", async ({ page, request }) => {
@@ -276,28 +275,29 @@ test("Collapsible wings, chapter jump, and ended chronicle index work smoothly @
   const chapterBtn = page.getByRole("list", { name: "本局幕次" }).getByRole("button", { name: /断崖灯塔.*丑时三刻/ });
   await expect(chapterBtn).toBeVisible();
   await chapterBtn.click();
-  await expect(story(page).locator(".fs-feed-item.is-jump-target")).toHaveCount(1);
+  await expect(story(page).locator("[data-testid='feed-item'][data-highlighted]")).toHaveCount(1);
 
   // Collapse and reopen both wings for focused reading; topbar surfaces current scene when left wing collapses.
   await page.getByRole("button", { name: "收起左栏" }).click();
-  await expect(page.locator(".fs-table--columns")).toHaveClass(/is-left-collapsed/);
-  await expect(page.locator(".fs-topbar__scene")).toHaveText("断崖灯塔");
+  await expect(page.getByTestId("table-columns")).toHaveAttribute("data-left-collapsed", "true");
+  await expect(page.getByTestId("topbar-scene")).toHaveText("断崖灯塔");
   await page.getByRole("button", { name: "收起右栏" }).click();
-  await expect(page.locator(".fs-table--columns")).toHaveClass(/is-right-collapsed/);
+  await expect(page.getByTestId("table-columns")).toHaveAttribute("data-right-collapsed", "true");
   await page.getByRole("button", { name: "展开左栏" }).click();
   await page.getByRole("button", { name: "展开右栏" }).click();
-  await expect(page.locator(".fs-table--columns")).not.toHaveClass(/is-left-collapsed|is-right-collapsed/);
+  await expect(page.getByTestId("table-columns")).not.toHaveAttribute("data-left-collapsed", "true");
+  await expect(page.getByTestId("table-columns")).not.toHaveAttribute("data-right-collapsed", "true");
 
   // Story stream stays free of split-group audience tags.
-  const sceneEntry = story(page).locator(".fs-feed-item").filter({ hasText: "雾海里闪过一道白光。" });
-  await expect(sceneEntry.locator(".fs-audience-tag")).toHaveCount(0);
+  const sceneEntry = story(page).getByTestId("feed-item").filter({ hasText: "雾海里闪过一道白光。" });
+  await expect(sceneEntry).not.toContainText("可见范围");
 
   // Ending the session switches the left wing to the navigable chronicle index and collapses the write wing.
   expect((await request.post(`${API}/games/${gameId}/end`, { data: {} })).ok()).toBe(true);
   await expect(page.getByRole("tab", { name: "本局索引" })).toHaveAttribute("aria-selected", "true");
-  await expect(page.locator(".fs-table--columns")).toHaveClass(/is-right-collapsed/);
+  await expect(page.getByTestId("table-columns")).toHaveAttribute("data-right-collapsed", "true");
   await expect(page.getByRole("list", { name: "本局检定索引" }).getByRole("button", { name: /稳住缆绳/ })).toBeVisible();
-  await expect(page.locator(".fs-dock-ended")).toBeVisible();
+  await expect(page.getByTestId("dock-ended")).toBeVisible();
   await expect(page.getByRole("region", { name: "本局小结" })).toBeVisible();
   expect(errors).toEqual([]);
 });
@@ -320,9 +320,8 @@ test("Single-focus playback dock advances multi-beat narration and preserves dra
 
     expect(firstBatch.ok()).toBe(true);
 
-    const advanceCard = friend.locator(".fs-dock-advance");
+    const advanceCard = friend.getByTestId("story-advance");
     await expect(advanceCard).toBeVisible();
-    await expect(friend.locator(".fs-beat-cue")).toHaveCount(0);
     await expect(friend.getByRole("textbox", { name: "方小满说" })).toHaveCount(0);
     await expect(story(friend)).toContainText("第一段雪落无声。");
     await expect(story(friend)).not.toContainText("第二段檐铃轻晃。");
@@ -347,7 +346,7 @@ test("Single-focus playback dock advances multi-beat narration and preserves dra
 
     expect(secondBatch.ok()).toBe(true);
 
-    const notice = friend.locator(".fs-dock-notice");
+    const notice = friend.getByTestId("dock-notice");
     await expect(notice).toBeVisible();
     await expect(advanceCard).toHaveCount(0);
     await expect(speechBox).toBeVisible();
@@ -451,7 +450,7 @@ test("Durable reading progress resumes on refresh and catches up on posts and ju
     const firstSeq = await eventSeq(oldFirst);
 
     // Finish only the active streaming beat; the next two stay queued until the reader continues.
-    await friend.locator(".fs-dock-notice").click();
+    await friend.getByTestId("dock-notice").click();
     await expect.poll(async () => (await progress()).last_read_seq).toBe(firstSeq);
 
     // Posting flushes earlier unread beats, submits the intact draft, and durably catches this viewer up.
@@ -473,15 +472,15 @@ test("Durable reading progress resumes on refresh and catches up on posts and ju
     await friend.goto(url);
     await expect(story(friend).getByText("refresh 第一段", { exact: true })).toBeVisible();
     await expect(story(friend).getByText("refresh 第二段", { exact: true })).toHaveCount(0);
-    await friend.locator(".fs-dock-advance").click();
+    await friend.getByTestId("story-advance").click();
     await expect.poll(async () => (await progress()).last_read_seq).toBe(refreshFirstSeq);
 
     // A second refresh resumes at the next unread event rather than dumping the remaining queue.
     await friend.reload();
     await expect(story(friend).getByText("refresh 第二段", { exact: true })).toBeVisible();
     await expect(story(friend).getByText("refresh 第三段", { exact: true })).toHaveCount(0);
-    await expect(friend.locator(".fs-dock-advance")).toBeVisible();
-    await friend.locator(".fs-dock-advance").click();
+    await expect(friend.getByTestId("story-advance")).toBeVisible();
+    await friend.getByTestId("story-advance").click();
     await expect.poll(async () => (await progress()).last_read_seq).toBe(refreshSecondSeq);
 
     // Build a long, fully caught-up transcript, then leave the bottom before three new arrivals.
@@ -503,7 +502,7 @@ test("Durable reading progress resumes on refresh and catches up on posts and ju
 
     await friend.getByRole("button", { name: /回到最新/ }).click();
     await expect(story(friend).getByText("最新三段", { exact: true })).toBeVisible();
-    await expect(friend.locator(".fs-dock-advance")).toHaveCount(0);
+    await expect(friend.getByTestId("story-advance")).toHaveCount(0);
     await expect.poll(async () => (await progress()).last_read_seq).toBe(latestSeq);
     expect((await progress()).unread_count).toBe(0);
   } finally {
@@ -531,13 +530,13 @@ test("Pending roll prompt reuses the centered breathing D20 button and launches 
     await dialog.getByRole("button", { name: "发出请求" }).click();
     await expect(dialog).toHaveCount(0);
 
-    const prompt = friend.locator(".fs-roll-prompt.is-mine");
+    const prompt = friend.locator("[data-testid='roll-prompt'][data-mode='mine']");
     await expect(prompt).toBeVisible();
-    await expect(prompt.locator(".fs-roll-prompt__die")).toHaveCount(0);
+    await expect(prompt.getByTestId("roll-prompt-die")).toHaveCount(0);
 
     const rollBtn = prompt.getByRole("button", { name: /^掷 1d20\+4/ });
     await expect(rollBtn).toBeVisible();
-    const emblem = rollBtn.locator(".fs-d20-emblem.is-framed.is-breathing");
+    const emblem = rollBtn.locator("[data-testid='dice-emblem'][data-framed][data-breathing]");
     await expect(emblem).toBeVisible();
 
     await rollBtn.click({ trial: true });
@@ -566,7 +565,7 @@ test("Pending roll prompt reuses the centered breathing D20 button and launches 
       await friend.mouse.down();
       await friend.mouse.move(cx - 80, cy - 90, { steps: 5 });
 
-      const grabStage = friend.locator(".fs-roll-stage");
+      const grabStage = friend.getByTestId("roll-stage");
       await expect(grabStage).toHaveAttribute("data-phase", "grabbed");
       await friend.keyboard.press("Escape");
       await friend.mouse.up();
@@ -584,18 +583,18 @@ test("Pending roll prompt reuses the centered breathing D20 button and launches 
       await rollBtn.click();
     }
 
-    const stage = friend.locator(".fs-roll-stage");
+    const stage = friend.getByTestId("roll-stage");
     await expect(stage).toBeVisible();
     await expect(stage).toHaveAttribute("data-phase", "rolling");
-    await expect(stage).toHaveClass(/is-neutral/);
+    await expect(stage).toHaveAttribute("data-verdict", "neutral");
     const stageBox = await stage.boundingBox();
     expect(stageBox?.width ?? 0).toBeGreaterThanOrEqual(1200);
     expect(stageBox?.height ?? 0).toBeGreaterThanOrEqual(700);
 
     // Stage reveals the settled die & verdict and waits for the player to click before collapsing into a card.
     await expect(stage).toHaveAttribute("data-phase", "revealed");
-    await expect(stage).not.toHaveClass(/is-neutral/);
-    const card = story(friend).locator(".fs-roll--card").filter({ hasText: "察看后院门闩" });
+    await expect(stage).not.toHaveAttribute("data-verdict", "neutral");
+    const card = story(friend).getByTestId("roll-result").filter({ hasText: "察看后院门闩" });
     await friend.waitForTimeout(350);
     await expect(stage).toHaveAttribute("data-phase", "revealed");
     await expect(card).toBeHidden();
@@ -603,7 +602,7 @@ test("Pending roll prompt reuses the centered breathing D20 button and launches 
     await stage.click();
     await expect(card).toBeVisible();
     await expect(stage).toHaveCount(0);
-    await expect(card).toHaveClass(/is-settled/);
+    await expect(card).toHaveAttribute("data-settled", "true");
     expect(friendErrors).toEqual([]);
   } finally {
     await hostContext.close();

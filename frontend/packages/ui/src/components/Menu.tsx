@@ -13,11 +13,12 @@ export interface MenuProps {
   disabled?: boolean;
   /** Keep the trigger background transparent during hover and while open. */
   quiet?: boolean;
+  triggerClassName?: string;
   className?: string;
 }
 
 /** A keyboard menu kept in its theme scope; the popover top layer escapes clipping. */
-export function Menu({ label, items, children = "⋯", disabled, quiet = false, className }: MenuProps) {
+export function Menu({ label, items, children = "⋯", disabled, quiet = false, className, triggerClassName }: MenuProps) {
   const { containerRef, anchorRef, popoverRef, listId, open, show, close, onToggle } = useChoicePopover<HTMLButtonElement>(disabled);
   const typeahead = useRef({ text: "", at: 0 });
   const focusItem = (index: number) => { popoverRef.current?.querySelector<HTMLElement>(`[data-choice-index="${String(index)}"]`)?.focus(); };
@@ -62,7 +63,7 @@ export function Menu({ label, items, children = "⋯", disabled, quiet = false, 
   };
 
   return <span ref={containerRef} className={`fs-menu-trigger-wrap${className ? ` ${className}` : ""}`}>
-    <button type="button" ref={anchorRef} className={`fs-btn fs-btn--ghost fs-menu-trigger ${children === "⋯" ? "fs-btn--icon" : "fs-menu-trigger--text"}${quiet ? " fs-menu-trigger--quiet" : ""}`} aria-label={label} title={label} aria-haspopup="menu" aria-expanded={open} aria-controls={listId} disabled={disabled}
+    <button type="button" ref={anchorRef} className={`fs-btn fs-btn--ghost fs-menu-trigger ${triggerClassName ?? ""} ${children === "⋯" ? "fs-btn--icon" : "fs-menu-trigger--text"}${quiet ? " fs-menu-trigger--quiet" : ""}`} aria-label={label} title={label} aria-haspopup="menu" aria-expanded={open} aria-controls={listId} disabled={disabled}
       onClick={() => { if (open) dismiss(); else showAt(boundaryChoice(items)); }}
       onKeyDown={event => { if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); showAt(boundaryChoice(items, event.key === "ArrowUp")); } }}>{children}</button>
     <div ref={popoverRef} id={listId} popover="manual" role="menu" aria-label={label} className="fs-menu" onToggle={onToggle} onKeyDown={keyDown}>

@@ -75,7 +75,7 @@ export function ArchivePanel({ game, seats }: { game: GameDetail; seats: readonl
                 {activeThread.messages.map((event) => (
                   <li
                     key={event.id}
-                    className={event.kind === "reveal" ? "fs-whisper__reveal" : `fs-whisper__msg${event.author_seat_id !== threadSeatId ? " is-mine" : ""}`}
+                    data-testid="whisper-reveal" className={event.kind === "reveal" ? "fs-whisper__reveal" : `fs-whisper__msg${event.author_seat_id !== threadSeatId ? " is-mine" : ""}`}
                   >
                     {event.kind === "reveal" ? (
                       <small>GM 透露{event.detail.knowledge_title ? `：${event.detail.knowledge_title}` : ""}</small>

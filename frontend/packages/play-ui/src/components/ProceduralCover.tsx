@@ -34,15 +34,15 @@ export function ProceduralCover({
   return (
     <div
       {...rest}
-      className={classes}
+      data-testid="procedural-cover" className={classes}
       style={{ ...proceduralCoverVariables(seed ?? title, theme), ...style }}
       data-cover-variant={variant}
       data-cover-title={title}
     >
-      {showSpine ? <span className="fs-procedural-cover__spine" aria-hidden="true" /> : null}
+      {showSpine ? <span data-testid="procedural-cover-spine" className="fs-procedural-cover__spine" aria-hidden="true" /> : null}
       <ProceduralTexture />
       <span className="fs-procedural-cover__hover" aria-hidden="true" />
-      {variant === "hero" ? <span className="fs-procedural-cover__hearth" aria-hidden="true" /> : null}
+      {variant === "hero" ? <span data-testid="procedural-cover-hearth" className="fs-procedural-cover__hearth" aria-hidden="true" /> : null}
       {showSeal ? <ProceduralSeal title={title} /> : null}
       {children}
     </div>
