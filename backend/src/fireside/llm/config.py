@@ -148,8 +148,6 @@ class ModelsDevConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    url: str = "https://models.dev/api.json"
-    timeout_s: float = 30.0
     cache_path: str | None = None
 
 

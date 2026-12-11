@@ -281,7 +281,7 @@ async def test_openai_compatible_explicit_models_and_offline(env, make_gateway, 
     local = {s.id: s for s in gw.catalog.specs() if s.local}
     assert set(local) == {"ollama:qwen2.5:7b", "ollama:llama3:8b"}
     assert all(s.price_in == 0 and s.local for s in local.values())
-    out, usage = await gw.call(Purpose.summary_draft, MSGS, ctx=CTX, output_schema=Out)
+    out, usage = await gw.call(Purpose.rule_sandbox, MSGS, ctx=CTX, output_schema=Out)
     assert out.speech == "Local reply" and usage.cost_usd_micros == 0 and usage.model == "ollama:qwen2.5:7b"
     sent = json.dumps(state["bodies"][0]["messages"], ensure_ascii=False)
     assert "speech" in sent and "schema" in sent.lower()
@@ -289,12 +289,12 @@ async def test_openai_compatible_explicit_models_and_offline(env, make_gateway, 
     assert "tools" not in state["bodies"][0]
     state["down"] = True
     with pytest.raises(DomainError) as ei:
-        await gw.call(Purpose.summary_draft, MSGS, ctx=CTX)
+        await gw.call(Purpose.rule_sandbox, MSGS, ctx=CTX)
     assert ei.value.code == ErrorCode.E_PROVIDER_UNAVAILABLE
     assert ei.value.details["reason"] == "unreachable" and ei.value.details["provider"] == "openai_compatible:ollama"
     await gw.catalog.refresh_availability()
     with pytest.raises(DomainError) as ei2:
-        gw.resolve_model(Purpose.summary_draft, CallContext(model_override="ollama:llama3:8b"))
+        gw.resolve_model(Purpose.rule_sandbox, CallContext(model_override="ollama:llama3:8b"))
     assert ei2.value.details["reason"] == "unreachable"
     assert (await usage_rows(env))[0].outcome == "failed"
 
@@ -382,7 +382,7 @@ async def test_compatible_endpoint_does_not_send_env_org_headers(env, make_gatew
     cfg = compatible_config("thirdparty", "https://thirdparty.example/v1", "m1", retry=RetryConfig(jitter=0))
     gw = make_gateway(cfg, transport=httpx.MockTransport(handler))
     ctx = CallContext(game_id="gam_1", job_id="job_1", model_override="thirdparty:m1")
-    await gw.call(Purpose.summary_draft, MSGS, ctx=ctx, output_schema=Out)
+    await gw.call(Purpose.rule_sandbox, MSGS, ctx=ctx, output_schema=Out)
     assert seen
     for headers in seen:
         assert "openai-organization" not in headers and "openai-project" not in headers
@@ -643,13 +643,12 @@ async def test_each_purpose_of_a_seat_has_its_own_openai_cache_key_within_the_le
     ctx = CallContext(game_id=new_game_id(), seat_id=new_seat_id())
     assert len(f"{ctx.game_id}:{ctx.seat_id}") == 62
     keys: dict[Purpose, str] = {}
-    for purpose in (Purpose.gm_turn, Purpose.gm_prep, Purpose.summary_draft, Purpose.compact, Purpose.gm_turn):
+    for purpose in (Purpose.gm_turn, Purpose.gm_prep, Purpose.seat_turn, Purpose.compact, Purpose.gm_turn):
         async with gateway.metered(purpose, ctx) as meter:
             assert isinstance(meter.model, MeteredModel)
             key = meter.model._request_settings(None)["openai_prompt_cache_key"]
         assert keys.setdefault(purpose, key) == key
         assert 0 < len(key) <= 64
-    # The front-stage GM, the Director, a summary draft and compaction each get their own key for the GM seat.
     assert len(set(keys.values())) == 4
     other_seat = ctx.model_copy(update={"seat_id": new_seat_id()})
     assert prompt_cache_key(other_seat, Purpose.gm_turn) not in keys.values()

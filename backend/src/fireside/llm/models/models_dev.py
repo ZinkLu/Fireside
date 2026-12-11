@@ -11,7 +11,6 @@ from importlib import resources
 from pathlib import Path
 from urllib.parse import urlparse
 
-import httpx
 from fireside_kernel.clock import iso
 from fireside_llmkit.models_dev import (
     MODELS_DEV_URL,
@@ -40,7 +39,6 @@ SNAPSHOT_FILE = "models_dev.json"
 BUILTIN_SOURCES: Mapping[str, str] = {"anthropic": "anthropic", "openai": "openai"}
 
 #: The bundled snapshot covers built-in providers and common compatible endpoints and external harnesses.
-#: Refresh the catalog to include additional providers.
 SNAPSHOT_PROVIDERS: tuple[str, ...] = (
     "anthropic",
     "openai",
@@ -147,20 +145,10 @@ def match_sources(data: ModelsDevData, *, endpoint_name: str, base_url: str) -> 
 
 
 class ModelsDevStore:
-    """Persist and refresh the external catalog."""
+    """Read external metadata from the startup cache or bundled snapshot."""
 
-    def __init__(
-        self,
-        *,
-        cache_path: Path | None,
-        url: str = MODELS_DEV_URL,
-        timeout_s: float = 30.0,
-        transport: httpx.BaseTransport | None = None,
-    ) -> None:
+    def __init__(self, *, cache_path: Path | None) -> None:
         self.cache_path = cache_path
-        self.url = url
-        self.timeout_s = timeout_s
-        self.transport = transport
 
     def load(self) -> ModelsDevData:
         """Load the active cache or bundled snapshot."""
@@ -184,31 +172,15 @@ class ModelsDevStore:
         logger.info("models.dev cache %s: %d model(s)", iso(data.fetched_at), data.model_count)
         return data
 
-    def fetch(self, now: datetime) -> ModelsDevData:
-        """Fetch the external catalog and cache it; a catalog without built-in provider models is invalid data."""
-        providers = fetch_catalog(self.url, timeout_s=self.timeout_s, transport=self.transport)
-        if not any(providers.get(s) and providers[s].models for s in BUILTIN_SOURCES.values()):
-            raise ValueError("The catalog contains no Anthropic or OpenAI models")
-        data = ModelsDevData(providers=providers, fetched_at=now, origin="cache")
-        self._write_cache(data)
-        logger.info("models.dev fetched: %d provider(s), %d model(s)", len(providers), data.model_count)
-        return data
-
-    def _write_cache(self, data: ModelsDevData) -> None:
-        if self.cache_path is None:
-            return
-        try:
-            write_document(self.cache_path, data, url=self.url)
-        except OSError:
-            logger.exception("could not write models.dev cache %s", self.cache_path)
-
 
 def write_snapshot(path: Path | None = None, *, now: datetime, url: str = MODELS_DEV_URL) -> ModelsDevData:
     """Fetch the catalog and replace the bundled snapshot with the text models of ``SNAPSHOT_PROVIDERS``."""
-    full = ModelsDevStore(cache_path=None, url=url).fetch(now)
+    providers = fetch_catalog(url)
+    if not any(providers.get(s) and providers[s].models for s in BUILTIN_SOURCES.values()):
+        raise ValueError("The catalog contains no Anthropic or OpenAI models")
     kept = {
         pid: p.model_copy(update={"models": {k: m for k, m in p.models.items() if text_model(m)}})
-        for pid, p in full.providers.items()
+        for pid, p in providers.items()
         if pid in SNAPSHOT_PROVIDERS
     }
     data = ModelsDevData(providers=kept, fetched_at=now, origin="snapshot")

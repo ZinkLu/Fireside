@@ -9,7 +9,7 @@ from importlib import resources
 import httpx
 import pytest
 from fireside_kernel.clock import FrozenClock
-from fireside_kernel.errors import DomainError, ErrorCode
+from fireside_kernel.errors import DomainError
 from fireside_llmkit.models_dev import MODELS_DEV_URL, ModelsDevData, dump_document, parse_document, parse_providers
 
 from fireside.llm.config import LlmConfig, ModelConfig, ModelDefaults, ProviderConfig
@@ -196,64 +196,34 @@ def test_undeclared_and_external_models_are_not_synthesized() -> None:
         assert cat.get(model_id) is None
 
 
-def models_dev_server(state: dict) -> httpx.MockTransport:
-    def handler(req: httpx.Request) -> httpx.Response:
-        state.setdefault("hits", []).append(str(req.url))
-        if state.get("down"):
-            raise httpx.ConnectError("refused", request=req)
-        if state.get("garbage"):
-            return httpx.Response(200, json={"anthropic": {"models": {}}})
-        return httpx.Response(200, json=API)
-
-    return httpx.MockTransport(handler)
-
-
-async def test_refresh_writes_cache_and_next_start_enriches_the_same_declaration(tmp_path) -> None:
-    state: dict = {}
-    path = tmp_path / "cache" / "models-dev.json"
-    store = ModelsDevStore(cache_path=path, transport=models_dev_server(state))
-    config = declared("anthropic:claude-new-6")
-    cat = catalog(config=config, has_key=keys(), clock=FrozenClock(LATER), models_dev=store)
-    assert cat.models_dev_status().origin == "snapshot"
+async def test_startup_cache_enriches_only_the_declared_model(tmp_path) -> None:
+    path = tmp_path / "models-dev.json"
+    path.write_text(dump_document(data()), encoding="utf-8")
+    cat = catalog(config=declared("anthropic:claude-new-6"), has_key=keys(), models_dev=ModelsDevStore(cache_path=path))
     assert cat.require("anthropic:claude-new-6").price_in != 3_000_000
-    assert cat.get("anthropic:not-declared") is None
-    status = await cat.refresh_models_dev()
-    assert state["hits"] == [MODELS_DEV_URL]
-    assert status.origin == "cache" and status.fetched_at == LATER and status.models == 1
+
+    await cat.refresh_availability()
+
     assert cat.require("anthropic:claude-new-6").price_in == 3_000_000
     assert cat.get("anthropic:claude-sonnet-5-5") is None
-    assert path.is_file() and not path.with_suffix(".tmp").exists()
-    fresh = catalog(
-        config=config, has_key=keys(), models_dev=ModelsDevStore(cache_path=path, transport=models_dev_server(state))
-    )
-    await fresh.refresh_availability()
-    assert fresh.models_dev_status().origin == "cache"
-    assert fresh.require("anthropic:claude-new-6").price_in == 3_000_000
-    assert len(state["hits"]) == 1
 
 
-async def test_cache_older_than_snapshot_is_ignored(tmp_path) -> None:
+def test_old_or_unreadable_cache_falls_back_to_bundled_snapshot(tmp_path) -> None:
     path = tmp_path / "models-dev.json"
+    store = ModelsDevStore(cache_path=path)
     path.write_text(dump_document(data(at=datetime(2020, 1, 1, tzinfo=UTC))), encoding="utf-8")
-    cat = catalog(has_key=keys(), models_dev=ModelsDevStore(cache_path=path))
-    await cat.load_models_dev_cache()
-    assert cat.models_dev_status().origin == "snapshot"
+    assert store.load() == bundled_snapshot()
     path.write_text("{not json", encoding="utf-8")
-    broken = catalog(has_key=keys(), models_dev=ModelsDevStore(cache_path=path))
-    await broken.load_models_dev_cache()
-    assert broken.models_dev_status().origin == "snapshot"
+    assert store.load() == bundled_snapshot()
 
 
-@pytest.mark.parametrize(("flag", "reason"), [("down", "unreachable"), ("garbage", "invalid_data")])
-async def test_refresh_failure_keeps_catalog(tmp_path, flag: str, reason: str) -> None:
-    path = tmp_path / "models-dev.json"
-    store = ModelsDevStore(cache_path=path, transport=models_dev_server({flag: True}))
-    cat = catalog(config=declared("anthropic:claude-new-6"), has_key=keys(), clock=FrozenClock(LATER), models_dev=store)
-    before = cat.specs()
-    with pytest.raises(DomainError) as ei:
-        await cat.refresh_models_dev()
-    assert ei.value.code == ErrorCode.E_PROVIDER_UNAVAILABLE and ei.value.details["reason"] == reason
-    assert cat.specs() == before and cat.models_dev_status().origin == "snapshot" and not path.exists()
+def test_invalid_release_catalog_preserves_previous_snapshot(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(models_dev, "fetch_catalog", lambda url: parse_providers({"anthropic": {"models": {}}}))
+    target = tmp_path / "models_dev.json"
+    target.write_text("previous", encoding="utf-8")
+    with pytest.raises(ValueError, match="no Anthropic or OpenAI models"):
+        models_dev.write_snapshot(target, now=LATER)
+    assert target.read_text(encoding="utf-8") == "previous"
 
 
 def compat_server() -> httpx.MockTransport:

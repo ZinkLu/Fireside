@@ -21,12 +21,11 @@ from fireside.agents.loops.pydantic_ai import SUMMARY_PROMPT
 from fireside.agents.tools import ENOUGH, TurnDeps
 from fireside.llm.config import LlmConfig, ModelConfig, ModelDefaults
 from fireside.llm.gateway import build_gateway
-from fireside.llm.purposes import slot_for
 from fireside.llm.secrets import InMemorySecretsStore
 from fireside.llm.testing import TestProviderControl
 from fireside.models.agents import AgentTrace, HarnessSettings
 from fireside.models.ids import EntityId, RuleSnapshotId
-from fireside.models.llm import CHEAP_PURPOSES, DECISION_PURPOSES, CallContext, ModelSlot, Purpose, UsageQuery
+from fireside.models.llm import DECISION_PURPOSES, CallContext, Purpose, UsageQuery
 from fireside.models.play import (
     EventDetail,
     EventVisibility,
@@ -281,7 +280,7 @@ async def test_an_off_scene_seat_drafts_only_to_the_gm_and_itself(bench):
 
 
 async def test_the_judge_has_no_text_purpose_to_resolve(bench):
-    assert Purpose.channel_judge in DECISION_PURPOSES and Purpose.channel_judge not in CHEAP_PURPOSES
+    assert Purpose.channel_judge in DECISION_PURPOSES
     gateway = bench.turns.agent_host.gateway
     # Not even the test model, which every text purpose resolves to under `model: test`, resolves for the judge: it is
     # answered only through the route the gateway chose at assembly, here the bench's offline Jev.
@@ -2304,8 +2303,6 @@ class _Traces:
 
 
 async def test_background_compaction_is_metered_and_traced_as_compact_on_the_seats_turn_model(bench, monkeypatch):
-    # Compaction shares the default slot of the turns whose history it summarizes, never the cheap one.
-    assert slot_for(Purpose.compact) == slot_for(Purpose.gm_turn) == slot_for(Purpose.seat_turn) == ModelSlot.default
     game = await bench.open(bench.me())
     gm = (await bench.seats(game.id))["GM"]
     await bench.turns.run(game.id, gm.id)
@@ -2320,6 +2317,8 @@ async def test_background_compaction_is_metered_and_traced_as_compact_on_the_sea
         clock=bench.env.clock,
         secrets=InMemorySecretsStore(),
     )
+    for purpose in (Purpose.compact, Purpose.gm_turn, Purpose.seat_turn):
+        assert gateway.resolve_model(purpose, CallContext()).id == "test:default"
     traces = _Traces()
     monkeypatch.setattr(bench.turns, "agent_host", AgentHost(gateway, traces=traces))
 

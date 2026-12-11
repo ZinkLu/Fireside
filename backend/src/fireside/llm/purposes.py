@@ -1,12 +1,8 @@
-"""Model call purposes and default slots."""
+"""Validate model call purposes."""
 
 from __future__ import annotations
 
-from fireside.models.llm import CHEAP_PURPOSES, ModelSlot, Purpose
-
-
-def slot_for(purpose: Purpose) -> ModelSlot:
-    return ModelSlot.cheap if purpose in CHEAP_PURPOSES else ModelSlot.default
+from fireside.models.llm import Purpose
 
 
 def as_purpose(value: Purpose | str) -> Purpose:

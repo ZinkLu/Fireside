@@ -7,14 +7,11 @@ import builtins
 import logging
 import threading
 from collections.abc import Callable
-from dataclasses import dataclass
-from datetime import datetime
 from typing import Any
 
 from fireside_kernel.clock import Clock, SystemClock
-from fireside_kernel.errors import ErrorCode, ProviderError, ValidationError
-from fireside_llmkit.errors import ProviderFailure
-from fireside_llmkit.models_dev import MODELS_DEV_URL, SOURCE_NAME, ModelsDevData, text_model
+from fireside_kernel.errors import ValidationError
+from fireside_llmkit.models_dev import ModelsDevData, text_model
 
 from fireside.llm.config import TEST_MODEL_ID, LlmConfig, ModelConfig, ProviderConfig
 from fireside.llm.models.models_dev import (
@@ -29,16 +26,6 @@ from fireside.models.llm import Availability, ModelSpec
 logger = logging.getLogger(__name__)
 
 AdapterLookup = Callable[[str], Any]
-
-
-@dataclass(frozen=True, kw_only=True)
-class ModelsDevStatus:
-    """Provenance and age of the external metadata catalog."""
-
-    origin: str
-    fetched_at: datetime | None
-    url: str
-    models: int
 
 
 class ModelCatalog:
@@ -156,15 +143,6 @@ class ModelCatalog:
             specs[TEST_MODEL_ID] = self._test_spec()
         return specs
 
-    def models_dev_status(self) -> ModelsDevStatus:
-        with self._lock:
-            return ModelsDevStatus(
-                origin=self._dev.origin,
-                fetched_at=self._dev.fetched_at,
-                url=self._store.url if self._store else MODELS_DEV_URL,
-                models=len(self._specs),
-            )
-
     def _apply_models_dev(self, data: ModelsDevData) -> None:
         with self._lock:
             self._dev = data
@@ -178,26 +156,6 @@ class ModelCatalog:
         data = await asyncio.to_thread(self._store.load)
         if data.origin == "cache":
             self._apply_models_dev(data)
-
-    async def refresh_models_dev(self) -> ModelsDevStatus:
-        """Refresh metadata only; _build_specs still admits declared model IDs alone."""
-        if self._store is None:
-            raise ValidationError(
-                "No models.dev source is configured for this catalog", {"reason": "models_dev_disabled"}
-            )
-        try:
-            data = await asyncio.to_thread(self._store.fetch, self.clock.now())
-        except (ProviderFailure, ValueError) as exc:
-            logger.warning("models.dev refresh failed: %s", exc)
-            raise ProviderError(
-                ErrorCode.E_PROVIDER_UNAVAILABLE,
-                "Could not refresh the models.dev catalog",
-                provider=SOURCE_NAME,
-                reason="unreachable" if isinstance(exc, ProviderFailure) else "invalid_data",
-            ) from exc
-        self._cache_checked = True
-        self._apply_models_dev(data)
-        return self.models_dev_status()
 
     def get(self, model_id: str) -> ModelSpec | None:
         with self._lock:

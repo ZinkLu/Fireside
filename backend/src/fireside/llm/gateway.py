@@ -376,9 +376,6 @@ def build_gateway(
             cache_path=Path(dev.cache_path)
             if dev.cache_path
             else (secrets.home / "cache" / "models-dev.json" if secrets.persistent else None),
-            url=dev.url,
-            timeout_s=dev.timeout_s,
-            transport=transport,
         ),
     )
     router = Router(RoutingPolicy.from_config(config), catalog)

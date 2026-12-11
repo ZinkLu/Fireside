@@ -74,13 +74,11 @@ llm:
     cheap: openai:gpt-6-luna              # optional; an omitted cheap slot explicitly inherits default
 
   # Optional. Selection precedence is: forced model, runtime seat selection, role model,
-  # purpose model, then default/cheap slot. Every value must be a key under llm.models.
+  # purpose model, then default slot. Every value must be a key under llm.models.
   purposes:
     authoring_chat: anthropic:claude-sonnet-5-5
     authoring_generate: anthropic:claude-sonnet-5-5
     rule_sandbox: anthropic:claude-sonnet-5-5
-    wiki_rewrite: anthropic:claude-sonnet-5-5
-    summary_draft: openai:gpt-6-luna
     gm_turn: anthropic:claude-sonnet-5-5
     gm_voice: anthropic:claude-sonnet-5-5
     gm_prep: anthropic:claude-sonnet-5-5
