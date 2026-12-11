@@ -32,9 +32,7 @@ from pydantic_ai.settings import ModelSettings
 from pydantic_ai.toolsets import DynamicToolset, FunctionToolset
 from pydantic_ai.usage import UsageLimits
 from pydantic_ai_harness.compaction import (
-    ClearToolResults,
     SummarizingCompaction,
-    TieredCompaction,
     compact_now,
     estimate_context_tokens,
 )
@@ -61,9 +59,6 @@ from fireside.models.agents import HarnessSettings
 from fireside.models.llm import ModelSpec
 
 logger = logging.getLogger(__name__)
-
-#: Background compaction keeps sessions below the configured threshold; in-run compaction only prevents an overflow.
-OVERFLOW_FRACTION = 0.95
 
 #: The summary request: `{focus}` says what the summary must keep, then the transcript follows.
 SUMMARY_PROMPT = """Summarize the conversation so far for the agent that continues it.
@@ -138,9 +133,7 @@ class SessionSummary(SummarizingCompaction[TurnDeps]):
 class ResponseObserver(AbstractCapability[TurnDeps]):
     """Report the text parts of each complete model response of the run, before the run acts on the response.
 
-    It sees every response once, streamed or not, before an output validator runs on it. The summary request of an
-    in-run compaction is another agent's run and never reaches it, and compacting the history later takes back nothing
-    it reported.
+    It sees every response once, streamed or not, before an output validator runs on it.
     """
 
     def __init__(self, observe: Callable[[tuple[str, ...]], None]) -> None:
@@ -174,34 +167,15 @@ def _summarizer(config: HarnessSettings, tokenizer: Callable[[str], int] | None)
 def build_capabilities(
     config: HarnessSettings,
     *,
-    context_window: int,
     has_tools: bool = True,
     spill_store: TurnSpillStore | None = None,
-    tokenizer: Callable[[str], int] | None = estimate_tokens,
 ) -> list[AbstractCapability[TurnDeps]]:
-    """Configure spill and an overflow guard for the selected model's real context window.
-
-    Regular compaction runs in the background between turns; the in-run tiers only fire when a single turn would
-    otherwise overflow the context window, and summarize with the compaction focus of the run's dependencies.
-    """
-    caps: list[AbstractCapability[TurnDeps]] = []
-    if has_tools and config.spill:
-        spill = Spill(preview_chars=config.spill_preview_chars, then=Truncate(max_chars=config.spill_over_chars))
-        store = spill_store if spill_store is not None else TurnSpillStore()
-        caps.append(ToolOutputLimits(bands=[Band(over=config.spill_over_chars, action=spill)], store=store))
-    if config.compact:
-        caps.append(
-            TieredCompaction(
-                tiers=[
-                    ClearToolResults(keep_pairs=config.compact_keep_tool_pairs, tokenizer=tokenizer),
-                    _summarizer(config, tokenizer),
-                ],
-                target_fraction=max(config.compact_target_fraction, OVERFLOW_FRACTION),
-                context_window=context_window,
-                tokenizer=tokenizer,
-            )
-        )
-    return caps
+    """Spill oversized tool results to a store available throughout the run."""
+    if not has_tools or not config.spill:
+        return []
+    spill = Spill(preview_chars=config.spill_preview_chars, then=Truncate(max_chars=config.spill_over_chars))
+    store = spill_store if spill_store is not None else TurnSpillStore()
+    return [ToolOutputLimits(bands=[Band(over=config.spill_over_chars, action=spill)], store=store)]
 
 
 def _strip_thinking(messages: list[ModelMessage]) -> list[ModelMessage]:
@@ -337,7 +311,7 @@ class PydanticAiAgent:
     """A long-lived pydantic-ai agent of one conversation.
 
     It holds one `pydantic_ai.Agent`: the gateway's shared model for the conversation, the frozen instructions, the
-    metering observer, the spill limits and the overflow guard, and a completion check read from each run's
+    metering observer, the spill limits and a completion check read from each run's
     dependencies. Every run brings its own dependencies, history, settings and limits, its tools through a toolset
     that stands where the agent's own tools would, and its response observer as a run capability. A run whose
     instructions, output, harness, tool use or model differ from what the agent was built for rebuilds it first, so an
@@ -444,7 +418,6 @@ class PydanticAiAgent:
             return self._agent
         capabilities = build_capabilities(
             request.harness,
-            context_window=m.spec.context_window,
             has_tools=has_tools,
             spill_store=self._spills if has_tools and request.harness.spill else None,
         )

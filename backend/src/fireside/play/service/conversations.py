@@ -48,8 +48,7 @@ class FiresideConversationStore(BaseService):
             ):
                 snapshot = SessionSnapshot.of(previous.model_id, previous.messages_json)
                 reconciled = snapshot.splice(current.messages_json, session.messages_json)
-                # An in-turn overflow compaction has already replaced the old prefix with a newer summary. Keep it;
-                # a model switch likewise keeps the loop's portable history rather than restoring the old model's.
+                # A rewritten prefix belongs to the new window. Only an append can inherit the stored summary.
                 if reconciled is not None:
                     session = session.model_copy(update={"messages_json": reconciled})
         await self.seat_agent_sessions.put(session)

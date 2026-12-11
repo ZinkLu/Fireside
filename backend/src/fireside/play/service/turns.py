@@ -132,10 +132,7 @@ def stage_input(events: Sequence[GameEvent], seat_id: SeatId) -> list[GameEvent]
 
 
 def compaction_focus(seat: Seat) -> str:
-    """What a summary of the seat's conversation keeps: the GM's record of the game or a character's own memory.
-
-    Both the in-run overflow guard of its turns and its background compaction summarize with it.
-    """
+    """What the background summary keeps for the GM or a character."""
     return GM_COMPACTION_FOCUS if seat.role == "gm" else SEAT_COMPACTION_FOCUS
 
 
@@ -467,11 +464,9 @@ class TurnService(BaseService):
             max_tool_calls=self.config.max_tool_calls,
             history_json=session.messages_json if session else None,
             previous_model=session.model_id if session else None,
-            private_records=lambda: self.private_records(seat),
             completion_check=check_beat if gm else None,
             on_text=stream if on_draft is not None else None,
             on_response=output.add,
-            compaction_focus=compaction_focus(seat),
             append_template_prompt=not gm,
             ephemeral_prompt=self._my_note(seat),
             agent=agent,
