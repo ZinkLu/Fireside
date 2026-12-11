@@ -1,5 +1,5 @@
 @layer features {
-/* Route-specific play page styles. Shared Story Table chrome and components live in @fireside/ui. */
+/* Shared table views own their styles in @fireside/play-ui. */
 
 :global(.table-page) { height: 100dvh; }
 :global(.table-layout) { height: 100%; }

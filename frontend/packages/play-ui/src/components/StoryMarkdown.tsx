@@ -10,7 +10,7 @@ import {
   sliceStoryBlocks,
   type StoryBlockNode,
   type StoryInlineNode,
-} from "./storyMarkdown";
+} from "@fireside/domain/story-markdown";
 import { useStreamingReveal } from "./useStreamingReveal";
 import "../styles/streaming-text.css";
 

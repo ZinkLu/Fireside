@@ -13,36 +13,26 @@ function isPendingDraft(value: unknown): value is ConversationDraft {
   return isJsonObject(value) && isString(value.content);
 }
 
+const pendingSlot = persistence.session.json(KEY, (value): PendingReply | null => {
+  if (!isJsonObject(value)) return null;
+  const { replyId, worldId, sessionId, moduleId, draft } = value;
+
+  if (!isString(replyId) || !isString(worldId) || !isString(sessionId) || !isPendingDraft(draft)) return null;
+  const pending: PendingReply = { replyId, worldId, sessionId, draft };
+
+  if (isString(moduleId)) pending.moduleId = moduleId;
+
+  return pending;
+});
+
 export function savePendingReply(pending: PendingReply) {
-  try {
-    persistence.session.setItem(KEY, JSON.stringify(pending));
-  } catch {
-    // Sending continues when draft storage is unavailable.
-  }
+  pendingSlot.write(pending);
 }
 
-export function loadPendingReply(): PendingReply | null {
-  try {
-    const value: unknown = JSON.parse(persistence.session.getItem(KEY) ?? "null");
-
-    if (!isJsonObject(value)) return null;
-    const { replyId, worldId, sessionId, moduleId, draft } = value;
-
-    if (!isString(replyId) || !isString(worldId) || !isString(sessionId) || !isPendingDraft(draft)) return null;
-    const pending: PendingReply = { replyId, worldId, sessionId, draft };
-
-    if (isString(moduleId)) pending.moduleId = moduleId;
-
-    return pending;
-  } catch {
-    return null;
-  }
+export function loadPendingReply() {
+  return pendingSlot.read();
 }
 
 export function clearPendingReply(replyId: string) {
-  try {
-    if (loadPendingReply()?.replyId === replyId) persistence.session.removeItem(KEY);
-  } catch {
-    // Storage may be unavailable.
-  }
+  if (pendingSlot.read()?.replyId === replyId) pendingSlot.remove();
 }

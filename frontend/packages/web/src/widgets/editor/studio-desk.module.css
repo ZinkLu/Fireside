@@ -63,11 +63,6 @@
   justify-content: space-between;
   padding: 10px var(--space-3);
 }
-:global(.studio-module-cover):not(:global(.fs-procedural-cover)) {
-  background:
-    radial-gradient(ellipse 80% 70% at 85% 0%, color-mix(in srgb, var(--fire) 22%, transparent), transparent 65%),
-    linear-gradient(135deg, color-mix(in srgb, var(--accent) 18%, var(--bg-panel)) 0%, var(--bg-sunken) 100%);
-}
 :global(.studio-theme-dot) {
   width: 7px;
   height: 7px;
@@ -664,7 +659,7 @@ textarea:global(.rule-code-input) {
 :global(.studio-module-card):hover { border-color: var(--line-strong); color: var(--text); text-decoration: none; }
 :global(.studio-module-card):hover > h2 { text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 5px; }
 
-/* Studio card cover scrim and frosted chips layered above @fireside/ui ProceduralCover. */
+/* Studio card cover scrim and frosted chips layered above the procedural cover. */
 :global(.studio-module-card) :global(.studio-module-cover)::after {
   background: linear-gradient(180deg, color-mix(in srgb, var(--bg-sunken) 58%, transparent), transparent 48%, color-mix(in srgb, var(--bg-sunken) 82%, transparent));
 }

@@ -12,7 +12,9 @@
     "./bodyImages": "./src/bodyImages.ts",
     "./json": "./src/json.ts",
     "./table": "./src/table.ts",
-    "./reading": "./src/readingMarkdown.ts"
+    "./reading": "./src/readingMarkdown.ts",
+    "./markdown": "./src/markdownInline.ts",
+    "./story-markdown": "./src/storyMarkdown.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"

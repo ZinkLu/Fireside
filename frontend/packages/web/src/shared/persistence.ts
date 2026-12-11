@@ -1,3 +1,5 @@
+import type { JsonValue } from "@fireside/api-client/json";
+
 /** Physical keys for durable browser state. User and document IDs are scoped by the caller. */
 export const storageKeys = {
   theme: "fireside.theme.v1",
@@ -17,12 +19,21 @@ export const storageKeys = {
 
 type Area = "localStorage" | "sessionStorage";
 
+function readJson(raw: string | null): JsonValue {
+  if (raw === null) return null;
+
+  try {
+    // SAFETY: JSON.parse without a reviver can only produce a JSON value.
+    return JSON.parse(raw) as JsonValue;
+  } catch { return null; }
+}
+
 function storage(area: Area) {
   // These preferences used a colon after the namespace in earlier versions.
   const previousKey = (key: string) => /^fireside\.(?:reading-prefs$|table-layout:|seat-invite:|assistant-sessions$)/.test(key)
     ? key.replace("fireside.", "fireside:") : undefined;
 
-  return {
+  const raw = {
     getItem(key: string): string | null {
       try {
         const store = globalThis[area];
@@ -43,6 +54,19 @@ function storage(area: Area) {
 
         if (previous) store.removeItem(previous);
       } catch { /* Storage may be disabled. */ }
+    },
+  };
+
+  return {
+    ...raw,
+    json<T>(key: string, decode: (value: JsonValue) => T) {
+      return {
+        read(): T {
+          return decode(readJson(raw.getItem(key)));
+        },
+        write(value: T): void { raw.setItem(key, JSON.stringify(value)); },
+        remove(): void { raw.removeItem(key); },
+      };
     },
   };
 }

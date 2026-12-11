@@ -1,5 +1,5 @@
 /** Queue and manual press-and-fling lifecycle controller for the full-screen RollStageOverlay. */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   cancelManualRollGrab,
   commitManualRollGrab,
@@ -12,7 +12,7 @@ import {
   type RollStageEntry,
   type RollStageState,
 } from "./rollStageState";
-import { useReducedMotion } from "@fireside/ui";
+import { useReducedMotion, useSnapshotState } from "@fireside/ui";
 
 export type { ManualRollSession, RollGrabPreview, RollStageEntry, RollStageState };
 
@@ -49,15 +49,15 @@ export interface RollStageController {
 /** Coordinate live rolls and manual press-and-fling throws with the full-screen dice tray stage. */
 export function useRollStage({ viewKey, liveRolls }: UseRollStageOptions): RollStageController {
   const reducedMotion = useReducedMotion();
-  const [state, setState] = useState<RollStageState>(() => createInitialRollStageState(viewKey));
+  const [state, updateRolls] = useSnapshotState<RollStageState>(() => createInitialRollStageState(viewKey));
   const [landedId, setLandedId] = useState<string | null>(null);
   const landedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const reconciled = reconcileRollStage(state, viewKey, liveRolls, reducedMotion);
 
-  if (reconciled !== state) {
-    setState(reconciled);
-  }
+  useLayoutEffect(() => {
+    if (reconciled !== state) updateRolls(previous => reconcileRollStage(previous, viewKey, liveRolls, reducedMotion));
+  }, [state, reconciled, viewKey, liveRolls, reducedMotion, updateRolls]);
 
   useEffect(() => () => { clearTimeout(landedTimer.current); }, []);
 
@@ -70,7 +70,7 @@ export function useRollStage({ viewKey, liveRolls }: UseRollStageOptions): RollS
     head: reconciled.queue.at(0) ?? null,
   });
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     activeRef.current = { manual, head: reconciled.queue.at(0) ?? null };
   }, [manual, reconciled.queue]);
 
@@ -85,42 +85,42 @@ export function useRollStage({ viewKey, liveRolls }: UseRollStageOptions): RollS
   const isStaging = useCallback((id: string) => stagingIds.has(id), [stagingIds]);
 
   const beginGrab = useCallback((preview: RollGrabPreview) => {
-    setState((previous) => startManualRollGrab(previous, preview));
-  }, []);
+    updateRolls((previous) => startManualRollGrab(previous, preview));
+  }, [updateRolls]);
 
   const commitGrab = useCallback(() => {
     const current = activeRef.current.manual;
 
     if (!current || current.committed) return;
-    setState(commitManualRollGrab);
+    updateRolls(commitManualRollGrab);
     current.preview.onCommit();
-  }, []);
+  }, [updateRolls]);
 
   const cancelGrab = useCallback(() => {
-    setState(cancelManualRollGrab);
-  }, []);
+    updateRolls(cancelManualRollGrab);
+  }, [updateRolls]);
 
   const completeActive = useCallback(() => {
     const { manual: currentManual, head } = activeRef.current;
     const finishedId = currentManual ? currentManual.boundEntry?.id : head?.id;
 
     if (!currentManual && !head) return;
-    setState(completeActiveRollStage);
+    updateRolls(completeActiveRollStage);
 
     if (finishedId) {
       setLandedId(finishedId);
       clearTimeout(landedTimer.current);
       landedTimer.current = setTimeout(() => { setLandedId(null); }, 560);
     }
-  }, []);
+  }, [updateRolls]);
 
   const triggerDemo = useCallback((entry: RollStageEntry) => {
-    setState((previous) => ({
+    updateRolls((previous) => ({
       ...previous,
       seenIds: previous.seenIds.includes(entry.id) ? previous.seenIds : [...previous.seenIds, entry.id],
       queue: [...previous.queue, entry],
     }));
-  }, []);
+  }, [updateRolls]);
 
   return {
     active,

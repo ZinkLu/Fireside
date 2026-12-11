@@ -1,17 +1,15 @@
 import { Button, Icon } from "@fireside/ui";
 import { useState } from "react";
-import { stageImageUrl } from "@/entities/media";
-import type { ActiveSpeaker } from "./tableVisuals";
 
 /** Artwork is decorative; the scene and speaker labels remain readable without it. */
 export function ImmersiveStage({ speaker, title, time, onBack }: {
-  speaker: ActiveSpeaker | null;
+  speaker: { name: string; src: string } | null;
   title: string;
   time: string;
   onBack: () => void;
 }) {
   const [failedKey, setFailedKey] = useState<string | null>(null);
-  const src = speaker ? stageImageUrl(speaker.image, true) : null;
+  const src = speaker?.src;
 
   return (
     <section className="fs-immersive-stage" aria-label="此刻的场景">

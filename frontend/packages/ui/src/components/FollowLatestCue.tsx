@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useSnapshotState } from "../hooks/useSnapshotState";
+import { useEffect, useLayoutEffect } from "react";
 import { useReducedMotion } from "../hooks/useReducedMotion";
 import { Icon } from "./Icon";
 import "../styles/latest-cue.css";
@@ -32,31 +33,18 @@ export function FollowLatestCue({
         ? `${String(unread)} 条新内容`
         : label;
 
-  const [prevAway, setPrevAway] = useState(away);
-  const [lastVisible, setLastVisible] = useState({ text: liveText, attention });
-  const [exitSnap, setExitSnap] = useState<{ text: string; attention: boolean } | null>(null);
-
-  if (away && (lastVisible.text !== liveText || lastVisible.attention !== attention)) {
-    setLastVisible({ text: liveText, attention });
-  }
-
-  if (away !== prevAway) {
-    setPrevAway(away);
-
-    if (away) {
-      setExitSnap(null);
-    } else if (!reduced) {
-      setExitSnap(lastVisible);
-    }
-  }
-
+  const [lastVisible, updateVisible] = useSnapshotState<{ text: string; attention: boolean } | null>(() => null);
+  useLayoutEffect(() => {
+    if (away) updateVisible(previous => previous?.text === liveText && previous.attention === attention ? previous : { text: liveText, attention });
+  }, [away, liveText, attention, updateVisible]);
   useEffect(() => {
-    if (!exitSnap) return;
-
-    const timer = setTimeout(() => { setExitSnap(null); }, EXIT_MS);
+    if (away || !lastVisible) return;
+    const timer = setTimeout(() => { updateVisible(() => null); }, reduced ? 0 : EXIT_MS);
 
     return () => { clearTimeout(timer); };
-  }, [exitSnap]);
+  }, [away, lastVisible, reduced, updateVisible]);
+
+  const exitSnap = !away && !reduced ? lastVisible : null;
 
   if (!away && !exitSnap) return null;
 

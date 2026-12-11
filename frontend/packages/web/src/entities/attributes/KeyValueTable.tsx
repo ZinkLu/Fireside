@@ -100,7 +100,7 @@ export function KeyValueTable<V>({ label, noun, record, onChange, disabled = fal
     const rows = table.current?.querySelectorAll<HTMLElement>("tbody > tr");
     const row = rows?.length ? rows.item(Math.min(index, rows.length - 1)).querySelector<HTMLElement>("input") : null;
     (row ?? document.getElementById(newNameId))?.focus();
-  });
+  }, [record, newNameId]);
 
   const seen = new Set<string>();
 

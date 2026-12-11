@@ -1,3 +1,4 @@
+import { parseDocumentReference } from "@fireside/domain/markdown";
 import { Node, type AnyExtension, type JSONContent } from "@tiptap/core";
 import { Markdown, MarkdownManager } from "@tiptap/markdown";
 import { TableKit } from "@tiptap/extension-table";
@@ -70,15 +71,11 @@ const DocumentReference = Node.create({
     level: "inline",
     start: "[[",
     tokenize(source) {
-      const match = /^\[\[([^\]\n]+)\]\]/.exec(source);
+      const reference = parseDocumentReference(source);
 
-      if (!match) return undefined;
-      const [rawTarget, ...label] = match[1].split("|");
-      const target = rawTarget.trim();
+      if (!reference) return undefined;
 
-      if (!target) return undefined;
-
-      return { type: "wikiReference", raw: match[0], target, text: label.join("|").trim() || defaultDocumentLabel(target) };
+      return { type: "wikiReference", raw: reference.raw, target: reference.target, text: reference.label || defaultDocumentLabel(reference.target) };
     },
   },
   parseMarkdown(token) {

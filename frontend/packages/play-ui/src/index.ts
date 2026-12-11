@@ -81,7 +81,7 @@ export { StoryMarkdown, type StoryMarkdownProps } from "./components/StoryMarkdo
 export {
   type StoryBlockNode,
   type StoryInlineNode,
-} from "./components/storyMarkdown";
+} from "@fireside/domain/story-markdown";
 
 export {
   type FeedClickGuardInput,
@@ -257,3 +257,7 @@ export {
 
 
 export { TableColumns, TableWing } from "./components/TableColumns";
+
+export { TableStoryFrame } from "./components/TableStoryFrame";
+
+export { ImmersiveStage } from "./components/ImmersiveStage";

@@ -1,5 +1,5 @@
 @layer features {
-/* Workbench preview frame styles for @fireside/design. All Story Table chrome comes from @fireside/ui. */
+/* Workbench controls surround the table views from @fireside/play-ui. */
 
 .fs2-shell.is-full {
   height: 100dvh;

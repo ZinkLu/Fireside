@@ -25,8 +25,7 @@ export function parseReadingPrefs(raw: string | null): ReadingPrefs {
   if (!raw) return DEFAULT_READING_PREFS;
 
   try {
-    // SAFETY: localStorage holds JSON written by updateReadingPrefs; fields are validated via type guards below.
-    const parsed = JSON.parse(raw) as JsonValue;
+    const parsed: unknown = JSON.parse(raw);
 
     if (!isJsonObject(parsed)) return DEFAULT_READING_PREFS;
 

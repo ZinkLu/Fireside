@@ -2,7 +2,7 @@
 import { subscribeGame, type GameDraft, type GameEvent, type GameWorking, type SubscriptionState } from "@fireside/api-client";
 import { isPrivateEvent, mergeEvents } from "@fireside/domain";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { useRealtime } from "@/shared/api/connection";
 import { qk } from "@/shared/api/qk";
 
@@ -19,8 +19,7 @@ export function useGameStream(gameId: string, view: string, handlers: GameStream
   const rt = useRealtime();
   const qc = useQueryClient();
   const [state, setState] = useState<SubscriptionState>("connecting");
-  const latest = useRef(handlers);
-  useEffect(() => { latest.current = handlers; });
+  const currentHandlers = useEffectEvent(() => handlers);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -45,22 +44,22 @@ export function useGameStream(gameId: string, view: string, handlers: GameStream
 
         // Clues come only from reveal events; the recap lists them.
         if (event.kind === "reveal") void qc.invalidateQueries({ queryKey: qk.gameRecap(gameId) });
-        latest.current.onEvent?.(event);
+        currentHandlers().onEvent?.(event);
         refreshGame();
       } else if (frame.type === "game.updated" || frame.type === "seat.changed") refreshGame();
       else if (frame.type === "game.draft") {
         // SAFETY: the backend realtime schema sends the full GameDraft as the payload of "game.draft" frames.
-        latest.current.onDraft?.(frame.data.payload as GameDraft);
+        currentHandlers().onDraft?.(frame.data.payload as GameDraft);
       } else if (frame.type === "game.working") {
         // SAFETY: the backend realtime schema sends the full GameWorking as the payload of "game.working" frames.
-        latest.current.onWorking?.(frame.data.payload as GameWorking);
+        currentHandlers().onWorking?.(frame.data.payload as GameWorking);
       } else if (frame.type === "stream.resync") {
         void qc.invalidateQueries({ queryKey: qk.game(gameId) });
         void qc.invalidateQueries({ queryKey: qk.gameEvents(gameId, view) });
         void qc.invalidateQueries({ queryKey: qk.gamePrivate(gameId, view) });
         void qc.invalidateQueries({ queryKey: qk.gameOoc(gameId, view) });
         void qc.invalidateQueries({ queryKey: qk.gameRecap(gameId, view) });
-        latest.current.onResync?.();
+        currentHandlers().onResync?.();
       }
     });
 
@@ -75,7 +74,7 @@ export function useGameStream(gameId: string, view: string, handlers: GameStream
           void qc.invalidateQueries({queryKey:key, exact:true});
         }
 
-        latest.current.onResync?.();
+        currentHandlers().onResync?.();
         refreshGame();
       }
     });

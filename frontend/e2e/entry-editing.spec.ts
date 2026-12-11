@@ -522,7 +522,7 @@ test("Disconnected editors merge incremental changes without overwriting another
   } finally { await peer.close(); }
 });
 
-test("Reload restores pending updates and preserves formatted wiki links", async ({ page, request }) => {
+test("Reload restores pending updates and preserves formatted document links", async ({ page, request }) => {
   const { world, entity } = await proseEntry(request, "**[[码头]]**\n\n灯塔");
   const wire = await bodyWire(page);
   const url = `/worlds/${world.id}?doc=${entity.id}`;

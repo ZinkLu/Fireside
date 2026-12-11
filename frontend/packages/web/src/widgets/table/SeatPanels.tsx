@@ -2,9 +2,9 @@ import { postToTable, saveNote, useGameOoc, useSeatReveals } from "@/entities/pl
 import type { GameDetail, GameEvent, ImageView, SeatDetail } from "@fireside/api-client";
 import { seatNameOf } from "@fireside/domain";
 import { DocumentEditor } from "@fireside/editor";
-import { Banner, Button, EmptyState } from "@fireside/ui";
+import { Banner, Button, EmptyState, useSnapshotState } from "@fireside/ui";
 import { ChatComposerBar, ChatThreadView, TableNotebookShell, type ChatMessageItem, type NotebookRevealItem } from "@fireside/play-ui";
-import { useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useClient } from "@/shared/api/client";
 import { gameViewKey, qk } from "@/shared/api/qk";
 import { useAction } from "@/entities/mutations";
@@ -101,28 +101,28 @@ function NotebookSurface({
   seen?: ReadonlySet<string>;
 }) {
   const client = useClient();
-  const [prevServer, setPrevServer] = useState(serverNote);
-  const [savedText, setSavedText] = useState(serverNote);
-  const [draft, setDraft] = useState(serverNote);
+  const [note, updateNote] = useSnapshotState(() => ({ server: serverNote, saved: serverNote, draft: serverNote }));
   const [failed, setFailed] = useState(false);
+  useLayoutEffect(() => {
+    updateNote(previous => {
+      if (previous.server === serverNote) return previous;
+      const clean = previous.draft === previous.saved;
 
-  if (serverNote !== prevServer) {
-    setPrevServer(serverNote);
-
-    if (draft === savedText) {
-      setDraft(serverNote);
-      setSavedText(serverNote);
-    } else if (serverNote === draft) {
-      setSavedText(serverNote);
-    }
-  }
+      return {
+        server: serverNote,
+        saved: clean || previous.draft === serverNote ? serverNote : previous.saved,
+        draft: clean ? serverNote : previous.draft,
+      };
+    });
+  }, [serverNote, updateNote]);
+  const { saved: savedText, draft } = note;
 
   const save = useAction(
     (markdown: string) => saveNote(client, gameId, seatId, { markdown }),
     {
       invalidate: [qk.game(gameId)],
       onSuccess: (_res, savedMarkdown) => {
-        setSavedText(savedMarkdown);
+        updateNote(previous => ({ ...previous, saved: savedMarkdown }));
         setFailed(false);
       },
       onError: () => {
@@ -201,7 +201,7 @@ function NotebookSurface({
           readOnly={!canEdit}
           placeholder={placeholder}
           onChange={(next) => {
-            setDraft(next);
+            updateNote(previous => ({ ...previous, draft: next }));
 
             if (failed) setFailed(false);
           }}

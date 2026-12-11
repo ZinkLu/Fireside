@@ -1,5 +1,5 @@
 @layer features {
-/* Shared page spacing for the lobby view. Core cards and grids live in @fireside/ui. */
+/* Shared page spacing for the lobby view. Cards and grids live in @fireside/play-ui. */
 .lobby-page,
 .lobby-current,
 .lobby-content {

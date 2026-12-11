@@ -22,3 +22,20 @@ export function isJsonValue(value: unknown): value is JsonValue {
 
   return isJsonObject(value) && Object.values(value).every(isJsonValue);
 }
+
+/** Decode free-form document and table attributes while preserving schema-defined text fields. */
+export function parseAttributeValue(raw: string, kind?: string): JsonValue {
+  if (kind === "number" && raw.trim() && Number.isFinite(Number(raw))) return Number(raw);
+
+  if (kind === "boolean") return raw === "true";
+
+  if (kind === "text" || kind === "select") return raw;
+
+  try {
+    const value: unknown = JSON.parse(raw);
+
+    return isJsonValue(value) ? value : raw;
+  } catch {
+    return raw;
+  }
+}

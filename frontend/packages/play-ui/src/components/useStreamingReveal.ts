@@ -1,22 +1,7 @@
+import { useReducedMotion } from "@fireside/ui";
 import { isString } from "@fireside/domain";
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { advanceReveal, DEFAULT_PACE, revealCut, type RevealPace } from "./reveal";
-
-const REDUCED = "(prefers-reduced-motion: reduce)";
-
-const subscribeMotion = (onChange: () => void) => {
-  if (typeof window === "undefined" || !("matchMedia" in window)) return () => undefined;
-  const query = window.matchMedia(REDUCED);
-  query.addEventListener("change", onChange);
-
-  return () => { query.removeEventListener("change", onChange); };
-};
-
-const reducedMotion = () => typeof window !== "undefined" && "matchMedia" in window && window.matchMedia(REDUCED).matches;
-
-export function usePrefersReducedMotion(): boolean {
-  return useSyncExternalStore(subscribeMotion, reducedMotion, () => false);
-}
 
 export interface StreamingRevealOptions {
   /** Resume from an existing reveal position, or start at the beginning by default. */
@@ -42,7 +27,7 @@ export function useStreamingReveal(
   target: string | number,
   { from = 0, pace = DEFAULT_PACE, instant = false, onProgress, onComplete }: StreamingRevealOptions = {},
 ) {
-  const reduced = usePrefersReducedMotion();
+  const reduced = useReducedMotion();
   const total = isString(target) ? target.length : Math.max(0, target);
   const start = clampTarget(target, Math.max(0, from));
   const position = useRef(start);
@@ -55,7 +40,9 @@ export function useStreamingReveal(
   const [visible, setVisible] = useState(start);
   const shown = reduced || instant ? total : clampTarget(target, visible);
 
-  if (shown !== visible) setVisible(shown);
+  useLayoutEffect(() => {
+    if (shown !== visible) setVisible(shown);
+  }, [shown, visible]);
   const writing = shown < total;
 
   useLayoutEffect(() => {

@@ -1,23 +1,21 @@
+import { pasteDocument, dropImages, openDocumentLink } from "./documentInput";
+import { useReadingPresentation } from "./useReadingPresentation";
 import type { AnyExtension, Editor } from "@tiptap/core";
-import { Slice } from "@tiptap/pm/model";
-import { TextSelection } from "@tiptap/pm/state";
 import type { EditorProps } from "@tiptap/pm/view";
 import Placeholder from "@tiptap/extension-placeholder";
 import { EditorContent, ReactNodeViewRenderer, useEditor } from "@tiptap/react";
 import { documentNode, type DocumentNode } from "@fireside/domain";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { DocumentMarkdown, SourceBlock, documentExtensions, documentFromMarkdown, shouldParsePastedMarkdown } from "./documentMarkdown";
+import { DocumentMarkdown, SourceBlock, documentExtensions, documentFromMarkdown } from "./documentMarkdown";
 import { applySuggestion, suggestionAt, suggestionChoices, type DocumentMention, type SuggestionChoice, type Suggestion } from "./documentSuggestions";
 import { CompactFormatBubble } from "./CompactFormatBubble";
 import { DocumentFormatBar, type DocumentFormatBarHandle } from "./DocumentFormatBar";
 import { DocumentSuggestionMenu } from "./DocumentSuggestionMenu";
-import { duplicateDocumentTitle, refreshDocumentTitle } from "./duplicateDocumentTitle";
+import { duplicateDocumentTitle } from "./duplicateDocumentTitle";
 import { LoroCollaboration, loroToDocumentNode, type DocumentCollaboration } from "./loroExtension";
-import { detectProseMeasure, isDuplicateLeadingH1, type ProseMeasure } from "./readingMode";
 import { SelectionBubble, type SelectionTools } from "./SelectionBubble";
 import {
   DocumentImageContext,
-  insertBodyImageBlock,
   type DocumentImageTools,
 } from "./documentImages";
 import { SourceBlockView } from "./SourceBlockView";
@@ -40,14 +38,7 @@ const RenderedSourceBlock = SourceBlock.extend({
   },
 });
 
-const SUPPORTED_DROP_IMAGE = /^image\/(png|jpeg|webp)$/i;
-
 export type ResolvedDocumentMention = string | { id: string; label: string; target?: string };
-
-interface ReadingPresentation {
-  foldLeadingH1: boolean;
-  measure: ProseMeasure;
-}
 
 /** Whether a resolved mention came back as a plain label instead of a local entity record. */
 function isResolvedLabel(resolved: ResolvedDocumentMention): resolved is string {
@@ -95,7 +86,7 @@ export interface DocumentEditorProps {
   mentions?: readonly DocumentMention[];
   resolveMention?: (id: string) => Promise<ResolvedDocumentMention | null>;
   onMentionClick?: (id: string) => void;
-  /** Open a wiki link by title when the document directory is loaded on demand. */
+  /** Open a document link by title when the document directory is loaded on demand. */
   onDocumentLinkClick?: (title: string) => void;
   /** Compact sidebar surface: hides the sticky format bar and relies on Markdown shortcuts, `/` commands, and a floating selection bar. */
   compact?: boolean;
@@ -128,7 +119,7 @@ export function DocumentEditor({
   const latestDocument = useRef(JSON.stringify(initialDocument));
   const dismissed = useRef("");
   const activeRef = useRef(0);
-  useEffect(() => {
+  useLayoutEffect(() => {
     latest.current = { value, onChange, onBlur, collaboration, documentTitle, mentions, onMentionClick, onDocumentLinkClick, resolveMention, imageTools };
   }, [value, onChange, onBlur, collaboration, documentTitle, mentions, onMentionClick, onDocumentLinkClick, resolveMention, imageTools]);
 
@@ -233,126 +224,13 @@ export function DocumentEditor({
 
       return false;
     },
-    handlePaste(view, event) {
-      if (!view.editable || !event.clipboardData) return false;
-      const { $from } = view.state.selection;
-
-      if ($from.parent.type.name === "codeBlock" || $from.marks().some((mark) => mark.type.name === "code")) return false;
-      const html = event.clipboardData.getData("text/html");
-
-      if (html && /<(h[1-6]|strong|b|em|i|ul|ol|li|table|blockquote|pre|code|a)\b/i.test(html)) return false;
-      const text = event.clipboardData.getData("text/plain");
-
-      if (!shouldParsePastedMarkdown(text)) return false;
-
-      try {
-        const parsed = documentFromMarkdown(text);
-        const docNode = view.state.schema.nodeFromJSON(parsed);
-
-        const slice = docNode.childCount === 1 && docNode.firstChild?.type.name === "paragraph"
-          ? new Slice(docNode.firstChild.content, 0, 0)
-          : new Slice(docNode.content, 0, 0);
-
-        view.dispatch(view.state.tr.replaceSelection(slice).scrollIntoView());
-
-        return true;
-      } catch {
-        return false;
-      }
-    },
+    handlePaste: pasteDocument,
     handleDrop(view, event, _slice, moved) {
-      if (moved || !view.editable || !event.dataTransfer?.files.length) return false;
-      const upload = latest.current.imageTools?.onUploadFile;
-
-      if (!upload) return false;
-      const files = [...event.dataTransfer.files].filter((file) => SUPPORTED_DROP_IMAGE.test(file.type));
-
-      if (!files.length) return false;
-      event.preventDefault();
-      const coords = view.posAtCoords({ left: event.clientX, top: event.clientY });
-
-      if (coords) {
-        const clamped = Math.min(Math.max(0, coords.pos), view.state.doc.content.size);
-        view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(clamped))));
-      }
-
-      void (async () => {
-        for (const file of files) {
-          const uploaded = await upload(file);
-          const current = editorInstance.current;
-
-          if (!uploaded || !current || current.isDestroyed || !current.isEditable) continue;
-          insertBodyImageBlock(current, uploaded.assetId, uploaded.alt);
-        }
-      })();
-
-      return true;
+      return dropImages(view, event, moved, latest.current.imageTools?.onUploadFile, () => editorInstance.current);
     },
     handleDOMEvents: {
-      click(view, event) {
-        const element = event.target instanceof Element ? event.target.closest("[data-document-target], a") : null;
-
-        if (!element) return false;
-        const documentLink = element.hasAttribute("data-document-target") || element.getAttribute("href")?.startsWith("wiki:");
-
-        // The DOM click handler also receives keyboard activation. Never let internal
-        // document links launch the browser's external protocol handler.
-        if (documentLink) event.preventDefault();
-
-        if (view.editable && !event.metaKey && !event.ctrlKey) return false;
-        const boundEntityId = element.getAttribute("data-document-entity-id");
-
-        if (boundEntityId && latest.current.onMentionClick) {
-          event.preventDefault();
-          latest.current.onMentionClick(boundEntityId);
-
-          return true;
-        }
-
-        const rawTarget = element.getAttribute("data-document-target") ?? element.getAttribute("href")?.replace(/^wiki:/, "");
-
-        if (!rawTarget) return false;
-        let target = rawTarget;
-
-        try { target = decodeURIComponent(rawTarget); } catch { /* A malformed target remains unresolved. */ }
-
-        if (documentLink && latest.current.onDocumentLinkClick) {
-          latest.current.onDocumentLinkClick(target);
-
-          return true;
-        }
-
-        const byPath = latest.current.mentions.find((entry) => entry.target === target);
-
-        if (byPath && latest.current.onMentionClick) {
-          event.preventDefault();
-          latest.current.onMentionClick(byPath.id);
-
-          return true;
-        }
-
-        const byName = latest.current.mentions.filter((entry) => entry.label === target || entry.aliases?.includes(target));
-        const local = byName.filter(entry => entry.local ?? !entry.detail);
-        const mention = local.length === 1 ? local[0] : (byName.length === 1 ? byName[0] : undefined);
-
-        if (mention && latest.current.onMentionClick) {
-          event.preventDefault();
-          latest.current.onMentionClick(mention.id);
-
-          return true;
-        }
-
-        if (/^https?:\/\//i.test(target)) {
-          event.preventDefault();
-          window.open(target, "_blank", "noopener,noreferrer");
-
-          return true;
-        }
-
-        return false;
-      },
+      click: (view, event) => openDocumentLink(view, event, latest.current),
       compositionend() {
-        // The final input transaction arrives after compositionend.
         queueMicrotask(() => {
           const current = editorInstance.current;
 
@@ -461,58 +339,7 @@ export function DocumentEditor({
     return () => { window.removeEventListener("resize", close); window.removeEventListener("scroll", close, true); };
   }, [suggestion]);
 
-  const [readingPresentation, setReadingPresentation] = useState<ReadingPresentation>(() => ({
-    foldLeadingH1: false,
-    measure: detectProseMeasure(value),
-  }));
-
-  useLayoutEffect(() => {
-    const compute = (): ReadingPresentation => {
-      if (!editor || editor.isDestroyed) {
-        return { foldLeadingH1: false, measure: detectProseMeasure(value) };
-      }
-
-      const doc = editor.state.doc;
-      const first = doc.firstChild;
-      const isLeadingH1 = first?.type.name === "heading" && first.attrs.level === 1;
-      const matchesTitle = isLeadingH1 ? isDuplicateLeadingH1(first.textContent, documentTitle) : false;
-      const caretInFirst = Boolean(first && editor.isFocused && editor.state.selection.from <= first.nodeSize);
-
-      return {
-        foldLeadingH1: matchesTitle && (readOnly || !caretInFirst),
-        measure: detectProseMeasure(doc.textContent),
-      };
-    };
-
-    const sync = () => {
-      const next = compute();
-      setReadingPresentation((prev) =>
-        prev.foldLeadingH1 === next.foldLeadingH1 && prev.measure === next.measure ? prev : next,
-      );
-    };
-
-    sync();
-
-    if (!editor) return;
-    editor.on("transaction", sync);
-    editor.on("focus", sync);
-    editor.on("blur", sync);
-    editor.on("selectionUpdate", sync);
-
-    return () => {
-      editor.off("transaction", sync);
-      editor.off("focus", sync);
-      editor.off("blur", sync);
-      editor.off("selectionUpdate", sync);
-    };
-  }, [editor, documentTitle, readOnly, value]);
-
-  const { foldLeadingH1, measure } = readingPresentation;
-
-  useLayoutEffect(() => {
-    if (!editor || editor.isDestroyed) return;
-    refreshDocumentTitle(editor, foldLeadingH1);
-  }, [editor, foldLeadingH1]);
+  const { foldLeadingH1, measure } = useReadingPresentation(editor, value, documentTitle, readOnly);
 
   return <div
     data-measure={measure}

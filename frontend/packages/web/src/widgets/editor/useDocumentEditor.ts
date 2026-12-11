@@ -139,7 +139,8 @@ export function useDocumentEditor(entity: Entity) {
     return true;
   } });
 
-  useEffect(() => { continueSaving.current = () => { save.mutate(); }; });
+  const { mutate } = save;
+  useEffect(() => { continueSaving.current = mutate; }, [mutate]);
   useAutosave({ dirty: stored !== null, pending: save.isWorking, blocked: changedExternally || !draft.name.trim(), failed: save.isError, version: JSON.stringify(draft), save: () => { save.mutate(); } });
 
   return {

@@ -22,22 +22,16 @@ function isFilledString(field: JsonValue): field is string {
   return typeof field === "string" && field.length > 0;
 }
 
-function loadGuestSession(): GuestSession | null {
-  try {
-    const value: unknown = JSON.parse(persistence.session.getItem(GUEST_KEY) ?? "null");
+const guestSlot = persistence.session.json(GUEST_KEY, (value): GuestSession | null => {
+  if (!isJsonObject(value)) return null;
+  const { token, principalId, gameId, seatId, displayName } = value;
 
-    if (!isJsonObject(value)) return null;
-    const { token, principalId, gameId, seatId, displayName } = value;
+  if (!isFilledString(token) || !isFilledString(principalId) || !isFilledString(gameId) || !isFilledString(seatId) || !isFilledString(displayName)) return null;
 
-    if (!isFilledString(token) || !isFilledString(principalId) || !isFilledString(gameId) || !isFilledString(seatId) || !isFilledString(displayName)) return null;
+  return { token, principalId, gameId, seatId, displayName };
+});
 
-    return { token, principalId, gameId, seatId, displayName };
-  } catch {
-    return null;
-  }
-}
-
-let guestSession = loadGuestSession();
+let guestSession = guestSlot.read();
 const guestListeners = new Set<() => void>();
 export const readGuestSession = () => guestSession;
 
@@ -52,7 +46,7 @@ export function useGuestSession() {
 }
 
 export function saveGuestSession(next: GuestSession) {
-  persistence.session.setItem(GUEST_KEY, JSON.stringify(next));
+  guestSlot.write(next);
   guestSession = next;
   guestListeners.forEach((listener) => { listener(); });
 }

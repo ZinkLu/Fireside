@@ -152,7 +152,7 @@ export function RollCard({ roll, actor, avatar, live, staging = false, landed = 
   const valueTitle = [verdict.label, secret ? "暗骰" : null].filter(Boolean).join(" · ") || undefined;
 
   return (
-    <article data-testid="roll-result" data-settled={compact || undefined} data-verdict={verdict.outcome} className={classes} aria-label={accessibleLabel} aria-hidden={staging || undefined}>
+    <article data-roll-result="" data-testid="roll-result" data-settled={compact || undefined} data-verdict={verdict.outcome} className={classes} aria-label={accessibleLabel} aria-hidden={staging || undefined}>
       {avatar}
       <div className="fs-roll__dice">
         <DiceTray roll={roll} moving={Boolean(live) && !reduced && !staging} size={dieSize} />

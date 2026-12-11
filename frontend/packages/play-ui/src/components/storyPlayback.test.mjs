@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { stripOuterScriptWrapper } from "./scriptText.ts";
-import { countBlockChars, countInlineChars, parseStoryBlocks, parseStoryInline } from "./storyMarkdown.ts";
+import { countBlockChars, countInlineChars, parseStoryBlocks, parseStoryInline } from "@fireside/domain/story-markdown";
 import {
   advancePlayback,
   buildPlaybackBeats,

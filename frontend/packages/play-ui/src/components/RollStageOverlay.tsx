@@ -1,55 +1,20 @@
-/** Full-screen dice tray stage: optional wrist-fling grab mode, multi-bounce 3D physics, hero reveal, and click-to-collapse FLIP card morph. */
-import { SEMANTIC_COLORS } from "@fireside/theme";
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useLayoutEffect, useContext, useSyncExternalStore, useMemo, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
-import type { RollGrabPreview, RollStageEntry } from "../hooks/rollStageState";
 import { useReducedMotion } from "@fireside/ui";
 import { ThemeStyleContext } from "@fireside/ui/primitives";
-import type { DiceTrayRenderer } from "@fireside/dice-stage/tray";
 import { RollCard } from "./RollCheck";
 import {
   expandTrayDice,
   rollConditionText,
   rollVerdictOf,
   type RollData,
-  type RollVerdictOutcome,
-  type TrayDieSpec,
 } from "./rollCheckModel";
-import {
-  computeCollapseDelta,
-  computeRevealAnchor,
-  computeThrowVector,
-  computeTrayDieSize,
-  ROLL_STAGE_SETTLE_MS,
-  sampleGrabbedPoses,
-  sampleRollTray,
-  simulateRollTray,
-  type PointerSample,
-  type RollTraySimulation,
-  type SampledDiePose,
-  type ViewportRect,
-} from "@fireside/dice-stage/physics";
 
-export type { RollGrabPreview, RollStageEntry };
+import { RollStageController, type RollStageOverlayProps } from "./rollStageController";
 
-export type RollStagePhase = "grabbed" | "rolling" | "revealed" | "settling";
+export type { RollStagePhase, RollStageOverlayProps } from "./rollStageController";
 
-export interface RollStageOverlayProps {
-  /** Authoritative roll entry (present immediately for auto-throws, or bound mid-flight after a manual wrist fling). */
-  readonly entry: RollStageEntry | null;
-  /** Optional manual grab preview when the player presses and holds / drags the roll button. */
-  readonly grab?: RollGrabPreview;
-  readonly onCommitGrab?: () => void;
-  readonly onCancelGrab?: () => void;
-  readonly onComplete: () => void;
-}
-
-interface FlightPlan {
-  readonly targetRect: ViewportRect | null;
-  readonly fromX: number;
-  readonly fromY: number;
-  readonly fromScale: number;
-}
+export type { RollGrabPreview, RollStageEntry } from "../hooks/rollStageState";
 
 interface FlightStyle extends CSSProperties {
   "--flight-from-x"?: string;
@@ -67,52 +32,10 @@ interface AuraStyle extends CSSProperties {
   "--aura-y": string;
 }
 
-const OUTCOME_RIM_TOKEN = {
-  "crit-success": { cssVar: "--crit-success", fallback: SEMANTIC_COLORS.critSuccess },
-  "crit-fail": { cssVar: "--crit-fail", fallback: SEMANTIC_COLORS.critFail },
-  success: { cssVar: "--success", fallback: SEMANTIC_COLORS.success },
-  fail: { cssVar: "--danger", fallback: SEMANTIC_COLORS.danger },
-  neutral: undefined,
-} satisfies Record<RollVerdictOutcome, { readonly cssVar: string; readonly fallback: string } | undefined>;
-
 function nonEmpty(value?: string): string | undefined {
   const trimmed = value?.trim();
 
   return trimmed && trimmed.length > 0 ? trimmed : undefined;
-}
-
-function measureTargetCard(targetElementId?: string): ViewportRect | null {
-  if (!targetElementId || typeof document === "undefined") return null;
-  const anchor = document.getElementById(targetElementId);
-
-  if (!anchor) return null;
-  const card = anchor.matches(".fs-roll--card") ? anchor : anchor.querySelector(".fs-roll--card") ?? anchor;
-  const initial = card.getBoundingClientRect();
-
-  if (initial.width <= 0 || initial.height <= 0) return null;
-
-  if (initial.top < 40 || initial.bottom > window.innerHeight - 40) {
-    card.scrollIntoView({ behavior: "auto", block: "nearest" });
-  }
-
-  const rect = card.getBoundingClientRect();
-
-  if (rect.width <= 0 || rect.height <= 0) return null;
-
-  return { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
-}
-
-function readThemeToken(root: HTMLElement | null, tokenName: string, fallback: string): string {
-  if (typeof window === "undefined") return fallback;
-  const scope = root ?? document.querySelector(".fs-theme-scope") ?? document.documentElement;
-
-  return getComputedStyle(scope).getPropertyValue(tokenName).trim() || fallback;
-}
-
-function resolveOutcomeRimTint(root: HTMLElement | null, outcome: RollVerdictOutcome): string | undefined {
-  const token = OUTCOME_RIM_TOKEN[outcome];
-
-  return token ? readThemeToken(root, token.cssVar, token.fallback) : undefined;
 }
 
 function buildBreakdownText(roll: RollData): string | null {
@@ -139,449 +62,30 @@ export function RollStageOverlay(props: RollStageOverlayProps) {
   return <RollStageOverlayView key={sessionKey} {...props} />;
 }
 
-function RollStageOverlayView({
-  entry,
-  grab,
-  onCommitGrab,
-  onCancelGrab,
-  onComplete,
-}: RollStageOverlayProps) {
-  const formula = entry?.roll.formula ?? grab?.formula ?? "1d20";
-  const sessionId = grab?.id ?? entry?.id ?? "roll";
-
+function RollStageOverlayView(props: RollStageOverlayProps) {
+  const { entry, grab } = props;
+  const reduced = useReducedMotion();
   const themeStyle = useContext(ThemeStyleContext);
-  const reducedMotion = useReducedMotion();
-  const [previousFocus] = useState(() => (typeof document !== "undefined" && document.activeElement instanceof HTMLElement ? document.activeElement : null));
 
-  const [initialViewport] = useState(() => ({
-    width: typeof window !== "undefined" ? window.innerWidth : 1280,
-    height: typeof window !== "undefined" ? window.innerHeight : 800,
+  const [controller] = useState(() => new RollStageController(props, reduced, {
+    width: typeof window === "undefined" ? 1280 : window.innerWidth,
+    height: typeof window === "undefined" ? 800 : window.innerHeight,
   }));
-
-  const specs = useMemo<readonly TrayDieSpec[]>(
-    () => expandTrayDice(formula, entry?.roll.dice),
-    [entry?.roll.dice, formula],
-  );
-
-  // Freeze the initial mounted die list for the WebGL scene; values update dynamically via setTargetSpecs().
-  const [initialSpecs] = useState<readonly TrayDieSpec[]>(() => specs);
-
-  const dieSize = useMemo(
-    () => computeTrayDieSize(initialViewport.width, initialViewport.height, initialSpecs.length),
-    [initialSpecs.length, initialViewport.height, initialViewport.width],
-  );
-
-  const [simulation, setSimulation] = useState<RollTraySimulation | null>(() => (
-    grab
-      ? null
-      : simulateRollTray({
-          viewportWidth: initialViewport.width,
-          viewportHeight: initialViewport.height,
-          faces: initialSpecs.map((spec) => spec.value ?? 1),
-          sides: initialSpecs[0]?.sides ?? 20,
-          seedKey: sessionId,
-        })
-  ));
-
-  const revealAnchor = useMemo(
-    () => (simulation ? computeRevealAnchor(simulation) : { x: initialViewport.width / 2, y: initialViewport.height * 0.5 }),
-    [initialViewport.height, initialViewport.width, simulation],
-  );
-
-  const verdict = useMemo(
-    () => (entry ? rollVerdictOf(entry.roll) : { outcome: "neutral" as const, label: null }),
-    [entry],
-  );
-
-  const needText = useMemo(
-    () => rollConditionText(entry?.roll.target ?? grab?.target, entry?.roll.comparator ?? grab?.comparator),
-    [entry?.roll.comparator, entry?.roll.target, grab?.comparator, grab?.target],
-  );
-
-  const breakdown = useMemo(() => (entry ? buildBreakdownText(entry.roll) : null), [entry]);
-  const isCrit = verdict.outcome === "crit-success" || verdict.outcome === "crit-fail";
-  const secret = Boolean(entry?.roll.secret);
-
-  const [phase, setPhase] = useState<RollStagePhase>(() => (grab ? "grabbed" : reducedMotion && entry ? "revealed" : "rolling"));
-  const [webglReady, setWebglReady] = useState(false);
-
-  const [poses, setPoses] = useState<readonly SampledDiePose[]>(() => (
-    simulation
-      ? sampleRollTray(simulation, reducedMotion && entry ? simulation.throwMs : 0)
-      : sampleGrabbedPoses({
-          count: initialSpecs.length,
-          sides: initialSpecs.map((spec) => spec.sides),
-          viewportWidth: initialViewport.width,
-          viewportHeight: initialViewport.height,
-          dieSize,
-          pointerX: grab?.startX ?? initialViewport.width / 2,
-          pointerY: grab?.startY ?? initialViewport.height / 2,
-          vx: 0,
-          vy: 0,
-          elapsedSec: 0,
-          shakeEnergy: 0,
-        })
-  ));
-
-  const [flightPlan, setFlightPlan] = useState<FlightPlan | null>(null);
-  const [flightActive, setFlightActive] = useState(false);
 
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasHostRef = useRef<HTMLDivElement>(null);
-  const trayRef = useRef<DiceTrayRenderer | null>(null);
-  const phaseRef = useRef<RollStagePhase>(phase);
-  const entryRef = useRef<RollStageEntry | null>(entry);
-  const specsRef = useRef<readonly TrayDieSpec[]>(specs);
-  const simulationRef = useRef<RollTraySimulation | null>(simulation);
-  const startTimeRef = useRef<number>(0);
-  const releaseTimeRef = useRef<number>(0);
-
-  const pointerRef = useRef<{ x: number; y: number; samples: PointerSample[] }>({
-    x: grab?.startX ?? initialViewport.width / 2,
-    y: grab?.startY ?? initialViewport.height / 2,
-    samples: [],
-  });
-
-  const completeRef = useRef(onComplete);
-  const commitGrabRef = useRef(onCommitGrab);
-  const cancelGrabRef = useRef(onCancelGrab);
-  const isCritRef = useRef(isCrit);
-  const outcomeRef = useRef<RollVerdictOutcome>(verdict.outcome);
-
-  useEffect(() => { completeRef.current = onComplete; }, [onComplete]);
-  useEffect(() => { commitGrabRef.current = onCommitGrab; }, [onCommitGrab]);
-  useEffect(() => { cancelGrabRef.current = onCancelGrab; }, [onCancelGrab]);
-  useEffect(() => { phaseRef.current = phase; }, [phase]);
-  useEffect(() => { entryRef.current = entry; }, [entry]);
-  useEffect(() => { simulationRef.current = simulation; }, [simulation]);
-  useEffect(() => { isCritRef.current = isCrit; }, [isCrit]);
-
-  // Whenever server roll values arrive mid-flight, update target faces and rim light without remounting WebGL.
-  useEffect(() => {
-    specsRef.current = specs;
-    trayRef.current?.setTargetSpecs(specs);
-  }, [specs]);
-
-  // Keep rim lighting neutral while grabbed/rolling so success/fail colors never spoil the outcome before settle.
-  useEffect(() => {
-    outcomeRef.current = verdict.outcome;
-    const revealed = phase === "revealed" || phase === "settling";
-    trayRef.current?.setOutcomeTint(revealed ? resolveOutcomeRimTint(stageRef.current, verdict.outcome) : undefined);
-  }, [phase, verdict.outcome]);
-
-  // Keep WebGL viewport crisp on resize without resetting the in-flight trajectory.
-  useEffect(() => {
-    const onResize = () => {
-      trayRef.current?.resize(window.innerWidth, window.innerHeight, simulationRef.current?.dieSize ?? dieSize);
-    };
-
-    window.addEventListener("resize", onResize);
-
-    return () => { window.removeEventListener("resize", onResize); };
-  }, [dieSize]);
-
-  const beginSettle = useCallback(() => {
-    if (phaseRef.current === "settling") return;
-    phaseRef.current = "settling";
-
-    const targetRect = measureTargetCard(entryRef.current?.targetElementId);
-
-    if (targetRect) {
-      const delta = computeCollapseDelta(targetRect, window.innerWidth, window.innerHeight, revealAnchor);
-      setFlightPlan({
-        targetRect,
-        fromX: delta.fromX,
-        fromY: delta.fromY,
-        fromScale: delta.fromScaleX,
-      });
-    } else {
-      setFlightPlan({ targetRect: null, fromX: 0, fromY: 0, fromScale: 1.12 });
-    }
-
-    setFlightActive(false);
-    setPhase("settling");
-  }, [revealAnchor]);
-
-  const fastForward = useCallback(() => {
-    if (phaseRef.current === "grabbed") return;
-
-    // Guard against the synthetic click immediately trailing a manual pointerup release.
-    if (performance.now() - releaseTimeRef.current < 180) return;
-
-    if (phaseRef.current === "rolling") {
-      if (!entryRef.current || !simulationRef.current) return;
-      phaseRef.current = "revealed";
-      const settled = sampleRollTray(simulationRef.current, simulationRef.current.throwMs);
-      setPoses(settled);
-      trayRef.current?.setOutcomeTint(resolveOutcomeRimTint(stageRef.current, outcomeRef.current));
-      trayRef.current?.render(settled, isCritRef.current ? 1 : 0.45);
-      setPhase("revealed");
-    } else if (phaseRef.current === "revealed") {
-      beginSettle();
-    }
-  }, [beginSettle]);
-
-  // Attach persistent Three.js full-viewport 3D dice tray (handles D4–D20, D100 pairs, AND 3D obsidian fate tokens for exotic dice).
-  useEffect(() => {
-    const host = canvasHostRef.current;
-
-    if (!host) return;
-    let cancelled = false;
-    let mounted: DiceTrayRenderer | undefined;
-    const accent = readThemeToken(stageRef.current, "--accent", SEMANTIC_COLORS.accent);
-
-    void import("@fireside/dice-stage/tray").then(({ mountDiceTray }) => (
-      cancelled
-        ? undefined
-        : mountDiceTray(host, {
-            specs: initialSpecs,
-            viewportWidth: initialViewport.width,
-            viewportHeight: initialViewport.height,
-            dieSize,
-            accent,
-          })
-    )).then((renderer) => {
-      if (cancelled) {
-        renderer?.dispose();
-
-        return;
-      }
-
-      if (!renderer) return;
-      mounted = renderer;
-      trayRef.current = renderer;
-      renderer.setTargetSpecs(specsRef.current);
-      setWebglReady(true);
-
-      const sim = simulationRef.current;
-
-      if (phaseRef.current === "revealed" && sim) {
-        renderer.setOutcomeTint(resolveOutcomeRimTint(stageRef.current, outcomeRef.current));
-        renderer.render(sampleRollTray(sim, sim.throwMs), isCritRef.current ? 1 : 0.45);
-      } else if (phaseRef.current === "rolling" && sim) {
-        renderer.setOutcomeTint(undefined);
-        const elapsed = Math.max(0, performance.now() - startTimeRef.current);
-        renderer.render(sampleRollTray(sim, elapsed), 0);
-      }
-    }).catch(() => { /* Faceted DOM 3D fallback stays active seamlessly when WebGL2 is unavailable. */ });
-
-    return () => {
-      cancelled = true;
-      trayRef.current = null;
-      mounted?.dispose();
-    };
-  }, [dieSize, initialSpecs, initialViewport.height, initialViewport.width]);
-
-  // Phase 0 (manual wrist-fling): track pointer directly while holding dice in hand, launch on pointerup.
-  useEffect(() => {
-    if (phase !== "grabbed") return;
-    const grabStart = performance.now();
-    pointerRef.current.samples = [{ x: pointerRef.current.x, y: pointerRef.current.y, t: grabStart }];
-    let frameId = 0;
-
-    const onPointerMove = (event: PointerEvent) => {
-      const now = performance.now();
-      const ptr = pointerRef.current;
-      ptr.x = event.clientX;
-      ptr.y = event.clientY;
-      ptr.samples.push({ x: event.clientX, y: event.clientY, t: now });
-
-      while (ptr.samples.length > 0 && now - ptr.samples[0].t > 140) {
-        ptr.samples.shift();
-      }
-    };
-
-    const onPointerUp = (event: PointerEvent) => {
-      if (phaseRef.current !== "grabbed") return;
-      const now = performance.now();
-      const ptr = pointerRef.current;
-      ptr.x = event.clientX;
-      ptr.y = event.clientY;
-      ptr.samples.push({ x: event.clientX, y: event.clientY, t: now });
-
-      const vector = computeThrowVector(ptr.samples, event.clientX, event.clientY, now);
-
-      const sim = simulateRollTray({
-        viewportWidth: initialViewport.width,
-        viewportHeight: initialViewport.height,
-        faces: initialSpecs.map((spec) => spec.value ?? 1),
-        sides: initialSpecs[0]?.sides ?? 20,
-        seedKey: `${sessionId}-${String(Math.round(now))}`,
-        throwVector: vector,
-      });
-
-      releaseTimeRef.current = now;
-      simulationRef.current = sim;
-      phaseRef.current = "rolling";
-      setSimulation(sim);
-      setPhase("rolling");
-      commitGrabRef.current?.();
-    };
-
-    const onPointerCancel = () => {
-      if (phaseRef.current !== "grabbed") return;
-      cancelGrabRef.current?.();
-    };
-
-    const tickGrab = (now: number) => {
-      if (phaseRef.current !== "grabbed") return;
-      const ptr = pointerRef.current;
-      const vec = computeThrowVector(ptr.samples, ptr.x, ptr.y, now);
-
-      const held = sampleGrabbedPoses({
-        count: initialSpecs.length,
-        sides: initialSpecs.map((spec) => spec.sides),
-        viewportWidth: initialViewport.width,
-        viewportHeight: initialViewport.height,
-        dieSize,
-        pointerX: ptr.x,
-        pointerY: ptr.y,
-        vx: vec.vx,
-        vy: vec.vy,
-        elapsedSec: (now - grabStart) / 1000,
-        shakeEnergy: vec.shakeEnergy,
-      });
-
-      if (trayRef.current) {
-        trayRef.current.render(held, 0.25);
-      } else {
-        setPoses(held);
-      }
-
-      frameId = requestAnimationFrame(tickGrab);
-    };
-
-    window.addEventListener("pointermove", onPointerMove);
-    window.addEventListener("pointerup", onPointerUp);
-    window.addEventListener("pointercancel", onPointerCancel);
-    frameId = requestAnimationFrame(tickGrab);
-
-    return () => {
-      cancelAnimationFrame(frameId);
-      window.removeEventListener("pointermove", onPointerMove);
-      window.removeEventListener("pointerup", onPointerUp);
-      window.removeEventListener("pointercancel", onPointerCancel);
-    };
-  }, [dieSize, initialSpecs, initialViewport.height, initialViewport.width, phase, sessionId]);
-
-  // Phase 1: drive the physics throw loop during phase === "rolling".
-  useEffect(() => {
-    if (phase !== "rolling" || !simulation) return;
-    startTimeRef.current = performance.now();
-    let frameId = 0;
-
-    const tick = (now: number) => {
-      if (phaseRef.current !== "rolling") return;
-      const elapsed = now - startTimeRef.current;
-      const waitingForServer = !entryRef.current;
-
-      // If network is still pending near the very end of the throw, keep dice gently tumbling until the authoritative result arrives.
-      const effectiveElapsed = waitingForServer && elapsed >= simulation.lockMs
-        ? simulation.lockMs + ((elapsed - simulation.lockMs) % 240) * 0.15
-        : elapsed;
-
-      const sampled = sampleRollTray(simulation, effectiveElapsed);
-
-      if (trayRef.current) {
-        trayRef.current.render(sampled, 0);
-      } else {
-        setPoses(sampled);
-      }
-
-      if (!waitingForServer && (reducedMotion || elapsed >= simulation.throwMs)) {
-        phaseRef.current = "revealed";
-        const settled = sampleRollTray(simulation, simulation.throwMs);
-        setPoses(settled);
-        trayRef.current?.setOutcomeTint(resolveOutcomeRimTint(stageRef.current, outcomeRef.current));
-        trayRef.current?.render(settled, isCritRef.current ? 1 : 0.45);
-        setPhase("revealed");
-
-        return;
-      }
-
-      frameId = requestAnimationFrame(tick);
-    };
-
-    frameId = requestAnimationFrame(tick);
-
-    return () => { cancelAnimationFrame(frameId); };
-  }, [phase, reducedMotion, simulation]);
-
-  // Move keyboard focus into the modal roll stage on mount and restore it when the overlay closes.
-  useEffect(() => {
-    stageRef.current?.focus({ preventScroll: true });
-
-    return () => {
-      if (previousFocus?.isConnected && !previousFocus.closest("[inert]")) {
-        previousFocus.focus({ preventScroll: true });
-      }
-    };
-  }, [previousFocus]);
-
-  // Phase 3: trigger FLIP collapse transition on next animation frame and notify completion when landed.
-  useEffect(() => {
-    if (phase !== "settling") return;
-
-    let frame2 = 0;
-
-    const frame1 = requestAnimationFrame(() => {
-      frame2 = requestAnimationFrame(() => {
-        setFlightActive(true);
-      });
-    });
-
-    const timer = window.setTimeout(() => {
-      completeRef.current();
-    }, reducedMotion ? 0 : ROLL_STAGE_SETTLE_MS);
-
-    return () => {
-      cancelAnimationFrame(frame1);
-      cancelAnimationFrame(frame2);
-      window.clearTimeout(timer);
-    };
-  }, [phase, reducedMotion]);
-
-  // Space / Enter / Escape fast-forwards rolling -> revealed -> settling (or Escape cancels an uncommitted grab).
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey) return;
-
-      if (event.key === "Tab") {
-        event.preventDefault();
-        stageRef.current?.focus({ preventScroll: true });
-
-        return;
-      }
-
-      if (event.repeat) return;
-
-      if (event.key === "Escape" && phaseRef.current === "grabbed") {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        cancelGrabRef.current?.();
-
-        return;
-      }
-
-      if (event.key === " " || event.key === "Enter" || event.key === "Escape") {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-
-        if (event.key === "Escape" && phaseRef.current === "settling") {
-          completeRef.current();
-
-          return;
-        }
-
-        fastForward();
-      }
-    };
-
-    window.addEventListener("keydown", onKeyDown, true);
-
-    return () => { window.removeEventListener("keydown", onKeyDown, true); };
-  }, [fastForward]);
-
+  useLayoutEffect(() => { controller.update(props, reduced); }, [controller, props, reduced]);
+  useLayoutEffect(() => {
+    if (stageRef.current && canvasHostRef.current) return controller.mount(stageRef.current, canvasHostRef.current);
+  }, [controller]);
+  const { phase, webglReady, poses, flightPlan, flightActive } = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
+  const { viewport: initialViewport, dieSize, initialSpecs, revealAnchor } = controller;
+  const formula = entry?.roll.formula ?? grab?.formula ?? "1d20";
+  const specs = useMemo(() => expandTrayDice(formula, entry?.roll.dice), [formula, entry?.roll.dice]);
+  const verdict = entry ? rollVerdictOf(entry.roll) : { outcome: "neutral", label: null };
+  const needText = rollConditionText(entry?.roll.target ?? grab?.target, entry?.roll.comparator ?? grab?.comparator);
+  const breakdown = entry ? buildBreakdownText(entry.roll) : null;
+  const secret = Boolean(entry?.roll.secret);
   const name = nonEmpty(entry?.actor) ?? nonEmpty(entry?.roll.actor) ?? nonEmpty(grab?.actor) ?? "有人";
   const reason = nonEmpty(entry?.roll.reason) ?? nonEmpty(grab?.reason);
   const roll = entry?.roll;
@@ -641,7 +145,7 @@ function RollStageOverlayView({
       aria-modal="true"
       aria-label={accessibleLabel}
       tabIndex={-1}
-      onClick={fastForward}
+      onClick={() => { controller.advance(); }}
     >
       <span className="fs-sr" role="status" aria-live="polite">{accessibleLabel}</span>
       <div className="fs-roll-stage__backdrop" aria-hidden="true">

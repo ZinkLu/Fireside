@@ -25,15 +25,12 @@ function useCrossfadeImage<T>(
 ) {
   const [state, setState] = useState<TransitionState<T>>({ current: null, leaving: null });
 
-  // Clear immediately when target becomes absent so the previous plate can fade out.
-  if (target === null && state.current !== null) {
-    setState({ current: null, leaving: state.current });
-  }
-
   const targetImage = target ? imageOf(target) : null;
   const targetKey = targetImage ? stageImageUrl(targetImage, character) : null;
   const currentKey = state.current ? stageImageUrl(imageOf(state.current), character) : null;
-  const leavingKey = state.leaving ? stageImageUrl(imageOf(state.leaving), character) : null;
+  const current = target ? state.current : null;
+  const leaving = target ? state.leaving : state.current ?? state.leaving;
+  const leavingKey = leaving ? stageImageUrl(imageOf(leaving), character) : null;
 
   useEffect(() => {
     if (!target || !targetImage || !targetKey || targetKey === currentKey) return;
@@ -67,15 +64,19 @@ function useCrossfadeImage<T>(
     if (!leavingKey) return;
 
     const timer = setTimeout(() => {
-      setState((prev) => prev.leaving && stageImageUrl(imageOf(prev.leaving), character) === leavingKey ? { ...prev, leaving: null } : prev);
+      setState(prev => {
+        if (!target) return { current: null, leaving: null };
+
+        return prev.leaving && stageImageUrl(imageOf(prev.leaving), character) === leavingKey ? { ...prev, leaving: null } : prev;
+      });
     }, durationMs);
 
     return () => { clearTimeout(timer); };
-  }, [leavingKey, imageOf, durationMs, character]);
+  }, [target, leavingKey, imageOf, durationMs, character]);
 
   const clear = () => { setState({ current: null, leaving: null }); };
 
-  return { current: state.current, leaving: state.leaving, clear };
+  return { current, leaving, clear };
 }
 
 const identityImage = (image: ImageView): ImageView => image;

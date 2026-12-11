@@ -2,7 +2,7 @@ import { persistence, storageKeys } from "@/shared/persistence.ts";
 import { assignSeat, createInvite, revokeInvite, useGameInvites } from "@/entities/play";
 import { isJsonObject } from "@fireside/domain/json";
 import type { GameDetail, InviteOut, InviteStatus, SeatOccupant, SeatPublic } from "@fireside/api-client";
-import { humanOccupantLabel, isString, type JsonValue } from "@fireside/domain";
+import { humanOccupantLabel, isString } from "@fireside/domain";
 import { Banner, Icon, Segmented, Tag } from "@fireside/ui";
 import { GM_OCCUPANT_OPTIONS, InviteLinkDialog, SEAT_OCCUPANT_OPTIONS, SeatCard, SeatsRosterLayout } from "@fireside/play-ui";
 import { useQueryClient } from "@tanstack/react-query";
@@ -27,8 +27,7 @@ function readStoredInvite(gameId: string, seatId: string): InviteOut | null {
     const raw = persistence.local.getItem(inviteStorageKey(gameId, seatId));
 
     if (!raw) return null;
-    // SAFETY: localStorage stores JSON written by writeStoredInvite; fields are validated below.
-    const parsed = JSON.parse(raw) as JsonValue;
+    const parsed: unknown = JSON.parse(raw);
 
     if (!isJsonObject(parsed)) return null;
 

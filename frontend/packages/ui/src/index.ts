@@ -116,3 +116,5 @@ export {
 } from "./motion/index";
 
 export { D20ActionButton } from "./components/D20Emblem";
+
+export { useSnapshotState } from "./hooks/useSnapshotState";

@@ -1,4 +1,4 @@
-import { persistence, storageKeys } from "../../shared/persistence.ts";
+import { persistence, storageKeys } from "#shared/persistence";
 import { isJsonObject } from "@fireside/domain/json";
 import type { ConversationDraft } from "./conversationState";
 

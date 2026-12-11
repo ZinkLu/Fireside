@@ -12,7 +12,7 @@ test("rich documents preserve headings, marks, nested lists, quotations and code
   assert.equal(documentNeedsSource(original), false);
 });
 
-test("both wiki syntaxes and explicit labels round-trip without changing identity", () => {
+test("both document syntaxes and explicit labels round-trip without changing identity", () => {
   const manager = createDocumentMarkdown();
   const original = "[[Greyport]], [[Greyport|Home]], [Greyport](wiki:ent_harbor), [Notes](https://example.com).";
   const parsed = manager.parse(original);
@@ -112,14 +112,14 @@ test("modern JSON literals stay literal and empty code blocks are valid editor n
   getSchema(documentExtensions()).nodeFromJSON(documentFromMarkdown("```\n\n```")).check();
 });
 
-test("bold wiki links preserve both their reference and enclosing mark after another paragraph changes", () => {
+test("bold document links preserve both their reference and enclosing mark after another paragraph changes", () => {
   const markdown = "**[[Harbor|Old harbor]]**\n\nFog";
   const parsed = documentFromMarkdown(markdown);
   parsed.content[1].content[0].text += " rises";
   assert.equal(createDocumentMarkdown().serialize(parsed), markdown + " rises");
 });
 
-test("Obsidian path wiki links display their leaf name and serialize cleanly with or without custom labels", () => {
+test("Obsidian path document links display their leaf name and serialize cleanly with or without custom labels", () => {
   const manager = createDocumentMarkdown();
   const parsed = manager.parse("See [[Chapter 1/Map]] and [[Chapter 2/Map|South]].");
   const refs = parsed.content[0].content.filter((node) => node.type === "wikiReference");

@@ -23,7 +23,7 @@
   margin-bottom: var(--space-3);
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--bg-panel) 90%, transparent);
+  background: var(--editor-format-background, color-mix(in srgb, var(--bg-panel) 90%, transparent));
   backdrop-filter: blur(12px);
   box-shadow: var(--shadow-card);
   transition: border-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard);

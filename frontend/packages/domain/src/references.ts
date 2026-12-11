@@ -1,29 +1,13 @@
+import { markdownBlocks } from "./markdownBlocks.ts";
+import { markdownSpans, type DocumentSpan } from "./markdownInline.ts";
+
+export type { DocumentSpan } from "./markdownInline.ts";
+
 /** Explicit links only. Matching is limited to the current world's visible, active entries. */
 export interface DocumentEntry { id: string; container_id: string; name: string; aliases: readonly string[] }
 
-export type DocumentSpan = { kind: "text" | "code" | "strong" | "em"; text: string } | { kind: "link"; text: string; target: string };
-
 export function documentSpans(text: string): DocumentSpan[] {
-  const spans: DocumentSpan[] = [];
-  const pattern = /\\([\\[\]*_`])|`([^`]+)`|\[\[([^\]\n]+)\]\]|\[([^\]\n]+)\]\(([^\s)]+)\)|\*\*([^*]+)\*\*|(?<![\p{L}\p{N}])__([^_\n]+)__(?![\p{L}\p{N}])|\*([^*]+)\*|(?<![\p{L}\p{N}])_([^_\n]+)_(?![\p{L}\p{N}])/gu;
-  let from = 0;
-
-  for (const match of text.matchAll(pattern)) {
-    if (match.index > from) spans.push({ kind: "text", text: text.slice(from, match.index) });
-
-    if (match[1]) spans.push({ kind: "text", text: match[1] });
-    else if (match[2]) spans.push({ kind: "code", text: match[2] });
-    else if (match[3]) {
-      const [target, ...label] = match[3].split("|");
-      spans.push({ kind: "link", target: `wiki:${target.trim()}`, text: label.join("|").trim() || target.trim() });
-    } else if (match[4]) spans.push({ kind: "link", text: match[4], target: match[5] });
-    else spans.push({ kind: match[6] || match[7] ? "strong" : "em", text: match[6] || match[7] || match[8] || match[9] });
-    from = match.index + match[0].length;
-  }
-
-  if (from < text.length) spans.push({ kind: "text", text: text.slice(from) });
-
-  return spans;
+  return markdownSpans(text, "document");
 }
 
 /** Plain author-facing preview; source Markdown remains unchanged when a library card is shown. */
@@ -41,30 +25,21 @@ export function markdownPreview(content: string): string {
     }).join("");
   };
 
-  const parts: string[] = [];
-  let fence = "";
+  const plainLine = (line: string) => inline(line.replace(/^ {0,3}(?:> ?)+/, "")
+    .replace(/^ {0,3}#{1,6}\s+(.+?)(?:\s+#+)?\s*$/, "$1")
+    .replace(/^\s*(?:[-+*]|\d+[.)])\s+(?:\[[ xX]\]\s+)?/, ""));
 
-  for (const line of content.replace(/<!--[\s\S]*?-->/g, "").replaceAll("\r\n", "\n").split("\n")) {
-    if (fence) {
-      if (new RegExp(`^ {0,3}${fence[0]}{${String(fence.length)},}\\s*$`).test(line)) fence = "";
-      else parts.push(line);
-      continue;
-    }
+  return markdownBlocks(content, "preview").flatMap(({ block }) => {
+    if (block.kind === "code") return [block.text];
 
-    const opening = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+    if (block.kind === "list") return block.items.map(item => inline(item.replace(/^\[[ xX]\]\s+/, "")));
 
-    if (opening) { fence = opening[1]; continue; }
+    if (block.kind === "heading") return [inline(block.text.replace(/\s+#+\s*$/, ""))];
 
-    if (/^\s*(?:(?:[-*_]\s*){3,}|=+)\s*$/.test(line)) continue;
+    if (block.kind === "paragraph" || block.kind === "quote") return block.text.split("\n").map(plainLine);
 
-    const text = line.replace(/^ {0,3}(?:> ?)+/, "")
-      .replace(/^ {0,3}#{1,6}\s+(.+?)(?:\s+#+)?\s*$/, "$1")
-      .replace(/^\s*(?:[-+*]|\d+[.)])\s+(?:\[[ xX]\]\s+)?/, "");
-
-    parts.push(inline(text));
-  }
-
-  return parts.join(" ").replace(/\s+/g, " ").trim();
+    return [];
+  }).join(" ").replace(/\s+/g, " ").trim();
 }
 
 export type DocumentLink = { kind: "entry"; id: string } | { kind: "external"; href: string } | { kind: "missing" };

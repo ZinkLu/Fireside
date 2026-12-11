@@ -101,7 +101,7 @@ test("extractSceneChapters builds ordered chapter list including implicit openin
     makeEvent({ id: "e4", seq: 4, kind: "scene", text: "钟楼顶层" }),
   ];
 
-  // fallbackTitle represents the latest game.scene_title, so the implicit pre-scene chapter stays "开场".
+  // fallbackTitle represents the latest game.scene_title, so it must not rename the implicit opening chapter.
   const chapters = extractSceneChapters(events, "钟楼顶层");
   assert.equal(chapters.length, 3);
   assert.deepEqual(chapters.map((c) => [c.index, c.title, c.meta, c.eventId, c.current]), [

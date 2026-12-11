@@ -47,6 +47,7 @@ function targetFile(file, path) {
   let base;
 
   if (path.startsWith(".")) base = resolve(root, dirname(file), path);
+  else if (path.startsWith("#shared/")) base = resolve(root, "packages/web/src", path.slice(1));
   else if (path.startsWith("@/")) base = resolve(root, "packages/web/src", path.slice(2));
   else if (path.startsWith("@fireside/")) {
     const [, name, ...sub] = path.split("/");
@@ -66,6 +67,7 @@ export function audit() {
   const reached = new Set();
   const graph = new Map();
   const incomingNames = new Map();
+  const sliceUses = new Map();
   const texts = new Map(sources.map(file => [file, read(file)]));
   const classWords = name => new Set([...texts].filter(([file]) => packagesOf(file) === name && file.endsWith(".tsx")).flatMap(([, body]) => body.match(/[a-z][\w-]*-[\w-]+/g) ?? []));
   const web = classWords("web");
@@ -86,7 +88,20 @@ export function audit() {
     for (const { path, names } of edges(file, text)) {
       const target = targetFile(file, path);
 
-      if (target) outgoing.push(relativeFile(target));
+      if (target) {
+        const path = relativeFile(target);
+        outgoing.push(path);
+
+        if (names && /^packages\/web\/src\/(entities|features|widgets)\/[^/]+\/index\.ts$/.test(path)) {
+          const used = sliceUses.get(path) ?? new Set();
+          names.forEach(name => used.add(name));
+          sliceUses.set(path, used);
+        }
+      }
+
+      if (path === "loro-crdt" && owner !== "editor") problems.add(file + " accesses editor-owned Loro");
+
+      if ((path === "three" || path.startsWith("three/")) && owner !== "dice-stage") problems.add(file + " accesses dice-stage-owned Three.js");
 
       if (/^@fireside\/[^/]+\/src\//.test(path) || (path.startsWith(".") && target && packagesOf(relativeFile(target)) !== owner))
         problems.add(file + " imports private module " + path);
@@ -142,12 +157,15 @@ export function audit() {
     if (!reached.has(file) && /\.(?:tsx?|css)$/.test(file)) problems.add(file + " is unreachable");
   }
 
-  // Private workspace packages expose only primitives/views that at least one host actually imports.
-  for (const name of ["ui", "play-ui", "dice-stage", "editor"]) {
-    const file = "packages/" + name + "/src/index.ts";
+  // Private workspace package barrels and FSD slice APIs expose values consumed by a downstream module.
+  const checkedBarrels = new Map(sliceUses);
 
+  for (const name of ["ui", "play-ui", "dice-stage", "editor"]) {
+    checkedBarrels.set("packages/" + name + "/src/index.ts", incomingNames.get("@fireside/" + name) ?? new Set());
+  }
+
+  for (const [file, used] of checkedBarrels) {
     if (!texts.has(file)) continue;
-    const used = incomingNames.get("@fireside/" + name) ?? new Set();
     const barrel = ts.createSourceFile(file, texts.get(file), ts.ScriptTarget.Latest);
 
     for (const node of barrel.statements) {

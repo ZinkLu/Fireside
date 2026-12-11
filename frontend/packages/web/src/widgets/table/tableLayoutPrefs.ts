@@ -1,4 +1,4 @@
-import { persistence, storageKeys } from "../../shared/persistence.ts";
+import { persistence, storageKeys } from "#shared/persistence";
 import { isJsonObject } from "@fireside/domain/json";
 import type { JsonValue } from "@fireside/domain";
 import {
@@ -37,8 +37,7 @@ export function parseTableLayoutPrefs(raw: string | null): TableLayoutPrefs {
   if (!raw) return DEFAULT_TABLE_LAYOUT_PREFS;
 
   try {
-    // SAFETY: localStorage holds JSON written by writeTableLayoutPrefs; every field is validated via type guards below.
-    const parsed = JSON.parse(raw) as JsonValue;
+    const parsed: unknown = JSON.parse(raw);
 
     if (!isJsonObject(parsed)) return DEFAULT_TABLE_LAYOUT_PREFS;
 

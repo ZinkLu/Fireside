@@ -13,7 +13,7 @@ export function importViolation(file, path) {
   const from = location(file);
 
   if (from.layer === "shared" && /^@(?:fireside\/(?:domain|editor)|tanstack\/react-query)(?:\/|$)/.test(path)) return "depends on application state";
-  const target = path.startsWith("@/") ? resolve(src, path.slice(2)) : path.startsWith(".") ? resolve(dirname(file), path) : undefined;
+  const target = path.startsWith("#shared/") ? resolve(src, path.slice(1)) : path.startsWith("@/") ? resolve(src, path.slice(2)) : path.startsWith(".") ? resolve(dirname(file), path) : undefined;
 
   if (!target) return;
   const to = location(target);

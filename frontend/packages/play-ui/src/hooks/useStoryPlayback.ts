@@ -1,7 +1,8 @@
+import { useSnapshotState } from "@fireside/ui";
 /** Serial Visual Novel playback hook for Story Table feeds (shared by web and design). */
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, type MouseEvent } from "react";
 import { stripOuterScriptWrapper } from "../components/scriptText";
-import { countBlockChars, countInlineChars, parseStoryBlocks, parseStoryInline } from "../components/storyMarkdown";
+import { countBlockChars, countInlineChars, parseStoryBlocks, parseStoryInline } from "@fireside/domain/story-markdown";
 import {
   advancePlayback,
   buildPlaybackBeats,
@@ -44,6 +45,8 @@ function isInteractiveClickTarget(target: EventTarget | null): boolean {
 
   return Boolean(target.closest(INTERACTIVE_CLICK_SELECTOR));
 }
+
+const EMPTY_PROGRESS: Readonly<Record<string, number>> = {};
 
 export interface UseStoryPlaybackOptions<E extends PlaybackSourceEvent> {
   /** Only live events arriving after the table opened (historical events bypass this hook). */
@@ -89,7 +92,7 @@ export interface StoryPlaybackController<E extends PlaybackSourceEvent> {
 export function useStoryPlayback<E extends PlaybackSourceEvent>({
   liveEvents,
   viewKey,
-  draftShownBySeat = {},
+  draftShownBySeat = EMPTY_PROGRESS,
   onConsumeDraftProgress,
   keyboardShortcut = true,
 }: UseStoryPlaybackOptions<E>): StoryPlaybackController<E> {
@@ -98,30 +101,29 @@ export function useStoryPlayback<E extends PlaybackSourceEvent>({
     [liveEvents],
   );
 
-  const [trackedView, setTrackedView] = useState(viewKey);
-  const [state, setState] = useState<PlaybackState>(INITIAL_PLAYBACK_STATE);
+  const [session, updateSession] = useSnapshotState(() => ({ viewKey, state: INITIAL_PLAYBACK_STATE }));
 
-  const latestDrafts = useRef(draftShownBySeat);
-  const consumeDraft = useRef(onConsumeDraftProgress);
+  const project = useCallback((previous: typeof session) => reconcilePlayback(
+    previous.viewKey === viewKey ? previous.state : INITIAL_PLAYBACK_STATE, beats, draftShownBySeat,
+  ), [viewKey, beats, draftShownBySeat]);
 
-  useEffect(() => {
-    latestDrafts.current = draftShownBySeat;
-    consumeDraft.current = onConsumeDraftProgress;
-  }, [draftShownBySeat, onConsumeDraftProgress]);
+  const reconciled = project(session);
 
-  let current = state;
+  const setState = useCallback((update: (state: PlaybackState) => PlaybackState) => {
+    updateSession(previous => {
+      const state = update(project(previous));
 
-  if (trackedView !== viewKey) {
-    setTrackedView(viewKey);
-    current = INITIAL_PLAYBACK_STATE;
-    setState(INITIAL_PLAYBACK_STATE);
-  }
+      return previous.viewKey === viewKey && previous.state === state ? previous : { viewKey, state };
+    });
+  }, [project, viewKey, updateSession]);
 
-  const reconciled = reconcilePlayback(current, beats, draftShownBySeat);
+  useLayoutEffect(() => {
+    if (session.viewKey !== viewKey || reconciled !== session.state) setState(state => state);
+  }, [session, viewKey, reconciled, setState]);
 
-  if (reconciled !== current) {
-    setState(reconciled);
-  }
+  const consume = useEffectEvent((seatId: string) => {
+    if ((draftShownBySeat[seatId] ?? 0) > 0) onConsumeDraftProgress?.(seatId);
+  });
 
   // Clear consumed draft progress once a seat's committed beat releases from a live draft.
   useEffect(() => {
@@ -129,9 +131,7 @@ export function useStoryPlayback<E extends PlaybackSourceEvent>({
     const head = beats.at(reconciled.releasedCount - 1);
     const seatId = head?.event.authorSeatId ?? "";
 
-    if (seatId && (latestDrafts.current[seatId] ?? 0) > 0) {
-      consumeDraft.current?.(seatId);
-    }
+    if (seatId) consume(seatId);
   }, [beats, reconciled.releasedCount]);
 
   const visibleBeats = useMemo(
@@ -156,14 +156,14 @@ export function useStoryPlayback<E extends PlaybackSourceEvent>({
 
   const markActiveSettled = useCallback(() => {
     setState((previous) => (previous.activeSettled ? previous : { ...previous, activeSettled: true }));
-  }, []);
+  }, [setState]);
 
   const advance = useCallback(() => {
     if (!hasLocalWork) return false;
     setState((previous) => advancePlayback(previous, beats).nextState);
 
     return true;
-  }, [beats, hasLocalWork]);
+  }, [beats, hasLocalWork, setState]);
 
   const onFeedClick = useCallback((event: MouseEvent<HTMLElement>) => {
     if (!hasLocalWork) return;
@@ -183,17 +183,17 @@ export function useStoryPlayback<E extends PlaybackSourceEvent>({
 
     if (!clean) return;
     setState((previous) => advancePlayback(previous, beats).nextState);
-  }, [beats, hasLocalWork]);
+  }, [beats, hasLocalWork, setState]);
 
   const flushThrough = useCallback((eventId: string) => {
     setState((previous) => flushPlaybackThrough(previous, beats, eventId));
-  }, [beats]);
+  }, [beats, setState]);
 
   const flushLatest = useCallback(() => {
     const latest = beats.at(-1)?.eventId;
 
     if (latest) setState((previous) => flushPlaybackThrough(previous, beats, latest));
-  }, [beats]);
+  }, [beats, setState]);
 
   // Space advances active/queued beats when the reader is not focused inside an editable control or button.
   useEffect(() => {
@@ -210,7 +210,7 @@ export function useStoryPlayback<E extends PlaybackSourceEvent>({
     window.addEventListener("keydown", onKeyDown);
 
     return () => { window.removeEventListener("keydown", onKeyDown); };
-  }, [beats, hasLocalWork, keyboardShortcut]);
+  }, [beats, hasLocalWork, keyboardShortcut, setState]);
 
   return {
     beats,
