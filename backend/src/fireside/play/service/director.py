@@ -24,8 +24,8 @@ from fireside.models.play import GameEvent, Seat, StateItem
 from fireside.play.config import PlayConfig
 from fireside.play.live import state_overlay
 from fireside.play.service.agent_tools import TurnTools, documents_by_path
-from fireside.play.service.games import gm_seat, is_story_event
-from fireside.play.service.turns import event_message, scene_view, stage_events
+from fireside.play.service.games import STORY_EVENT_KINDS, gm_seat
+from fireside.play.service.turns import event_message, scene_view
 
 if TYPE_CHECKING:
     from fireside.play.service.games import GameService
@@ -50,11 +50,6 @@ class DirectorTrigger:
 def _request(event: GameEvent) -> str | None:
     value = event.detail.mechanics.get("director_request") if event.kind == "note" else None
     return value if isinstance(value, str) else None
-
-
-def _backstage(event: GameEvent) -> bool:
-    """What the Director reads of the GM's events: the story and every clue, including those given privately."""
-    return is_story_event(event) or event.kind == "reveal"
 
 
 def _event(event: GameEvent, names: dict[SeatId, str], gm: Seat) -> dict[str, object]:
@@ -104,10 +99,11 @@ class DirectorService(BaseService):
             return DirectorTrigger("open", through, requests)
         if requests:
             return DirectorTrigger("request", through, requests)
-        narrations = await events.visible(game_id, None, kinds=("narration",), limit=None)
-        first_narration = narrations[0].seq if narrations else None
         # The opening beat sets its own first scene; only later scene changes call for a refresh.
-        if first_narration is not None and any(e.kind == "scene" and e.seq > first_narration for e in since):
+        last_scene = next((e for e in reversed(since) if e.kind == "scene"), None)
+        if last_scene is not None and await events.visible(
+            game_id, None, kinds=("narration",), before_seq=last_scene.seq, limit=1
+        ):
             return DirectorTrigger("scene", through)
         if sum(e.kind in _STAGE_KINDS for e in since) >= self.config.director_period_events:
             return DirectorTrigger("periodic", through)
@@ -121,10 +117,13 @@ class DirectorService(BaseService):
         names = {s.id: s.name for s in seats}
         content = (await self.game_service.version(game)).content
         # Whispers, table talk and Director notes stay out; private clues come in with their recipients.
-        events = await self.table_service.game_events.visible(
-            game_id, gm.id, after_seq=game.channel.director_seq, before_seq=trigger.through_seq + 1
+        recent = await self.table_service.game_events.visible(
+            game_id,
+            gm.id,
+            after_seq=game.channel.director_seq,
+            before_seq=trigger.through_seq + 1,
+            kinds=STORY_EVENT_KINDS,
         )
-        recent = [e for e in stage_events(events) if _backstage(e)]
         rows = await self.table_service.game_state.for_game(game_id)
         prompt = json.dumps(
             {
