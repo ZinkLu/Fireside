@@ -24,7 +24,7 @@ from fireside.models.world import Entity, document_paths
 from fireside.play.live import live_attributes, state_overlay
 from fireside.play.overlay import Search
 from fireside.play.service.rule_tools import LIST_LIMIT, LIST_MAX, RuleToolService, Scope
-from fireside.play.service.table import TableService, prose
+from fireside.play.service.table import CALCULATION_RESULT_NOTE, TableService, prose
 
 ToolRole = Literal["gm", "director", "seat"]
 HandoffKind = Literal["speak", "roll", "end"]
@@ -519,18 +519,25 @@ class TurnTools:
         modules such as math import normally. Never use random to roll dice or decide actions and checks on a
         player's behalf: delegate seated characters' checks via handoff(kind='roll') and use roll_dice for unseated
         characters, damage and hidden rolls. The result is the final expression or the variable result, and may be
-        None. committed_edits lists each committed change with its doc, key, previous and value.
+        None. It is calculation output, not the saved document attributes. committed_edits lists each committed
+        change with its doc, key, previous and value; note explains which changes are discarded.
         """
         key = self.key("calculate", [code, reason])
         calc, seq = await self.tables.prepare_calculation(self.game.id, code, reason)
         if not calc.edits and await self.tables.game_events.by_client_key(self.game.id, key) is None:
             # Scratch math changes nothing at the table, so it stays in the tool result and the trace. An interrupted
             # attempt that committed this call's edits is still found by its key, as every tool effect is.
-            return json.dumps({"result": calc.result, "committed_edits": []}, ensure_ascii=False)
+            return json.dumps(
+                {"result": calc.result, "committed_edits": [], "note": CALCULATION_RESULT_NOTE}, ensure_ascii=False
+            )
         async with self.write():
             event = await self.tables.record_calculation(self.game.id, calc, expected_seq=seq, client_key=key)
         return json.dumps(
-            {"result": event.detail.mechanics["result"], "committed_edits": event.detail.mechanics["committed_edits"]},
+            {
+                "result": event.detail.mechanics["result"],
+                "committed_edits": event.detail.mechanics["committed_edits"],
+                "note": CALCULATION_RESULT_NOTE,
+            },
             ensure_ascii=False,
         )
 

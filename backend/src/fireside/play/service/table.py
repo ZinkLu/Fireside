@@ -110,6 +110,12 @@ class _Unset:
 _UNSET = _Unset()
 _ASSET_ID_PREFIX = "med_"
 
+#: A sandbox return value can include discarded mutations or pre-edit values, so it is never a receipt of state.
+CALCULATION_RESULT_NOTE = (
+    "Only committed_edits are saved. Direct changes to docs or rolls are discarded. "
+    "result is calculation output, not the saved document attributes."
+)
+
 
 @dataclass(frozen=True, slots=True)
 class ResolvedDocumentImage:
@@ -1225,18 +1231,22 @@ class TableService(BaseService):
         for edit in calc.edits:
             _, change = await self._set_state(game, edit.doc, edit.key, edit.value, author=gm.id)
             committed.append(_committed_edit(change, cleared=edit.value is None))
+        receipt: dict[str, JsonValue] = {
+            "result": calc.result,
+            "committed_edits": committed,
+            "note": CALCULATION_RESULT_NOTE,
+        }
         return await self._append(
             game,
             "calculation",
-            json.dumps(calc.result, ensure_ascii=False),
+            json.dumps(receipt, ensure_ascii=False),
             await self._private(game),
             author=gm.id,
             detail=EventDetail(
                 mechanics={
                     "code": calc.code,
                     "reason": calc.reason,
-                    "result": calc.result,
-                    "committed_edits": committed,
+                    **receipt,
                 }
             ),
             key=client_key,
