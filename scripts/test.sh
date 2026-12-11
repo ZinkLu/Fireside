@@ -62,12 +62,12 @@ RULES='
 ^scripts/dev\.sh$;tests/test_dev_script.py;
 ^frontend/(package\.json|pnpm-lock\.yaml|playwright\.config\.ts)$;;all
 ^frontend/e2e/(helpers\.ts|server\.mjs|backend\.py)$;;all
-^frontend/packages/(ui|theme|domain|api-client)/;;all
+^frontend/packages/(ui|play-ui|dice-stage|theme|domain|api-client)/;;all
 ^frontend/packages/web/src/(app|shared|entities|widgets)/;;all
 ^frontend/packages/web/(index\.html|vite\.config\.ts|package\.json)$;;all
-^frontend/packages/web/src/(features/table|pages/(Table|Lobby|Join|Home)Page);;e2e/immersive-story.spec.ts e2e/story-wiring.spec.ts e2e/story-scroll.spec.ts e2e/stage-framing.spec.ts e2e/play.spec.ts e2e/experience.spec.ts e2e/experience-layout.spec.ts e2e/ui-batch2.spec.ts e2e/gap-t.spec.ts e2e/navigation.spec.ts e2e/lobby-recent-games.spec.ts e2e/desktop-boundary.spec.ts
+^frontend/packages/web/src/(widgets/table|pages/(table|lobby|join|home)/);;e2e/immersive-story.spec.ts e2e/story-wiring.spec.ts e2e/story-scroll.spec.ts e2e/stage-framing.spec.ts e2e/play.spec.ts e2e/experience.spec.ts e2e/experience-layout.spec.ts e2e/ui-batch2.spec.ts e2e/gap-t.spec.ts e2e/navigation.spec.ts e2e/lobby-recent-games.spec.ts e2e/desktop-boundary.spec.ts
 ^frontend/packages/(editor/|web/src/features/authoring);;e2e/entry-editing.spec.ts e2e/assistant.spec.ts e2e/authoring.spec.ts
-^frontend/packages/web/src/(features/(modules|installSample)|pages/(Module|World|Rule)s?Page);;e2e/authoring.spec.ts e2e/entry-editing.spec.ts e2e/workspace-layout.spec.ts e2e/workspace-state.spec.ts e2e/navigation.spec.ts e2e/desktop-boundary.spec.ts
+^frontend/packages/web/src/(features/(modules|samples)|pages/(module|world|rule)s?/);;e2e/authoring.spec.ts e2e/entry-editing.spec.ts e2e/workspace-layout.spec.ts e2e/workspace-state.spec.ts e2e/navigation.spec.ts e2e/desktop-boundary.spec.ts
 '
 
 integration() {

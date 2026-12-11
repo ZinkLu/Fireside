@@ -1,5 +1,5 @@
-import { qk } from "../../shared/api/qk";
-import { getAuthoringCapabilities } from "../../entities/authoring/api";
+import { qk } from "@/shared/api/qk";
+import { getAuthoringCapabilities } from "@/entities/authoring";
 import { Button, Checkbox, Field, TextInput, Icon } from "@fireside/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useAuthoringClient } from "./api";

@@ -1,0 +1,1 @@
+export { RulePage } from "./RulePage";

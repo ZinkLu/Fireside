@@ -1,5 +1,5 @@
 import type { components, FiresideClient } from "@fireside/api-client";
-import { responseData } from "../../shared/api/response";
+import { responseData } from "@/shared/api/response";
 
 export async function updateWorld(client: FiresideClient, worldId: string, body: components["schemas"]["WorldPatch"]) {
   return await responseData(client.typed.PATCH("/api/v1/worlds/{world_id}", { params: { path: { world_id: worldId } }, body }));

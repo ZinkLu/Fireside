@@ -1,13 +1,13 @@
-import { getDocument, updateDocument } from "../../entities/documents/api";
+import { getDocument, updateDocument } from "@/entities/documents";
 import { ApiError, type Entity, type EntityPatch } from "@fireside/api-client";
 import type { JsonObject } from "@fireside/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef } from "react";
-import { useClient } from "../../shared/api/client";
-import { qk } from "../../shared/api/qk";
-import { useAction } from "../../shared/api/useAction";
-import { readDocumentDraft, useDocumentDraft, documentDraftKey, writeDocumentDraft, type DocumentDraft } from "../../shared/drafts";
-import { useAutosave } from "../../shared/useAutosave";
+import { useClient } from "@/shared/api/client";
+import { qk } from "@/shared/api/qk";
+import { useAction } from "@/entities/mutations";
+import { readDocumentDraft, useDocumentDraft, documentDraftKey, writeDocumentDraft, type DocumentDraft } from "@/features/documentDrafts";
+import { useAutosave } from "@/shared/useAutosave";
 
 type EntryFields = Omit<DocumentDraft, "baseline" | "fingerprint">;
 

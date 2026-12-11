@@ -1,7 +1,7 @@
 import { documentSpans } from "@fireside/domain";
 import { createElement } from "react";
 import { ExternalLink } from "@fireside/ui";
-import { readingBlocks } from "../../shared/ui/readingMarkdown";
+import { readingBlocks } from "@fireside/domain/reading";
 import { safeCitationUrl } from "./model";
 
 function inline(text: string) {

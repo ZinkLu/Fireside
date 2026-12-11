@@ -1,6 +1,6 @@
 import { Field, Select } from "@fireside/ui";
 import { useState } from "react";
-import { QueryState } from "../../shared/ui/QueryState";
+import { QueryState } from "@/entities/queries";
 import { useAuthoringProposals } from "./api";
 import { ProposalReview } from "./ProposalReview";
 import type { ConversationTarget } from "./conversationState";

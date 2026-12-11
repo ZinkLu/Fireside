@@ -1,11 +1,9 @@
 import type { components, FiresideClient, operations } from "@fireside/api-client";
-import { responseData } from "../../shared/api/response";
+import { responseData } from "@/shared/api/response";
 
 export async function deleteGame(client: FiresideClient, gameId: string) {
   await client.typed.DELETE("/api/v1/games/{game_id}", { params: { path: { game_id: gameId } } });
 }
-
-
 
 export async function claimInvite(client: FiresideClient, token: string, body: components["schemas"]["ClaimIn"]) {
   return await responseData(client.typed.POST("/api/v1/invites/{token}/claim", { params: { path: { token } }, body }));

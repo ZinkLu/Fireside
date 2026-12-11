@@ -1,6 +1,6 @@
 import type { components, FiresideClient, operations } from "@fireside/api-client";
-import { responseData, fileForm } from "../../shared/api/response";
-import { uploadTransport } from "../../shared/api/upload";
+import { responseData, fileForm } from "@/shared/api/response";
+import { uploadTransport } from "@/shared/api/upload";
 import { isMediaAsset, mediaPage } from "./decode";
 
 export async function listMedia(client: FiresideClient, worldId: string, query?: operations["media_list"]["parameters"]["query"], signal?: AbortSignal) {

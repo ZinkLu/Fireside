@@ -3,8 +3,8 @@ import type { GameDetail, GameEvent, GamePage } from "@fireside/api-client";
 import { mergeEvents, revealsFor } from "@fireside/domain";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
-import { useClient } from "../../shared/api/client";
-import { gameViewKey, qk } from "../../shared/api/qk";
+import { useClient } from "@/shared/api/client";
+import { gameViewKey, qk } from "@/shared/api/qk";
 
 /** Playable modules, active games and bundled adventures. */
 export function usePlayLibrary() {

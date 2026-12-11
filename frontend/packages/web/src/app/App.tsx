@@ -2,24 +2,24 @@ import { isApiError } from "@fireside/api-client";
 import { lazy, Suspense } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createBrowserRouter, Navigate, Outlet, RouterProvider, ScrollRestoration } from "react-router";
-import { HomePage } from "../pages/HomePage";
-import { NotFoundPage } from "../pages/NotFoundPage";
-import { ClientProvider } from "../shared/api/ClientProvider";
-import { DOCUMENT_WORKSPACE_ROUTE_ID, VIEWPORT_FIT_HANDLE, WIDE_WINDOW_HANDLE } from "../shared/modules";
-import { NoticeProvider } from "../shared/ui/NoticeProvider";
-import { LaunchTransitionProvider } from "../shared/ui/LaunchTransitionProvider";
+import { HomePage } from "@/pages/home";
+import { NotFoundPage } from "@/pages/notFound";
+import { ClientProvider } from "@/shared/api/ClientProvider";
+import { DOCUMENT_WORKSPACE_ROUTE_ID, VIEWPORT_FIT_HANDLE, WIDE_WINDOW_HANDLE } from "@/entities/navigation";
+import { NoticeProvider } from "@/shared/ui/NoticeProvider";
+import { LaunchTransitionProvider } from "@/features/launch";
 import { AppShell } from "./AppShell";
 import { RouteError } from "./RouteError";
 
-const WorldsPage = lazy(() => import("../pages/WorldsPage").then((m) => ({ default: m.WorldsPage })));
-const WorldPage = lazy(() => import("../pages/WorldPage").then((m) => ({ default: m.WorldPage })));
-const ModulesPage = lazy(() => import("../pages/ModulesPage").then((m) => ({ default: m.ModulesPage })));
-const ModulePage = lazy(() => import("../pages/ModulePage").then((m) => ({ default: m.ModulePage })));
-const RulesPage = lazy(() => import("../pages/RulesPage").then((m) => ({ default: m.RulesPage })));
-const RulePage = lazy(() => import("../pages/RulePage").then((m) => ({ default: m.RulePage })));
-const LobbyPage = lazy(() => import("../pages/LobbyPage").then((m) => ({ default: m.LobbyPage })));
-const TablePage = lazy(() => import("../pages/TablePage").then((m) => ({ default: m.TablePage })));
-const JoinPage = lazy(() => import("../pages/JoinPage").then((m) => ({ default: m.JoinPage })));
+const WorldsPage = lazy(() => import("@/pages/worlds").then((m) => ({ default: m.WorldsPage })));
+const WorldPage = lazy(() => import("@/pages/world").then((m) => ({ default: m.WorldPage })));
+const ModulesPage = lazy(() => import("@/pages/modules").then((m) => ({ default: m.ModulesPage })));
+const ModulePage = lazy(() => import("@/pages/module").then((m) => ({ default: m.ModulePage })));
+const RulesPage = lazy(() => import("@/pages/rules").then((m) => ({ default: m.RulesPage })));
+const RulePage = lazy(() => import("@/pages/rule").then((m) => ({ default: m.RulePage })));
+const LobbyPage = lazy(() => import("@/pages/lobby").then((m) => ({ default: m.LobbyPage })));
+const TablePage = lazy(() => import("@/pages/table").then((m) => ({ default: m.TablePage })));
+const JoinPage = lazy(() => import("@/pages/join").then((m) => ({ default: m.JoinPage })));
 
 const queryClient = new QueryClient({
   defaultOptions: {

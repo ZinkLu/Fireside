@@ -1,10 +1,10 @@
-import { qk } from "../../shared/api/qk";
-import { getFrontPage } from "../../entities/modules/api";
+import { qk } from "@/shared/api/qk";
+import { getFrontPage } from "@/entities/modules";
 import { Dialog, Segmented } from "@fireside/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { useClient } from "../../shared/api/client";
-import { QueryState } from "../../shared/ui/QueryState";
+import { useClient } from "@/shared/api/client";
+import { QueryState } from "@/entities/queries";
 import { AdventureListing } from "./AdventureListing";
 import { ModuleTitlePage } from "./ModuleTitlePage";
 

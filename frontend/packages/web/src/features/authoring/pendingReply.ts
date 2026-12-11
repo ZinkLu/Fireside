@@ -1,4 +1,4 @@
-import { persistence, storageKeys } from "../../shared/persistence.ts";
+import { persistence, storageKeys } from "@/shared/persistence.ts";
 // Keep in-flight drafts in sessionStorage so the user can recover from a server restart.
 // Use latest_reply to reconnect to a response that is still running.
 import { isJsonObject, isString } from "@fireside/domain";

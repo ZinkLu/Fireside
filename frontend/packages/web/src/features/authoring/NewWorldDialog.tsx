@@ -1,10 +1,10 @@
-import { createWorld } from "../../entities/worlds/api";
+import { createWorld } from "@/entities/worlds";
 import { Banner, Button, Dialog, Field, TextArea, TextInput } from "@fireside/ui";
 import { useState } from "react";
 import { useNavigate } from "react-router";
-import { useClient } from "../../shared/api/client";
-import { useAction } from "../../shared/api/useAction";
-import { errorText } from "../../shared/i18n/errors";
+import { useClient } from "@/shared/api/client";
+import { useAction } from "@/entities/mutations";
+import { errorText } from "@/shared/i18n/errors";
 
 export function NewWorldDialog({ onClose }: { onClose: () => void }) {
   const client = useClient();

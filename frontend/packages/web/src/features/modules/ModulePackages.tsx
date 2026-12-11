@@ -1,10 +1,10 @@
-import { importModule, moduleError } from "../../entities/modules/api";
+import { importModule, moduleError } from "@/entities/modules";
 import { Banner, Button, Dialog, FilePicker } from "@fireside/ui";
 import { useState } from "react";
 import { useNavigate } from "react-router";
-import { useClient } from "../../shared/api/client";
-import { qk } from "../../shared/api/qk";
-import { useAction } from "../../shared/api/useAction";
+import { useClient } from "@/shared/api/client";
+import { qk } from "@/shared/api/qk";
+import { useAction } from "@/entities/mutations";
 
 export function ModulePackageImport() {
   const client = useClient();

@@ -1,10 +1,10 @@
 import { Suspense } from "react";
 import { Link, Navigate, Outlet, useLocation, useMatches } from "react-router";
 import { useMediaQuery, D20Emblem, InteractionBoundary, MotionReveal, Icon } from "@fireside/ui";
-import { useGuestSession } from "../shared/api/client";
-import { AuthoringProvider } from "../features/authoring/AuthoringProvider";
-import { AgentOrb } from "../widgets/AgentOrb";
-import { APP_MODULES, appModuleOf, DOCUMENT_WORKSPACE_ROUTE_ID, VIEWPORT_FIT_HANDLE, WIDE_WINDOW_HANDLE, type AppModuleIconName } from "../shared/modules";
+import { useGuestSession } from "@/shared/api/client";
+import { AuthoringProvider } from "@/features/authoring";
+import { AgentOrb } from "@/widgets/assistant";
+import { APP_MODULES, appModuleOf, DOCUMENT_WORKSPACE_ROUTE_ID, VIEWPORT_FIT_HANDLE, WIDE_WINDOW_HANDLE, type AppModuleIconName } from "@/entities/navigation";
 
 function NavigationIcon({ name, size, weight }: { name: AppModuleIconName; size: number; weight?: "regular" | "fill" }) {
   if (name === "d20") return <D20Emblem size={size} className="fs-nav__die" />;

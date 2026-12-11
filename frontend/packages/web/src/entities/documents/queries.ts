@@ -1,7 +1,7 @@
 import { getDocument, getDocumentDirectory, searchDocuments } from "./api";
 import { useQuery } from "@tanstack/react-query";
-import { useClient } from "../../shared/api/client";
-import { qk } from "../../shared/api/qk";
+import { useClient } from "@/shared/api/client";
+import { qk } from "@/shared/api/qk";
 
 export function useDocumentDirectory(worldId: string, options?: { attributesFirst: boolean }) {
   const client = useClient();

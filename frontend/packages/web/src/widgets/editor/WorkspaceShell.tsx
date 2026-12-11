@@ -4,11 +4,9 @@ import { Button, Dialog, Icon, Menu, useMediaQuery, type MenuItem } from "@fires
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { markdownPreview } from "@fireside/domain";
-import { AuthoringDrawerBody } from "../../features/authoring/AuthoringProvider";
-import { useAuthoringHost, type AuthoringEditorContext } from "../../features/authoring/context";
-import { ancestorsOf, descendantsOf, docIconFor, folderPathOf, toFileTreeNodes } from "../../entities/documents/editorTypes";
-import { useDocumentSearch } from "../../entities/documents/queries";
-import { errorText } from "../../shared/i18n/errors";
+import { AuthoringDrawerBody, useAuthoringHost, type AuthoringEditorContext } from "@/features/authoring";
+import { ancestorsOf, descendantsOf, docIconFor, folderPathOf, toFileTreeNodes, useDocumentSearch } from "@/entities/documents";
+import { errorText } from "@/shared/i18n/errors";
 import "./workspace-editor.css";
 
 export interface WorkspaceShellProps {

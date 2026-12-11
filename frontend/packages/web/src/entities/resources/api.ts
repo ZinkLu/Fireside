@@ -1,5 +1,5 @@
 import type { FiresideClient, operations } from "@fireside/api-client";
-import { responseData } from "../../shared/api/response";
+import { responseData } from "@/shared/api/response";
 
 export async function readGameResource(client: FiresideClient, gameId: string, snapshotId: string, documentId: string, signal?: AbortSignal) {
   return await responseData(client.typed.GET("/api/v1/games/{game_id}/world-documents/{snapshot_id}/{document_id}", {

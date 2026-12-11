@@ -7,7 +7,16 @@ const root = resolve(import.meta.dirname, "..");
 const read = path => readFileSync(resolve(root, path), "utf8");
 const names = globSync("packages/*/package.json", { cwd: root });
 const packages = new Map(names.map(path => [path.split("/")[1], JSON.parse(read(path))]));
-const order = ["api-client", "theme", "domain", "ui", "dice-stage", "play-ui", "editor", "web", "design"];
+
+const packageDependencies = {
+  "api-client": [], theme: [], domain: ["api-client"], "dice-stage": ["theme"],
+  ui: ["theme", "dice-stage"],
+  "play-ui": ["theme", "domain", "ui", "dice-stage"],
+  editor: ["theme", "domain", "api-client", "ui"],
+  web: ["api-client", "domain", "theme", "ui", "editor", "play-ui"],
+  design: ["domain", "theme", "ui", "editor", "play-ui"],
+};
+
 const relativeFile = path => relative(root, path);
 const sources = globSync("packages/*/src/**/*.{ts,tsx,mjs,css}", { cwd: root }).sort();
 const packagesOf = path => path.split("/")[1];
@@ -64,7 +73,7 @@ export function audit() {
 
   for (const [name, pkg] of packages) {
     for (const dep of Object.keys({ ...pkg.dependencies, ...pkg.peerDependencies, ...pkg.devDependencies })) {
-      if (dep.startsWith("@fireside/") && (order.indexOf(dep.slice(10)) >= order.indexOf(name) || ["web", "design"].includes(dep.slice(10)))) problems.add(name + " depends on " + dep);
+      if (dep.startsWith("@fireside/") && !packageDependencies[name]?.includes(dep.slice("@fireside/".length))) problems.add(name + " depends on " + dep);
     }
   }
 
@@ -84,6 +93,9 @@ export function audit() {
       if (path.startsWith("@fireside/")) {
         const pkgName = path.split("/").slice(0, 2).join("/");
         const pkg = packages.get(owner);
+        const entry = path.slice(pkgName.length + 1);
+
+        if (entry && !packages.get(pkgName.slice("@fireside/".length))?.exports?.["./" + entry]) problems.add(file + " imports unpublished path " + path);
 
         if (pkgName !== pkg.name && !pkg.dependencies?.[pkgName] && !pkg.devDependencies?.[pkgName]) problems.add(file + " has undeclared dependency " + pkgName);
 

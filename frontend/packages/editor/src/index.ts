@@ -15,7 +15,6 @@ export {
 
 export { insertBodyImageBlock } from "./components/documentImages";
 
-export { configureLoroDoc } from "./components/loroExtension";
 
 export { loroToMarkdown } from "./components/loroMarkdown";
 
@@ -30,3 +29,7 @@ export { QuickOpen, type QuickOpenItem, type QuickOpenProps } from "./components
 export { type HighlightSpan } from "./components/quickOpenHighlight";
 
 export { type ProseMeasure } from "./components/readingMode";
+
+export { createEditorDocument } from "./components/loroExtension";
+
+export { DocumentSession } from "./collaboration/documentSession";

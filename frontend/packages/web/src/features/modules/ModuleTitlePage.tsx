@@ -1,8 +1,8 @@
 import type { ModuleFrontPage } from "@fireside/api-client";
 import { DocumentEditor } from "@fireside/editor";
-import { ProceduralCover } from "@fireside/ui";
+import { ProceduralCover } from "@fireside/play-ui";
 import { useMemo, useState, type ReactNode } from "react";
-import { backdropSrcSet, scopedImageResolver, stageImageUrl } from "../../shared/api/mediaImage";
+import { backdropSrcSet, scopedImageResolver, stageImageUrl } from "@/entities/media";
 import "./module-title-page.css";
 
 /** The same public document composition in the workshop preview and the published lobby. */

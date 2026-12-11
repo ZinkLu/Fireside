@@ -1,9 +1,7 @@
 import { useEffect, useRef, type CSSProperties } from "react";
-import { drawDie } from "./diceMesh";
+import type { DieSides, DieModelKey } from "@fireside/dice-stage/types";
 
-export type DieSides = 4 | 6 | 8 | 10 | 12 | 20;
-
-export type DieModelKey = "D4" | "D6" | "D8" | "D10" | "D10T" | "D10U" | "D12" | "D20";
+export type { DieSides, DieModelKey } from "@fireside/dice-stage/types";
 
 export interface DieCanvasProps {
   sides: DieSides;
@@ -42,9 +40,16 @@ export function DieCanvas({
     : Number.isInteger(value) && value >= 1 && value <= sides;
 
   useEffect(() => {
-    if (ref.current && valid) {
-      return drawDie(ref.current, sides, value, rolling, undefined, inspectable, modelKey, ariaLabel);
-    }
+    const canvas = ref.current;
+
+    if (!canvas || !valid) return;
+    let active = true;
+    let dispose: (() => void) | undefined;
+    void import("@fireside/dice-stage/die").then(({ drawDie }) => {
+      if (active) dispose = drawDie(canvas, sides, value, rolling, undefined, inspectable, modelKey, ariaLabel);
+    });
+
+    return () => { active = false; dispose?.(); };
   }, [ariaLabel, inspectable, modelKey, replayKey, rolling, sides, valid, value]);
 
   if (!valid) return <span className={className}>{value}</span>;

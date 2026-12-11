@@ -1,6 +1,6 @@
 import { Checkbox } from "@fireside/ui";
 import type { WorldSource } from "@fireside/api-client";
-import { useWorlds } from "../../entities/worlds/queries";
+import { useWorlds } from "@/entities/worlds";
 
 export function WorldBindings({base, selected, pins = [], onChange}: {
   base: string; selected: string[]; pins?: WorldSource[]; onChange: (ids: string[]) => void;

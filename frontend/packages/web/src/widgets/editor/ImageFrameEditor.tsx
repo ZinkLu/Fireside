@@ -1,12 +1,11 @@
-import { updateMedia } from "../../entities/media/api";
+import { updateMedia, mediaImageUrl, stageFrameOf } from "@/entities/media";
 import type { ImageView, MediaAsset, StageFrame } from "@fireside/api-client";
 import { Button } from "@fireside/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import { useClient } from "../../shared/api/client";
-import { mediaImageUrl, stageFrameOf } from "../../shared/api/mediaImage";
-import { qk } from "../../shared/api/qk";
-import { useAction } from "../../shared/api/useAction";
+import { useClient } from "@/shared/api/client";
+import { qk } from "@/shared/api/qk";
+import { useAction } from "@/entities/mutations";
 import { frameKey, frameStyle, moveFrame, parseFaceVariant, previewStyle, resizeFrame } from "./imageFrame";
 
 /** The editor stage is never taller than this, so tall portraits still fit the dialog. */

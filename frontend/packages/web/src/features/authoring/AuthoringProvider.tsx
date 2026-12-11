@@ -1,12 +1,12 @@
-import { qk } from "../../shared/api/qk";
-import { persistence, storageKeys } from "../../shared/persistence.ts";
-import { createModuleSession, createWorldSession, getAuthoringSession } from "../../entities/authoring/api";
+import { qk } from "@/shared/api/qk";
+import { persistence, storageKeys } from "@/shared/persistence.ts";
+import { createModuleSession, createWorldSession, getAuthoringSession } from "@/entities/authoring";
 import { ApiError, cancelAuthoringReply, followAuthoringReply, newReplyId, readAuthoringSessionAfterDisconnect, streamAuthoringMessage, type AuthoringStreamEvent } from "@fireside/api-client";
 import { isJsonObject } from "@fireside/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useRealtime } from "../../shared/api/connection";
-import { useAction } from "../../shared/api/useAction";
+import { useRealtime } from "@/shared/api/connection";
+import { useAction } from "@/entities/mutations";
 import { targetChangeKeys, useAuthoringClient, useAuthoringSession, useAuthoringSessions } from "./api";
 import { AuthoringContext, AuthoringDismissContext, AuthoringHostContext, AuthoringWorkspaceContext, type AuthoringEditorContext, type AuthoringHostBridge, type AuthoringHostCallbacks, type AuthoringWorkspace } from "./context";
 import { AuthoringConversation, AuthoringControls } from "./AuthoringConversation";

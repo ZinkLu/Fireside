@@ -1,4 +1,4 @@
-import { uploadMedia, deleteMedia, getMediaReferences, listMedia, updateMedia } from "../../entities/media/api";
+import { uploadMedia, deleteMedia, getMediaReferences, listMedia, updateMedia, mediaImageUrl } from "@/entities/media";
 import { type MediaAsset } from "@fireside/api-client";
 import {
   Button,
@@ -17,11 +17,10 @@ import {
 } from "@fireside/ui";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { useClient } from "../../shared/api/client";
-import { mediaImageUrl } from "../../shared/api/mediaImage";
-import { qk } from "../../shared/api/qk";
-import { useAction } from "../../shared/api/useAction";
-import { QueryState } from "../../shared/ui/QueryState";
+import { useClient } from "@/shared/api/client";
+import { qk } from "@/shared/api/qk";
+import { useAction } from "@/entities/mutations";
+import { QueryState } from "@/entities/queries";
 
 const PROV: Readonly<Record<MediaAsset["provenance"]["kind"], string>> = { uploaded: "上传的", generated: "生成的", imported: "导入的", sample: "自带的" };
 

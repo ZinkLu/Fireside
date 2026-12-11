@@ -63,6 +63,9 @@ importers:
       '@fireside/editor':
         specifier: workspace:*
         version: link:../editor
+      '@fireside/play-ui':
+        specifier: workspace:*
+        version: link:../play-ui
       '@fireside/theme':
         specifier: workspace:*
         version: link:../theme
@@ -92,6 +95,22 @@ importers:
         specifier: ^7.1.0
         version: 7.3.6(@types/node@24.13.3)(yaml@2.9.1)
 
+  packages/dice-stage:
+    dependencies:
+      '@fireside/theme':
+        specifier: workspace:*
+        version: link:../theme
+      three:
+        specifier: ^0.187.0
+        version: 0.187.0
+    devDependencies:
+      '@types/three':
+        specifier: ^0.187.0
+        version: 0.187.0
+      typescript:
+        specifier: ~5.9.2
+        version: 5.9.2
+
   packages/domain:
     dependencies:
       '@fireside/api-client':
@@ -104,6 +123,9 @@ importers:
 
   packages/editor:
     dependencies:
+      '@fireside/api-client':
+        specifier: workspace:*
+        version: link:../api-client
       '@fireside/domain':
         specifier: workspace:*
         version: link:../domain
@@ -157,6 +179,37 @@ importers:
         specifier: ~5.9.2
         version: 5.9.2
 
+  packages/play-ui:
+    dependencies:
+      '@fireside/dice-stage':
+        specifier: workspace:*
+        version: link:../dice-stage
+      '@fireside/domain':
+        specifier: workspace:*
+        version: link:../domain
+      '@fireside/theme':
+        specifier: workspace:*
+        version: link:../theme
+      '@fireside/ui':
+        specifier: workspace:*
+        version: link:../ui
+    devDependencies:
+      '@types/react':
+        specifier: ^19.2.0
+        version: 19.2.18
+      '@types/react-dom':
+        specifier: ^19.2.0
+        version: 19.2.4(@types/react@19.2.18)
+      react:
+        specifier: ^19.2.0
+        version: 19.2.8
+      react-dom:
+        specifier: ^19.2.0
+        version: 19.2.8(react@19.2.8)
+      typescript:
+        specifier: ~5.9.2
+        version: 5.9.2
+
   packages/theme:
     devDependencies:
       typescript:
@@ -165,9 +218,9 @@ importers:
 
   packages/ui:
     dependencies:
-      '@fireside/domain':
+      '@fireside/dice-stage':
         specifier: workspace:*
-        version: link:../domain
+        version: link:../dice-stage
       '@fireside/theme':
         specifier: workspace:*
         version: link:../theme
@@ -183,9 +236,6 @@ importers:
       '@mingcute/icons':
         specifier: ^3.1.0
         version: 3.1.0
-      three:
-        specifier: ^0.187.0
-        version: 0.187.0
     devDependencies:
       '@types/react':
         specifier: ^19.2.0
@@ -193,9 +243,6 @@ importers:
       '@types/react-dom':
         specifier: ^19.2.0
         version: 19.2.4(@types/react@19.2.18)
-      '@types/three':
-        specifier: ^0.187.0
-        version: 0.187.0
       react:
         specifier: ^19.2.0
         version: 19.2.8
@@ -217,6 +264,9 @@ importers:
       '@fireside/editor':
         specifier: workspace:*
         version: link:../editor
+      '@fireside/play-ui':
+        specifier: workspace:*
+        version: link:../play-ui
       '@fireside/theme':
         specifier: workspace:*
         version: link:../theme
@@ -226,9 +276,6 @@ importers:
       '@tanstack/react-query':
         specifier: ^5.90.0
         version: 5.104.0(react@19.2.8)
-      loro-crdt:
-        specifier: ^1.19.0
-        version: 1.19.0
       react:
         specifier: ^19.2.0
         version: 19.2.8

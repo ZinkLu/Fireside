@@ -1,9 +1,9 @@
-import { getAuthoringSession, listModuleProposals, listModuleSessions, listWorldProposals, listWorldSessions } from "../../entities/authoring/api";
+import { getAuthoringSession, listModuleProposals, listModuleSessions, listWorldProposals, listWorldSessions } from "@/entities/authoring";
 import { createClient } from "@fireside/api-client";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
-import { useClient } from "../../shared/api/client";
-import { qk } from "../../shared/api/qk";
+import { useClient } from "@/shared/api/client";
+import { qk } from "@/shared/api/qk";
 import { type ConversationTarget, scopeKey } from "./conversationState";
 
 export function useAuthoringClient() {

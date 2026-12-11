@@ -1,7 +1,7 @@
 import type { DocumentTypeSchema, PropertyKind, PropertySchema } from "@fireside/api-client";
 import { Button, Field, Select, TextArea, TextInput } from "@fireside/ui";
 import { useState } from "react";
-import { documentLabel } from "../../shared/i18n/documentLabels";
+import { documentLabel } from "@/shared/i18n/documentLabels";
 
 const kinds: {value:PropertyKind; label:string}[] = [
   {value:"text", label:"文本"}, {value:"number", label:"数值"}, {value:"boolean", label:"开关"},

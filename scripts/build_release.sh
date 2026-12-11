@@ -27,7 +27,7 @@ stage="$(mktemp -d "$tmp/fireside-release-XXXXXX")"
 trap 'rm -rf "$stage"' EXIT
 
 echo "Typecheck and build frontend"
-(cd "$root/frontend" && pnpm typecheck && pnpm --filter web exec vite build --outDir "$stage/static")
+(cd "$root/frontend" && pnpm typecheck && pnpm --filter @fireside/web exec vite build --outDir "$stage/static")
 
 echo "Stage backend sources"
 rsync -a \

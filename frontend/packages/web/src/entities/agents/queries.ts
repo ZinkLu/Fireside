@@ -1,8 +1,8 @@
 import { getTrace, listTraces } from "./api";
 // Owner-only trace queries.
 import { useQuery } from "@tanstack/react-query";
-import { useClient } from "../../shared/api/client";
-import { qk } from "../../shared/api/qk";
+import { useClient } from "@/shared/api/client";
+import { qk } from "@/shared/api/qk";
 
 export function useAgentTraces(gameId: string, seatId?: string, limit = 50) {
   const c = useClient();

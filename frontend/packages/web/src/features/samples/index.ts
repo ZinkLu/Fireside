@@ -1,0 +1,1 @@
+export { SampleAction } from "./InstallSample";

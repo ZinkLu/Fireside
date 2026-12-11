@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type Dispatch, type SetStateAction } from "react";
-import { useGuestSession } from "../../shared/api/client";
+import { useGuestSession } from "@/shared/api/client";
 import { type ConversationDraft } from "./conversationState";
 import { loadConversationDrafts, saveConversationDrafts } from "./conversationDrafts";
 

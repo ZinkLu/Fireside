@@ -1,11 +1,11 @@
-import { importMarkdown, previewMarkdownImport } from "../../entities/documents/api";
+import { importMarkdown, previewMarkdownImport } from "@/entities/documents";
 import type { MarkdownFile, MarkdownImportPreview, MarkdownImportResult } from "@fireside/api-client";
 import { Banner, Button, Dialog, FilePicker, Select } from "@fireside/ui";
 import { useState } from "react";
-import { useClient } from "../../shared/api/client";
-import { qk } from "../../shared/api/qk";
-import { useAction } from "../../shared/api/useAction";
-import { errorText } from "../../shared/i18n/errors";
+import { useClient } from "@/shared/api/client";
+import { qk } from "@/shared/api/qk";
+import { useAction } from "@/entities/mutations";
+import { errorText } from "@/shared/i18n/errors";
 import "./markdown-import.css";
 
 type EntryAction = "create" | "replace" | "skip";

@@ -1,5 +1,5 @@
 import type { components, FiresideClient, operations } from "@fireside/api-client";
-import { responseData } from "../../shared/api/response";
+import { responseData } from "@/shared/api/response";
 
 export async function getAuthoringSession(client: FiresideClient, sessionId: string, signal?: AbortSignal) {
   return await responseData(client.typed.GET("/api/v1/authoring/sessions/{session_id}", {

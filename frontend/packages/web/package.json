@@ -1,5 +1,5 @@
 {
-  "name": "web",
+  "name": "@fireside/web",
   "private": true,
   "version": "0.0.0",
   "license": "Apache-2.0",
@@ -17,10 +17,10 @@
     "@fireside/theme": "workspace:*",
     "@fireside/ui": "workspace:*",
     "@tanstack/react-query": "^5.90.0",
-    "loro-crdt": "^1.19.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
-    "react-router": "^7.9.0"
+    "react-router": "^7.9.0",
+    "@fireside/play-ui": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

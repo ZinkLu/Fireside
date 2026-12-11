@@ -1,16 +1,16 @@
-import { documentLabel } from "../../shared/i18n/documentLabels";
+import { documentLabel } from "@/shared/i18n/documentLabels";
 import type { DocProperty, EditorDocType, PropertySchema, RuleDocumentSchema } from "@fireside/api-client";
 import { isJsonObject } from "@fireside/domain";
 import { PropertyList, PropertyRow } from "@fireside/editor";
 import { Button, Checkbox, Icon, Select, TextInput } from "@fireside/ui";
-import { KeyName } from "../../shared/ui/KeyValueTable";
+import { KeyName } from "@/entities/attributes";
 import { useMemo, useState } from "react";
 import {
   findDocTypeSchema,
   normKey,
   matchesSchemaProp,
   type SeatOption,
-} from "../../entities/documents/editorTypes";
+} from "@/entities/documents";
 
 interface CustomPropRow {
   id: string;

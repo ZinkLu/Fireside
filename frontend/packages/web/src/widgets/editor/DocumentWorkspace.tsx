@@ -1,33 +1,42 @@
-import { createDocument, deleteDocument, exportMarkdown, updateDocument } from "../../entities/documents/api";
-import { updateWorld } from "../../entities/worlds/api";
-import { bindDocument } from "../../entities/modules/api";
-import { listModuleResources } from "../../entities/resources/api";
+import {
+  createDocument,
+  deleteDocument,
+  exportMarkdown,
+  updateDocument,
+  useDocumentDirectory,
+  useEntity,
+  applyTreeMove,
+  folderPathOf,
+  inferNewDocType,
+  normKey,
+  reconcileTree,
+  uniqueEntityName,
+} from "@/entities/documents";
+import { updateWorld, useWorldStream } from "@/entities/worlds";
+import { bindDocument } from "@/entities/modules";
+import { listModuleResources } from "@/entities/resources";
 import type { DocumentDirectoryEntry, EditorDocType, Entity, LibraryEntry, Module, RuleDocumentSchema, RuleSystem, TreeNode } from "@fireside/api-client";
 import type { DocumentMention } from "@fireside/editor";
 import { Banner, Button, Dialog, type MenuItem } from "@fireside/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
-import { useMediaImages } from "../../entities/media/queries";
-import { useDocumentDirectory, useEntity } from "../../entities/documents/queries";
-import { applyTreeMove, folderPathOf, inferNewDocType, normKey, reconcileTree, uniqueEntityName } from "../../entities/documents/editorTypes";
-import { useClient } from "../../shared/api/client";
-import { faceImageUrl } from "../../shared/api/mediaImage";
-import { qk } from "../../shared/api/qk";
-import { useAction } from "../../shared/api/useAction";
-import { useWorldStream } from "../../shared/api/realtime";
-import { forgetDocumentDrafts, useDocumentDraftIds, documentDraftKey } from "../../shared/drafts";
+import { useMediaImages, faceImageUrl } from "@/entities/media";
+import { useClient } from "@/shared/api/client";
+import { qk } from "@/shared/api/qk";
+import { useAction } from "@/entities/mutations";
+import { forgetDocumentDrafts, useDocumentDraftIds, documentDraftKey } from "@/features/documentDrafts";
 import { readLastDocument, rememberDocument } from "./workspacePosition";
 import { firstReadableDocument, resolveRuleDefaultDocumentId, resolveRuleInitialDocument, ruleVersionPositionKey } from "./workspaceCover";
 import { WorkspaceCover } from "./WorkspaceCover";
-import { QueryState } from "../../shared/ui/QueryState";
-import { errorText } from "../../shared/i18n/errors";
-import { APP_MODULES } from "../../shared/modules";
-import type { AuthoringEditorContext } from "../../features/authoring/context";
+import { QueryState } from "@/entities/queries";
+import { errorText } from "@/shared/i18n/errors";
+import { APP_MODULES } from "@/entities/navigation";
+import type { AuthoringEditorContext } from "@/features/authoring";
 import { MediaPanel } from "./MediaPanel";
 import { MarkdownImportDialog } from "./MarkdownImportDialog";
 import { EntityDocEditor } from "./EntityDocEditor";
-import { WorldResources } from "../../entities/resources/WorldResources";
+import { WorldResources } from "@/features/resources";
 import { WorkspaceShell } from "./WorkspaceShell";
 
 type Props = {

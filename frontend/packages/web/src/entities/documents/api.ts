@@ -1,5 +1,5 @@
 import type { components, FiresideClient, operations } from "@fireside/api-client";
-import { responseData } from "../../shared/api/response";
+import { responseData } from "@/shared/api/response";
 
 export async function createDocument(client: FiresideClient, worldId: string, body: components["schemas"]["EntityIn"]) {
   return await responseData(client.typed.POST("/api/v1/worlds/{world_id}/entities", { params: { path: { world_id: worldId } }, body }));

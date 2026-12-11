@@ -1,14 +1,12 @@
-import { qk } from "../../shared/api/qk";
-import { listMedia, uploadMedia } from "../../entities/media/api";
+import { qk } from "@/shared/api/qk";
+import { listMedia, uploadMedia, useMediaAsset, mediaImageUrl } from "@/entities/media";
 import type { MediaAsset } from "@fireside/api-client";
 import { Banner, Button, Dialog, FilePicker, Segmented } from "@fireside/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { useMediaAsset } from "../../entities/media/queries";
-import { useClient } from "../../shared/api/client";
-import { mediaImageUrl } from "../../shared/api/mediaImage";
-import { useAction } from "../../shared/api/useAction";
-import { errorText } from "../../shared/i18n/errors";
+import { useClient } from "@/shared/api/client";
+import { useAction } from "@/entities/mutations";
+import { errorText } from "@/shared/i18n/errors";
 import { ImageFrameEditor } from "./ImageFrameEditor";
 
 interface AvatarPickerDialogProps {

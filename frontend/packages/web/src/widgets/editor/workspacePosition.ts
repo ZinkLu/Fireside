@@ -1,6 +1,6 @@
-import { persistence, storageKeys } from "../../shared/persistence.ts";
+import { persistence, storageKeys } from "@/shared/persistence.ts";
 import { createEditorPositionTracker, type DocumentEditorProps } from "@fireside/editor";
-import { documentDraftKey } from "../../shared/drafts";
+import { documentDraftKey } from "@/features/documentDrafts";
 
 function read(key: string) {
   try { return persistence.local.getItem(key); } catch { return null; }
@@ -15,5 +15,5 @@ export const readLastDocument = (container: string) => read(lastDocumentKey(cont
 export const rememberDocument = (container: string, id: string) => { write(lastDocumentKey(container), id); };
 
 export function trackEditorPosition(container: string, id: string): NonNullable<DocumentEditorProps["onMount"]> {
-  return createEditorPositionTracker(storageKeys.position(documentDraftKey(container, id)), ".ed-main");
+  return createEditorPositionTracker(storageKeys.position(documentDraftKey(container, id)), ".ed-main", persistence.local);
 }

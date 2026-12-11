@@ -1,8 +1,8 @@
 import { isApiError, type ModuleWorkspace, type components, type FiresideClient } from "@fireside/api-client";
 import { useQuery } from "@tanstack/react-query";
-import { useClient } from "../../shared/api/client";
-import { qk } from "../../shared/api/qk";
-import { errorText } from "../../shared/i18n/errors";
+import { useClient } from "@/shared/api/client";
+import { qk } from "@/shared/api/qk";
+import { errorText } from "@/shared/i18n/errors";
 
 export type { ModuleWorkspace };
 
@@ -31,7 +31,7 @@ export function useModule(moduleId: string, enabled = true) {
   });
 }
 
-import { responseData, fileForm } from "../../shared/api/response";
+import { responseData, fileForm } from "@/shared/api/response";
 
 
 export async function bindDocument(client: FiresideClient, moduleId: string, body: components["schemas"]["ReferenceIn"]) {

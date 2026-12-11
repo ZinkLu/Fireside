@@ -4,9 +4,9 @@ import type { AgentRole, AgentTrace, ToolCall } from "@fireside/api-client";
 import { isJsonObject, isJsonValue, messageTimeline, terms, thinkingSegments, type JsonValue, type TraceMessage } from "@fireside/domain";
 import { Tag, Button, Collapsible, List, Select } from "@fireside/ui";
 import { useState } from "react";
-import { useAgentTrace, useAgentTraces } from "../../entities/agents/queries";
-import { purposeLabel } from "../../shared/i18n/purposes";
-import { QueryState } from "../../shared/ui/QueryState";
+import { useAgentTrace, useAgentTraces } from "@/entities/agents";
+import { purposeLabel } from "@/shared/i18n/purposes";
+import { QueryState } from "@/entities/queries";
 import "./agentTraces.css";
 
 const json = (v: JsonValue) => JSON.stringify(v, null, 2);

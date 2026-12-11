@@ -1,7 +1,7 @@
 import { type RuleSystem, type components, type FiresideClient } from "@fireside/api-client";
 import { useQuery } from "@tanstack/react-query";
-import { useClient } from "../../shared/api/client";
-import { qk } from "../../shared/api/qk";
+import { useClient } from "@/shared/api/client";
+import { qk } from "@/shared/api/qk";
 
 /** Load installed rule documents and their document type schemas. */
 export function useRules() {
@@ -41,7 +41,7 @@ export function ruleOptions(rules: readonly RuleSystem[] | undefined, current = 
     : options;
 }
 
-import { responseData, fileForm } from "../../shared/api/response";
+import { responseData, fileForm } from "@/shared/api/response";
 
 export async function updateRules(client: FiresideClient, system: string, body: components["schemas"]["RuleSaveIn"]) {
   return await responseData(client.typed.PUT("/api/v1/rules/{system}", { params: { path: { system } }, body }));

@@ -1,7 +1,7 @@
 import { getWorld, listWorlds } from "./api";
 import { useQuery } from "@tanstack/react-query";
-import { useClient } from "../../shared/api/client";
-import { qk } from "../../shared/api/qk";
+import { useClient } from "@/shared/api/client";
+import { qk } from "@/shared/api/qk";
 
 export function useWorlds() {
   const c = useClient();

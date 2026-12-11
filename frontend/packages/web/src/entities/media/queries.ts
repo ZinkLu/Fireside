@@ -2,8 +2,8 @@ import { getMedia } from "./api";
 import type { FiresideClient, ImageView, MediaAsset } from "@fireside/api-client";
 import { queryOptions, useQueries, useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { useMemo } from "react";
-import { useClient } from "../../shared/api/client";
-import { qk } from "../../shared/api/qk";
+import { useClient } from "@/shared/api/client";
+import { qk } from "@/shared/api/qk";
 
 /** Every reader of an asset shares this query, so a saved face box reaches each of them. */
 const mediaAssetQuery = (c: FiresideClient, id: string) => queryOptions({

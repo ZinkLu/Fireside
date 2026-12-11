@@ -1,6 +1,6 @@
-import { persistence, storageKeys } from "../persistence.ts";
+import { persistence, storageKeys } from "@/shared/persistence.ts";
 import { createClient, type FiresideClient } from "@fireside/api-client";
-import { isJsonObject, type JsonValue } from "@fireside/domain";
+import { isJsonObject, type JsonValue } from "@fireside/api-client/json";
 import { createContext, useContext, useSyncExternalStore } from "react";
 
 // SAFETY: Vite inlines every VITE_-prefixed env value as a string at build time; undefined covers the unset variable.

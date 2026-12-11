@@ -1,7 +1,7 @@
 import type { DocumentDirectoryEntry, RuleDocumentSchema, TreeNode } from "@fireside/api-client";
 import { Button, EmptyState, Icon, type IconName } from "@fireside/ui";
 import { useMemo } from "react";
-import { documentLabel } from "../../shared/i18n/documentLabels";
+import { documentLabel } from "@/shared/i18n/documentLabels";
 import { computeWorkspaceCoverStats } from "./workspaceCover";
 
 export interface WorkspaceCoverProps {

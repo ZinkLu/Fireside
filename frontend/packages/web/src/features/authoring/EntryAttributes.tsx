@@ -1,7 +1,7 @@
 import { attributeKind, attributeKindLabels, attributeText, isBoolean, isNumber, isString, parseAttributeNumber, type EditableAttributeKind, type JsonObject, type JsonValue } from "@fireside/domain";
 import { Checkbox, Select, TextInput } from "@fireside/ui";
 import { useId, useState } from "react";
-import { KeyValueTable, type KeyValueCell } from "../../shared/ui/KeyValueTable";
+import { KeyValueTable, type KeyValueCell } from "@/entities/attributes";
 
 const NEW_KINDS = (["text", "number", "boolean"] as const).map((value) => ({ value, label: attributeKindLabels[value] }));
 const NUMBER_HINT = "填写数字，例如 12 或 -3.5";

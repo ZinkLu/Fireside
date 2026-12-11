@@ -1,7 +1,7 @@
 import type { DocumentMention } from "@fireside/editor";
 import { Button, Dialog, SearchField } from "@fireside/ui";
 import { useState } from "react";
-import { documentLabel } from "../../shared/i18n/documentLabels";
+import { documentLabel } from "@/shared/i18n/documentLabels";
 
 export function DocumentPropertyPicker({property, mentions, resolve, onChoose, onClose}: {
   property: string; mentions: readonly DocumentMention[]; resolve: (id: string) => Promise<string | null>;
