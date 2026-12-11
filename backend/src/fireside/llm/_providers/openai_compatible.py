@@ -33,4 +33,3 @@ class OpenAICompatibleAdapter(OpenAIAdapter):
             transport=transport,
             name=compatible_provider_name(name),
         )
-        self.compat = endpoint

@@ -14,17 +14,9 @@ export { exportEntryMarkdown } from "./entryMarkdownExport";
 
 export { terms } from "./terms";
 
-export { formatMoney, formatUsageCost } from "./money";
-
-export type { MoneyPrefs } from "./money";
-
 export { thinkingSegments, messageTimeline } from "./agentTrace";
 
 export type { TraceMessage, TraceThinking, TraceMessageView } from "./agentTrace";
-
-export { filterModels, formatTokenLimit, modelCapabilityLabels, modelPriceLines, modelProviders, modelStatusLabel, sortModels } from "./models";
-
-export type { ModelFilter } from "./models";
 
 export { markdownPreview, wikiSpans, resolveWikiLink, selectionActionPosition, type WikiEntry, type WikiSpan } from "./wiki";
 

@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Literal
-
 from pydantic import BaseModel, Field, PrivateAttr, field_validator
 
 
@@ -22,14 +20,3 @@ class AccessConfig(BaseModel):
     def _token_as_text(cls, value: object) -> object:
         # Numeric YAML credentials are still text credentials.
         return str(value) if isinstance(value, (int, float)) else value
-
-
-class PreferencesConfig(BaseModel):
-    """Default display, language and currency preferences."""
-
-    theme: str = "system"
-    currency: Literal["CNY", "USD"] = "CNY"
-    fx_rate: float = 7.2
-    language: str = "zh-CN"
-    display_name: str = ""
-    avatar_ref: str | None = None

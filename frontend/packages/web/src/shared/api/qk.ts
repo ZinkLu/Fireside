@@ -24,7 +24,6 @@ export const qk = {
   rule: (system: string) => ["rule", system] as const,
   agentTraces: (gameId: string, seatId?: string) => ["agentTraces", gameId, seatId ?? "all"] as const,
   agentTrace: (id: string) => ["agentTrace", id] as const,
-  models: () => ["models"] as const,
   runtime: (section: "policy") => ["runtime", section] as const,
   playLibrary: () => ["playLibrary"] as const,
   recentGames: (currentId?: string) => ["playLibrary", "recent", currentId ?? "all"] as const,

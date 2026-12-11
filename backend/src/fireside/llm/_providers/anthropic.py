@@ -12,7 +12,7 @@ from fireside_llmkit.http import guarded, make_client, raise_for_status
 
 from fireside.llm._providers.base import KeyFn
 from fireside.llm.config import ProviderEndpoint
-from fireside.models.llm import Availability, ModelSpec
+from fireside.models.llm import Availability
 
 logger = logging.getLogger(__name__)
 
@@ -56,9 +56,6 @@ class AnthropicAdapter:
         except ProviderFailure:
             return Availability(ok=False, detail="unreachable", checked_at=now)
         return Availability(ok=True, latency_ms=int((time.monotonic() - t0) * 1000), detail="ok", checked_at=now)
-
-    def list_models(self) -> list[ModelSpec]:
-        return []
 
     def close(self) -> None:
         self.client.close()

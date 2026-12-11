@@ -67,31 +67,7 @@ function loadOwnerPassphrase(): string | null {
   }
 }
 
-let ownerPassphrase = loadOwnerPassphrase();
-const ownerListeners = new Set<() => void>();
-export const readOwnerPassphrase = () => ownerPassphrase;
-
-export function saveOwnerPassphrase(value: string) {
-  const next = value.trim() || null;
-
-  try {
-    if (next) localStorage.setItem(OWNER_KEY, next);
-    else localStorage.removeItem(OWNER_KEY);
-  } catch {
-    // 存储不可用时仍在本页生效。
-  }
-
-  ownerPassphrase = next;
-  ownerListeners.forEach((listener) => { listener(); });
-}
-
-export function useOwnerPassphrase() {
-  return useSyncExternalStore((listener) => {
-    ownerListeners.add(listener);
-
-    return () => { ownerListeners.delete(listener); };
-  }, readOwnerPassphrase);
-}
+const ownerPassphrase = loadOwnerPassphrase();
 
 export function clientForView(guest = readGuestSession()): FiresideClient {
   return createClient({ baseUrl: apiBase, token: guest?.token ?? ownerPassphrase ?? undefined });

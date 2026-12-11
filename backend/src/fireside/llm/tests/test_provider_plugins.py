@@ -24,7 +24,7 @@ from pydantic_ai.usage import RequestUsage
 
 from fireside_llmkit.errors import ProviderTransient
 from fireside.llm.providers import ProviderPlugin, get_current_metering
-from fireside.models.llm import Availability, ModelSpec, Tier
+from fireside.models.llm import Availability
 
 seen = []
 
@@ -37,9 +37,6 @@ class Adapter:
 
     def ping(self):
         return Availability(ok=True, detail="ok")
-
-    def list_models(self):
-        return [ModelSpec(id="acme:echo", provider="acme", tier=Tier.standard, price_in=3_000_000, price_out=15_000_000)]
 
     def close(self):
         seen.append(("close",))

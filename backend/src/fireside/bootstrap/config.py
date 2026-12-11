@@ -12,7 +12,7 @@ from fireside_kernel.config import fireside_home, load_config
 from fireside_kernel.net import hostname_of, lan_address
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from fireside.access.config import AccessConfig, PreferencesConfig
+from fireside.access.config import AccessConfig
 from fireside.agents.config import AgentsConfig
 from fireside.authoring.config import AuthoringConfig
 from fireside.llm.config import LlmConfig
@@ -63,7 +63,6 @@ class ServerConfig(BaseModel):
         default=None, description="Frontend build directory (defaults to the bundled static directory)"
     )
     max_upload_mb: int = 20
-    debug: bool = False
     expose_llm_calls_header: bool = True
     claim_rate_per_minute: int = Field(default=10, ge=1)
     preview_rate_per_minute: int = Field(
@@ -111,7 +110,6 @@ class FiresideConfig(BaseModel):
     model: str | None = Field(default=None, description="Force all calls to one model. Use test for offline execution.")
     server: ServerConfig = Field(default_factory=ServerConfig)
     storage: StorageConfig = Field(default_factory=StorageConfig)
-    preferences: PreferencesConfig = Field(default_factory=PreferencesConfig)
     debug: DebugConfig = Field(default_factory=DebugConfig)
     llm: LlmConfig = Field(default_factory=LlmConfig)
     media: MediaConfig = Field(default_factory=MediaConfig)
@@ -187,11 +185,6 @@ server:
   bind: 127.0.0.1
   port: 8000
   max_upload_mb: 20
-preferences:
-  theme: system
-  currency: CNY
-  fx_rate: 7.2
-  language: zh-CN
 # Offline by default. See backend/config.example.yaml for explicit real providers and models.
 model: test
 llm: {}
