@@ -308,12 +308,16 @@ def _run_tools(_: RunContext[TurnDeps]) -> FunctionToolset[TurnDeps] | None:
     return _RUN_TOOLS.get()
 
 
-async def _check_completion[T](ctx: RunContext[TurnDeps], output: T) -> T:
-    """Send the run back to the model while its completion check finds the output incomplete; a run without one is
-    complete."""
+async def _check_completion[T](ctx: RunContext[TurnDeps], output: T) -> T | str:
+    """Send incomplete work back to the model. Only a successful completion check permits a text run to end without
+    final text; normalize that ending to the loop's string output contract."""
     check = ctx.deps.completion_check
     if check is not None and (feedback := await check()):
         raise ModelRetry(feedback)
+    if output is None:
+        if check is None:
+            raise ModelRetry("Return a text response or call a tool.")
+        return ""
     return output
 
 
@@ -446,8 +450,9 @@ class PydanticAiAgent:
         )
         agent: Agent[TurnDeps, Any] = Agent(
             m.model,
-            # The spec follows `request.output_type`, which the checker cannot tie to `schema`.
-            output_type=cast(Any, m.output_spec(schema)),
+            # Empty text endings must reach the completion check instead of spending a no_output retry first.
+            # Structured output keeps its schema; the checker cannot tie it to `request.output_type`.
+            output_type=cast(Any, m.output_spec(schema) if schema is not None else str | None),
             instructions=request.instructions,
             deps_type=TurnDeps,
             toolsets=[DynamicToolset(_run_tools, per_run_step=False)],

@@ -12,9 +12,22 @@ import json
 
 import pytest
 from fireside_kernel.errors import DomainError, ErrorCode, ProviderError
+from pydantic import BaseModel
+from pydantic_ai.messages import (
+    ModelMessagesTypeAdapter,
+    ModelRequest,
+    ModelResponse,
+    RetryFeedbackPart,
+    TextPart,
+    ThinkingPart,
+    ToolCallPart,
+    UserPromptPart,
+)
+from pydantic_ai.models.function import DeltaThinkingPart, DeltaToolCall, FunctionModel
 
+from fireside.llm._pai import MeteredModel
 from fireside.llm.testing import TestProviderControl
-from fireside.models.llm import Purpose
+from fireside.models.llm import CallContext, Purpose
 from fireside.models.play import GmAction, SpeakAction, VoiceAction
 from fireside.play.reading import reading_beats
 from fireside.play.service.replays import ReplayService
@@ -72,7 +85,143 @@ async def _gm_session(bench, seat_id):
         return await repos.seat_agent_sessions.get(seat_id)
 
 
+def _responses(bench, monkeypatch, *responses: ModelResponse):
+    """Replay native responses through the metered loop, including empty and thinking-only endings."""
+    queue, requests = list(responses), []
+
+    def respond(messages, info):
+        requests.append(list(messages))
+        assert queue, "The loop made an unexpected extra model request."
+        return queue.pop(0)
+
+    async def stream(messages, info):
+        response = respond(messages, info)
+        # FunctionModel requires one stream item even when the response has no parts.
+        yield {}
+        for index, part in enumerate(response.parts):
+            if isinstance(part, TextPart):
+                yield part.content
+            elif isinstance(part, ThinkingPart):
+                yield {index: DeltaThinkingPart(content=part.content)}
+            elif isinstance(part, ToolCallPart):
+                yield {index: DeltaToolCall(name=part.tool_name, json_args=part.args_as_json_str())}
+            else:
+                raise AssertionError(f"Unsupported scripted part: {part}")
+
+    model = MeteredModel(FunctionModel(respond, stream_function=stream))
+    monkeypatch.setattr(bench.turns.agent_host.gateway.models, "model", lambda spec: model)
+    return requests
+
+
+@pytest.fixture(
+    params=[[], [TextPart("")], [ThinkingPart("The beat is complete.")]], ids=["empty", "blank", "thinking"]
+)
+def empty_final(request):
+    return ModelResponse(parts=request.param)
+
+
 # ---------------------------------------------------------------- the GM's beat
+
+
+@pytest.mark.parametrize("streamed", [False, True], ids=["buffered", "streamed"])
+@pytest.mark.parametrize("retried", [False, True], ids=["direct-handoff", "handoff-on-retry"])
+async def test_an_empty_final_after_narration_and_handoff_keeps_the_beat(
+    bench, monkeypatch, empty_final, streamed, retried
+):
+    game = await bench.open(bench.me())
+    seats = await bench.seats(game.id)
+    gm, mara = seats["GM"], seats["Mara"]
+    line = "The bell tolls over the harbor."
+    text = TextPart(narration(line))
+    handoff = ToolCallPart("handoff", {"kind": "speak", "speakers": ["Mara"]})
+    steps = (
+        [ModelResponse(parts=[text]), ModelResponse(parts=[handoff])]
+        if retried
+        else [ModelResponse(parts=[text, handoff])]
+    )
+    requests = _responses(bench, monkeypatch, *steps, empty_final)
+    drafts: list[tuple] = []
+    session = await bench.turns.run(
+        game.id, gm.id, on_draft=(lambda *draft: drafts.append(draft)) if streamed else None
+    )
+    assert len(requests) == len(steps) + 1
+    retries = [
+        part
+        for message in ModelMessagesTypeAdapter.validate_json(session.messages_json)
+        if isinstance(message, ModelRequest)
+        for part in message.parts
+        if isinstance(part, RetryFeedbackPart)
+    ]
+    assert len(retries) == int(retried)
+    if retried:
+        assert "Call handoff once" in retries[0].content
+    assert [e.text for e in await bench.visible(game.id, None) if e.kind == "narration"] == [line]
+    assert await _floor(bench, game.id) == (SpeakAction(seat_id=mara.id), GmAction())
+    assert await _gm_session(bench, gm.id) == session
+    if streamed:
+        assert drafts[-1][2] == line
+    assert await _leaks(bench, game.id, ("The beat is complete.",), drafts) == []
+
+
+@pytest.mark.parametrize("streamed", [False, True], ids=["buffered", "streamed"])
+@pytest.mark.parametrize("recovers", [False, True], ids=["still-empty", "completed-on-retry"])
+async def test_an_empty_final_without_narration_or_handoff_still_requires_completion(
+    bench, monkeypatch, empty_final, streamed, recovers
+):
+    game = await bench.open(bench.me())
+    seats = await bench.seats(game.id)
+    gm, mara = seats["GM"], seats["Mara"]
+    before = await _floor(bench, game.id)
+    line = "The bell tolls over the harbor."
+    steps = [empty_final]
+    if recovers:
+        steps.append(
+            ModelResponse(
+                parts=[TextPart(narration(line)), ToolCallPart("handoff", {"kind": "speak", "speakers": ["Mara"]})]
+            )
+        )
+    steps.append(empty_final)
+    requests = _responses(bench, monkeypatch, *steps)
+    drafts: list[tuple] = []
+    on_draft = (lambda *draft: drafts.append(draft)) if streamed else None
+    if recovers:
+        await bench.turns.run(game.id, gm.id, on_draft=on_draft)
+        assert [e.text for e in await bench.visible(game.id, None) if e.kind == "narration"] == [line]
+        assert await _floor(bench, game.id) == (SpeakAction(seat_id=mara.id), GmAction())
+    else:
+        with pytest.raises(ProviderError) as error:
+            await bench.turns.run(game.id, gm.id, on_draft=on_draft)
+        assert error.value.code == ErrorCode.E_MODEL_OUTPUT_INVALID
+        assert [e for e in await bench.visible(game.id, None) if e.kind == "narration"] == []
+        assert drafts == [] and await _floor(bench, game.id) == before
+        assert await _gm_session(bench, gm.id) is None
+    assert len(requests) == len(steps)
+    retry = requests[1][-1].parts[0]
+    assert isinstance(retry, UserPromptPart) and "Call handoff once" in retry.content
+
+
+@pytest.mark.parametrize("structured", [False, True], ids=["unchecked-text", "structured"])
+async def test_empty_output_still_fails_without_a_completion_check_or_a_valid_structure(
+    bench, monkeypatch, empty_final, structured
+):
+    class Answer(BaseModel):
+        answer: str
+
+    async def complete():
+        return None
+
+    requests = _responses(bench, monkeypatch, empty_final, empty_final)
+    instance = await bench.turns.agent_host.instance("gm", "gm_turn")
+    with pytest.raises(ProviderError) as error:
+        await instance.run(
+            prompt="Answer the question.",
+            instructions="Provide an answer.",
+            output_type=Answer if structured else str,
+            ctx=CallContext(),
+            completion_check=complete if structured else None,
+        )
+    assert error.value.code == ErrorCode.E_MODEL_OUTPUT_INVALID
+    assert len(requests) == 2
 
 
 async def test_a_gm_beat_publishes_the_narration_of_every_request_once_in_order_and_nothing_else(bench):
