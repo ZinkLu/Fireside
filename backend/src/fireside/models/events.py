@@ -23,6 +23,7 @@ class GameUpdated(DomainEvent):
 
     name: ClassVar[str] = "game.updated"
     game_id: GameId
+    ended: bool = False  # Close the room's agents after the final publication commits.
 
 
 class SeatChanged(DomainEvent):

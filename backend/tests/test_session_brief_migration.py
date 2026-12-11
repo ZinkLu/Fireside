@@ -7,6 +7,7 @@ import sqlite3
 
 from alembic import command
 from fireside.agents.host import AgentHost
+from fireside.agents.service.conversations import FiresideConversationStore
 from fireside.llm.config import LlmConfig
 from fireside.llm.gateway import build_gateway
 from fireside.llm.secrets import InMemorySecretsStore
@@ -135,7 +136,7 @@ async def test_sessions_start_their_brief_watermark_at_their_horizon(tmp_path):
         clock=env.clock,
         secrets=InMemorySecretsStore(),
     )
-    env.container.bind_instance(AgentHost, AgentHost(gateway))
+    env.container.bind_instance(AgentHost, AgentHost(gateway, windows=await env.load(FiresideConversationStore)))
     TestProviderControl.reset()
     offline.install()
     try:

@@ -194,8 +194,10 @@ async def test_a_room_closes_a_seats_agent_when_the_seat_changes_and_every_agent
     # Pausing stops the compaction of the seats that stay; their agents stay too.
     room.pause()
     assert kept.calls == ["cancel"] and list(room._agents) == [SeatId("seat_b")]
+    bus.publish([GameUpdated(game_id=GAME, ended=True)])
+    assert kept.calls == ["cancel", "close"]
     await rooms.discard(GAME)
-    assert kept.calls == ["cancel", "aclose"] and not room._agents and room.idle
+    assert kept.calls == ["cancel", "close", "aclose"] and not room._agents and room.idle
 
 
 async def test_a_tables_viewers_keep_its_room_and_it_closes_a_grace_after_the_last_one_leaves():

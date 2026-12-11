@@ -271,7 +271,7 @@ def _provider(
         secrets=InMemorySecretsStore(secrets),
         transport=httpx.MockTransport(handle),
     )
-    monkeypatch.setattr(bench.turns, "agent_host", AgentHost(gateway))
+    monkeypatch.setattr(bench.turns, "agent_host", AgentHost(gateway, windows=bench.windows))
     return bodies
 
 

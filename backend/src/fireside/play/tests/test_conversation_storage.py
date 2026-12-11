@@ -17,7 +17,7 @@ from fireside.models.agents import ConversationWindow
 async def test_publishing_an_append_writes_only_the_new_messages(bench):
     game = await bench.open()
     gm = (await bench.seats(game.id))["GM"]
-    store = bench.turns.conversations
+    store = bench.windows
     instructions = "Frozen instructions.\n" * 1_000
     history = [
         {"kind": "request", "instructions": instructions, "parts": [{"content": f"Old prompt {i}"}]} for i in range(30)
@@ -64,9 +64,10 @@ async def test_a_restarted_turn_sends_the_original_model_visible_history(bench, 
     game = await bench.open()
     seats = await bench.seats(game.id)
     async with bench.env.read():
-        saved = await bench.turns.run(game.id, seats["GM"].id)
+        await bench.turns.run(game.id, seats["GM"].id)
         if name != "GM":
-            saved = await bench.turns.run(game.id, seats[name].id)
+            await bench.turns.run(game.id, seats[name].id)
+        saved = await bench.windows.load(seats[name].id)
     if name != "GM":
         async with bench.env.write():
             await bench.table.call_on(game.id, [seats[name].id])
@@ -83,7 +84,7 @@ async def test_a_restarted_turn_sends_the_original_model_visible_history(bench, 
 
     monkeypatch.setattr(_TestModelFunction, "__call__", record)
     async with bench.env.read():
-        restored = await bench.turns.conversations.load(seats[name].id)
+        restored = await bench.windows.load(seats[name].id)
         assert (
             ModelMessagesTypeAdapter.dump_json(ModelMessagesTypeAdapter.validate_json(restored.messages_json))
             == saved.messages_json.encode()
@@ -95,7 +96,7 @@ async def test_a_restarted_turn_sends_the_original_model_visible_history(bench, 
 async def test_compaction_reconciliation_and_rewrites_retain_only_the_active_instructions(bench):
     game = await bench.open()
     gm = (await bench.seats(game.id))["GM"]
-    store = bench.turns.conversations
+    store = bench.windows
 
     def request(text, instructions):
         return {"kind": "request", "parts": [{"content": text}], "instructions": instructions}

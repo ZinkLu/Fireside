@@ -21,6 +21,7 @@ from fireside.llm._pai import _TestModelFunction, get_current_metering
 from fireside.llm.testing import TestProviderControl
 from fireside.models.agents import AgentTrace
 from fireside.models.ids import GameId, SeatId
+from fireside.play.service.agent_tools import private_records
 from fireside.models.llm import Purpose
 from tests.support.public_output import narration
 
@@ -299,5 +300,5 @@ async def test_a_voice_fork_sends_no_notebook_while_the_brief_and_the_compaction
     # A compacted GM conversation still restores the notebook and the brief verbatim beside its summary.
     gm = (await bench.seats(game.id))["GM"]
     async with bench.env.read():
-        records = json.loads(await bench.turns.private_records(gm))
+        records = json.loads(await private_records(bench.table, gm.game_id, gm.id))
     assert records == {"notebook": DESK, "director_brief": BRIEF}

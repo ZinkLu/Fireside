@@ -23,7 +23,7 @@ from fireside.models.llm import Purpose
 from fireside.models.play import Game, Occupant, SeatPlan
 from fireside.module.service.modules import ModuleService
 from fireside.play.prompts import DEFAULT_GM_PERSONA, DIRECTOR_BASE, GM_BASE, RULE_MODES, RuleMode
-from fireside.play.service.agent_tools import TurnTools
+from fireside.play.service.agent_tools import TurnTools, private_records
 from fireside.play.service.director import DirectorService
 from fireside.rule.service.rules import RuleService, parse_rule_folder
 from tests.support.prompts import blocks, frozen_reference
@@ -249,7 +249,7 @@ async def test_the_brief_carries_its_guardrails_and_clocks_from_run_to_run_and_t
     assert json.loads(seen[0])["director_brief_update"] == brief
     # A compacted GM conversation keeps the same brief verbatim beside its summary.
     async with bench.env.read():
-        records = json.loads(await bench.turns.private_records(gm))
+        records = json.loads(await private_records(bench.table, gm.game_id, gm.id))
     assert records["director_brief"] == brief
 
 

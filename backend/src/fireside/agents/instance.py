@@ -15,7 +15,7 @@ from fireside.agents.config import AgentsConfig
 from fireside.agents.defaults import default_template
 from fireside.agents.loop import (
     AgentLoop,
-    CompactionRequest,
+    Commit,
     LoopAgent,
     LoopCapture,
     LoopRequest,
@@ -40,15 +40,7 @@ OutT = TypeVar("OutT", bound=BaseModel | str)
 class InstanceResult(Generic[OutT]):
     output: OutT
     trace: AgentTrace
-    session_json: str | None = None
-
-
-@dataclass(frozen=True)
-class CompactionRun:
-    """Result of a background compaction call awaiting splice and trace recording."""
-
-    messages_json: str
-    trace: AgentTrace
+    commit: Commit | None = None
 
 
 class AgentInstance:
@@ -88,11 +80,10 @@ class AgentInstance:
         on_response: Callable[[tuple[str, ...]], None] | None = None,
         on_tool_status: Callable[[str], None] | None = None,
         max_tokens: int | None = None,
-        history_json: str | None = None,
+        ephemeral: bool = False,
         history: tuple[Message, ...] = (),
         output_budget: ToolOutputBudget | None = None,
         trace_context: dict[str, str | int] | None = None,
-        previous_model: str | None = None,
         completion_check: Callable[[], Awaitable[str | None]] | None = None,
         tool_choice: ToolChoice = "auto",
         append_template_prompt: bool = True,
@@ -104,8 +95,8 @@ class AgentInstance:
         With `tool_choice="none"` the tools stay advertised but the model is asked for text only. The role
         template's system prompt follows the instructions unless
         `append_template_prompt` is false: then the instructions are sent as given, because the caller placed that
-        prompt in them itself or left it out. An ephemeral prompt follows the prompt behind a cache boundary in this
-        run's requests: the trace records it as sent, and the returned session leaves it out. `on_text` follows each
+        prompt in them itself or left it out. An ephemeral prompt supplies context for this turn. The native
+        loop sends it after a cache boundary and strips it from storage. `on_text` follows each
         streamed text part under its own key, and `on_response` receives the text parts of every model response the
         run completes, before the run acts on it. The run goes to `agent`, a long-lived agent of the conversation, when
         one is given, and otherwise to a fresh agent of the loop.
@@ -137,9 +128,8 @@ class AgentInstance:
             deps=deps,
             max_tool_calls=max_tool_calls,
             max_tokens=max_tokens,
-            history_json=history_json,
+            ephemeral=ephemeral,
             history=history,
-            previous_model=previous_model,
             on_output=on_output,
             on_text=on_text,
             on_response=on_response,
@@ -180,111 +170,7 @@ class AgentInstance:
             await self._record(trace)
         if output is None:  # pragma: no cover - failure is raised above
             raise RuntimeError(f"agent {self.role} finished without output")
-        return InstanceResult(output=output, trace=trace, session_json=result.session_json if result else None)
-
-    def compaction_due(self, session_json: str | None, *, context_window: int) -> bool:
-        """Whether a stored session crossed the fraction or the absolute trigger, whichever comes first."""
-        harness = self.template.harness
-        if not harness.compact or not session_json:
-            return False
-        return self.loop.session_tokens(session_json) >= harness.compact_threshold(context_window)
-
-    async def compact(
-        self,
-        *,
-        session_json: str,
-        ctx: CallContext,
-        private_records: Callable[[], Awaitable[str]] | None = None,
-        compaction_focus: str = "",
-        agent: LoopAgent | None = None,
-    ) -> CompactionRun:
-        """Summarize a stored session in the background; caller records the trace once applied or discarded.
-
-        The summary keeps what `compaction_focus` names, or the loop's generic default when it is empty, and the
-        private records follow it verbatim. It runs on `agent`, the conversation's long-lived agent, when one is given.
-        """
-        started = self._now()
-        capture = LoopCapture()
-        call_ctx = (
-            ctx.model_copy(update={"model_override": self.template.model})
-            if self.template.model and not ctx.model_override
-            else ctx
-        )
-        deps = TurnDeps(
-            role=self.role,
-            ctx=ctx,
-            config=self.config,
-            max_tool_calls=0,
-            private_records=private_records,
-            compaction_focus=compaction_focus,
-        )
-        request = CompactionRequest(
-            purpose=self.purpose,
-            name=f"{self.role}.{ctx.seat_id or ctx.game_id or ''}.compaction",
-            harness=self.template.harness,
-            ctx=call_ctx,
-            deps=deps,
-            session_json=session_json,
-        )
-        outcome: TraceOutcome = "failed"
-        error: str | None = None
-        try:
-            compacted = await (agent if agent is not None else self.loop).compact(request, capture)
-            outcome = "ok"
-        except DomainError as exc:
-            outcome = "cancelled" if exc.code in (ErrorCode.E_CANCELLED, ErrorCode.E_INTERRUPTED) else "failed"
-            error = f"{exc.code.value}: {exc.message}"
-            trace = self._trace(
-                deps,
-                started=started,
-                outcome=outcome,
-                output=None,
-                requests=capture.requests,
-                usage=capture.usage,
-                messages_json=None,
-                error=error,
-            )
-            await self._record(trace.model_copy(update={"output": {"compaction": False}}))
-            raise
-        except BaseException as exc:
-            outcome = "cancelled" if not isinstance(exc, Exception) else "failed"
-            error = f"{type(exc).__name__}: {exc}"
-            trace = self._trace(
-                deps,
-                started=started,
-                outcome=outcome,
-                output=None,
-                requests=capture.requests,
-                usage=capture.usage,
-                messages_json=None,
-                error=error,
-            )
-            await self._record(trace.model_copy(update={"output": {"compaction": False}}))
-            raise
-        trace = self._trace(
-            deps,
-            started=started,
-            outcome=outcome,
-            output=None,
-            requests=capture.requests,
-            usage=capture.usage,
-            messages_json=None,
-            error=None,
-        )
-        return CompactionRun(messages_json=compacted, trace=trace)
-
-    async def record_compaction(self, run: CompactionRun, *, applied: bool) -> None:
-        """Record the compaction trace truthfully based on whether the summary was spliced in or discarded."""
-        trace = run.trace.model_copy(update={"output": {"compaction": applied}})
-        if not applied:
-            logger.info(
-                "agent %s %s compaction discarded tokens=%d/%d",
-                trace.role,
-                trace.seat_id or trace.game_id,
-                trace.tokens_in,
-                trace.tokens_out,
-            )
-        await self._record(trace)
+        return InstanceResult(output=output, trace=trace, commit=result.commit if result else None)
 
     def _trace(
         self,
@@ -344,4 +230,4 @@ class AgentInstance:
             logger.warning("could not record agent trace %s", trace.id, exc_info=True)
 
 
-__all__ = ["AgentInstance", "CompactionRun", "InstanceResult"]
+__all__ = ["AgentInstance", "InstanceResult"]

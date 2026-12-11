@@ -7,6 +7,7 @@ import sqlite3
 
 from alembic import command
 from fireside.agents.host import AgentHost
+from fireside.agents.service.conversations import FiresideConversationStore
 from fireside.llm.config import LlmConfig
 from fireside.llm.gateway import build_gateway
 from fireside.llm.secrets import InMemorySecretsStore
@@ -207,7 +208,7 @@ async def test_play_harness_migration_converges_populated_games(tmp_path):
         clock=env.clock,
         secrets=InMemorySecretsStore(),
     )
-    env.container.bind_instance(AgentHost, AgentHost(gateway))
+    env.container.bind_instance(AgentHost, AgentHost(gateway, windows=await env.load(FiresideConversationStore)))
     try:
         games = await env.load(GameService)
         director = await env.load(DirectorService)

@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import copy
 import itertools
 import logging
-from collections.abc import AsyncIterable, Callable
+from collections.abc import AsyncIterable, Awaitable, Callable
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
+from functools import partial
 from typing import Any, cast, override
 
 from pydantic import BaseModel
@@ -16,7 +16,6 @@ from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.messages import (
     AgentStreamEvent,
     CachePoint,
-    CompactionPart,
     ModelMessage,
     ModelMessagesTypeAdapter,
     ModelRequest,
@@ -31,16 +30,13 @@ from pydantic_ai.models import Model, ModelRequestContext
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.toolsets import DynamicToolset, FunctionToolset
 from pydantic_ai.usage import UsageLimits
-from pydantic_ai_harness.compaction import (
-    SummarizingCompaction,
-    compact_now,
-    estimate_context_tokens,
-)
 from pydantic_ai_harness.tool_output_limits import Band, Spill, ToolOutputLimits, Truncate
 
+from fireside.agents.compaction import WindowStore
 from fireside.agents.config import AgentsConfig
 from fireside.agents.loop import (
-    CompactionRequest,
+    Commit,
+    Conversation,
     LoopAgent,
     LoopCapture,
     LoopRequest,
@@ -49,30 +45,16 @@ from fireside.agents.loop import (
     PrefixedToolNames,
     TextPartKey,
 )
+from fireside.agents.loops.async_compaction import AsyncCompaction, CompactionSettings
 from fireside.agents.tool_host import ToolHost
 from fireside.agents.tools import TurnDeps
 from fireside.llm._pai import Metering, ensure_outside_write_transaction, native_history
 from fireside.llm.gateway import Gateway
-from fireside.llm.models.tokens import estimate_tokens
 from fireside.llm.streaming import forward_output
-from fireside.models.agents import HarnessSettings
+from fireside.models.agents import AgentTrace, ConversationWindow, HarnessSettings
 from fireside.models.llm import ModelSpec
 
 logger = logging.getLogger(__name__)
-
-#: The summary request: `{focus}` says what the summary must keep, then the transcript follows.
-SUMMARY_PROMPT = """Summarize the conversation so far for the agent that continues it.
-
-{focus}
-
-<messages>
-{messages}
-</messages>"""
-
-#: What a summary keeps when its caller names no compaction focus.
-DEFAULT_SUMMARY_FOCUS = (
-    "Retain concrete decisions, unresolved actions, constraints and exact names, in the language of the conversation."
-)
 
 
 class TurnSpillStore:
@@ -100,36 +82,6 @@ class TurnSpillStore:
         self._data.clear()
 
 
-class SessionSummary(SummarizingCompaction[TurnDeps]):
-    """Summarize with the compaction focus of the run's dependencies, then attach the caller's current private records,
-    verbatim, after the native history summary.
-
-    The focus travels with each run rather than with the summarizer, so one long-lived agent summarizes every run with
-    that run's own focus. Without dependencies the summary keeps the generic default.
-    """
-
-    @override
-    async def compact(self, messages: list[ModelMessage], ctx: RunContext[TurnDeps]) -> list[ModelMessage]:
-        focused = copy.copy(self)
-        focused.summary_prompt = _summary_prompt(ctx.deps.compaction_focus if ctx.deps else "")
-        compacted = await SummarizingCompaction.compact(focused, messages, ctx)
-        if compacted == messages or not ctx.deps or not ctx.deps.private_records:
-            return compacted
-        records = await ctx.deps.private_records()
-        if records:
-            for index, message in enumerate(compacted):
-                if isinstance(message, ModelRequest) and any(isinstance(p, CompactionPart) for p in message.parts):
-                    parts = [
-                        replace(p, content=f"{p.content}\n\nCurrent private records\n{records}")
-                        if isinstance(p, CompactionPart) and p.content
-                        else p
-                        for p in message.parts
-                    ]
-                    compacted[index] = replace(message, parts=parts)
-                    break
-        return compacted
-
-
 class ResponseObserver(AbstractCapability[TurnDeps]):
     """Report the text parts of each complete model response of the run, before the run acts on the response.
 
@@ -145,23 +97,6 @@ class ResponseObserver(AbstractCapability[TurnDeps]):
     ) -> ModelResponse:
         self._observe(tuple(part.content for part in response.parts if isinstance(part, TextPart)))
         return response
-
-
-def _summary_prompt(focus: str) -> str:
-    """The summary request with the caller's focus as written, or with the generic default when it names none.
-
-    The summarizer formats the prompt with the transcript, so braces in the focus are doubled to reach the model as
-    written.
-    """
-    text = focus if focus.strip() else DEFAULT_SUMMARY_FOCUS
-    return SUMMARY_PROMPT.replace("{focus}", text.replace("{", "{{").replace("}", "}}"))
-
-
-def _summarizer(config: HarnessSettings, tokenizer: Callable[[str], int] | None) -> SummarizingCompaction[TurnDeps]:
-    """The session summarizer; the focus of each summary comes from the dependencies it summarizes with."""
-    return SessionSummary(
-        keep_messages=config.compact_keep_messages, summary_prompt=_summary_prompt(""), tokenizer=tokenizer
-    )
 
 
 def build_capabilities(
@@ -312,14 +247,24 @@ class PydanticAiAgent:
 
     It holds one `pydantic_ai.Agent`: the gateway's shared model for the conversation, the frozen instructions, the
     metering observer, the spill limits and a completion check read from each run's
-    dependencies. Every run brings its own dependencies, history, settings and limits, its tools through a toolset
+    dependencies. It loads its window from storage for each run and stages its publication with the result.
+    Each run brings its own settings, limits and tools through a toolset
     that stands where the agent's own tools would, and its response observer as a run capability. A run whose
     instructions, output, harness, tool use or model differ from what the agent was built for rebuilds it first, so an
     edited role template or a reconfigured provider takes effect on the next run.
     """
 
-    def __init__(self, loop: PydanticAiLoop) -> None:
+    def __init__(self, loop: PydanticAiLoop, conversation: Conversation | None = None) -> None:
         self._loop = loop
+        self._conversation = conversation
+        if conversation is not None and loop.windows is None:
+            raise RuntimeError("A native conversation requires a window store.")
+        self._compaction = (
+            AsyncCompaction(conversation, loop.windows, loop.gateway, loop.record)
+            if conversation is not None and conversation.spawn is not None and loop.windows is not None
+            else None
+        )
+        self._closed = False
         self._agent: Agent[TurnDeps, Any] | None = None
         self._built: _Build | None = None
         self._model: Model | None = None
@@ -327,6 +272,8 @@ class PydanticAiAgent:
         self._spills = TurnSpillStore()
 
     async def run[OutT: BaseModel | str](self, request: LoopRequest[OutT], capture: LoopCapture) -> LoopResult[OutT]:
+        if self._closed:
+            raise RuntimeError("The conversation is closed.")
         gateway = self._loop.gateway
         ensure_outside_write_transaction(request.purpose)
         deps = request.deps
@@ -337,6 +284,10 @@ class PydanticAiAgent:
         if request.tools:
             # A tool-requiring run never starts on a model without native tool calling: no request, no ledger row.
             gateway.require_tools(gateway.resolve_model(request.purpose, request.ctx))
+        conversation, store = self._conversation, self._loop.windows
+        compaction = self._compaction
+        revision = compaction.revision if compaction else 0
+        previous = await store.load(conversation.key) if store is not None and conversation is not None else None
         tools = _RUN_TOOLS.set(FunctionToolset(bind_tools(ToolHost.for_request(request))))
         self._spills.clear()
         try:
@@ -353,11 +304,9 @@ class PydanticAiAgent:
                     async def observe(_: RunContext[TurnDeps], events: AsyncIterable[AgentStreamEvent]) -> None:
                         await _stream_output(request, events, next(streams))
 
-                    history = (
-                        ModelMessagesTypeAdapter.validate_json(request.history_json) if request.history_json else []
-                    )
+                    history = ModelMessagesTypeAdapter.validate_json(previous.messages_json) if previous else []
                     history.extend(native_history(request.history))
-                    if request.previous_model and request.previous_model != m.spec.id:
+                    if previous and previous.model_id != m.spec.id:
                         history = _portable(history)
                     result = await agent.run(
                         _user_prompt(request),
@@ -382,22 +331,38 @@ class PydanticAiAgent:
             capture.messages_json = _trace_messages(self._loop.config, seen)
         if output is None:  # pragma: no cover - failure is raised above
             raise RuntimeError(f"loop {self._loop.name} finished without output")
-        # The trace keeps every request as sent; the session drops the ephemeral prompt.
+        commit: Commit | None = None
+        if store is not None and conversation is not None and not request.ephemeral:
+            window = ConversationWindow(
+                model_id=m.spec.id,
+                messages_json=ModelMessagesTypeAdapter.dump_json(_durable(messages, request)).decode(),
+            )
+            notify = None
+            if compaction is not None and request.harness.compact:
+                settings = CompactionSettings(
+                    deps.role, request.name, request.ctx, request.harness, m.spec.context_window
+                )
+                notify = partial(compaction.after_turn, settings, revision)
+
+            async def persist() -> None:
+                await store.save(conversation.key, window, previous=previous, after_commit=notify)
+
+            commit = persist
         return LoopResult(
             output=output,
             requests=capture.requests,
             usage=capture.usage,
             messages_json=capture.messages_json,
-            session_json=ModelMessagesTypeAdapter.dump_json(_durable(messages, request)).decode()
-            if request.ctx.seat_id
-            else None,
+            commit=commit,
         )
 
-    async def compact(self, request: CompactionRequest, capture: LoopCapture) -> str:
-        """Summarize a stored session of the conversation on the gateway's shared model, under the request's purpose."""
-        return await self._loop.compact(request, capture)
+    def cancel(self) -> None:
+        if self._compaction is not None:
+            self._compaction.cancel()
 
     def close(self) -> None:
+        self._closed = True
+        self.cancel()
         self._agent = self._built = self._model = None
         self._spills.clear()
 
@@ -446,44 +411,25 @@ class PydanticAiLoop:
     name = "pydantic_ai"
     tool_names = PrefixedToolNames()
 
-    def __init__(self, gateway: Gateway, *, config: AgentsConfig | None = None) -> None:
+    def __init__(
+        self,
+        gateway: Gateway,
+        *,
+        config: AgentsConfig | None = None,
+        windows: WindowStore | None = None,
+        record: Callable[[AgentTrace], Awaitable[None]] | None = None,
+    ) -> None:
         self.gateway = gateway
         self.config = config or AgentsConfig()
+        self.windows = windows
+        self.record = record
 
     async def run[OutT: BaseModel | str](self, request: LoopRequest[OutT], capture: LoopCapture) -> LoopResult[OutT]:
         """Run once on a fresh agent, built as a long-lived agent builds its own."""
         return await self.agent().run(request, capture)
 
-    def agent(self) -> LoopAgent:
-        return PydanticAiAgent(self)
-
-    def session_tokens(self, session_json: str) -> int:
-        "Estimate the next request a stored session produces, anchored on provider-reported usage."
-        history = ModelMessagesTypeAdapter.validate_json(session_json) if session_json else []
-        return estimate_context_tokens(history, estimate_tokens)
-
-    async def compact(self, request: CompactionRequest, capture: LoopCapture) -> str:
-        """Summarize a stored session with the compaction focus of the request's dependencies, outside any write
-        transaction."""
-        ensure_outside_write_transaction(request.purpose)
-        meter: Metering | None = None
-        try:
-            async with self.gateway.metered(request.purpose, request.ctx) as m:
-                meter = m
-                history = ModelMessagesTypeAdapter.validate_json(request.session_json)
-                compacted = await compact_now(
-                    _summarizer(request.harness, estimate_tokens),
-                    history,
-                    model=m.model,
-                    deps=request.deps,
-                    conversation_id=request.name,
-                    tokenizer=estimate_tokens,
-                )
-        finally:
-            if meter is not None:
-                capture.usage = meter.usage
-                capture.requests = meter.requests
-        return ModelMessagesTypeAdapter.dump_json(compacted).decode()
+    def agent(self, conversation: Conversation | None = None) -> LoopAgent:
+        return PydanticAiAgent(self, conversation)
 
 
 def _trace_messages(config: AgentsConfig, messages: list[ModelMessage]) -> str | None:
@@ -515,8 +461,6 @@ async def _stream_output(request: LoopRequest[Any], events: AsyncIterable[AgentS
 
 
 __all__ = [
-    "DEFAULT_SUMMARY_FOCUS",
-    "SUMMARY_PROMPT",
     "PydanticAiAgent",
     "PydanticAiLoop",
     "ResponseObserver",

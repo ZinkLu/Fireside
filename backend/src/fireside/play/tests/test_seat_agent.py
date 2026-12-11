@@ -18,12 +18,13 @@ from pydantic_ai.messages import (
 
 from fireside.agents.defaults import default_template
 from fireside.agents.instance import AgentInstance
+from fireside.agents.loops.async_compaction import AsyncCompaction
+from tests.support.background_jobs import BackgroundJobs
 from fireside.llm._pai import _TestModelFunction, get_current_metering
 from fireside.llm.testing import TestProviderControl
 from fireside.models.agents import HarnessSettings
 from fireside.models.ids import GameId, SeatId
 from fireside.models.llm import Purpose, UsageQuery
-from fireside.models.agents import ConversationWindow
 from fireside.agents.service.conversations import FiresideConversationStore
 from fireside.play.service.director import DirectorService
 from fireside.play.service.seat_agent import SeatAgent
@@ -135,37 +136,25 @@ COMPACT_SOON = HarnessSettings(compact_trigger_tokens=1_000, compact_keep_messag
 LONG_BEAT = narration("The bell tolls over the drowned nave. " * 150)
 
 
-def _saved(agent: SeatAgent) -> list[ConversationWindow]:
-    """Record each conversation the agent's turns commit, as its compaction receives it."""
-    saved: list[ConversationWindow] = []
-    after_turn = agent.compaction.after_turn
-
-    async def record(session: ConversationWindow, **kwargs) -> None:
-        saved.append(session)
-        await after_turn(session, **kwargs)
-
-    agent.compaction.after_turn = record
-    return saved
-
-
 async def test_a_turn_that_leaves_the_conversation_past_the_threshold_compacts_it_in_the_background(bench):
     bench.turns.agent_host.templates = _Templates(HarnessSettings(compact=False))
     game = await bench.open(bench.me())
     gm = (await bench.seats(game.id))["GM"]
-    agent = SeatAgent(bench.turns, game.id, gm.id, spawn=_spawn)
-    saved = _saved(agent)
+    jobs = BackgroundJobs()
+    agent = SeatAgent(bench.turns, game.id, gm.id, spawn=jobs.spawn)
     async with bench.env.read():
         await agent.take_turn()
         # With compaction off for the role, the committed turn starts nothing.
-        assert not agent.compaction.running
+        assert not agent.busy
     bench.turns.agent_host.templates = _Templates(COMPACT_SOON)
     _gm(_handoff("Mara"), LONG_BEAT)
     async with bench.env.read():
         await agent.take_turn()
         # The turn has committed; its conversation is summarized behind it, with nobody asking.
-        assert agent.compaction.running
-    await agent.compaction.wait()
-    during = saved[-1]
+        assert agent.busy
+        during = await bench.windows.load(gm.id)
+        cursor = await bench.env.repos.seat_turn_cursors.get(gm.id)
+    await jobs.finish()
     async with bench.env.read() as repos:
         after = await repos.conversation_windows.get(gm.id)
         billed = [u.purpose for u in await repos.usage.list(UsageQuery(game_id=game.id, seat_id=gm.id), limit=100)]
@@ -174,39 +163,57 @@ async def test_a_turn_that_leaves_the_conversation_past_the_threshold_compacts_i
     assert len(json.loads(after.messages_json)) < len(json.loads(during.messages_json))
     # The summary keeps the model that produced the conversation.
     assert after.model_copy(update={"messages_json": during.messages_json}) == during
+    assert await bench.env.repos.seat_turn_cursors.get(gm.id) == cursor
     assert billed.count(Purpose.compact) == 1
     await agent.aclose()
 
 
-async def test_closing_a_seat_agent_cancels_its_compaction_and_writes_nothing_back(bench, monkeypatch):
+@pytest.mark.parametrize("operation", ["cancel", "close"])
+async def test_interrupting_a_seat_agent_cancels_its_compaction_and_writes_nothing_back(bench, monkeypatch, operation):
     bench.turns.agent_host.templates = _Templates(COMPACT_SOON)
     game = await bench.open(bench.me())
     gm = (await bench.seats(game.id))["GM"]
-    summarizing, summarized = asyncio.Event(), asyncio.Event()
-    original = AgentInstance.compact
+    jobs, summarizing = BackgroundJobs(), asyncio.Event()
 
-    async def held(self, **kwargs):
+    async def held(*args):
         summarizing.set()
         await asyncio.Event().wait()
-        summarized.set()
-        return await original(self, **kwargs)
 
-    monkeypatch.setattr(AgentInstance, "compact", held)
-    agent = SeatAgent(bench.turns, game.id, gm.id, spawn=_spawn)
-    saved = _saved(agent)
-    async with bench.env.read():
-        await agent.take_turn()
-    await summarizing.wait()
-    # A seat change closes the agent at once, from the event bus; the cancelled job ends on its own.
+    monkeypatch.setattr(AsyncCompaction, "_summarize", held)
+    agent = SeatAgent(bench.turns, game.id, gm.id, spawn=jobs.spawn)
+    async with asyncio.timeout(15):
+        async with bench.env.read():
+            await agent.take_turn()
+            saved = await bench.windows.load(gm.id)
+        jobs.release.set()
+        await summarizing.wait()
+        if operation == "close":
+            agent.close()
+        else:
+            agent.cancel()
+        await asyncio.wait(jobs.tasks)
+        assert not agent.busy and jobs.tasks[0].cancelled()
+        async with bench.env.read():
+            assert await bench.windows.load(gm.id) == saved
+        if operation == "cancel":
+            async with bench.env.read():
+                await agent.take_turn()
+            assert len(jobs.tasks) == 2
+        await agent.aclose()
+
+
+async def test_closing_a_seat_before_its_first_turn_starts_no_work(bench):
+    from fireside_kernel.errors import DomainError, ErrorCode
+
+    game = await bench.open(bench.me())
+    gm = (await bench.seats(game.id))["GM"]
+    jobs = BackgroundJobs()
+    agent = SeatAgent(bench.turns, game.id, gm.id, spawn=jobs.spawn)
     agent.close()
-    await agent.compaction.wait()
-    assert not agent.compaction.running and not summarized.is_set()
-    async with bench.env.read() as repos:
-        assert await repos.conversation_windows.get(gm.id) == saved[-1]
-    # A closed agent starts no further compaction.
-    await agent.compaction.after_turn(saved[-1])
-    assert not agent.compaction.running
-    await agent.aclose()
+    with pytest.raises(DomainError) as stopped:
+        await agent.take_turn()
+    assert stopped.value.code == ErrorCode.E_INTERRUPTED
+    assert not jobs.tasks and await bench.windows.load(gm.id) is None
 
 
 @pytest.mark.parametrize("seat_name", ["GM", "Mara"])
@@ -218,8 +225,8 @@ async def test_compaction_survives_an_overlapping_turn_and_reduces_its_next_inpu
     game = await bench.open()
     seat = (await bench.seats(game.id))[seat_name]
     purpose = Purpose.gm_turn if seat.role == "gm" else Purpose.seat_turn
-    agent = SeatAgent(bench.turns, game.id, seat.id, spawn=_spawn)
-    saved = _saved(agent)
+    jobs = BackgroundJobs()
+    agent = SeatAgent(bench.turns, game.id, seat.id, spawn=jobs.spawn)
     if seat.role != "gm":
         async with bench.env.write():
             await bench.table.call_on(game.id, [seat.id])
@@ -242,22 +249,34 @@ async def test_compaction_survives_an_overlapping_turn_and_reduces_its_next_inpu
     )
     TestProviderControl.register_responder(Purpose.compact, lambda messages, seed: "The bell rang twice.")
     _gm(_handoff("Mara"), narration("The ferry arrives."), _handoff("Mara"), narration("The ferry leaves."))
+    # This commit crosses the threshold and schedules the summary. Its snapshot is the next turn's input.
+    if seat.role != "gm":
+        async with bench.env.write():
+            await bench.table.call_on(game.id, [seat.id])
+    async with bench.env.read():
+        await agent.take_turn()
+        original = await bench.windows.load(seat.id)
+    assert agent.busy
     summarized, release_summary = asyncio.Event(), asyncio.Event()
     generated, release_turn = asyncio.Event(), asyncio.Event()
-    compact, run, answer = AgentInstance.compact, AgentInstance.run, _TestModelFunction.__call__
-    results, summaries, inputs = [], [], []
+    compact, run, answer = AsyncCompaction._summarize, AgentInstance.run, _TestModelFunction.__call__
+    proposals, summaries, inputs = [], [], []
+    save = bench.windows.save
 
-    async def held_summary(self, **kwargs):
-        result = await compact(self, **kwargs)
-        summaries.append(result)
+    async def record_save(key, window, **kwargs):
+        proposals.append(window)
+        return await save(key, window, **kwargs)
+
+    async def held_summary(self, *args):
+        summary = await compact(self, *args)
+        summaries.append(summary)
         summarized.set()
         await release_summary.wait()
-        return result
+        return summary
 
     async def held_turn(self, **kwargs):
         result = await run(self, **kwargs)
         if self.purpose == purpose:
-            results.append(result)
             generated.set()
             await release_turn.wait()
         return result
@@ -268,7 +287,8 @@ async def test_compaction_survives_an_overlapping_turn_and_reduces_its_next_inpu
             inputs.append(result.usage.input_tokens)
         return result
 
-    monkeypatch.setattr(AgentInstance, "compact", held_summary)
+    monkeypatch.setattr(AsyncCompaction, "_summarize", held_summary)
+    monkeypatch.setattr(bench.windows, "save", record_save)
     monkeypatch.setattr(AgentInstance, "run", held_turn)
     monkeypatch.setattr(_TestModelFunction, "__call__", record_input)
 
@@ -282,36 +302,32 @@ async def test_compaction_survives_an_overlapping_turn_and_reduces_its_next_inpu
     task = None
     try:
         async with asyncio.timeout(20):
-            async with bench.env.read():
-                await agent.compaction.after_turn(original)
+            jobs.release.set()
             await summarized.wait()
             task = asyncio.create_task(turn())
             await generated.wait()
             if splice_first:
                 # The turn has loaded the old history, but the summary commits before it can publish.
                 release_summary.set()
-                await agent.compaction.wait()
+                await jobs.finish()
             release_turn.set()
             await task
+            cursor = await bench.env.repos.seat_turn_cursors.get(seat.id)
             if not splice_first:
                 release_summary.set()
-                await agent.compaction.wait()
+                await jobs.finish()
             async with bench.env.read() as repos:
                 after = await repos.conversation_windows.get(seat.id)
             messages = ModelMessagesTypeAdapter.validate_json(after.messages_json)
             assert any(isinstance(part, CompactionPart) for message in messages for part in message.parts)
-            added = json.loads(results[0].session_json)[len(history) :]
-            assert added and json.loads(after.messages_json) == json.loads(summaries[0].messages_json) + added
-            assert after.model_copy(update={"messages_json": saved[-1].messages_json}) == saved[-1]
-            if splice_first:
-                assert saved[-1] == after  # The turn returns the reconciled conversation it actually committed.
-            assert not agent.compaction.running
+            added = json.loads(proposals[0].messages_json)[len(json.loads(original.messages_json)) :]
+            assert added and json.loads(after.messages_json) == json.loads(summaries[0]) + added
+            assert await bench.env.repos.seat_turn_cursors.get(seat.id) == cursor
+            assert not agent.busy and len(jobs.tasks) == 1
             next_request = len(inputs)
             await turn()
             assert inputs[next_request] < inputs[0] / 2
-            async with bench.env.read():
-                assert not await agent.compaction.due(saved[-1])
-            await agent.compaction.wait()
+            assert len(jobs.tasks) == 1
             async with bench.env.read() as repos:
                 billed = await repos.usage.list(UsageQuery(game_id=game.id, seat_id=seat.id), limit=100)
             assert sum(u.purpose == Purpose.compact for u in billed) == 1
@@ -338,3 +354,81 @@ async def test_a_conversation_is_saved_only_in_the_write_that_publishes_its_turn
             await store.save(gm.id, session.model_copy(update={"messages_json": "[]"}), previous=session)
     async with bench.env.read() as repos:
         assert await repos.conversation_windows.get(gm.id) == session
+
+
+async def test_publication_rollback_discards_the_window_cursor_and_pending_background_work(bench, monkeypatch):
+    bench.turns.agent_host.templates = _Templates(COMPACT_SOON)
+    game = await bench.open(bench.me())
+    gm = (await bench.seats(game.id))["GM"]
+    jobs = BackgroundJobs()
+    agent = SeatAgent(bench.turns, game.id, gm.id, spawn=jobs.spawn)
+    save = bench.windows.save
+
+    async def fail_after_save(*args, **kwargs):
+        await save(*args, **kwargs)
+        raise RuntimeError("Publish failed")
+
+    monkeypatch.setattr(bench.windows, "save", fail_after_save)
+    async with bench.env.read():
+        with pytest.raises(RuntimeError, match="Publish failed"):
+            await agent.take_turn()
+        assert await bench.windows.load(gm.id) is None
+        assert await bench.env.repos.seat_turn_cursors.get(gm.id) is None
+        assert (await bench.games.game(game.id)).floor_queue == game.floor_queue
+    assert not jobs.tasks
+    assert not any(e.kind == "narration" for e in await bench.visible(game.id, None))
+    await agent.aclose()
+
+
+async def test_a_worker_with_only_an_opaque_thread_can_publish_and_fork(bench):
+    from fireside_kernel.context import write_transaction
+    from fireside.agents.loop import LoopResult
+    from fireside.agents.tool_host import ToolHost
+
+    game = await bench.open(bench.me())
+    gm = (await bench.seats(game.id))["GM"]
+    async with bench.env.write():
+        await bench.table.write_note(game.id, gm.id, "Listen for the bell.")
+
+    class Worker:
+        def __init__(self):
+            self.thread = None
+            self.forks = []
+
+        async def run(self, request, capture):
+            if request.ephemeral:
+                self.forks.append(self.thread)
+                assert not request.ephemeral_prompt and request.tool_choice == "none"
+                line = "<speech>It rang twice.</speech>"
+                request.on_response((line,))
+                return LoopResult(output=line, requests=1, usage=None)
+            assert "Listen for the bell." in request.ephemeral_prompt
+            reply = await ToolHost.for_request(request).call(
+                "handoff", {"kind": "speak", "speakers": ["the ferryman", "Mara"]}, call_id="hand-over"
+            )
+            assert not reply.is_error
+            line = narration("The ferry arrives.")
+            request.on_response((line,))
+
+            async def commit():
+                assert write_transaction.get()
+                self.thread = "thread-1"
+
+            return LoopResult(output=line, requests=1, usage=None, commit=commit)
+
+        def cancel(self):
+            pass
+
+        def close(self):
+            pass
+
+    worker = Worker()
+    async with bench.env.read():
+        await bench.turns.run(game.id, gm.id, agent=worker)
+        cursor = await bench.env.repos.seat_turn_cursors.get(gm.id)
+        assert cursor is not None and cursor.last_synced_seq > 0
+        await bench.turns.voice(game.id, agent=worker)
+        assert await bench.env.repos.seat_turn_cursors.get(gm.id) == cursor
+        assert await bench.windows.load(gm.id) is None
+    assert worker.forks == ["thread-1"]
+    assert [event.text for event in await bench.visible(game.id, None) if event.detail.voice] == ["It rang twice."]

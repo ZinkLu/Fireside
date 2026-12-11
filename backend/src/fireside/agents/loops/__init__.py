@@ -3,15 +3,16 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from typing import get_args
 
 from fireside_kernel.errors import ValidationError
 
+from fireside.agents.compaction import WindowStore
 from fireside.agents.config import AgentsConfig
 from fireside.agents.loop import AgentLoop
 from fireside.llm.gateway import Gateway
-from fireside.models.agents import LoopInfo, LoopName, LoopStatus
+from fireside.models.agents import AgentTrace, LoopInfo, LoopName, LoopStatus
 
 logger = logging.getLogger(__name__)
 
@@ -26,14 +27,17 @@ KNOWN_LOOPS: Mapping[str, LoopInfo] = {
     ),
 }
 
-type _Maker = Callable[[Gateway, AgentsConfig], AgentLoop]
+type _Record = Callable[[AgentTrace], Awaitable[None]]
+type _Maker = Callable[[Gateway, AgentsConfig, WindowStore | None, _Record | None], AgentLoop]
 
 
 # Keep implementation imports lazy.
-def _make_pydantic_ai(gateway: Gateway, config: AgentsConfig) -> AgentLoop:
+def _make_pydantic_ai(
+    gateway: Gateway, config: AgentsConfig, windows: WindowStore | None, record: _Record | None
+) -> AgentLoop:
     from fireside.agents.loops.pydantic_ai import PydanticAiLoop
 
-    return PydanticAiLoop(gateway, config=config)
+    return PydanticAiLoop(gateway, config=config, windows=windows, record=record)
 
 
 _MAKERS: Mapping[str, _Maker] = {
@@ -64,11 +68,18 @@ async def probe_loop(name: str, gateway: Gateway) -> LoopStatus:
     )
 
 
-def build_loop(name: str, *, gateway: Gateway, config: AgentsConfig | None = None) -> AgentLoop:
+def build_loop(
+    name: str,
+    *,
+    gateway: Gateway,
+    config: AgentsConfig | None = None,
+    windows: WindowStore | None = None,
+    record: _Record | None = None,
+) -> AgentLoop:
     "Construct the registered implementation."
     if name not in KNOWN_LOOPS:
         raise ValidationError("Unknown agent loop", {"loop": name, "allowed": sorted(KNOWN_LOOPS)})
-    loop = _MAKERS[name](gateway, config or AgentsConfig())
+    loop = _MAKERS[name](gateway, config or AgentsConfig(), windows, record)
     logger.debug("agent loop constructed: %s", loop.name)
     return loop
 

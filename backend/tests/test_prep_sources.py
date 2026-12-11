@@ -24,6 +24,7 @@ from fireside_kernel.errors import ValidationError
 
 from fireside.agents.config import AgentsConfig
 from fireside.agents.host import AgentHost
+from fireside.agents.service.conversations import FiresideConversationStore
 from fireside.agents.tools import TurnDeps
 from fireside.llm.config import LlmConfig
 from fireside.llm.gateway import build_gateway
@@ -150,7 +151,9 @@ async def table(tmp_path) -> AsyncGenerator[Table]:
         secrets=InMemorySecretsStore(),
     )
     traces = Traces()
-    env.container.bind_instance(AgentHost, AgentHost(gateway, traces=traces))
+    env.container.bind_instance(
+        AgentHost, AgentHost(gateway, windows=await env.load(FiresideConversationStore), traces=traces)
+    )
     env.container.bind_instance(Dice, Faces())
     TestProviderControl.reset()
     offline.install()
