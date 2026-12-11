@@ -1,6 +1,10 @@
 # Fireside operational configuration. YAML is the only source; there is no Settings write API.
 # Start with: fireside -c backend/config.example.yaml serve
 #
+# Every setting below is listed at its default unless the value shown is a real choice (a model ID,
+# a provider endpoint). Leave a setting out and it keeps that default. FIRESIDE_<SECTION>__<KEY>
+# overrides any of them, for example FIRESIDE_PLAY__DIRECTOR_MAX_TOOL_CALLS=20.
+#
 # Required for real model use:
 #   * llm.slots.default names one entry in llm.models.
 #   * every llm.models entry has provider and model (the exact provider-side model ID).
@@ -18,16 +22,63 @@
 # Alternatively put `providers: {anthropic: ..., openai: ..., typesafe: ...}` in
 # ~/.fireside/secrets.yaml with mode 0600. The local example needs no credential.
 
+# Workspace directory: the database, blobs, logs and imports. Defaults to $FIRESIDE_HOME, then ~/.fireside.
+home: null
+
+# Force every model call to one declared entry, for example openai:gpt-6.1-sol. `test` runs fully offline on the
+# built-in test:default model. llm.model is the same setting inside the llm section; set one of the two, and
+# FIRESIDE_MODEL overrides both.
+model: null
+
 server:
-  bind: 127.0.0.1
+  bind: 127.0.0.1                 # 0.0.0.0 and :: serve the LAN, which then needs a token
   port: 8000
+  token: null                     # required when bind is not a loopback address. access.token and FIRESIDE_TOKEN
+                                  # set the same secret, and the server reports it back through /runtime/policy
+  allowed_hosts: []               # extra names accepted in Host and Origin, such as a public reverse-proxy name.
+                                  # Loopback, the LAN address and the bind host are always accepted
+  static_dir: null                # frontend build to serve; null serves the build bundled with the server
+  max_upload_mb: 20               # body limit of API requests that are not media uploads; uploads use media.max_upload_mb
+  expose_llm_calls_header: true   # send X-LLM-Calls on API responses
+  claim_rate_per_minute: 10       # invitation claims per source address per minute
+  preview_rate_per_minute: 30     # invitation previews per source address per minute
+  auth_rate_per_minute: 30        # distinct failed credentials per source address per minute
+  realtime:
+    ring_size: 500                # frames retained per topic for replay
+    ring_ttl_s: 600               # retention of replay frames and authoring replies
+    heartbeat_s: 20               # idle socket heartbeat
+    queue_max: 256                # outbound frames queued per connection
+    usage_coalesce_s: 1.0         # usage and cost frames for one scope are coalesced into one
+    draft_interval_s: 0.06        # minimum interval between game.draft frames from the same seat
+    auth_timeout_s: 10            # a connection must authenticate within this
+    max_subscriptions: 32         # per connection
+    room_idle_grace_s: 120        # a table's AI runtime stays loaded this long once nobody watches it and its
+                                  # work has ended; any action on the table restarts the grace
+    allowed_origins: []           # extra browser origins allowed for the socket and for write requests
+  tasks:
+    max_workers: 8                # background jobs at once: compaction, Director runs, imports
+    shutdown_grace_s: 5.0         # shutdown waits this long for them, and for document rooms, to finish
+
+storage:
+  db_path: null                   # SQLite file; defaults to <home>/fireside.db
+  blobs_dir: null                 # media blobs; defaults to <home>/blobs
+  auto_migrate: true              # migrate the schema on start; the CLI turns it off for commands that must not
+
+debug:
+  keep_prompts: false             # turn on llm.keep_prompts from here; it is the same switch
 
 llm:
+  # A provider plugin distribution registers in the fireside.providers entry point group; turn this off to load none.
+  load_entry_points: true
+  # Same as the top-level model; set one of the two.
+  model: null
+
   providers:
     anthropic:
       kind: anthropic             # required; official Anthropic adapter
       # base_url defaults to https://api.anthropic.com
       # timeout_s defaults to llm.timeout_s; max_concurrency defaults to limits.per_provider_concurrency
+      # api_version is sent as anthropic-version when set; it is unset by default
       timeout_s: 300
     openai:
       kind: openai                # official OpenAI ALWAYS uses the Responses API
@@ -42,13 +93,16 @@ llm:
       kind: typesafe              # TypeSafe System One; serves decision models only, never llm.models entries
       # base_url defaults to https://api.typesafe.ai
       timeout_s: 10               # bounds a whole decision call, retries included
+    # kind plugin declares a provider served by a provider plugin distribution.
 
   models:
+    # Every entry is keyed by its canonical '<provider>:<model>' ID and requires provider and model.
+    # Optional metadata, each overriding models.dev and the endpoint: context_window, max_output_tokens, tools,
+    # json_schema, local, and prices in USD micros per million tokens (price_in, price_out). thinking and
+    # prompt_cache override llm.thinking and llm.prompt_cache for this model.
     anthropic:claude-sonnet-5-5:
       provider: anthropic
       model: claude-sonnet-5-5
-      # tools/json_schema/context_window/max_output_tokens/prices are optional metadata overrides.
-      # prompt_cache overrides llm.prompt_cache for this model; thinking overrides llm.thinking.
       prompt_cache: true
     anthropic:claude-haiku-5-5:
       provider: anthropic
@@ -114,22 +168,47 @@ llm:
       price_in: 42000               # optional; USD micros per million input tokens ($0.042/Mtok), output is free.
                                     # Omitted, the cost is recorded as unknown
 
-  timeout_s: 300
-  thinking: null                    # omit provider reasoning parameters unless needed
+  timeout_s: 300                    # one model request, tool calls included; a provider's timeout_s overrides it
+  thinking: null                    # omit provider reasoning parameters unless needed; a model's thinking overrides it
   prompt_cache: false               # per-model prompt_cache above overrides this default
   limits:
-    per_provider_concurrency: 4
+    per_provider_concurrency: 4     # requests in flight to one provider
+    default_max_output_tokens: null # a request that sets no max_tokens keeps the provider's own default
+    availability_ttl_s: 60.0        # how long a provider availability check stays fresh
   retry:
-    max_retries: 3
+    max_retries: 3                  # retries of a transient provider failure
+    base_delay_s: 1.0               # first backoff; each retry doubles from here
+    jitter: 0.2                     # random fraction added to each backoff
+    max_retry_after_s: 60.0         # longest Retry-After honored from the provider
+  models_dev:
+    cache_path: null                # a models.dev snapshot newer than the bundled one; defaults to
+                                    # <home>/cache/models-dev.json when the workspace holds secrets
+  test:
+    replay_path: null               # a recorded provider exchange for model: test to replay
+  keep_prompts: false               # write every request to <prompts_dir>/<game|_no_game>/
+  prompts_dir: null                 # defaults to <home>/logs/prompts
+
+media:
+  max_upload_mb: 50                 # images, audio and document assets; the server body limit for these routes
+  integrity_sample: 20              # stored blobs `fireside doctor` verifies per run; 0 verifies none
 
 agents:
   loop: pydantic_ai
   roles:
+    # Every role template takes the keys below. The four roles are gm, player, npc and authoring_assistant; a role
+    # left out runs on its built-in prompt, its own harness defaults and the default slot.
     gm:
       model: anthropic:claude-sonnet-5-5
       system_prompt: "Keep scenes concise and give every character a chance to act."
-      compact_target_fraction: 0.70
-      compact_keep_messages: 8
+      loop: null                      # null uses agents.loop
+      spill: true                     # long tool results are stored and a preview reaches the model
+      spill_over_chars: 8000
+      spill_preview_chars: 1000
+      compact: true                   # summarize the history in the background as it nears the context window
+      compact_target_fraction: 0.70   # of the model's context window
+      compact_trigger_tokens: null    # an absolute trigger too; whichever is lower fires first
+      compact_keep_tool_pairs: 3      # recent tool calls kept through a summary
+      compact_keep_messages: 8        # recent messages kept verbatim through a summary
     player:
       model: openai:gpt-6.1-sol
       compact_trigger_tokens: 100000
@@ -139,6 +218,59 @@ agents:
       model: anthropic:claude-sonnet-5-5
       spill_over_chars: 8000
       spill_preview_chars: 1000
+  keep_messages: true                 # store full request and response messages in agent traces
+  keep_thinking: true                 # keep reasoning in owner-only traces
+  trace_retention_days: 30            # `fireside trace prune` keeps this many days
+  tool_result_preview_chars: 200      # length of a tool result preview kept in the trace
+
+authoring:
+  apply_strategy: strict              # strict: a proposal applies only against the whole workspace revision it read.
+                                      # merge: Loro deltas and directory intent merge per document and container, and
+                                      # an item both sides changed is marked needs_review for a three-way comparison
+  tool_page_chars: 6000               # one page of material an assistant read returns
+  tool_output_chars: 180000           # material the assistant may read in one turn
+  max_history_messages: 20            # earlier assistant messages carried into a turn
+  max_output_tokens: 6000
+  timeout_s: 120                      # one assistant request (ask and generate)
+  progressive_edit_timeout_s: 240     # one assisted edit turn, staged and compiled into a proposal
+  web_search:
+    provider: wikipedia               # wikipedia | brave | disabled
+    language: zh
+    max_results: 5
+    timeout_s: 15
+
+play:
+  # One AI turn (a GM beat or a seat turn). Deliberately generous so a beat that reads, rolls and calculates still
+  # reaches its handoff, which counts like any other call; the run's model requests stay at this budget + 3.
+  max_tool_calls: 64
+  # The backstage Director's tool calls per run, and requests at this budget + 3. It reads the module within this
+  # budget: raise it if briefs come back thin, since a 12-call opening reads only the opening, the GM guide, the
+  # starting cards and the NPCs present.
+  director_max_tool_calls: 12
+  # Consecutive AI turns in one kick. Rolls and channel judgments are not turns; a table where nobody human plays a
+  # character also stops after one GM beat.
+  max_ai_steps: 6
+  # Main-stage events (narration, speech, action, roll) after which the Director refreshes its brief.
+  director_period_events: 40
+
+collab:
+  coalesce_s: 0.3                     # edits within this window share one stored update row and one acknowledgement
+  debounce_s: 1.5                     # the Markdown projection, link resolution and rule refresh wait this long
+                                      # after the last edit
+  max_wait_s: 5.0                     # ... but never longer than this during continuous typing
+  sweep_s: 30.0                       # interval of the periodic sweep over open rooms and the update log
+  compact_updates: 64                 # compact once a room's uncompacted log reaches this many rows ...
+  compact_bytes: 262144               # ... or this many bytes ...
+  compact_age_s: 300.0                # ... or has held them this long
+  idle_grace_s: 30.0                  # a room stays open this long after its last member leaves, then compacts
+
+access:
+  token: null                         # the same secret as server.token
+  public_base_url: ""                 # base URL of invitation links. Empty derives it from server.bind and
+                                      # server.port, using the LAN address when binding 0.0.0.0
+  session_days: 30                    # lifetime of a signed-in session
+  invite_max_days: 7                  # longest invitation lifetime, and the ceiling of the request below
+  invite_default_days: 7              # lifetime of an invitation created without one
 
 # Offline development needs no providers, models or credentials:
 #   model: test

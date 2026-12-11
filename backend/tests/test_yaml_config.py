@@ -1,12 +1,15 @@
 """YAML-only operational configuration and the deleted Settings API."""
 
+from collections.abc import Iterator
 from pathlib import Path
+from typing import get_args, get_origin
 
 import pytest
 import yaml as pyyaml
 from fireside_kernel.errors import ValidationError
+from pydantic import BaseModel
 
-from fireside.bootstrap.config import load_settings
+from fireside.bootstrap.config import FiresideConfig, load_settings
 from fireside.llm.gateway import build_gateway
 from fireside.llm.secrets import InMemorySecretsStore
 from fireside.models.llm import CallContext, DecisionQuestion, DecisionRequest, Purpose
@@ -29,6 +32,70 @@ def test_annotated_example_supports_multiple_providers_models_roles_and_purposes
     assert config.llm.providers["local"].base_url == "http://127.0.0.1:11434/v1"
     assert config.llm.models["openai:gpt-6.1-sol"].thinking is False
     assert config.llm.models["openai:gpt-6.1-sol"].prompt_cache is True
+
+
+def _is_open_map(annotation: object) -> bool:
+    """Whether a field is a free-form mapping, whose entry keys only the YAML can enumerate."""
+    return get_origin(annotation) is dict
+
+
+def _section(annotation: object) -> type[BaseModel] | None:
+    """The model a field holds, directly or as the member of an optional field."""
+    members = [annotation, *get_args(annotation)]
+    return next((m for m in members if isinstance(m, type) and issubclass(m, BaseModel)), None)
+
+
+def _settings(model: type[BaseModel], prefix: str = "") -> Iterator[str]:
+    """Every dotted path the configuration declares, descending into sections but not into open maps."""
+    for name, field in model.model_fields.items():
+        path = f"{prefix}{name}"
+        yield path
+        if _is_open_map(field.annotation):
+            continue
+        section = _section(field.annotation)
+        if section is not None:
+            yield from _settings(section, f"{path}.")
+
+
+def _open_maps(model: type[BaseModel], prefix: str = "") -> set[str]:
+    """The paths under which the YAML may name whatever entries it declares."""
+    paths: set[str] = set()
+    for name, field in model.model_fields.items():
+        path = f"{prefix}{name}"
+        if _is_open_map(field.annotation):
+            paths.add(path)
+            continue
+        section = _section(field.annotation)
+        if section is not None:
+            paths |= _open_maps(section, f"{path}.")
+    return paths
+
+
+def _written(node: object, prefix: str = "") -> Iterator[str]:
+    """Every dotted path the example writes, its mapping entries included."""
+    assert isinstance(node, dict)
+    for key, value in node.items():
+        path = f"{prefix}{key}"
+        yield path
+        if isinstance(value, dict):
+            yield from _written(value, f"{path}.")
+
+
+def test_the_example_documents_every_setting_the_configuration_declares():
+    # The example is the configuration's documentation, so a new setting must be written there too: every fixed
+    # path appears, and the entries of an open map (providers, models, roles, purposes) are named in its comments.
+    written = set(_written(pyyaml.safe_load(EXAMPLE.read_text(encoding="utf-8"))))
+    missing = sorted(set(_settings(FiresideConfig)) - written)
+    assert not missing, f"backend/config.example.yaml does not document: {', '.join(missing)}"
+
+
+def test_the_example_writes_no_setting_the_configuration_no_longer_declares():
+    # FiresideConfig ignores unknown keys, so a retired setting would linger in the example and be silently dropped.
+    written = _written(pyyaml.safe_load(EXAMPLE.read_text(encoding="utf-8")))
+    declared = set(_settings(FiresideConfig))
+    maps = tuple(f"{path}." for path in _open_maps(FiresideConfig))
+    unknown = sorted(path for path in written if path not in declared and not path.startswith(maps))
+    assert not unknown, f"backend/config.example.yaml writes unknown settings: {', '.join(unknown)}"
 
 
 def test_real_execution_requires_an_explicit_default(tmp_path, monkeypatch):
