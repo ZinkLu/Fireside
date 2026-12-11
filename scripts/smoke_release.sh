@@ -87,7 +87,8 @@ leaked = [str(p) for p in root.rglob("tests")]
 if leaked:
     raise SystemExit(f"Unit tests were packaged: {leaked}")
 for package, *parts in (
-    ("fireside.play.prompts", "gm.md"),
+    ("fireside.play.prompts", "gm_shared.md"),
+    ("fireside.play.prompts", "gm_front.md"),
     ("fireside.llm.models", "models_dev.json"),
     ("fireside.llm._providers", "test_scripts.json"),
     ("fireside.store.schema", "baseline", "schema.sql"),
@@ -145,11 +146,11 @@ if (( asset_size <= 100 )); then
   exit 1
 fi
 
-echo "Verify model providers"
-curl -fsS "$base/api/v1/settings/providers" | "$py" -c '
+echo "Verify the offline model catalog"
+curl -fsS "$base/api/v1/models" | "$py" -c '
 import json, sys
-providers = {p["name"] for p in json.load(sys.stdin)["providers"]}
-assert {"anthropic", "openai"} <= providers, f"Missing provider: {providers}"
+models = [model["id"] for model in json.load(sys.stdin)]
+assert models == ["test:default"], f"Unexpected offline models: {models}"
 '
 
 echo "Install the sample, start a game and refresh its route"
@@ -169,7 +170,7 @@ if [[ "$status" != "201" ]]; then
   exit 1
 fi
 game_id="$("$py" -c 'import json, sys; print(json.load(open(sys.argv[1]))["id"])' "$work/game.json")"
-for route in "/play" "/play/$game_id" "/modules" "/settings"; do
+for route in "/play" "/play/$game_id" "/modules"; do
   body="$(curl -fsS "$base$route")"
   if [[ "$body" != "$html" ]]; then
     echo "Unexpected response on refresh: $route" >&2

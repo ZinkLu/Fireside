@@ -51,8 +51,10 @@ def test_reading_cursor_is_durable_monotonic_and_visibility_scoped(client):
     first = _narrate(client, gid, "Public one")["last_read_seq"]
     assert client.post(f"{base}/state", json={"seat_id": other["id"], "key": "secret", "value": 1}).is_success
     owner = _narrate(client, gid, "Public three")
-    third = owner["last_read_seq"]
-    assert (third, owner["unread_count"]) == (first + 2, 0)
+    events = client.get(f"{base}/events?after_seq={first}").json()["events"]
+    (state_seq,) = (event["seq"] for event in events if event["kind"] == "state")
+    (third,) = (event["seq"] for event in events if event["kind"] == "narration" and event["text"] == "Public three")
+    assert (owner["last_read_seq"], owner["unread_count"]) == (third, 0)
 
     detail = client.get(base, headers=guest).json()
     assert (detail["last_read_seq"], detail["unread_count"]) == (0, initial_unread + 2)
@@ -60,7 +62,7 @@ def test_reading_cursor_is_durable_monotonic_and_visibility_scoped(client):
     assert [event["seq"] for event in page["events"]] == [*initial_seqs, first, third]
     assert (page["last_read_seq"], page["unread_count"]) == (0, initial_unread + 2)
 
-    for hidden in (first + 1, 999):
+    for hidden in (state_seq, 999):
         denied = client.put(f"{base}/reading-cursor", headers=guest, json={"last_read_seq": hidden})
         assert denied.status_code == 400
         assert denied.json()["code"] == "E_VALIDATION"
@@ -102,12 +104,17 @@ def test_story_posts_catch_up_only_the_author(client):
 
     posted = client.post(f"{base}/posts", headers=guest, json={"speech": "I respond."})
     assert posted.is_success, posted.text
-    posted_seq = second + 1
+    events = client.get(f"{base}/events?after_seq={second}", headers=guest).json()["events"]
+    (posted_seq,) = (event["seq"] for event in events if event["kind"] == "speech" and event["text"] == "I respond.")
     assert (posted.json()["last_read_seq"], posted.json()["unread_count"]) == (posted_seq, 0)
     owner = client.get(base).json()
     assert (owner["last_read_seq"], owner["unread_count"]) == (second, 1)
     narrated = _narrate(client, gid, "The GM replies")
-    assert (narrated["last_read_seq"], narrated["unread_count"]) == (posted_seq + 1, 0)
+    events = client.get(f"{base}/events?after_seq={posted_seq}", headers=guest).json()["events"]
+    (reply_seq,) = (
+        event["seq"] for event in events if event["kind"] == "narration" and event["text"] == "The GM replies"
+    )
+    assert (narrated["last_read_seq"], narrated["unread_count"]) == (reply_seq, 0)
     assert client.get(base, headers=guest).json()["unread_count"] == 1
 
 
