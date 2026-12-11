@@ -17,10 +17,20 @@ from __future__ import annotations
 
 from typing import Protocol
 
+from fireside_docs.document import LinkCatalog
 from fireside_kernel.errors import ErrorCode, PreconditionFailed
+from fireside_kernel.events import EventBus
 
 from fireside.models.collab import DocumentAck, DocumentChange, DocumentSync
 from fireside.models.ids import EntityId, WorldId
+
+
+class DocumentProjectionHook(Protocol):
+    """Workshop operations performed in the same transaction as the Markdown projection."""
+
+    async def catalog_for(self, container_id: WorldId, /) -> LinkCatalog: ...
+
+    async def after_projection(self, container_id: WorldId, added_targets: frozenset[str]) -> None: ...
 
 
 class DocumentListener(Protocol):
@@ -80,4 +90,21 @@ class DocumentCollab(Protocol):
         ...
 
 
-__all__ = ["DocumentCollab", "DocumentListener", "DocumentOutOfSync", "DocumentUnavailable"]
+class ManagedDocumentCollab(DocumentCollab, Protocol):
+    """The local adapter lifecycle used by the composition root and host."""
+
+    def attach(self, bus: EventBus) -> None: ...
+
+    async def start(self) -> None: ...
+
+    async def close(self) -> None: ...
+
+
+__all__ = [
+    "DocumentCollab",
+    "DocumentListener",
+    "DocumentOutOfSync",
+    "DocumentProjectionHook",
+    "DocumentUnavailable",
+    "ManagedDocumentCollab",
+]

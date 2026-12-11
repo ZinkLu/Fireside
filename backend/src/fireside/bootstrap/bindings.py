@@ -22,8 +22,9 @@ from fireside.play.config import PlayConfig
 from fireside.play.document_index import DocumentIndex
 from fireside.store.orm.transaction import transaction_scope
 from fireside.store.repositories import Repositories
-from fireside.world.collab import DocumentCollab
+from fireside.world.collab import DocumentCollab, DocumentProjectionHook, ManagedDocumentCollab
 from fireside.world.config import CollabConfig
+from fireside.world.service.bodies import WorldBodyService
 from fireside.world.service.collab import DocumentRooms
 
 if TYPE_CHECKING:
@@ -111,7 +112,9 @@ def install(container: ApplicationContainer, repos: Repositories) -> None:
     container.bind_instance(CollabConfig, CollabConfig())
     register_services()
     # Document bodies are edited live through the in-process collaboration rooms, one instance per application.
-    container.bind_async(DocumentCollab, lambda: container.load(DocumentRooms))
+    container.bind_async(DocumentProjectionHook, lambda: container.load(WorldBodyService))
+    container.bind_async(ManagedDocumentCollab, lambda: container.load(DocumentRooms))
+    container.bind_async(DocumentCollab, lambda: container.resolve(ManagedDocumentCollab))
     logger.debug("bindings installed: %d repositories", len(bound))
 
 

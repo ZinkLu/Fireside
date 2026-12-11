@@ -6,7 +6,7 @@ import json
 import re
 from collections.abc import Sequence
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, cast
+from typing import Any, cast
 
 from fireside_ioc import BaseService
 from fireside_kernel.clock import Clock
@@ -23,10 +23,8 @@ from fireside.store.repos.games import (
     GameStateRepository,
     SeatRepository,
 )
+from fireside.store.repos.modules import ModuleVersionRepository
 from fireside.store.repos.rules import RuleRepository
-
-if TYPE_CHECKING:
-    from fireside.module.service.modules import ModuleService
 
 _SECRET_KEYS = re.compile(
     r"^(?:api[_-]?key|access[_-]?token|refresh[_-]?token|authorization|password|client_secret|private_key|credentials?)$",
@@ -95,7 +93,7 @@ class ReplayService(BaseService):
     game_state: GameStateRepository
     rule_snapshots: RuleRepository
     agent_traces: AgentTraceRepository
-    module_service: ModuleService
+    module_versions: ModuleVersionRepository
 
     async def export(
         self, game_id: GameId, *, view: ReplayView = "owner", seat_id: SeatId | None = None
@@ -140,7 +138,7 @@ class ReplayService(BaseService):
                 *shared_state.values(),
             ]
         )
-        version = await self.module_service.version(game.module_version_id)
+        version = await self.module_versions.require(game.module_version_id)
         snapshot = await self.rule_snapshots.get(game.rule_snapshot_id) if game.rule_snapshot_id else None
         trace_rows = [_trace_record(trace) for trace in visible_traces]
         data: dict[str, Any] = {

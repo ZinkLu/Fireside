@@ -27,7 +27,7 @@ from fireside.store.repositories import Repositories
 
 if TYPE_CHECKING:
     from fireside.agents.host import AgentHost
-    from fireside.world.service.collab import DocumentRooms
+    from fireside.world.collab import ManagedDocumentCollab
 
 logger = logging.getLogger(__name__)
 
@@ -141,11 +141,11 @@ class Container(ApplicationContainer):
 
         self.bind_instance(CollabConfig, self.config.collab)
 
-    async def document_rooms(self) -> DocumentRooms:
-        """The in-process collaboration rooms behind the `DocumentCollab` seam."""
-        from fireside.world.service.collab import DocumentRooms
+    async def document_rooms(self) -> ManagedDocumentCollab:
+        """The configured collaboration adapter and its host lifecycle."""
+        from fireside.world.collab import ManagedDocumentCollab
 
-        return await self.load(DocumentRooms)
+        return await self.resolve(ManagedDocumentCollab)
 
     async def agent_host(self) -> AgentHost:
         from fireside.agents.host import AgentHost

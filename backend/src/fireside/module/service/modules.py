@@ -291,10 +291,7 @@ class ModuleService(BaseService):
         return tuple(await self.module_versions.for_module_summaries(module_id))
 
     async def version(self, version_id: ModuleVersionId) -> ModuleVersion:
-        version = await self.module_versions.get(version_id)
-        if version is None:
-            raise NotFound("module_version", version_id)
-        return version
+        return await self.module_versions.require(version_id)
 
     async def _sync_sample_doc(self, old: Entity | None, local: Entity) -> None:
         if old is None:

@@ -3,6 +3,7 @@
 from collections.abc import Sequence
 
 from fireside_docs.document import markdown_excerpt
+from fireside_kernel.errors import NotFound
 from sqlalchemy import case, func, select, update
 from sqlalchemy.orm import load_only
 
@@ -101,6 +102,12 @@ class ModuleVersionRepository(BaseEntityRepository[ModuleVersionEntity]):
     async def get(self, version_id: ModuleVersionId) -> ModuleVersion | None:
         entity = await self._get_entity(version_id)
         return entity.to_domain() if entity else None
+
+    async def require(self, version_id: ModuleVersionId) -> ModuleVersion:
+        version = await self.get(version_id)
+        if version is None:
+            raise NotFound("module_version", version_id)
+        return version
 
     async def for_module(self, module_id: ModuleId) -> Sequence[ModuleVersion]:
         rows = await self._execute(

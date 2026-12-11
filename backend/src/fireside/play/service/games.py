@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Sequence
 from dataclasses import field
-from typing import TYPE_CHECKING, Literal
+from typing import Literal
 
 from fireside_docs.body_images import extract_body_asset_ids
 from fireside_ioc import BaseService
@@ -62,10 +62,8 @@ from fireside.store.repos.games import (
     SeatRepository,
 )
 from fireside.store.repos.media import MediaAssetRepository
+from fireside.store.repos.modules import ModuleVersionRepository
 from fireside.store.repos.rules import RuleRepository
-
-if TYPE_CHECKING:
-    from fireside.module.service.modules import ModuleService
 
 logger = logging.getLogger(__name__)
 
@@ -116,7 +114,7 @@ class GameService(BaseService):
     game_events: GameEventRepository
     game_reading_cursors: GameReadingCursorRepository
     game_state: GameStateRepository
-    module_service: ModuleService
+    module_versions: ModuleVersionRepository
     media_assets: MediaAssetRepository
     rule_snapshots: RuleRepository
     #: Immutable per frozen module version: document ID -> avatar asset ID.
@@ -133,7 +131,7 @@ class GameService(BaseService):
     ) -> Game:
         if client_key and (existing := await self.games.by_client_key(client_key)):
             return existing
-        version = await self.module_service.version(version_id)
+        version = await self.module_versions.require(version_id)
         content = version.content
         rule = await self.rule_snapshots.get(content.rule_snapshot_id) if content.rule_snapshot_id else None
         if content.rules and (rule is None or rule.system != content.rules):
@@ -215,7 +213,7 @@ class GameService(BaseService):
         )
 
     async def version(self, game: Game) -> ModuleVersion:
-        return await self.module_service.version(game.module_version_id)
+        return await self.module_versions.require(game.module_version_id)
 
     async def _summary(self, game: Game) -> GameSummary:
         seats = await self.seats.for_game(game.id)
@@ -265,7 +263,7 @@ class GameService(BaseService):
         cached = self._version_avatars.get(version_id)
         if cached is not None:
             return cached
-        version = await self.module_service.version(version_id)
+        version = await self.module_versions.require(version_id)
         mapping = {entity.id: entity.avatar_ref for entity in version.content.entities if entity.avatar_ref}
         if len(self._version_avatars) >= 256:
             self._version_avatars.pop(next(iter(self._version_avatars)))

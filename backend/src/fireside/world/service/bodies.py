@@ -47,9 +47,12 @@ class WorldBodyService(BaseService):
             markdown_fallback=entity.body_markdown if markdown_fallback is None else markdown_fallback,
             expected_frontiers=expected_frontiers,
         )
-        if edit.added_targets:
-            await self.references.resolve(entity.container_id, edit.added_targets)
-        await self.rule_snapshots.refresh(entity.container_id)
+        await self.after_projection(entity.container_id, edit.added_targets)
+
+    async def after_projection(self, container_id: WorldId, added_targets: frozenset[str]) -> None:
+        if added_targets:
+            await self.references.resolve(container_id, added_targets)
+        await self.rule_snapshots.refresh(container_id)
 
     async def replace(
         self, entity: Entity, markdown: str, *, resolve_links: bool = True, bind_links: bool = False

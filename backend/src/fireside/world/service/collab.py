@@ -42,11 +42,9 @@ from fireside.models.collab import DocumentAck, DocumentChange, DocumentSync
 from fireside.models.events import BodyChanged, BodyReset, ContainerRemoved, DocumentRemoved
 from fireside.models.ids import EntityId, WorldId
 from fireside.store.repos.docs import DocumentBodyRepository
-from fireside.store.repos.rules import RuleRepository
-from fireside.store.repos.world import EntityRepository, WorldRepository
-from fireside.world.collab import DocumentListener, DocumentOutOfSync, DocumentUnavailable
+from fireside.store.repos.world import EntityRepository
+from fireside.world.collab import DocumentListener, DocumentOutOfSync, DocumentProjectionHook, DocumentUnavailable
 from fireside.world.config import CollabConfig
-from fireside.world.service.references import WorldReferenceService, build_link_catalog
 
 logger = logging.getLogger(__name__)
 
@@ -115,9 +113,7 @@ class DocumentRooms(BaseService):
 
     document_bodies: DocumentBodyRepository
     entities: EntityRepository
-    worlds: WorldRepository
-    references: WorldReferenceService
-    rule_snapshots: RuleRepository
+    projection: DocumentProjectionHook
     transaction: TransactionScope
     config: CollabConfig
 
@@ -524,14 +520,10 @@ class DocumentRooms(BaseService):
 
     async def _follow_up(self, room: _Room, previous: str, markdown: str) -> None:
         added = frozenset(targets(markdown)) - frozenset(targets(previous))
-        if added:
-            await self.references.resolve(room.container_id, added)
-        await self.rule_snapshots.refresh(room.container_id)
+        await self.projection.after_projection(room.container_id, added)
 
     async def _projection_text(self, room: _Room) -> str:
-        world = await self.worlds.get(room.container_id)
-        entries = await self.entities.directory(room.container_id)
-        return room.loaded().markdown(build_link_catalog(entries, world.file_tree if world else ()))
+        return room.loaded().markdown(await self.projection.catalog_for(room.container_id))
 
     def _compaction_due(self, room: _Room) -> bool:
         if room.backlog_rows == 0:
