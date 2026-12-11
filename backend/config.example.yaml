@@ -207,7 +207,7 @@ agents:
       compact: true                   # summarize the history in the background as it nears the context window
       compact_target_fraction: 0.70   # of the model's context window
       compact_trigger_tokens: null    # an absolute trigger too; whichever is lower fires first
-      compact_keep_tool_pairs: 3      # recent tool calls kept through a summary
+      compact_keep_tool_pairs: 3      # retained for compatibility with older role configurations
       compact_keep_messages: 8        # recent messages kept verbatim through a summary
     player:
       model: openai:gpt-6.1-sol
