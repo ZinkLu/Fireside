@@ -323,3 +323,34 @@ def test_model_switch_keeps_dialogue_and_tool_pairs_without_provider_artifacts()
     assert response.provider_response_id is None
     assert returned.parts[0].tool_call_id == "pair1" and dialogue.parts[0].content == "At the gate."
     assert old[0].provider_response_id == "opaque_response"
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [
+        None,
+        ConversationWindow(model_id="test:other", messages_json="[]"),
+    ],
+)
+async def test_skipped_background_compaction_records_no_trace(env, stored):
+    from fireside.agents.loops.async_compaction import AsyncCompaction, CompactionSettings
+
+    traces = []
+
+    class Windows:
+        async def load(self, key):
+            return stored
+
+        async def save(self, key, window, *, previous, after_commit=None):
+            return window
+
+        async def splice(self, key, snapshot, compacted_json):
+            return False
+
+    async def record(trace):
+        traces.append(trace)
+
+    compaction = AsyncCompaction(Conversation(key="tower"), Windows(), _gateway(env), record)
+    settings = CompactionSettings("npc", "npc.tower", CallContext(), HarnessSettings(), 4000)
+    await compaction._run("test:window", settings)
+    assert traces == []

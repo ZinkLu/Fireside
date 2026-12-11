@@ -120,11 +120,13 @@ class AsyncCompaction:
         applied = False
         outcome: TraceOutcome = "ok"
         error = None
+        attempted = False
         try:
             # A job can wait for a runner slot while turns continue. Load its snapshot when the job starts.
             saved = await self._store.load(self._conversation.key)
             if saved is None or saved.model_id != model_id:
                 return
+            attempted = True
             snapshot = SessionSnapshot.of(model_id, saved.messages_json)
             # Bill the separate purpose on the model that actually produced this window.
             async with self._gateway.metered(
@@ -138,6 +140,7 @@ class AsyncCompaction:
                 if applied:
                     self.revision += 1
         except BaseException as exc:
+            attempted = True
             if isinstance(exc, DomainError):
                 outcome = "cancelled" if exc.code in (ErrorCode.E_CANCELLED, ErrorCode.E_INTERRUPTED) else "failed"
                 error = f"{exc.code.value}: {exc.message}"
@@ -148,7 +151,7 @@ class AsyncCompaction:
                 raise
             logger.warning("Background compaction failed for %s", settings.name, exc_info=True)
         finally:
-            if self._record is not None:
+            if attempted and self._record is not None:
                 usage = meter.usage if meter else None
                 await self._record(
                     AgentTrace(
