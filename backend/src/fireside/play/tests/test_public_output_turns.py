@@ -141,9 +141,8 @@ async def test_an_empty_final_after_narration_and_handoff_keeps_the_beat(
     )
     requests = _responses(bench, monkeypatch, *steps, empty_final)
     drafts: list[tuple] = []
-    session = await bench.turns.run(
-        game.id, gm.id, on_draft=(lambda *draft: drafts.append(draft)) if streamed else None
-    )
+    await bench.turns.run(game.id, gm.id, on_draft=(lambda *draft: drafts.append(draft)) if streamed else None)
+    session = await _gm_session(bench, gm.id)
     assert len(requests) == len(steps) + 1
     retries = [
         part

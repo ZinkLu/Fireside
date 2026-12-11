@@ -91,11 +91,11 @@ async def test_instance_runs_against_neutral_loop():
     traces = _Traces()
 
     async def behave(request, capture):
+        capture.trace_json = '{"step": "prepare"}'
         return LoopResult(
             output=request.output_type.model_validate(out.model_dump()),
             requests=2,
             usage=_usage(),
-            messages_json='[{"x": 1}]',
         )
 
     loop = ScriptedLoop(behave)
@@ -113,6 +113,7 @@ async def test_instance_runs_against_neutral_loop():
     assert req.name == "gm.seat_1" and req.ctx.game_id == "gam_1"
     [trace] = traces.recorded
     assert trace is result.trace
+    assert trace.messages_json == '{"step": "prepare"}'
     assert (trace.outcome, trace.requests, trace.tokens_in, trace.loop) == ("ok", 2, 120, "scripted")
     assert trace.output == {"instruction": "Approach the door quietly."} and trace.model == "scripted:m"
 
@@ -156,7 +157,7 @@ async def test_template_model_overrides_only_the_effective_context():
             return AgentTemplate(role=role, model="test:strong", system_prompt="Keep it brief.")
 
     async def behave(request, capture):
-        return LoopResult(output=SpeechOut(speech="Yes."), requests=1, usage=_usage(), messages_json=None)
+        return LoopResult(output=SpeechOut(speech="Yes."), requests=1, usage=_usage())
 
     loop = ScriptedLoop(behave)
     host = AgentHost(_Gw(), templates=_Templates(), loop=loop)
@@ -176,7 +177,7 @@ async def test_a_caller_that_places_the_template_prompt_itself_sends_its_instruc
             return AgentTemplate(role=role, model="test:strong", system_prompt="Keep it brief.")
 
     async def behave(request, capture):
-        return LoopResult(output=SpeechOut(speech="Yes."), requests=1, usage=_usage(), messages_json=None)
+        return LoopResult(output=SpeechOut(speech="Yes."), requests=1, usage=_usage())
 
     loop = ScriptedLoop(behave)
     host = AgentHost(_Gw(), templates=_Templates(), loop=loop)
@@ -202,7 +203,7 @@ async def test_neutral_loop_failure_keeps_partial_observation():
     async def behave(request, capture):
         capture.requests = 1
         capture.usage = _usage()
-        capture.messages_json = '{"partial": true}'
+        capture.trace_json = '{"partial": true}'
         raise primary
 
     host = AgentHost(_Gw(), traces=traces, loop=ScriptedLoop(behave))

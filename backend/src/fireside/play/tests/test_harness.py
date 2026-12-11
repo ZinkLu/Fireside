@@ -16,8 +16,7 @@ from pydantic_ai.messages import UserPromptPart
 from fireside.agents.config import AgentsConfig
 from fireside.agents.defaults import default_template
 from fireside.agents.host import AgentHost
-from fireside.agents.instance import AgentInstance
-from fireside.agents.loops.pydantic_ai import SUMMARY_PROMPT
+from fireside.agents.loops.async_compaction import SUMMARY_PROMPT, AsyncCompaction
 from fireside.agents.tools import ENOUGH, TurnDeps
 from fireside.llm.config import LlmConfig, ModelConfig, ModelDefaults
 from fireside.llm.gateway import build_gateway
@@ -48,11 +47,11 @@ from fireside.play.prompts import (
     VOICE_TASK,
 )
 from fireside.play.reading import reading_beats
-from fireside.play.service.agent_tools import RollSpec, TurnTools, documents_by_path
+from fireside.play.service.agent_tools import RollSpec, TurnTools, documents_by_path, private_records
 from fireside.play.service.director import DirectorService, DirectorTrigger
-from fireside.play.service.seat_agent import SeatAgent
+from tests.support.background_jobs import BackgroundJobs
 from fireside.play.service.table import CALCULATION_RESULT_NOTE
-from fireside.store.orm.session import close_current_session, get_current_session
+from fireside.store.orm.session import get_current_session
 from fireside.store.orm.transaction import transaction_scope
 from fireside.world.service.entities import EntityService
 from fireside.world.service.worlds import WorldService
@@ -939,8 +938,8 @@ async def test_a_seats_private_records_hold_only_its_own_notebook_and_the_clues_
     quinn_fresh = (await bench.seats(fresh.id))["Quinn"]
     # What compaction restores beside a seat's summary: its notebook and its clues, never another seat's or the GM's.
     async with bench.env.read():
-        seen = json.loads(await bench.turns.private_records(mara))
-        empty = await bench.turns.private_records(quinn_fresh)
+        seen = json.loads(await private_records(bench.table, mara.game_id, mara.id))
+        empty = await private_records(bench.table, quinn_fresh.game_id, quinn_fresh.id)
     assert seen == {
         "notebook": "Mara suspects the ferryman.",
         "clues": [
@@ -2131,7 +2130,9 @@ async def test_a_busy_beat_still_hands_off_within_the_ordinary_tool_budget(bench
     game = await bench.open()
     seats = await bench.seats(game.id)
     traces = _Traces()
-    monkeypatch.setattr(bench.turns, "agent_host", AgentHost(bench.turns.agent_host.gateway, traces=traces))
+    monkeypatch.setattr(
+        bench.turns, "agent_host", AgentHost(bench.turns.agent_host.gateway, windows=bench.windows, traces=traces)
+    )
     reads = 40
     script = _reply(
         *[{"tool_name": "read_doc", "arguments": {"ref": "Mara"}}] * reads,
@@ -2172,68 +2173,63 @@ def test_compaction_threshold_takes_whichever_gate_fires_first():
     assert HarnessSettings(compact_target_fraction=0.5, compact_trigger_tokens=None).compact_threshold(10_000) == 5_000
 
 
-def _compaction(bench, game_id, seat_id):
-    """The background compaction of the seat's agent, as a table holds it."""
-    return SeatAgent(bench.turns, game_id, seat_id).compaction
-
-
 async def test_compaction_becomes_due_at_the_absolute_trigger(bench):
     game = await bench.open(bench.me())
     gm = (await bench.seats(game.id))["GM"]
     await bench.turns.run(game.id, gm.id)
     await _inflate(bench, gm.id)
-    compaction = _compaction(bench, game.id, gm.id)
-
-    async def due() -> bool:
-        async with bench.env.read() as repos:
-            return await compaction.due(await repos.conversation_windows.get(gm.id))
-
-    assert not await due()
+    jobs = BackgroundJobs()
+    await bench.take_turn(gm, jobs)
+    assert not jobs.tasks
     bench.turns.agent_host.templates = _Templates(HarnessSettings(compact_trigger_tokens=1_000))
-    assert await due()
+    await bench.take_turn(gm, jobs)
+    assert len(jobs.tasks) == 1
+    await jobs.finish()
     bench.turns.agent_host.templates = _Templates(HarnessSettings(compact=False, compact_trigger_tokens=1_000))
-    assert not await due()
-    # A paused table stays quiet whatever its conversations hold.
-    bench.turns.agent_host.templates = _Templates(HarnessSettings(compact_trigger_tokens=1_000))
+    await bench.take_turn(gm, jobs)
+    assert len(jobs.tasks) == 1
     async with bench.env.write():
         await bench.table.set_pace(game.id, "paused")
-    assert not await due()
+    with pytest.raises(DomainError) as interrupted:
+        await bench.take_turn(gm, jobs)
+    assert interrupted.value.code == ErrorCode.E_INTERRUPTED and len(jobs.tasks) == 1
+
+
+def _hold_summary(monkeypatch):
+    summarized, release = asyncio.Event(), asyncio.Event()
+    summarize = AsyncCompaction._summarize
+
+    async def held(self, *args):
+        summary = await summarize(self, *args)
+        summarized.set()
+        await release.wait()
+        return summary
+
+    monkeypatch.setattr(AsyncCompaction, "_summarize", held)
+    return summarized, release
 
 
 async def test_background_compaction_keeps_turns_committed_meanwhile(bench, monkeypatch):
     game = await bench.open(bench.me())
     gm = (await bench.seats(game.id))["GM"]
     await bench.turns.run(game.id, gm.id)
-    snapshot = await _inflate(bench, gm.id)
-    original = AgentInstance.compact
-    summarized, release = asyncio.Event(), asyncio.Event()
-
-    async def slow(self, **kwargs):
-        compacted = await original(self, **kwargs)
-        summarized.set()
-        await release.wait()
-        return compacted
-
-    monkeypatch.setattr(AgentInstance, "compact", slow)
-
-    async def compact_in_background() -> bool:
-        try:
-            return await _compaction(bench, game.id, gm.id).run()
-        finally:
-            await close_current_session()
-
-    task = asyncio.create_task(compact_in_background())
-    await summarized.wait()
-    # Play continues on the full history while the summary is pending.
+    await _inflate(bench, gm.id)
+    bench.turns.agent_host.templates = _Templates(HarnessSettings(compact_trigger_tokens=1_000))
+    jobs = BackgroundJobs()
+    summarized, release = _hold_summary(monkeypatch)
+    jobs.release.set()
+    await bench.take_turn(gm, jobs)
+    await asyncio.wait_for(summarized.wait(), 10)
+    snapshot = await bench.windows.load(gm.id)
     async with bench.env.write():
         await bench.table.narrate(game.id, "Meanwhile the tide turns.")
     await bench.turns.run(game.id, gm.id)
-    during = await bench.env.repos.conversation_windows.get(gm.id)
+    during = await bench.windows.load(gm.id)
     cursor = await bench.env.repos.seat_turn_cursors.get(gm.id)
     release.set()
-    assert await task
-    after = await bench.env.repos.conversation_windows.get(gm.id)
-    kept = json.loads(during.messages_json)[len(json.loads(snapshot)) :]
+    await jobs.finish()
+    after = await bench.windows.load(gm.id)
+    kept = json.loads(during.messages_json)[len(json.loads(snapshot.messages_json)) :]
     assert kept and json.loads(after.messages_json)[-len(kept) :] == kept
     assert len(json.loads(after.messages_json)) < len(json.loads(during.messages_json))
     assert await bench.env.repos.seat_turn_cursors.get(gm.id) == cursor
@@ -2244,30 +2240,28 @@ async def test_background_compaction_keeps_turns_committed_meanwhile(bench, monk
 
 async def test_a_summary_of_a_rewritten_history_is_discarded(bench, monkeypatch):
     traces = _Traces()
-    monkeypatch.setattr(bench.turns, "agent_host", AgentHost(bench.turns.agent_host.gateway, traces=traces))
+    monkeypatch.setattr(bench.turns.agent_host, "traces", traces)
     game = await bench.open(bench.me())
     gm = (await bench.seats(game.id))["GM"]
     await bench.turns.run(game.id, gm.id)
     await _inflate(bench, gm.id)
-    original = AgentInstance.compact
-
-    async def switch_model_meanwhile(self, **kwargs):
-        compacted = await original(self, **kwargs)
-        async with bench.env.write():
-            current = await bench.env.repos.conversation_windows.get(gm.id)
-            await bench.env.repos.conversation_windows.put(
-                gm.id, current.model_copy(update={"model_id": "other:model", "messages_json": "[]"})
-            )
-        return compacted
-
-    monkeypatch.setattr(AgentInstance, "compact", switch_model_meanwhile)
-    assert not await _compaction(bench, game.id, gm.id).run()
-    async with bench.env.read() as repos:
-        current = await repos.conversation_windows.get(gm.id)
+    bench.turns.agent_host.templates = _Templates(HarnessSettings(compact_trigger_tokens=1_000))
+    jobs = BackgroundJobs()
+    summarized, release = _hold_summary(monkeypatch)
+    jobs.release.set()
+    await bench.take_turn(gm, jobs)
+    await asyncio.wait_for(summarized.wait(), 10)
+    async with bench.env.write() as repos:
+        window = await bench.windows.load(gm.id)
+        await repos.conversation_windows.put(
+            gm.id, window.model_copy(update={"model_id": "other:model", "messages_json": "[]"})
+        )
+    release.set()
+    await jobs.finish()
+    current = await bench.windows.load(gm.id)
     assert (current.model_id, current.messages_json) == ("other:model", "[]")
-    # Discarded compactions record compaction=False in their trace instead of claiming success.
-    compact_traces = [t for t in traces.recorded if t.purpose == "compact"]
-    assert len(compact_traces) == 1 and compact_traces[0].output == {"compaction": False}
+    [trace] = [t for t in traces.recorded if t.purpose == "compact"]
+    assert trace.output == {"compaction": False}
 
 
 async def test_non_shrinking_compaction_stays_message_count_based_and_records_discarded_trace(bench, monkeypatch):
@@ -2281,14 +2275,20 @@ async def test_non_shrinking_compaction_stays_message_count_based_and_records_di
     assert SessionSnapshot.of("test:model", json.dumps([{"a": 1}, {"a": 2}])).shrinks(json.dumps([{"a": 1}]))
 
     traces = _Traces()
-    monkeypatch.setattr(bench.turns, "agent_host", AgentHost(bench.turns.agent_host.gateway, traces=traces))
+    monkeypatch.setattr(
+        bench.turns, "agent_host", AgentHost(bench.turns.agent_host.gateway, windows=bench.windows, traces=traces)
+    )
     game = await bench.open(bench.me())
     gm = (await bench.seats(game.id))["GM"]
     await bench.turns.run(game.id, gm.id)
-    before = await bench.env.repos.conversation_windows.get(gm.id)
+    jobs = BackgroundJobs()
+    bench.turns.agent_host.templates = _Templates(
+        HarnessSettings(compact_trigger_tokens=1_000, compact_keep_messages=100)
+    )
+    await bench.take_turn(gm, jobs)
+    before = await bench.windows.load(gm.id)
     assert before is not None
-    # A short session whose summary does not reduce message count is discarded and traced as compaction=False.
-    assert not await _compaction(bench, game.id, gm.id).run()
+    await jobs.finish()
     after = await bench.env.repos.conversation_windows.get(gm.id)
     assert after == before
     compact_traces = [t for t in traces.recorded if t.purpose == "compact"]
@@ -2309,19 +2309,24 @@ async def test_background_compaction_is_metered_and_traced_as_compact_on_the_sea
     await bench.turns.run(game.id, gm.id)
     models = {
         "test:cheap": ModelConfig(provider="test", model="cheap"),
-        "test:seat": ModelConfig(provider="test", model="seat"),
+        "test:seat": ModelConfig(provider="test", model="seat", tools=True),
     }
     gateway = build_gateway(
-        LlmConfig(models=models, slots=ModelDefaults(default="test:default", cheap="test:cheap")),
+        LlmConfig(
+            models=models,
+            slots=ModelDefaults(default="test:default", cheap="test:cheap"),
+            purposes={Purpose.compact: "test:cheap"},
+        ),
         repos=bench.env.repos,
         transaction=transaction_scope,
         clock=bench.env.clock,
         secrets=InMemorySecretsStore(),
     )
-    for purpose in (Purpose.compact, Purpose.gm_turn, Purpose.seat_turn):
+    assert gateway.resolve_model(Purpose.compact, CallContext()).id == "test:cheap"
+    for purpose in (Purpose.gm_turn, Purpose.seat_turn):
         assert gateway.resolve_model(purpose, CallContext()).id == "test:default"
     traces = _Traces()
-    monkeypatch.setattr(bench.turns, "agent_host", AgentHost(gateway, traces=traces))
+    monkeypatch.setattr(bench.turns, "agent_host", AgentHost(gateway, windows=bench.windows, traces=traces))
 
     async def ledger() -> dict:
         async with bench.env.read() as repos:
@@ -2331,8 +2336,11 @@ async def test_background_compaction_is_metered_and_traced_as_compact_on_the_sea
         async with bench.env.write():
             await bench.table.set_model(game.id, gm.id, override)
         await _inflate(bench, gm.id)
+        jobs = BackgroundJobs()
+        bench.turns.agent_host.templates = _Templates(HarnessSettings(compact_trigger_tokens=1_000))
+        await bench.take_turn(gm, jobs)
         calls, before = len(TestProviderControl.history()), await ledger()
-        assert await _compaction(bench, game.id, gm.id).run()
+        await jobs.finish()
         assert [c["purpose"] for c in TestProviderControl.history()[calls:]] == [Purpose.compact]
         recorded = [(u.purpose, u.model) for i, u in (await ledger()).items() if i not in before]
         return recorded, traces.recorded[-1]
@@ -2394,7 +2402,10 @@ async def test_background_compaction_summarizes_the_gm_and_a_seat_with_their_own
     try:
         for seat in (gm, mara):
             await _inflate(bench, seat.id)
-            assert await _compaction(bench, game.id, seat.id).run()
+            jobs = BackgroundJobs()
+            bench.turns.agent_host.templates = _Templates(HarnessSettings(compact_trigger_tokens=1_000))
+            await bench.take_turn(seat, jobs)
+            await jobs.finish()
     finally:
         TestProviderControl.unregister_responder(Purpose.compact)
     gm_request, seat_request = requests
@@ -2403,6 +2414,6 @@ async def test_background_compaction_summarizes_the_gm_and_a_seat_with_their_own
     # Each summary is followed by its own seat's current records, verbatim.
     async with bench.env.read() as repos:
         for seat, held in ((gm, "director_brief"), (mara, "The private bell number is 712.")):
-            records = await bench.turns.private_records(seat)
+            records = await private_records(bench.table, seat.game_id, seat.id)
             assert held in records
             assert await _summary(repos, seat.id) == f"The bell rang twice.\n\nCurrent private records\n{records}"

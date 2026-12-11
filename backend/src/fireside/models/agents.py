@@ -48,7 +48,8 @@ class HarnessSettings(BaseModel):
         le=10_000_000,
         description="Absolute history size in tokens that also triggers compaction; the lower threshold wins",
     )
-    compact_keep_tool_pairs: int = Field(3, ge=0, le=50, description="Recent tool calls to keep during compaction")
+    # Older role configurations include this setting for the former in-run tool-result tier.
+    compact_keep_tool_pairs: int = Field(3, ge=0, le=50, description="Legacy in-run tool-result retention setting")
     compact_keep_messages: int = Field(
         8, ge=2, le=100, description="Recent messages to preserve verbatim during summarization"
     )

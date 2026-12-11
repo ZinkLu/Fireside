@@ -187,7 +187,7 @@ class GameRoom:
 
     @property
     def idle(self) -> bool:
-        """Whether nothing of the room is queued or in progress: no lane run and no seat's background compaction."""
+        """Whether the room's lanes and background jobs have all finished."""
         if self.main.active or self.director.active:
             return False
         return not any(agent.busy for agent in self._agents.values())
@@ -213,7 +213,7 @@ class GameRoom:
         self.main.trigger()
 
     def pause(self) -> None:
-        """Stop in-flight AI work now: the main stage, the Director and the seats' compaction. A new trigger starts
+        """Stop in-flight AI work now: the main stage, the Director and the seats' background jobs. A new trigger starts
         them again."""
         self.error = self.failed_seat = None
         self.main.cancel()
@@ -250,6 +250,10 @@ class GameRoom:
 
     def _on_game_event(self, event: GameEventAppended | GameUpdated) -> None:
         if event.game_id == self.game_id:
+            if isinstance(event, GameUpdated) and event.ended:
+                # The final publication is durable. Close the agents before post-commit work can start.
+                for agent in self._agents.values():
+                    agent.close()
             self.director.trigger()
 
     def _on_seat_changed(self, event: SeatChanged) -> None:

@@ -366,7 +366,7 @@ class TableService(BaseService):
     async def _save(self, game: Game) -> Game:
         game = game.model_copy(update={"updated_at": self.clock.now()})
         await self.games.save(game)
-        self.collector.collect(GameUpdated(game_id=game.id))
+        self.collector.collect(GameUpdated(game_id=game.id, ended=game.status == "ended"))
         return game
 
     async def scene_visibility(self, game: Game) -> EventVisibility:

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
+from functools import partial
+
 from fireside_ioc import BaseService
 from fireside_kernel.context import write_transaction
 from fireside_kernel.repositories import TransactionScope
@@ -18,12 +21,17 @@ class FiresideConversationStore(BaseService):
     conversation_windows: ConversationWindowRepository
     transaction: TransactionScope
 
-    async def load(self, seat_id: SeatId) -> ConversationWindow | None:
+    async def load(self, key: str) -> ConversationWindow | None:
         """The seat's conversation as last committed, or None before its first turn."""
-        return await self.conversation_windows.get(seat_id)
+        return await self.conversation_windows.get(SeatId(key))
 
     async def save(
-        self, seat_id: SeatId, session: ConversationWindow, *, previous: ConversationWindow | None
+        self,
+        key: str,
+        window: ConversationWindow,
+        *,
+        previous: ConversationWindow | None,
+        after_commit: Callable[[ConversationWindow], Awaitable[None]] | None = None,
     ) -> ConversationWindow:
         """Save a turn against the conversation it loaded, preserving any intervening background summary.
 
@@ -34,22 +42,24 @@ class FiresideConversationStore(BaseService):
         """
         if not write_transaction.get():
             raise RuntimeError("A seat's conversation is saved in the write that publishes its turn.")
-        if previous is not None and previous.model_id == session.model_id:
-            current = await self.conversation_windows.get(seat_id)
+        if previous is not None and previous.model_id == window.model_id:
+            current = await self.conversation_windows.get(SeatId(key))
             if (
                 current is not None
-                and current.model_id == session.model_id
+                and current.model_id == window.model_id
                 and current.messages_json != previous.messages_json
             ):
                 snapshot = SessionSnapshot.of(previous.model_id, previous.messages_json)
-                reconciled = snapshot.splice(current.messages_json, session.messages_json)
+                reconciled = snapshot.splice(current.messages_json, window.messages_json)
                 # A rewritten prefix belongs to the new window. Only an append can inherit the stored summary.
                 if reconciled is not None:
-                    session = session.model_copy(update={"messages_json": reconciled})
-        await self.conversation_windows.put(seat_id, session)
-        return session
+                    window = window.model_copy(update={"messages_json": reconciled})
+        await self.conversation_windows.put(SeatId(key), window)
+        if after_commit is not None:
+            self.conversation_windows.after_commit(partial(after_commit, window))
+        return window
 
-    async def splice(self, seat_id: SeatId, snapshot: SessionSnapshot, compacted_json: str) -> bool:
+    async def splice(self, key: str, snapshot: SessionSnapshot, compacted_json: str) -> bool:
         """Write a background summary back by compare-and-swap, in one short transaction of its own.
 
         The summary replaces the snapshot it was written from only while the stored conversation is still written for
@@ -58,13 +68,13 @@ class FiresideConversationStore(BaseService):
         a rewritten history or a deleted seat, is discarded and False returned.
         """
         async with self.transaction():
-            current = await self.conversation_windows.get(seat_id)
+            current = await self.conversation_windows.get(SeatId(key))
             if current is None or current.model_id != snapshot.model_id:
                 return False
             spliced = snapshot.splice(compacted_json, current.messages_json)
             if spliced is None:
                 return False
-            await self.conversation_windows.put(seat_id, current.model_copy(update={"messages_json": spliced}))
+            await self.conversation_windows.put(SeatId(key), current.model_copy(update={"messages_json": spliced}))
             return True
 
 

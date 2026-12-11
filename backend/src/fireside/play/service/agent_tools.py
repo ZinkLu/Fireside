@@ -141,7 +141,7 @@ def _search_note(found: Search, doc_type: str | None) -> str:
     return " ".join(notes)
 
 
-async def private_records(tables: TableService, game_id: GameId, seat_id: SeatId) -> dict[str, object]:
+async def private_records(tables: TableService, game_id: GameId, seat_id: SeatId) -> str:
     """A seat's own durable records: its notebook, the clues it can see and, for the GM, the Director brief.
 
     Clues are the reveals visible to the seat: those laid on the scene while it was present and those given to it
@@ -167,7 +167,7 @@ async def private_records(tables: TableService, game_id: GameId, seat_id: SeatId
     ]
     if clues:
         records["clues"] = clues
-    return records
+    return json.dumps(records, ensure_ascii=False) if records else ""
 
 
 class TurnTools:

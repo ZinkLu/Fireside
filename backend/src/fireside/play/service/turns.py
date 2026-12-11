@@ -33,9 +33,7 @@ from fireside_kernel.errors import DomainError, ErrorCode, ValidationError
 from fireside_kernel.repositories import TransactionScope
 
 from fireside.agents.host import AgentHost
-from fireside.agents.loop import LoopAgent, TextPartKey
-from fireside.agents.service.conversations import FiresideConversationStore
-from fireside.models.agents import ConversationWindow
+from fireside.agents.loop import Conversation, LoopAgent, TextPartKey
 from fireside.models.ids import GameId, SeatId
 from fireside.models.llm import CallContext, Purpose
 from fireside.models.module import ModuleContent
@@ -49,15 +47,13 @@ from fireside.play.prompts import (
     DEFAULT_GM_PERSONA,
     DIRECTOR_BASE,
     GM_BASE,
-    GM_COMPACTION_FOCUS,
     SEAT_BASE,
-    SEAT_COMPACTION_FOCUS,
     SEAT_POSTURES,
     VOICE_TASK,
 )
 from fireside.play.prompts.assembler import PromptAssembler, rule_attribute_keys, rule_mode
 from fireside.play.public_output import CHARACTER, NARRATION, Block, TurnOutput, segments
-from fireside.play.service.agent_tools import TurnTools, private_records
+from fireside.play.service.agent_tools import TurnTools
 from fireside.play.service.games import gm_seat
 from fireside.store.repos.games import SeatTurnCursorRepository
 
@@ -133,11 +129,6 @@ def stage_input(events: Sequence[GameEvent], seat_id: SeatId) -> list[GameEvent]
     return [e for e in stage_events(events) if not (e.kind == "note" and e.author_seat_id == seat_id)]
 
 
-def compaction_focus(seat: Seat) -> str:
-    """What the background summary keeps for the GM or a character."""
-    return GM_COMPACTION_FOCUS if seat.role == "gm" else SEAT_COMPACTION_FOCUS
-
-
 def scene_view(game: Game, seats: Sequence[Seat], content: ModuleContent) -> dict[str, object]:
     """The shared scene with the seated characters on and off it, as the GM sees it."""
     place = content.entity(game.scene.place) if game.scene.place is not None else None
@@ -158,7 +149,6 @@ class TurnService(BaseService):
     agent_host: AgentHost
     transaction: TransactionScope
     seat_turn_cursors: SeatTurnCursorRepository
-    conversations: FiresideConversationStore
     game_service: GameService
     table_service: TableService
     rule_tool_service: RuleToolService
@@ -396,8 +386,8 @@ class TurnService(BaseService):
 
     async def run(
         self, game_id: GameId, seat_id: SeatId, *, on_draft: DraftSink | None = None, agent: LoopAgent | None = None
-    ) -> ConversationWindow:
-        """Play the AI seat's turn and return the conversation it saved with the turn's events.
+    ) -> None:
+        """Play the AI seat's turn and publish its events.
 
         The turn runs on `agent`, the seat's long-lived agent, when one is given.
         """
@@ -408,7 +398,6 @@ class TurnService(BaseService):
         gm = seat.role == "gm"
         seats = await self.table_service.seats.for_game(game_id)
         session = await self.seat_turn_cursors.get(seat_id)
-        window = await self.conversations.load(seat_id)
         cursor = session.last_synced_seq if session else 0
         briefed = session.brief_seq if session else 0
         content = (await self.game_service.version(game)).content
@@ -441,7 +430,6 @@ class TurnService(BaseService):
             if gm
             else await self._seat_prompt(game, seat, seats, content, fresh)
         )
-        model = self.agent_host.context_model(instance.template, instance.purpose, ctx)
         # A seat's draft reaches exactly the audience its events will: the scene while it is present, otherwise only
         # the GM and itself. The GM's narration follows the scene as its tools change it.
         seat_audience = (
@@ -466,17 +454,13 @@ class TurnService(BaseService):
             ctx=ctx,
             tools=tools.catalogue(),
             max_tool_calls=self.config.max_tool_calls,
-            history_json=window.messages_json if window else None,
-            previous_model=window.model_id if window else None,
             completion_check=check_beat if gm else None,
             on_text=stream if on_draft is not None else None,
             on_response=output.add,
             append_template_prompt=not gm,
             ephemeral_prompt=self._my_note(seat),
-            agent=agent,
+            agent=agent if agent is not None else instance.loop.agent(Conversation(key=seat.id)),
         )
-        if not result.session_json:
-            raise RuntimeError("The agent harness did not return a durable message history.")
         async with tools.write():
             await self._publish(tools, output.blocks)
             # The horizon moves past everything committed so far, this turn's own events included, so the next turn
@@ -490,10 +474,8 @@ class TurnService(BaseService):
                     brief_seq=brief.seq if brief else briefed,
                 )
             )
-            saved = await self.conversations.save(
-                seat.id, ConversationWindow(model_id=model.id, messages_json=result.session_json), previous=window
-            )
-        return saved
+            if result.commit is not None:
+                await result.commit()
 
     async def voice(
         self, game_id: GameId, *, on_draft: DraftSink | None = None, agent: LoopAgent | None = None
@@ -518,7 +500,6 @@ class TurnService(BaseService):
         if not gm.is_ai:
             raise ValidationError("The GM seat has a human controller.")
         session = await self.seat_turn_cursors.get(gm.id)
-        window = await self.conversations.load(gm.id)
         cursor = session.last_synced_seq if session else 0
         content = (await self.game_service.version(game)).content
         visibility = await self.table_service.scene_visibility(game)
@@ -556,12 +537,11 @@ class TurnService(BaseService):
             tools=tools.catalogue(),
             max_tool_calls=0,
             tool_choice="none",
-            history_json=window.messages_json if window else None,
-            previous_model=window.model_id if window else None,
             on_text=stream if on_draft is not None else None,
             on_response=output.add,
             append_template_prompt=False,
-            agent=agent,
+            ephemeral=True,
+            agent=agent if agent is not None else instance.loop.agent(Conversation(key=gm.id)),
         )
         # The fork's transcript and reasoning are dropped here: only the figure's published line remains.
         async with tools.write():
@@ -573,11 +553,6 @@ class TurnService(BaseService):
             await self.table_service.post_voice(
                 game_id, voice, segments(output.blocks), client_key=f"voice:{gm.id}:{start_seq}"
             )
-
-    async def private_records(self, seat: Seat) -> str:
-        """The seat's exact durable records, merged into a compaction summary."""
-        records = await private_records(self.table_service, seat.game_id, seat.id)
-        return json.dumps(records, ensure_ascii=False) if records else ""
 
     async def _publish(self, tools: TurnTools, blocks: Sequence[Block]) -> None:
         """Publish the turn's public blocks. A GM beat's handoff takes effect in the same write, after its narration.

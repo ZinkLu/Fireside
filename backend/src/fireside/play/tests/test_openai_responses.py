@@ -60,7 +60,7 @@ async def test_reasoning_table_uses_native_tools_through_responses(bench, monkey
         transport=httpx.MockTransport(respond),
     )
     director = await bench.env.load(DirectorService)
-    host = AgentHost(gateway)
+    host = AgentHost(gateway, windows=bench.windows)
     monkeypatch.setattr(bench.turns, "agent_host", host)
     monkeypatch.setattr(director, "agent_host", host)
     game = await bench.open()

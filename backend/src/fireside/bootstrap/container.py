@@ -96,6 +96,7 @@ class Container(ApplicationContainer):
         from fireside.agents.host import AgentHost
 
         async def agent_host() -> AgentHost:
+            from fireside.agents.service.conversations import FiresideConversationStore
             from fireside.agents.service.traces import RepoTraceSink
             from fireside.agents.templates import ConfigTemplateSource
 
@@ -103,6 +104,7 @@ class Container(ApplicationContainer):
                 self.gateway,
                 templates=ConfigTemplateSource(self.config.agents),
                 traces=await self.load(RepoTraceSink),
+                windows=await self.load(FiresideConversationStore),
                 config=self.config.agents,
             )
 

@@ -14,7 +14,7 @@ from fireside.models.agents import ConversationWindow
 async def test_save_reconciles_only_a_turn_still_extending_its_original_history(bench, rewrite):
     game = await bench.open()
     gm = (await bench.seats(game.id))["GM"]
-    store = bench.turns.conversations
+    store = bench.windows
     previous = ConversationWindow(
         model_id="test:default",
         messages_json=json.dumps(["one", "two", "three", "four"], separators=(",", ":")),
@@ -48,8 +48,9 @@ async def test_a_reconciled_save_rolls_back_with_the_turn(bench):
     game = await bench.open()
     gm = (await bench.seats(game.id))["GM"]
     async with bench.env.read():
-        previous = await bench.turns.run(game.id, gm.id)
-    store = bench.turns.conversations
+        await bench.turns.run(game.id, gm.id)
+        previous = await bench.windows.load(gm.id)
+    store = bench.windows
     assert await store.splice(gm.id, SessionSnapshot.of(previous.model_id, previous.messages_json), '["summary"]')
     async with bench.env.read():
         compacted = await store.load(gm.id)

@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 
 import pytest
 from fireside.agents.host import AgentHost
+from fireside.agents.service.conversations import FiresideConversationStore
 from fireside.models.ids import EntityId, GameId, SeatId
 from fireside.llm.secrets import InMemorySecretsStore
 from fireside.llm.config import LlmConfig
@@ -41,6 +42,7 @@ class Bench:
     seeded: Seeded
     games: GameService
     table: TableService
+    windows: FiresideConversationStore
     turns: TurnService
     dice: LoadedDice
     opened: list[GameId] = field(default_factory=list)
@@ -73,6 +75,16 @@ class Bench:
     async def visible(self, game_id: GameId, seat_id: SeatId | None) -> list[GameEvent]:
         async with self.env.read() as repos:
             return list(await repos.game_events.visible(game_id, seat_id))
+
+    async def take_turn(self, seat, jobs) -> None:
+        """Publish a turn on its seat's agent with a controllable host spawner."""
+        from fireside.play.service.seat_agent import SeatAgent
+
+        if seat.role != "gm":
+            async with self.env.write():
+                await self.table.call_on(seat.game_id, [seat.id])
+        async with self.env.read():
+            await SeatAgent(self.turns, seat.game_id, seat.id, spawn=jobs.spawn).take_turn()
 
     async def step(self, game_id: GameId) -> str:
         """Run one step the way a game room does and return its kind."""
@@ -115,7 +127,7 @@ async def bench(tmp_path) -> AsyncGenerator[Bench]:
         secrets=InMemorySecretsStore(),
     )
     dice = LoadedDice()
-    env.container.bind_instance(AgentHost, AgentHost(gateway))
+    env.container.bind_instance(AgentHost, AgentHost(gateway, windows=await env.load(FiresideConversationStore)))
     env.container.bind_instance(Dice, dice)
     yield Bench(
         env=env,
@@ -123,6 +135,7 @@ async def bench(tmp_path) -> AsyncGenerator[Bench]:
         games=await env.load(GameService),
         table=await env.load(TableService),
         turns=await env.load(TurnService),
+        windows=await env.load(FiresideConversationStore),
         dice=dice,
     )
     await env.db.dispose()

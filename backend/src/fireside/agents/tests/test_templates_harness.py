@@ -11,10 +11,12 @@ import pytest
 from fireside.agents.host import AgentHost
 from fireside.agents.config import AgentRoleConfig, AgentsConfig
 from fireside.agents.templates import ConfigTemplateSource
-from fireside.agents.loops import pydantic_ai as generic_loop
+from fireside.agents.loops import async_compaction, pydantic_ai
+from fireside.agents.loops.async_compaction import DEFAULT_SUMMARY_FOCUS, SUMMARY_PROMPT
+from fireside.agents.loop import Conversation
+from tests.support.background_jobs import BackgroundJobs
+from fireside.models.agents import ConversationWindow
 from fireside.agents.loops.pydantic_ai import (
-    DEFAULT_SUMMARY_FOCUS,
-    SUMMARY_PROMPT,
     TurnSpillStore,
     bind_tools,
     build_capabilities,
@@ -28,7 +30,6 @@ from fireside.llm.gateway import build_gateway
 from fireside.llm.secrets import InMemorySecretsStore
 from fireside.llm.testing import OfflineResponder, TestProviderControl
 from fireside.store.orm.transaction import transaction_scope
-from fireside_kernel.errors import DomainError
 from fireside.models.llm import CallContext, Purpose
 from tests.support.env import make_env
 from pydantic_ai import Agent
@@ -216,18 +217,49 @@ async def test_background_compaction_summarizes_with_the_focus_and_appends_the_p
     async def private_records() -> str:
         return records
 
-    agent = await AgentHost(_gateway(env)).instance("npc", Purpose.compact.value)
-    with _answering(Purpose.compact, summarize):
-        run = await agent.compact(
-            session_json=ModelMessagesTypeAdapter.dump_json(_long_history()).decode(),
-            ctx=CallContext(),
-            private_records=private_records,
-            compaction_focus=focus,
+    class Windows:
+        window = ConversationWindow(
+            model_id="test:window", messages_json=ModelMessagesTypeAdapter.dump_json(_long_history()).decode()
         )
+
+        async def load(self, key):
+            return self.window
+
+        async def save(self, key, window, *, previous, after_commit):
+            assert previous == self.window
+            self.window = window
+            await after_commit(window)
+
+        async def splice(self, key, snapshot, compacted_json):
+            spliced = snapshot.splice(compacted_json, self.window.messages_json)
+            assert spliced is not None
+            self.window = self.window.model_copy(update={"messages_json": spliced})
+            return True
+
+    windows, jobs = Windows(), BackgroundJobs()
+    host = AgentHost(
+        _gateway(env),
+        windows=windows,
+        templates=ConfigTemplateSource(
+            AgentsConfig(roles={"npc": AgentRoleConfig(compact_trigger_tokens=1000, compact_keep_messages=2)})
+        ),
+    )
+    instance = await host.instance("npc", Purpose.seat_turn.value)
+    agent = await host.agent(
+        "npc",
+        Conversation(key="tower", spawn=jobs.spawn, private_records=private_records, compaction_focus=lambda: focus),
+    )
+    with _answering(Purpose.compact, summarize), _answering(Purpose.seat_turn, lambda messages, seed: "At the gate."):
+        result = await instance.run(
+            prompt="Latest beat.", instructions="Continue.", output_type=str, ctx=CallContext(), agent=agent
+        )
+        await result.commit()
+        await jobs.finish()
     [request] = requests
     _assert_summarized_with(focus, request)
-    restored = ModelMessagesTypeAdapter.validate_json(run.messages_json)
+    restored = ModelMessagesTypeAdapter.validate_json(windows.window.messages_json)
     [summary] = [p.content for m in restored for p in m.parts if isinstance(p, CompactionPart)]
+    assert "Latest beat." in windows.window.messages_json
     assert summary == f"A quiet tower.\n\nCurrent private records\n{records}"
 
 
@@ -258,8 +290,9 @@ TABLETOP_WORDS = {
 
 def test_the_generic_loop_carries_no_tabletop_wording():
     """Callers supply any domain focus; the loop's summary request, default focus and comments name no table role."""
-    words = set(re.findall(r"\b[a-z]+\b", Path(generic_loop.__file__).read_text("utf-8").lower()))
-    assert not words & TABLETOP_WORDS
+    for module in (pydantic_ai, async_compaction):
+        words = set(re.findall(r"\b[a-z]+\b", Path(module.__file__).read_text("utf-8").lower()))
+        assert not words & TABLETOP_WORDS, module.__name__
 
 
 def test_model_switch_keeps_dialogue_and_tool_pairs_without_provider_artifacts():

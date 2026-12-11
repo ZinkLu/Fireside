@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Generic, Literal, NamedTuple, Protocol, TypeAlias, TypeVar, override
@@ -90,6 +91,20 @@ class LoopTool:
         return argument_schema(self.args)
 
 
+type Commit = Callable[[], Awaitable[None]]
+type Spawn = Callable[[Callable[[], Awaitable[None]]], asyncio.Task[None]]
+
+
+@dataclass(frozen=True)
+class Conversation:
+    """An opaque identity and the host services available throughout a conversation."""
+
+    key: str
+    spawn: Spawn | None = None
+    private_records: Callable[[], Awaitable[str]] | None = None
+    compaction_focus: Callable[[], str] | None = None
+
+
 @dataclass(frozen=True)
 class LoopRequest(Generic[OutT]):
     "All inputs for a single agent run."
@@ -104,13 +119,13 @@ class LoopRequest(Generic[OutT]):
     ctx: CallContext
     deps: TurnDeps
     max_tool_calls: int
-    history_json: str | None = None
+    # Dialogue supplied as input by the authoring workspace. The agent owns its own continuation state.
     history: tuple[Message, ...] = ()
-    previous_model: str | None = None
     max_tokens: int | None = None
     tool_choice: ToolChoice = "auto"
-    # Text sent after the prompt, behind a cache boundary that ends the prompt, in this run's requests only. The
-    # session the run returns keeps the prompt without it, so the next run repeats the cached prefix exactly.
+    # A discarded fork reads the same conversation and stages no changes to it.
+    ephemeral: bool = False
+    # Current-turn context (such as a notebook). Each engine handles its own caching and retention.
     ephemeral_prompt: str = ""
     # Cumulative output for display. This callback never writes table state.
     on_output: Callable[[str], None] | None = None
@@ -124,36 +139,22 @@ class LoopRequest(Generic[OutT]):
 
 
 @dataclass(frozen=True)
-class CompactionRequest:
-    "Summarize a stored session outside any turn."
-
-    purpose: str  # Ledger purpose
-    name: str
-    harness: HarnessSettings
-    ctx: CallContext
-    deps: TurnDeps
-    session_json: str
-
-
-@dataclass(frozen=True)
 class LoopResult(Generic[OutT]):
     "Agent output and accounting observations."
 
     output: OutT
     requests: int  # Model requests across the tool loop
     usage: Usage | None
-    messages_json: str | None  # Harness transcript, as every request sent it
-
-    session_json: str | None = None  # The durable history, without the run's ephemeral prompt
+    commit: Commit | None = None  # Persist opaque state in the caller's publication transaction.
 
 
 @dataclass
 class LoopCapture:
-    "Partial observations retained when a run fails."
+    "Optional engine diagnostics and partial accounting retained when a run fails."
 
     requests: int = 0
     usage: Usage | None = None
-    messages_json: str | None = None
+    trace_json: str | None = None  # Engine-specific diagnostic payload carried to the trace as written.
 
 
 class ToolNames(Protocol):
@@ -184,24 +185,18 @@ class PrefixedToolNames:
 
 
 class LoopAgent(Protocol):
-    """A long-lived agent of one conversation, reused by every run of it.
-
-    It keeps its model, its frozen instructions and its capabilities from run to run; each run brings its own prompt,
-    history, tools and dependencies. A run whose instructions or model differ from the ones the agent holds rebuilds it
-    first, so the agent never answers with stale configuration. Its runs never overlap, while a background
-    compaction of the conversation may run beside them.
-    """
+    """One conversation with sequential foreground runs. Its implementation owns continuation and housekeeping."""
 
     async def run[OutT: BaseModel | str](
         self, request: LoopRequest[OutT], capture: LoopCapture
     ) -> LoopResult[OutT]: ...
 
-    async def compact(self, request: CompactionRequest, capture: LoopCapture) -> str:
-        "Summarize a stored session of this conversation, under the request's own purpose."
+    def cancel(self) -> None:
+        """Stop background work. The conversation can resume on its next run."""
         ...
 
     def close(self) -> None:
-        "Release what the agent holds; a later run builds it again."
+        "Release the conversation and stop its background work."
         ...
 
 
@@ -219,22 +214,15 @@ class AgentLoop(Protocol):
         self, request: LoopRequest[OutT], capture: LoopCapture
     ) -> LoopResult[OutT]: ...
 
-    def session_tokens(self, session_json: str) -> int:
-        "Estimate the size of the next request a stored session produces."
-        ...
-
-    async def compact(self, request: CompactionRequest, capture: LoopCapture) -> str:
-        "Return the compacted session: a summary with the private records, then the kept tail."
-        ...
-
-    def agent(self) -> LoopAgent:
-        "A long-lived agent for one conversation on this loop."
+    def agent(self, conversation: Conversation | None = None) -> LoopAgent:
+        """Open a conversation on this engine, or create a stateless agent."""
         ...
 
 
 __all__ = [
     "AgentLoop",
-    "CompactionRequest",
+    "Commit",
+    "Conversation",
     "LoopAgent",
     "LoopCapture",
     "LoopName",
@@ -242,6 +230,7 @@ __all__ = [
     "LoopResult",
     "LoopTool",
     "PrefixedToolNames",
+    "Spawn",
     "TextPartKey",
     "ToolChoice",
     "ToolFunc",

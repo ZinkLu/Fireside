@@ -15,7 +15,7 @@ from pydantic_core import CoreSchema, core_schema
 
 from fireside.agents.config import AgentsConfig
 from fireside.agents.loop import LoopTool
-from fireside.models.agents import ToolCallRecord
+from fireside.models.agents import AgentRole, ToolCallRecord
 from fireside.models.llm import CallContext
 
 logger = logging.getLogger(__name__)
@@ -40,7 +40,7 @@ class ToolOutputBudget:
 class TurnDeps:
     "Dependencies and observations scoped to one turn."
 
-    role: str
+    role: AgentRole
     ctx: CallContext
     config: AgentsConfig
     max_tool_calls: int = 4
@@ -48,10 +48,7 @@ class TurnDeps:
     output_budget: ToolOutputBudget | None = None
     # The next checkpoint re-raises the failure recorded by the tool host.
     fatal: BaseException | None = None
-    private_records: Callable[[], Awaitable[str]] | None = None
     completion_check: Callable[[], Awaitable[str | None]] | None = None
-    # What a background summary keeps. The current private records follow it verbatim.
-    compaction_focus: str = ""
 
     def check_cancel(self) -> None:
         if self.fatal is not None:

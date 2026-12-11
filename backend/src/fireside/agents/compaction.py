@@ -1,22 +1,24 @@
-"""Background compaction of durable agent sessions, shared by every role.
+"""Background compaction of durable agent sessions, for the native loop.
 
 A turn always stores its full history. Once the history crosses the role's threshold, a background run summarizes
 a snapshot of it while play continues on the full history. The snapshot is kept only as its length and a digest of its
 messages: the summary replaces the snapshot only if the stored session still begins with exactly those messages, and
 the turns committed in the meantime stay verbatim after the summary.
 
-Sessions are the loop's serialized message lists. Splicing compares and joins them as JSON, so it needs no
-knowledge of the loop's message types.
+The window store splices serialized native messages by content and preserves any appended suffix.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
+from typing import Protocol
 
 from pydantic import JsonValue
+
+from fireside.models.agents import ConversationWindow
 
 
 def session_messages(session_json: str | None) -> list[JsonValue]:
@@ -71,4 +73,23 @@ class SessionSnapshot:
         return json.dumps(spliced, ensure_ascii=False, separators=(",", ":"))
 
 
-__all__ = ["SessionSnapshot", "session_messages"]
+class WindowStore(Protocol):
+    """The native loop's active windows, addressed by opaque conversation keys."""
+
+    async def load(self, key: str) -> ConversationWindow | None: ...
+
+    async def save(
+        self,
+        key: str,
+        window: ConversationWindow,
+        *,
+        previous: ConversationWindow | None,
+        after_commit: Callable[[ConversationWindow], Awaitable[None]] | None = None,
+    ) -> ConversationWindow:
+        """Reconcile a publication with its original window and notify after the outer write commits."""
+        ...
+
+    async def splice(self, key: str, snapshot: SessionSnapshot, compacted_json: str) -> bool: ...
+
+
+__all__ = ["SessionSnapshot", "WindowStore", "session_messages"]

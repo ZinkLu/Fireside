@@ -13,6 +13,7 @@ from pydantic_ai.profiles.openai import OpenAIJsonSchemaTransformer
 from pydantic_ai.providers.anthropic import AnthropicJsonSchemaTransformer
 
 from fireside.agents.host import AgentHost
+from fireside.agents.service.conversations import FiresideConversationStore
 from fireside.agents.loop import LoopTool
 from fireside.agents.loops.pydantic_ai import PydanticAiLoop
 from fireside.agents.tools import TurnDeps, define_tool
@@ -216,7 +217,12 @@ async def deepseek_authoring(tmp_path):
     )
     spec = gateway.catalog.require(model_id)
     assert "tools" in spec.capabilities
-    host = AgentHost(gateway, templates=ConfigTemplateSource(AgentsConfig()), traces=await env.load(RepoTraceSink))
+    host = AgentHost(
+        gateway,
+        windows=await env.load(FiresideConversationStore),
+        templates=ConfigTemplateSource(AgentsConfig()),
+        traces=await env.load(RepoTraceSink),
+    )
     env.container.bind_instance(AgentHost, host)
     env.container.bind_instance(AuthoringConfig, AuthoringConfig())
     env.container.bind_instance(WebSearch, _NoSearch())

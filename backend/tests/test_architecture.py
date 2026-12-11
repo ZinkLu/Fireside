@@ -300,13 +300,61 @@ def test_provider_sdk_clients_confined_to_llmkit():
 
 
 def test_agents_harness_imports_confined_to_default_impl():
-    files = [f for f in _files("fireside.agents") if not (f.name == "pydantic_ai.py" and f.parent.name == "loops")]
+    native = {"pydantic_ai.py", "async_compaction.py"}
+    files = [f for f in _files("fireside.agents") if not (f.name in native and f.parent.name == "loops")]
     bad = [
         f"{_rel(f)}: {module}"
         for f, module in _imports(files)
         if _matches(module, {"pydantic_ai", "pydantic_ai_harness"})
     ]
     assert not bad, "\n".join(bad)
+
+
+def test_turn_service_owns_only_event_stream_state():
+    module = ast.parse((SRC / "fireside/play/service/turns.py").read_text())
+    banned = {
+        "ConversationWindow",
+        "WindowStore",
+        "SessionSnapshot",
+        "AsyncCompaction",
+        "compact",
+        "compaction_due",
+        "record_compaction",
+        "session_tokens",
+        "splice",
+        "history",
+        "FiresideConversationStore",
+        "ConversationWindowRepository",
+        "messages_json",
+        "history_json",
+        "session_json",
+        "previous_model",
+        "compaction",
+        "conversation_windows",
+    }
+    nodes = list(ast.walk(module))
+    names = {n.id for n in nodes if isinstance(n, ast.Name)}
+    names.update(n.attr for n in nodes if isinstance(n, ast.Attribute))
+    names.update(n.arg for n in nodes if isinstance(n, (ast.arg, ast.keyword)))
+    names.update(n.name.split(".")[-1] for n in nodes if isinstance(n, ast.alias))
+    names.update(n.value for n in nodes if isinstance(n, ast.Constant) and isinstance(n.value, str))
+    assert not names & banned, names & banned
+
+
+def test_worker_contracts_keep_conversation_state_opaque():
+    from dataclasses import fields
+    from fireside.agents.instance import AgentInstance, InstanceResult
+    from fireside.agents.loop import AgentLoop, LoopAgent, LoopCapture, LoopRequest, LoopResult
+
+    assert {n for n in vars(AgentLoop) if not n.startswith("_")} == {"tool_names", "run", "agent"}
+    assert "name" in AgentLoop.__annotations__
+    assert {n for n in vars(LoopAgent) if not n.startswith("_")} == {"run", "cancel", "close"}
+    assert not {"compact", "compaction_due", "record_compaction", "session_tokens"} & vars(AgentInstance).keys()
+    for contract in (LoopRequest, LoopResult, LoopCapture, InstanceResult):
+        assert not {"messages_json", "history_json", "session_json", "previous_model"} & {
+            f.name for f in fields(contract)
+        }
+    assert {"ephemeral", "ephemeral_prompt"} <= {f.name for f in fields(LoopRequest)}
 
 
 def test_agents_sdk_imports_confined_to_loop_impls():

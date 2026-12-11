@@ -47,7 +47,7 @@ class RecordingLoop:
             for name in self.creates:
                 reply = await host.call("create_document", {"name": name, "doc_type": "text", "content": ""})
                 assert not reply.is_error, reply.text
-        return LoopResult(output=AuthoringAnswer(answer=self.answer), requests=1, usage=None, messages_json=None)
+        return LoopResult(output=AuthoringAnswer(answer=self.answer), requests=1, usage=None)
 
 
 class FakeSearch:

@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import logging
 
+from fireside.agents.compaction import WindowStore
 from fireside.agents.config import AgentsConfig
 from fireside.agents.defaults import default_template
 from fireside.agents.instance import AgentInstance
-from fireside.agents.loop import AgentLoop, LoopAgent
+from fireside.agents.loop import AgentLoop, Conversation, LoopAgent
 from fireside.agents.loops import build_loop
 from fireside.agents.sources import TemplateSource, TraceSink
 from fireside.llm.gateway import Gateway
@@ -26,8 +27,10 @@ class AgentHost:
         traces: TraceSink | None = None,
         config: AgentsConfig | None = None,
         loop: AgentLoop | None = None,
+        windows: WindowStore | None = None,
     ) -> None:
         self.gateway = gateway
+        self.windows = windows
         self.templates = templates
         self.traces = traces
         self.config = config or AgentsConfig()
@@ -38,7 +41,13 @@ class AgentHost:
         "Select the configured loop and verify its dependencies."
         if self._loop_override is not None:
             return self._loop_override
-        return build_loop(template.loop or self.config.loop, gateway=self.gateway, config=self.config)
+        return build_loop(
+            template.loop or self.config.loop,
+            gateway=self.gateway,
+            config=self.config,
+            windows=self.windows,
+            record=self.record,
+        )
 
     def context_model(self, template: AgentTemplate, purpose: str, ctx: CallContext) -> ModelSpec:
         "Resolve the same model used for inference when budgeting context."
@@ -61,9 +70,9 @@ class AgentHost:
                 return found
         return default_template(role)
 
-    async def agent(self, role: AgentRole) -> LoopAgent:
+    async def agent(self, role: AgentRole, conversation: Conversation) -> LoopAgent:
         """A long-lived agent for one conversation of the role, on the loop its current template selects."""
-        return self.loop_for(await self.template(role)).agent()
+        return self.loop_for(await self.template(role)).agent(conversation)
 
     async def instance(self, role: AgentRole, purpose: str) -> AgentInstance:
         template = await self.template(role)

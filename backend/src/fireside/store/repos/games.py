@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from datetime import UTC, datetime
 
 from fireside_kernel.errors import ValidationError
@@ -34,6 +34,7 @@ from fireside.store.entities.games import (
     SeatEntity,
 )
 from fireside.store.orm.repository import BaseEntityRepository
+from fireside.store.orm.session import add_post_commit_hook
 from fireside.store.session_messages import StoredMessage, decode_messages, encode_messages
 
 logger = logging.getLogger(__name__)
@@ -327,6 +328,9 @@ class SeatTurnCursorRepository(BaseEntityRepository[SeatAgentSessionEntity]):
 
 
 class ConversationWindowRepository(BaseEntityRepository[SeatAgentSessionEntity]):
+    def after_commit(self, hook: Callable[[], Awaitable[None]]) -> None:
+        add_post_commit_hook(hook)
+
     async def _messages(self, seat_id: SeatId) -> list[StoredMessage]:
         message = SeatAgentMessageEntity
         rows = await self._execute(
