@@ -72,12 +72,15 @@ def module_doc_refs(content: ModuleContent) -> dict[str, Entity]:
     return refs
 
 
-def calculation_docs(content: ModuleContent, rows: Sequence[StateItem]) -> dict[str, dict[str, JsonValue]]:
+def calculation_docs(refs: Mapping[str, Entity], rows: Sequence[StateItem]) -> dict[str, dict[str, JsonValue]]:
     """Live attributes of module documents keyed by every unambiguous reference, paths first, for a calculation to read.
     All references to one document share its one dict, and set_doc may name the document by any of them."""
     overlay = state_overlay(rows)
-    documents = {entity.id: live_attributes(entity, overlay) for entity in content.entities}
-    return {ref: documents[entity.id] for ref, entity in module_doc_refs(content).items()}
+    documents: dict[str, dict[str, JsonValue]] = {}
+    for entity in refs.values():
+        if entity.id not in documents:
+            documents[entity.id] = live_attributes(entity, overlay)
+    return {ref: documents[entity.id] for ref, entity in refs.items()}
 
 
 __all__ = [
