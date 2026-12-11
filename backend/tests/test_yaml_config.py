@@ -346,7 +346,6 @@ def test_operational_configuration_routes_are_deleted(client):
 def test_read_only_runtime_models_policy_and_usage(client):
     models = client.get(f"{API}/models")
     assert models.status_code == 200 and [m["id"] for m in models.json()] == ["test:default"]
-    assert models.json()[0]["auto"] is False
     policy = client.get(f"{API}/runtime/policy").json()
     assert policy["test_model"] is True and policy["max_upload_mb"] > 0
     assert client.get(f"{API}/usage").json()["calls"] == 0

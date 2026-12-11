@@ -1,6 +1,5 @@
 {
   "exit_codes": {
-    "EXIT_BUDGET": 6,
     "EXIT_DOCTOR": 3,
     "EXIT_FAILURE": 1,
     "EXIT_MIGRATION": 5,

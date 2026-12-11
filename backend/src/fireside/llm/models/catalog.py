@@ -24,7 +24,7 @@ from fireside.llm.models.models_dev import (
     match_sources,
     to_spec,
 )
-from fireside.models.llm import Availability, ModelSpec, Tier
+from fireside.models.llm import Availability, ModelSpec
 
 logger = logging.getLogger(__name__)
 
@@ -81,13 +81,11 @@ class ModelCatalog:
         return ModelSpec(
             id=TEST_MODEL_ID,
             provider="test",
-            tier=Tier.standard,
             context_window=200_000,
             price_in=0,
             price_out=0,
             capabilities=frozenset({"tools", "json_schema", "streaming"}),
             max_output_tokens=8192,
-            auto=False,
         )
 
     def _dev_spec(self, model_id: str, provider_key: str, provider: ProviderConfig) -> ModelSpec | None:
@@ -136,7 +134,6 @@ class ModelCatalog:
         return ModelSpec(
             id=model_id,
             provider=provider_name,
-            tier=entry.tier or (Tier.local if local else Tier.standard),
             context_window=entry.context_window or (dev.context_window if dev is not None else 128_000),
             price_in=0
             if local
@@ -148,7 +145,6 @@ class ModelCatalog:
             max_output_tokens=entry.max_output_tokens or (dev.max_output_tokens if dev is not None else 4096),
             model_name=entry.model,
             local=local,
-            auto=False,
             info=dev.info if dev is not None else None,
             thinking=entry.thinking,
             prompt_cache=entry.prompt_cache,

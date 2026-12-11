@@ -53,7 +53,7 @@ for sub, name in (
 ):
     app.add_typer(sub, name=name)
 
-EXIT_OK, EXIT_FAILURE, EXIT_USAGE, EXIT_DOCTOR, EXIT_PROVIDER, EXIT_MIGRATION, EXIT_BUDGET = 0, 1, 2, 3, 4, 5, 6
+EXIT_OK, EXIT_FAILURE, EXIT_USAGE, EXIT_DOCTOR, EXIT_PROVIDER, EXIT_MIGRATION = 0, 1, 2, 3, 4, 5
 
 
 class _State:
@@ -131,7 +131,6 @@ def _fail(exc: BaseException) -> None:
         code = {
             ErrorCode.E_PROVIDER_UNAVAILABLE: EXIT_PROVIDER,
             ErrorCode.E_PROVIDER_REJECTED: EXIT_PROVIDER,
-            ErrorCode.E_BUDGET_EXCEEDED: EXIT_BUDGET,
         }.get(exc.code, EXIT_FAILURE)
         typer.echo(f"{exc.code.value}: {exc.message}", err=True)
         raise typer.Exit(code)

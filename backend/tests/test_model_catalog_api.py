@@ -29,9 +29,9 @@ def test_models_carry_metadata_but_no_discovered_or_automatic_entries(tmp_path):
         assert response.status_code == 200
         models = response.json()
         assert {m["id"] for m in models} == {"anthropic:claude-sonnet-5-5", "openai:gpt-6-luna"}
-        assert all(m["auto"] is False for m in models)
+        assert all("auto" not in m and "tier" not in m for m in models)
         sonnet = next(m for m in models if m["id"] == "anthropic:claude-sonnet-5-5")
-        assert sonnet["tier"] == "standard" and sonnet["price_in"] > 0
+        assert sonnet["price_in"] > 0
         assert sonnet["info"]["name"] and sonnet["info"]["release_date"]
         assert "tools" in sonnet["capabilities"]
 

@@ -47,28 +47,23 @@ llm:
     anthropic:claude-sonnet-5-5:
       provider: anthropic
       model: claude-sonnet-5-5
-      tier: standard
       # tools/json_schema/context_window/max_output_tokens/prices are optional metadata overrides.
       # prompt_cache overrides llm.prompt_cache for this model; thinking overrides llm.thinking.
       prompt_cache: true
     anthropic:claude-haiku-5-5:
       provider: anthropic
       model: claude-haiku-5-5
-      tier: cheap
     openai:gpt-6.1-sol:
       provider: openai
       model: gpt-6.1-sol
-      tier: standard
       thinking: false
       prompt_cache: true
     openai:gpt-6-luna:
       provider: openai
       model: gpt-6-luna
-      tier: cheap
     local:qwen3:8b:
       provider: local
       model: qwen3:8b
-      tier: local
       context_window: 32768
       max_output_tokens: 4096
       tools: true                 # declare this only when the local server really supports tools

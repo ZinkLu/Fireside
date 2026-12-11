@@ -36,7 +36,6 @@ from fireside.llm.models.catalog import ModelCatalog
 from fireside.llm.models.models_dev import ModelsDevStore
 from fireside.llm.models.tokens import estimate_tokens
 from fireside.llm.purposes import as_purpose
-from fireside.llm.quote import QuoteEstimator
 from fireside.llm.routing import Router, RoutingPolicy
 from fireside.llm.secrets import SecretsStore
 from fireside.llm.streaming import forward_output
@@ -49,8 +48,6 @@ from fireside.models.llm import (
     Message,
     ModelSpec,
     Purpose,
-    Quote,
-    QuotePlan,
     Usage,
     UsageRecord,
 )
@@ -195,7 +192,6 @@ class Gateway:
         self.limiter = ProviderLimiter(
             config.limits.per_provider_concurrency, {k: v for k, v in per_provider.items() if v}
         )
-        self.quoter = QuoteEstimator(router, ledger)
         #: Provider models and their HTTP clients, shared by every call until the gateway closes.
         self.models = ModelPool(self)
         # Chosen once, here: a route is never switched at runtime, so a failing decision model stays visible.
@@ -236,9 +232,6 @@ class Gateway:
 
     def estimate_tokens(self, text: str, model_id: str | None = None) -> int:
         return estimate_tokens(text, model_id)
-
-    async def quote(self, plan: QuotePlan, ctx: CallContext) -> Quote:
-        return await self.quoter.quote(plan, ctx)
 
     async def call(
         self,

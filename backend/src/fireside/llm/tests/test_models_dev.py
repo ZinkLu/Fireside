@@ -166,13 +166,11 @@ def test_bundled_snapshot_covers_the_documented_official_examples() -> None:
 def test_explicit_fields_override_metadata_without_auto_selection() -> None:
     config = declared("anthropic:claude-new-6", "anthropic:claude-sonnet-5-5", "openai:gpt-split")
     config.models["anthropic:claude-new-6"].price_in = 1
-    config.models["openai:gpt-split"].tier = "cheap"
     cat = catalog(data(), config=config, has_key=keys())
     sonnet = cat.require("anthropic:claude-sonnet-5-5")
-    assert sonnet.tier == "standard" and not sonnet.auto and sonnet.price_in == 1_500_000
+    assert sonnet.price_in == 1_500_000
     new = cat.require("anthropic:claude-new-6")
-    assert new.price_in == 1 and new.price_out == 15_000_000 and not new.auto
-    assert cat.require("openai:gpt-split").tier == "cheap" and not cat.require("openai:gpt-split").auto
+    assert new.price_in == 1 and new.price_out == 15_000_000
     assert list(cat._specs) == list(config.models)
 
 
@@ -291,7 +289,7 @@ async def test_cloud_compatible_endpoint_gets_models_dev_prices_without_discover
     await cat.refresh_availability()
     cloud = cat.require("ds:deepseek-flash")
     assert (cloud.price_in, cloud.price_out) == (150_000, 600_000) and not cloud.local and not cloud.free
-    assert cloud.tier == "standard" and cloud.context_window == 400_000 and "local" not in cloud.capabilities
+    assert cloud.context_window == 400_000 and "local" not in cloud.capabilities
     assert cloud.info is not None and cloud.info.source == "deepseek" and "tools" in cloud.capabilities
     unknown = cat.require("ds:mystery-1")
     assert not unknown.local and not unknown.free and not unknown.price_known and unknown.info is None

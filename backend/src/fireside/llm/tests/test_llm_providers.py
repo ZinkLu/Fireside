@@ -280,7 +280,7 @@ async def test_openai_compatible_explicit_models_and_offline(env, make_gateway, 
     await gw.catalog.refresh_availability()
     local = {s.id: s for s in gw.catalog.specs() if s.local}
     assert set(local) == {"ollama:qwen2.5:7b", "ollama:llama3:8b"}
-    assert all(s.tier == "local" and s.price_in == 0 and s.local for s in local.values())
+    assert all(s.price_in == 0 and s.local for s in local.values())
     out, usage = await gw.call(Purpose.summary_draft, MSGS, ctx=CTX, output_schema=Out)
     assert out.speech == "Local reply" and usage.cost_usd_micros == 0 and usage.model == "ollama:qwen2.5:7b"
     sent = json.dumps(state["bodies"][0]["messages"], ensure_ascii=False)
