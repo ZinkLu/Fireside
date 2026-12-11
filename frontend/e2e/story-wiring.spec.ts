@@ -53,6 +53,51 @@ async function openTable(request: APIRequestContext) {
   return { endpoint: `${API}/games/${game.id}`, gameId: game.id, maSeat, fangSeat };
 }
 
+test("Calculation cues separate discarded direct mutations from saved set_doc changes", async ({ page, request }) => {
+  const errors = watchErrors(page);
+  const { endpoint, gameId } = await openTable(request);
+
+  try {
+    expect((await request.post(`${endpoint}/state`, { data: { doc: "杜知礼", key: "hp", value: 27 } })).ok()).toBe(true);
+    expect((await request.post(`${endpoint}/calculate`, {
+      data: {
+        code: "docs['杜知礼']['hp'] = 1\ndocs['杜知礼']['hp']",
+        reason: "临时修改",
+        client_key: "discarded-cue",
+      },
+    })).ok()).toBe(true);
+    expect((await request.post(`${endpoint}/calculate`, {
+      data: {
+        code: "set_doc('杜知礼', 'hp', 5)\ndocs['杜知礼']['hp']",
+        reason: "保存修改",
+        client_key: "saved-cue",
+      },
+    })).ok()).toBe(true);
+
+    await page.goto(`/play/${gameId}`);
+    await readToLatest(page, gameId);
+    const story = page.getByRole("region", { name: "这一局的记录" });
+    const discarded = story.locator(".fs-calc-cue").filter({ hasText: "临时修改" });
+    await discarded.getByRole("button").click();
+    await expect(discarded.getByText("本次未保存属性改动。", { exact: true })).toBeVisible();
+    await expect(discarded).toContainText("直接修改 docs 或 rolls 的内容会被丢弃");
+    await expect(discarded).toContainText("计算返回值（不代表已保存的属性）");
+    await expect(discarded.locator("pre").last()).toHaveText("1");
+
+    const saved = story.locator(".fs-calc-cue").filter({ hasText: "保存修改" });
+    await saved.getByRole("button").click();
+    await expect(saved.getByText("已保存的属性改动", { exact: true })).toBeVisible();
+    await expect(saved.locator("pre").nth(1)).toHaveText(JSON.stringify([
+      { doc: "杜知礼", key: "hp", previous: 27, value: 5 },
+    ], null, 2));
+    await expect(saved).toContainText("计算返回值（不代表已保存的属性）");
+    await expect(saved.locator("pre").last()).toHaveText("27");
+    expect(errors).toEqual([]);
+  } finally {
+    expect((await request.delete(endpoint)).ok()).toBe(true);
+  }
+});
+
 test("GM desk labels document state, shows roll basis, keeps scene presence in sync and archives document state", async ({ page, request }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const errors = watchErrors(page);

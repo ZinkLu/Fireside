@@ -169,11 +169,12 @@ export interface CalcCueProps {
   reason?: string;
   code?: string;
   result?: JsonValue;
+  committedEdits?: readonly JsonValue[];
   gmOnly?: boolean;
 }
 
 /** Collapsible GM calculation record with inline visibility cue instead of a separate badge line. */
-export function CalcCue({ reason, code, result, gmOnly }: CalcCueProps) {
+export function CalcCue({ reason, code, result, committedEdits, gmOnly }: CalcCueProps) {
   const title = reason?.trim() ? reason.trim() : "计算记录";
 
   const summary = (
@@ -191,7 +192,21 @@ export function CalcCue({ reason, code, result, gmOnly }: CalcCueProps) {
   return (
     <Collapsible className="fs-calc-cue" summary={summary}>
       {code ? <pre>{code}</pre> : null}
-      {result !== undefined ? <pre>{formatCalcPayload(result)}</pre> : null}
+      <p>直接修改 docs 或 rolls 的内容会被丢弃；只有通过 set_doc 提交的属性改动会保存。</p>
+      {committedEdits ? (
+        committedEdits.length ? (
+          <>
+            <p>已保存的属性改动</p>
+            <pre>{formatCalcPayload([...committedEdits])}</pre>
+          </>
+        ) : <p>本次未保存属性改动。</p>
+      ) : <p>这条记录未提供已保存的属性改动。</p>}
+      {result !== undefined ? (
+        <>
+          <p>计算返回值（不代表已保存的属性）</p>
+          <pre>{formatCalcPayload(result)}</pre>
+        </>
+      ) : null}
     </Collapsible>
   );
 }

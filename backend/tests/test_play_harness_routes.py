@@ -1205,6 +1205,11 @@ def test_the_gm_calculator_commits_its_set_doc_calls_and_records_every_run(clien
     # Changing docs directly keeps nothing, and the retired shared state is no input.
     kept = calculate("docs[sorted(docs)[0]]['bells'] = 9\ndocs[sorted(docs)[0]]['bells']", "kept")
     assert kept.is_success and audits()[-1]["detail"]["mechanics"]["committed_edits"] == []
+    discarded = audits()[-1]
+    assert discarded["detail"]["mechanics"]["result"] == 9
+    assert "Direct changes to docs or rolls are discarded" in discarded["detail"]["mechanics"]["note"]
+    assert "not the saved document attributes" in json.loads(discarded["text"])["note"]
+    assert states() == [("calc_probe", 7), ("bells", 3)]
     assert "NameError: name 'state' is not defined" in calculate("state['bells'] = 4", "state").text
     healed = calculate("ref = sorted(docs)[0]\nset_doc(ref, 'calc_probe', None)\nset_doc(ref, 'bells', None)", "healed")
     assert healed.is_success
@@ -1220,6 +1225,7 @@ def test_the_gm_calculator_commits_its_set_doc_calls_and_records_every_run(clien
         "reason": "Probe",
         "result": 9,
         "committed_edits": [],
+        "note": discarded["detail"]["mechanics"]["note"],
     }
     assert [e["visibility"]["kind"] for e in _events(client, gid, "calculation")] == ["gm_only"] * 4
 
