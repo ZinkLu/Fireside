@@ -234,8 +234,6 @@ class Purpose(StrEnum):
     authoring_chat = "authoring_chat"
     authoring_generate = "authoring_generate"
     rule_sandbox = "rule_sandbox"
-    wiki_rewrite = "wiki_rewrite"
-    summary_draft = "summary_draft"  # Draft a document summary from the body.
     gm_turn = "gm_turn"  # One AI GM turn.
     gm_voice = "gm_voice"  # One unseated figure's line, voiced by a discarded fork of the AI GM's session.
     gm_prep = "gm_prep"  # One backstage Director run: opening preparation and later brief refreshes.
@@ -251,8 +249,6 @@ class ModelSlot(StrEnum):
     cheap = "cheap"
 
 
-#: Lightweight tasks use the cheap model unless the agent specifies a model.
-CHEAP_PURPOSES: Final[frozenset[Purpose]] = frozenset({Purpose.summary_draft})
 #: Purposes answered through ``Gateway.decide``: a decision model (`llm.decision_models`), or the language model
 #: chosen when the gateway is assembled. The router resolves no text model for them.
 DECISION_PURPOSES: Final[frozenset[Purpose]] = frozenset({Purpose.channel_judge})

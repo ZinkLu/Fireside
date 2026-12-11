@@ -98,8 +98,8 @@ async def test_routing_hits_model_and_ledger_has_ctx(env, make_gateway, usage_ro
     rec = (await usage_rows(env))[0]
     assert (rec.world_id, rec.game_id, rec.job_id, rec.seat_id) == ("wld_1", "gam_1", "job_1", "seat_1")
     assert rec.purpose == "gm_turn" and rec.model == "test:strong" and rec.provider == "test"
-    _, u2 = await gw.call(Purpose.summary_draft, MSGS, ctx=ctx())
-    assert u2.model == "test:default"
+    _, u2 = await gw.call(Purpose.rule_sandbox, MSGS, ctx=ctx())
+    assert u2.model == "test:strong"
 
 
 async def test_structured_actor_turn(make_gateway):
@@ -124,14 +124,14 @@ async def test_generic_generator_nested(make_gateway):
 async def test_repair_once_then_invalid(env, make_gateway, usage_rows):
     gw = make_gateway()
     TestProviderControl.invalid_output_on_call(1)
-    out, usage = await gw.call(Purpose.summary_draft, MSGS, ctx=ctx(), output_schema=ActorTurn)
+    out, usage = await gw.call(Purpose.rule_sandbox, MSGS, ctx=ctx(), output_schema=ActorTurn)
     assert isinstance(out, ActorTurn)
     assert (await usage_rows(env))[0].outcome == "repaired"
     TestProviderControl.reset()
     TestProviderControl.invalid_output_on_call(1, 2)
     result = None
     with pytest.raises(DomainError) as ei:
-        result = await gw.call(Purpose.summary_draft, MSGS, ctx=ctx(), output_schema=ActorTurn)
+        result = await gw.call(Purpose.rule_sandbox, MSGS, ctx=ctx(), output_schema=ActorTurn)
     assert result is None
     assert ei.value.code == ErrorCode.E_MODEL_OUTPUT_INVALID and ei.value.details["errors"]
     assert TestProviderControl.call_count() == 2
@@ -143,11 +143,11 @@ async def test_forbid_all_calls(make_gateway):
     gw = make_gateway()
     TestProviderControl.forbid_all_calls()
     with pytest.raises(AssertionError):
-        await gw.call(Purpose.summary_draft, MSGS, ctx=ctx())
+        await gw.call(Purpose.rule_sandbox, MSGS, ctx=ctx())
     TestProviderControl.allow_all()
     llm_call_count.set(0)
     assert llm_call_count.get() == 0
-    await gw.call(Purpose.summary_draft, MSGS, ctx=ctx())
+    await gw.call(Purpose.rule_sandbox, MSGS, ctx=ctx())
     assert llm_call_count.get() == 1
 
 
@@ -176,10 +176,10 @@ async def test_context_overflow(env, make_gateway):
     gw = make_gateway()
     with pytest.raises(DomainError) as ei:
         await gw.call(
-            Purpose.summary_draft,
+            Purpose.rule_sandbox,
             [
                 Message(
-                    role="user", content="x" * (4 * gw.resolve_model(Purpose.summary_draft, ctx()).context_window + 4)
+                    role="user", content="x" * (4 * gw.resolve_model(Purpose.rule_sandbox, ctx()).context_window + 4)
                 )
             ],
             ctx=ctx(),
@@ -235,7 +235,7 @@ async def test_routing_rules(make_gateway):
     )
     gw = make_gateway(cfg)
     assert gw.resolve_model(Purpose.seat_turn, ctx()).id == "test:default"
-    assert gw.resolve_model(Purpose.summary_draft, ctx()).id == "test:cheap"
+    assert gw.resolve_model(Purpose.rule_sandbox, ctx()).id == "test:default"
     # The channel judge is answered only through its decision route: no text purpose resolves for it, in any slot or
     # by any override, and a seat's model never becomes its judge.
     for selection in (ctx(), ctx(model_override="test:seat")):
@@ -243,7 +243,7 @@ async def test_routing_rules(make_gateway):
             gw.resolve_model(Purpose.channel_judge, selection)
     route = gw.decision_route(Purpose.channel_judge)
     assert route is not None and (route.source, route.model) == ("llm.slots.cheap", "test:cheap")
-    assert gw.resolve_model(Purpose.summary_draft, ctx(model_override="test:seat")).id == "test:seat"
+    assert gw.resolve_model(Purpose.rule_sandbox, ctx(model_override="test:seat")).id == "test:seat"
     gw.router.set_defaults(ModelDefaults(default="test:default"))
     assert gw.resolve_model(Purpose.authoring_chat, ctx()).id == "test:default"
     gw.router.set_defaults(ModelDefaults())
@@ -302,23 +302,23 @@ async def test_replay(tmp_path, make_gateway):
 async def test_env_model_switch(monkeypatch, make_gateway):
     monkeypatch.setenv("FIRESIDE_MODEL", "test")
     gw = make_gateway(LlmConfig())
-    assert gw.resolve_model(Purpose.summary_draft, ctx()).id == "test:default"
+    assert gw.resolve_model(Purpose.rule_sandbox, ctx()).id == "test:default"
 
 
 async def test_keep_prompts(tmp_path, make_gateway):
     gw = make_gateway(LlmConfig(model="test", keep_prompts=True, prompts_dir=str(tmp_path)))
-    await gw.call(Purpose.summary_draft, MSGS, ctx=ctx())
+    await gw.call(Purpose.rule_sandbox, MSGS, ctx=ctx())
     files = list((tmp_path / "gam_1").glob("*.json"))
     assert len(files) == 1 and "key" in files[0].read_text(encoding="utf-8")
 
 
 async def test_aggregate_by_purpose(env, make_gateway):
     gw = make_gateway()
-    await gw.call(Purpose.summary_draft, MSGS, ctx=ctx())
+    await gw.call(Purpose.rule_sandbox, MSGS, ctx=ctx())
     await gw.call(Purpose.seat_turn, MSGS, ctx=ctx())
     agg = await gw.ledger.aggregate(UsageQuery(game_id="gam_1"))
     assert agg.calls == 2
-    assert {p.purpose for p in agg.by_purpose} == {"summary_draft", "seat_turn"}
+    assert {p.purpose for p in agg.by_purpose} == {"rule_sandbox", "seat_turn"}
 
 
 async def test_game_ledger_totals_preserve_unknown_price(env):
@@ -345,7 +345,7 @@ async def test_call_on_read_path(env, make_gateway, usage_rows):
     gw = make_gateway()
     async with env.read() as u:
         await u.worlds.list()
-        await gw.call(Purpose.summary_draft, MSGS, ctx=ctx())
+        await gw.call(Purpose.rule_sandbox, MSGS, ctx=ctx())
     assert len(await usage_rows(env)) == 1
 
 
@@ -353,7 +353,7 @@ async def test_model_call_inside_write_transaction_is_refused(env, make_gateway)
     gw = make_gateway()
     async with env.write():
         with pytest.raises(RuntimeError, match="write transaction"):
-            await gw.call(Purpose.summary_draft, MSGS, ctx=ctx())
+            await gw.call(Purpose.rule_sandbox, MSGS, ctx=ctx())
 
 
 class Thought(BaseModel):

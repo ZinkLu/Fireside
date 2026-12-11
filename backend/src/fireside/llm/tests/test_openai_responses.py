@@ -100,7 +100,7 @@ async def test_responses_streams_native_output_and_meters_cached_input(make_gate
     )
     chunks = []
     out, usage = await gw.call(
-        Purpose.summary_draft,
+        Purpose.rule_sandbox,
         [Message(role="user", content="Rule.")],
         ctx=CallContext(),
         output_schema=Ruling,

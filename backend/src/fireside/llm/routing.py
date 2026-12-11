@@ -9,7 +9,7 @@ from fireside_kernel.errors import ErrorCode, ProviderError, ValidationError
 
 from fireside.llm.config import TEST_MODEL_ID, LlmConfig, ModelDefaults
 from fireside.llm.models.catalog import ModelCatalog
-from fireside.llm.purposes import as_purpose, slot_for
+from fireside.llm.purposes import as_purpose
 from fireside.models.llm import DECISION_PURPOSES, CallContext, ModelSlot, ModelSpec, Purpose
 
 logger = logging.getLogger(__name__)
@@ -66,7 +66,7 @@ class Router:
         purpose_model = self.policy.purposes.get(p)
         if purpose_model:
             return self.pick(purpose_model)
-        spec = self._slot(slot_for(p))
+        spec = self._slot(ModelSlot.default)
         logger.debug("resolve %s → %s", p, spec.id)
         return spec
 
