@@ -29,15 +29,31 @@ class FiresideConversationStore(BaseService):
         """The seat's conversation as last committed, or None before its first turn."""
         return await self.seat_agent_sessions.get(seat_id)
 
-    async def save(self, session: SeatAgentSession) -> None:
-        """Overwrite the seat's conversation inside the write that publishes the turn it ends with.
+    async def save(self, session: SeatAgentSession, *, previous: SeatAgentSession | None) -> SeatAgentSession:
+        """Save a turn against the conversation it loaded, preserving any intervening background summary.
 
         The conversation never commits apart from the turn's events and floor changes, so a turn that fails to
-        publish leaves the conversation as it was.
+        publish leaves the conversation as it was. The write transaction serializes this read and replacement with
+        the summary's splice: when the stored window changed, replace the turn's original prefix with that window
+        and keep the turn's new messages after it. Return the reconciled conversation, as committed.
         """
         if not write_transaction.get():
             raise RuntimeError("A seat's conversation is saved in the write that publishes its turn.")
+        if previous is not None and previous.model_id == session.model_id:
+            current = await self.seat_agent_sessions.get(session.seat_id)
+            if (
+                current is not None
+                and current.model_id == session.model_id
+                and current.messages_json != previous.messages_json
+            ):
+                snapshot = SessionSnapshot.of(previous.model_id, previous.messages_json)
+                reconciled = snapshot.splice(current.messages_json, session.messages_json)
+                # An in-turn overflow compaction has already replaced the old prefix with a newer summary. Keep it;
+                # a model switch likewise keeps the loop's portable history rather than restoring the old model's.
+                if reconciled is not None:
+                    session = session.model_copy(update={"messages_json": reconciled})
         await self.seat_agent_sessions.put(session)
+        return session
 
     async def splice(self, seat_id: SeatId, snapshot: SessionSnapshot, compacted_json: str) -> bool:
         """Write a background summary back by compare-and-swap, in one short transaction of its own.

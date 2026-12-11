@@ -64,19 +64,31 @@ class AsyncCompaction:
         self._spawn = spawn
         self._task: asyncio.Task[None] | None = None
         self._closed = False
+        self._revision = 0
+
+    @property
+    def revision(self) -> int:
+        """The number of summaries this agent has successfully spliced into its conversation."""
+        return self._revision
 
     @property
     def running(self) -> bool:
         """Whether a job is queued or summarizing."""
         return self._task is not None and not self._task.done()
 
-    async def after_turn(self, saved: SeatAgentSession) -> None:
+    async def after_turn(self, saved: SeatAgentSession, *, revision: int | None = None) -> None:
         """Start a job when the turn just committed left the conversation past the threshold.
 
-        A job already in flight keeps the newly committed turn verbatim, so none is started beside it. A failure to
-        measure or to start leaves play alone; a later turn tries again.
+        `revision` is the successful-splice count before the turn started. A job already in flight keeps the newly
+        committed turn verbatim, so none is started beside it. A failure to measure or to start leaves play alone;
+        a later turn tries again.
         """
         if self._closed or self.running:
+            return
+        # A turn that overlapped a splice reports usage for its old, longer input. Its save preserves the summary,
+        # but measuring that usage would immediately compact it again. The next turn reads the summary and measures
+        # the new window; defer the threshold check until then.
+        if revision is not None and revision != self.revision:
             return
         try:
             if await self.due(saved):
@@ -133,6 +145,8 @@ class AsyncCompaction:
         try:
             if snapshot.shrinks(compacted.messages_json):
                 applied = await turns.conversations.splice(self.seat_id, snapshot, compacted.messages_json)
+                if applied:
+                    self._revision += 1
         finally:
             await instance.record_compaction(compacted, applied=applied)
         return applied
@@ -192,8 +206,9 @@ class SeatAgent:
 
     async def take_turn(self, *, on_draft: DraftSink | None = None) -> None:
         """Play the seat's turn on its long-lived agent, then compact its conversation if the turn grew it too far."""
+        revision = self.compaction.revision
         saved = await self._turns.run(self.game_id, self.seat_id, on_draft=on_draft, agent=await self._loop_agent())
-        await self.compaction.after_turn(saved)
+        await self.compaction.after_turn(saved, revision=revision)
 
     async def voice(self, *, on_draft: DraftSink | None = None) -> None:
         """Voice the unseated figure at the head of the floor in a fork of the GM's conversation that saves nothing."""
