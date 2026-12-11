@@ -35,7 +35,7 @@ The release build embeds the web assets in the server wheel. The isolated smoke 
 
 ## Dependency direction
 
-Every production import, including a type-only import, needs a direct dependency in its member's `pyproject.toml`. `tests/test_architecture.py` checks both the imports and the declared distribution graph. A member may depend on members in the layers below it.
+Every production import, including a type-only import, needs a direct dependency in its member's `pyproject.toml`, and every declared dependency must be imported in production code (aside from explicit runtime plugins in `RUNTIME_ONLY_DEPENDENCIES`). `tests/test_architecture.py` checks both the imports and the declared distribution graph. A member may depend on members in the layers below it.
 
 1. `fireside_cli`
 2. `fireside_server`
@@ -56,7 +56,7 @@ Every production import, including a type-only import, needs a direct dependency
 - Business code reaches storage only through the concrete repositories. Services depend on the `<Name>Repository` classes from `fireside_store.repos.<area>` and on `fireside_store.repositories.Repositories`; nothing else in `store` is public to business modules. Repository classes are named after what they store, with no implementation prefix such as `Sql`.
 - The store owns the SQLAlchemy, Alembic, aiosqlite and greenlet dependencies. Its only product dependency is `fireside_models`.
 - The domain packages `authoring`, `editor`, `play`, `media`, `access` and `agents` (together with `fireside_models` and `fireside_docs`) import no IO library and not `fireside_server`. Only `llm` and `fireside_llmkit` reach model providers: no other unit imports a model provider SDK or `fireside_llmkit`, and only `fireside_llmkit` imports the Anthropic and OpenAI SDKs and their `httpx2` client. Agent loop SDKs stay inside `agents/loops/`. Only `llm`, `fireside_llmkit` (model providers) and `fireside_websearch` (search providers) import `httpx`.
-- The agents package owns pydantic-ai-harness. The server owns FastAPI, Starlette and python-multipart. The CLI owns Typer.
+- The agents package owns pydantic-ai-harness. The server owns FastAPI, Starlette and python-multipart. The CLI owns Typer and Uvicorn.
 - Model calls happen outside write transactions.
 - To break an import cycle, extract the shared part into a module of the business that owns it, or into `libs/` when it carries no Fireside business. Never import upwards, and never add a catch-all `common` or `utils` layer.
 - There are no layer-named directories: no `application/`, `domain/` or `protocol(s)/`.

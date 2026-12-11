@@ -104,6 +104,11 @@ PROVIDER_SDKS = {"anthropic", "openai", "httpx2"}
 #: Repository classes are named after what they store. The retired names carried the storage technology as a
 #: prefix, Sql<Name>Repository for each repository and Sql before Repositories for the set that holds them.
 RETIRED_REPOSITORY_NAME = re.compile(r"\bSql\w*Repositor(?:y|ies)\b")
+# Runtime-only plugins loaded dynamically by SQLAlchemy or FastAPI rather than imported directly in source.
+RUNTIME_ONLY_DEPENDENCIES = {
+    "fireside_store": {"aiosqlite", "greenlet"},
+    "fireside_server": {"python_multipart"},
+}
 # Distribution names that differ from their top-level import (after normalizing hyphens).
 IMPORT_NAMES = {
     "fireside": "fireside_cli",
@@ -432,18 +437,32 @@ def test_workspace_layout_and_package_roots():
     assert not (BACKEND / "src").exists()
     assert set(MEMBERS) == set.union(*LAYERS)
     assert {unit for unit, member in MEMBERS.items() if member.parent == LIBS} == set.union(*LIBRARY_LAYERS)
+    sources = root["tool"]["uv"]["sources"]
+    assert set(sources) == {member.name for member in MEMBERS.values()}
+    assert all(entry == {"workspace": True} for entry in sources.values())
+    product_version = tomllib.loads((MEMBERS["fireside_cli"] / "pyproject.toml").read_text())["project"]["version"]
     for unit, member in MEMBERS.items():
         config = tomllib.loads((member / "pyproject.toml").read_text())
         assert config["project"]["name"] == member.name
+        assert config["project"]["version"] == product_version
         if member.parent == PACKAGES:
             build = config["tool"]["uv"]["build-backend"]
             assert build.get("module-name", member.name.replace("-", "_")) == unit
             assert "tests" in build["wheel-exclude"]
-            assert (member / "src" / unit / "py.typed").is_file()
         src = member / "src"
+        assert (src / unit / "py.typed").is_file()
         assert {p.name for p in src.iterdir() if p.name != "__pycache__"} == {unit}
         assert (src / unit / "__init__.py").is_file()
         assert (member / "tests").is_dir() and not list(src.rglob("tests"))
+
+
+def _provided_imports(req: Requirement) -> set[str]:
+    name = _import_name(req.name)
+    provided = {name}
+    # The llmkit wheel obtains these SDKs through the selected pydantic-ai-slim extras.
+    if name == "pydantic_ai":
+        provided.update(req.extras & {"anthropic", "openai"})
+    return provided
 
 
 def test_production_imports_have_declared_dependencies():
@@ -451,14 +470,42 @@ def test_production_imports_have_declared_dependencies():
     for unit in MEMBERS:
         allowed = {unit, *sys.stdlib_module_names}
         for req in _requirements(unit):
-            name = _import_name(req.name)
-            allowed.add(name)
-            # The llmkit wheel obtains these SDKs through the selected pydantic-ai-slim extras.
-            if name == "pydantic_ai":
-                allowed.update(req.extras & {"anthropic", "openai"})
+            allowed.update(_provided_imports(req))
         for f, module in _imports(_files(unit)):
             if module.split(".")[0] not in allowed:
                 bad.append(f"{_rel(f)}: declare the dependency providing {module} in {unit}")
+    assert not bad, "\n".join(bad)
+
+
+def test_declared_dependencies_are_used():
+    bad = []
+    for unit in MEMBERS:
+        imported = {module.split(".")[0] for _, module in _imports(_files(unit))}
+        runtime_only = RUNTIME_ONLY_DEPENDENCIES.get(unit, set())
+        for req in _requirements(unit):
+            normalized = req.name.lower().replace("-", "_")
+            if normalized in runtime_only:
+                continue
+            if not (_provided_imports(req) & imported):
+                bad.append(f"{_rel(MEMBERS[unit])}/pyproject.toml: unused dependency {req.name}")
+    assert not bad, "\n".join(bad)
+
+
+def test_integration_rules_reference_existing_tests():
+    script = (ROOT / "scripts/test.sh").read_text(encoding="utf-8")
+    match = re.search(r"RULES='\n(.*?)\n'", script, re.DOTALL)
+    assert match is not None, "Could not locate RULES in scripts/test.sh"
+    bad = []
+    for line in match.group(1).splitlines():
+        if not line.strip():
+            continue
+        _, backend_tests, frontend_specs = line.split(";")
+        for test_path in backend_tests.split():
+            if test_path != "all" and not (BACKEND / test_path).is_file():
+                bad.append(f"scripts/test.sh: missing backend test {test_path}")
+        for spec_path in frontend_specs.split():
+            if spec_path != "all" and not (ROOT / "frontend" / spec_path).is_file():
+                bad.append(f"scripts/test.sh: missing frontend spec {spec_path}")
     assert not bad, "\n".join(bad)
 
 
@@ -485,7 +532,7 @@ def test_package_specific_frameworks_have_one_owner():
         "fireside_llm": {"fireside_llmkit"},
         "fireside_bootstrap": {"fireside_files", "fireside_websearch"},
         "fireside_server": {"fastapi", "starlette", "python_multipart"},
-        "fireside_cli": {"typer"},
+        "fireside_cli": {"typer", "uvicorn"},
     }
     for owner, dependencies in owners.items():
         assert dependencies <= _declared_dependencies(owner)

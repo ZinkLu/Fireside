@@ -621,3 +621,74 @@ async def test_a_reset_body_closes_the_room_and_fails_pending_pushes(make_rig: C
     with pytest.raises(DocumentOutOfSync):
         await pending
     assert rig.doc_id not in rig.rooms.open_documents()
+
+
+async def test_document_rooms_uses_bound_projection_hook_without_workshop_services(tmp_path: Any) -> None:
+    """DocumentRooms calls the bound DocumentProjectionHook in the projection transaction without authoring services."""
+    from fireside_docs.document import DocumentLinkTarget, LinkCatalog
+    from fireside_editor.collab import DocumentProjectionHook
+    from fireside_kernel.clock import FrozenClock
+    from fireside_kernel.context import write_transaction
+    from fireside_kernel.events import InProcessEventBus
+    from fireside_kernel.repositories import TransactionScope
+    from fireside_models.ids import new_entity_id, new_world_id
+    from fireside_models.world import Entity, World
+    from fireside_store.database import Database
+    from fireside_store.orm.transaction import transaction_scope
+    from fireside_store.repositories import Repositories
+
+    clock = FrozenClock()
+    bus = InProcessEventBus()
+    db = Database(tmp_path / "editor.db")
+    await db.migrate()
+    db.bind(bus=bus, clock=clock)
+    repos = Repositories(clock)
+
+    world_id = new_world_id()
+    entity_id = new_entity_id()
+    target_id = new_entity_id()
+    now = clock.now()
+    async with transaction_scope():
+        await repos.worlds.add(World(id=world_id, name="Harbor", created_at=now, updated_at=now))
+        await repos.entities.add(
+            Entity(
+                id=entity_id,
+                container_id=world_id,
+                name="Lighthouse",
+                doc_type="location",
+                body_markdown="Old stones.",
+                created_at=now,
+                updated_at=now,
+            )
+        )
+
+    catalog_calls: list[WorldId] = []
+    follow_ups: list[tuple[WorldId, frozenset[str], bool]] = []
+
+    class _StubHook:
+        async def catalog_for(self, container_id: WorldId, /) -> LinkCatalog:
+            catalog_calls.append(container_id)
+            return LinkCatalog([DocumentLinkTarget(entity_id=target_id, name="Bell Tower", folder=("North",))])
+
+        async def after_projection(self, container_id: WorldId, added_targets: frozenset[str]) -> None:
+            follow_ups.append((container_id, added_targets, write_transaction.get()))
+
+    container = ApplicationContainer()
+    container.bind_instance(type(repos.document_bodies), repos.document_bodies)
+    container.bind_instance(type(repos.entities), repos.entities)
+    container.bind_instance(DocumentProjectionHook, _StubHook())
+    container.bind_instance(TransactionScope, transaction_scope)
+    container.bind_instance(CollabConfig, CollabConfig(**QUIET))
+    rooms = await container.load(DocumentRooms)
+    rooms.attach(bus)
+    try:
+        member = Member(rooms, entity_id, "editor")
+        await member.join()
+        await member.push("Old stones. See [[Bell Tower]] and [[Harbor Master]].")
+        await rooms.flush(entity_id)
+    finally:
+        await rooms.close()
+        await db.dispose()
+
+    assert catalog_calls and set(catalog_calls) == {world_id}
+    assert follow_ups == [(world_id, frozenset({"Bell Tower", "Harbor Master"}), True)]

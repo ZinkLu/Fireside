@@ -51,7 +51,7 @@ RULES='
 ^backend/packages/fireside-models/;all;
 ^backend/tests/(conftest\.py|support/);all;
 ^backend/packages/fireside-(play|access)/;tests/test_game_routes.py tests/test_game_recap_routes.py tests/test_realtime.py tests/test_access_routes.py tests/test_server_guards.py;e2e/play.spec.ts e2e/experience.spec.ts e2e/ui-batch2.spec.ts
-^backend/(packages/fireside-(authoring|agents|llm)|libs/fireside-llmkit)/;tests/test_authoring.py tests/test_authoring_defaults.py tests/test_authoring_merge.py tests/test_authoring_replies.py tests/test_authoring_search.py tests/test_model_catalog_api.py tests/test_settings.py;e2e/assistant.spec.ts
+^backend/(packages/fireside-(authoring|agents|llm)|libs/fireside-llmkit)/;tests/test_authoring.py tests/test_authoring_defaults.py tests/test_authoring_merge.py tests/test_authoring_replies.py tests/test_authoring_search.py tests/test_model_catalog_api.py tests/test_yaml_config.py;e2e/assistant.spec.ts
 ^backend/(libs/fireside-docs|packages/fireside-editor)/;tests/test_authoring.py tests/test_authoring_merge.py tests/test_worlds_routes.py tests/test_document_collab.py;e2e/entry-editing.spec.ts e2e/assistant.spec.ts
 ^backend/libs/fireside-files/;tests/test_workspace_backup.py tests/test_doctor.py tests/test_server_guards.py;
 ^backend/libs/fireside-websearch/;tests/test_authoring_search.py;
@@ -68,7 +68,6 @@ RULES='
 ^frontend/packages/web/src/(features/table|pages/(Table|Lobby|Join|Home)Page);;e2e/immersive-story.spec.ts e2e/story-wiring.spec.ts e2e/story-scroll.spec.ts e2e/stage-framing.spec.ts e2e/play.spec.ts e2e/experience.spec.ts e2e/experience-layout.spec.ts e2e/ui-batch2.spec.ts e2e/gap-t.spec.ts e2e/navigation.spec.ts e2e/lobby-recent-games.spec.ts e2e/desktop-boundary.spec.ts
 ^frontend/packages/(editor/|web/src/features/authoring);;e2e/entry-editing.spec.ts e2e/assistant.spec.ts e2e/authoring.spec.ts
 ^frontend/packages/web/src/(features/(modules|installSample)|pages/(Module|World|Rule)s?Page);;e2e/authoring.spec.ts e2e/entry-editing.spec.ts e2e/workspace-layout.spec.ts e2e/workspace-state.spec.ts e2e/navigation.spec.ts e2e/desktop-boundary.spec.ts
-^frontend/packages/web/src/(pages/settings|features/Model);;e2e/settings.spec.ts e2e/ui-batch2.spec.ts
 '
 
 integration() {
