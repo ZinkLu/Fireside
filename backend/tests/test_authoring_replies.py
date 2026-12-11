@@ -64,7 +64,6 @@ def test_streams_partial_answer_then_commits_complete_result(client, realtime, m
             output=request.output_type(answer="First the setting, then the characters."),
             requests=1,
             usage=None,
-            messages_json=None,
         )
 
     monkeypatch.setattr(PydanticAiLoop, "run", run)
@@ -151,9 +150,7 @@ def _held_model(monkeypatch, release: threading.Event, calls: list[str]):
         calls.append("run")
         request.on_output('{"answer":"First part')
         await asyncio.to_thread(release.wait, 10)
-        return LoopResult(
-            output=request.output_type(answer="First part, second part."), requests=1, usage=None, messages_json=None
-        )
+        return LoopResult(output=request.output_type(answer="First part, second part."), requests=1, usage=None)
 
     monkeypatch.setattr(PydanticAiLoop, "run", run)
 
@@ -304,7 +301,6 @@ def test_reconnect_snapshot_and_session_detail_preserve_status_code_and_doc_args
             output=request.output_type(answer="Edited Sage."),
             requests=1,
             usage=None,
-            messages_json=None,
         )
 
     monkeypatch.setattr(PydanticAiLoop, "run", held_edit_run)

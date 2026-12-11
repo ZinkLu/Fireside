@@ -328,7 +328,7 @@ class PydanticAiAgent:
                 capture.usage = meter.usage
             seen = messages or list(captured)
             capture.requests = meter.requests if meter else 0
-            capture.messages_json = _trace_messages(self._loop.config, seen)
+            capture.trace_json = _trace_messages(self._loop.config, seen)
         if output is None:  # pragma: no cover - failure is raised above
             raise RuntimeError(f"loop {self._loop.name} finished without output")
         commit: Commit | None = None
@@ -352,7 +352,6 @@ class PydanticAiAgent:
             output=output,
             requests=capture.requests,
             usage=capture.usage,
-            messages_json=capture.messages_json,
             commit=commit,
         )
 

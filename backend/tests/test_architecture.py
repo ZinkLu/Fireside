@@ -344,14 +344,16 @@ def test_turn_service_owns_only_event_stream_state():
 def test_worker_contracts_keep_conversation_state_opaque():
     from dataclasses import fields
     from fireside.agents.instance import AgentInstance, InstanceResult
-    from fireside.agents.loop import AgentLoop, LoopAgent, LoopRequest, LoopResult
+    from fireside.agents.loop import AgentLoop, LoopAgent, LoopCapture, LoopRequest, LoopResult
 
     assert {n for n in vars(AgentLoop) if not n.startswith("_")} == {"tool_names", "run", "agent"}
     assert "name" in AgentLoop.__annotations__
     assert {n for n in vars(LoopAgent) if not n.startswith("_")} == {"run", "cancel", "close"}
     assert not {"compact", "compaction_due", "record_compaction", "session_tokens"} & vars(AgentInstance).keys()
-    for contract in (LoopRequest, LoopResult, InstanceResult):
-        assert not {"history_json", "session_json", "previous_model"} & {f.name for f in fields(contract)}
+    for contract in (LoopRequest, LoopResult, LoopCapture, InstanceResult):
+        assert not {"messages_json", "history_json", "session_json", "previous_model"} & {
+            f.name for f in fields(contract)
+        }
     assert {"ephemeral", "ephemeral_prompt"} <= {f.name for f in fields(LoopRequest)}
 
 

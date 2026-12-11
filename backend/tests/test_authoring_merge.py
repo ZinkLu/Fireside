@@ -72,7 +72,7 @@ def staged(client, monkeypatch):
         replies = [await host.call(name, args) for name, args in state["writes"]]  # type: ignore[union-attr]
         state["replies"] = replies
         output = AuthoringAnswer(answer=str(state["answer"]), citation_ids=tuple(state["citation_ids"]))  # type: ignore[arg-type]
-        return LoopResult(output=output, requests=1, usage=None, messages_json=None)
+        return LoopResult(output=output, requests=1, usage=None)
 
     monkeypatch.setattr(PydanticAiLoop, "run", run)
     return state

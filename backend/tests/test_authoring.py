@@ -177,7 +177,7 @@ def scripted(client, monkeypatch):
             }
         )
         output = AuthoringAnswer(answer=state["answer"], citation_ids=tuple(state["citation_ids"]))
-        return LoopResult(output=output, requests=1, usage=None, messages_json=None)
+        return LoopResult(output=output, requests=1, usage=None)
 
     monkeypatch.setattr(PydanticAiLoop, "run", run)
     return state

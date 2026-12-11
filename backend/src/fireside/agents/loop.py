@@ -145,17 +145,16 @@ class LoopResult(Generic[OutT]):
     output: OutT
     requests: int  # Model requests across the tool loop
     usage: Usage | None
-    messages_json: str | None = None  # Optional diagnostic transcript, as every request sent it
     commit: Commit | None = None  # Persist opaque state in the caller's publication transaction.
 
 
 @dataclass
 class LoopCapture:
-    "Partial observations retained when a run fails."
+    "Optional engine diagnostics and partial accounting retained when a run fails."
 
     requests: int = 0
     usage: Usage | None = None
-    messages_json: str | None = None
+    trace_json: str | None = None  # Engine-specific diagnostic payload carried to the trace as written.
 
 
 class ToolNames(Protocol):

@@ -162,7 +162,7 @@ class AgentInstance:
                 output=output,
                 requests=observed.requests,
                 usage=observed.usage,
-                messages_json=observed.messages_json,
+                messages_json=capture.trace_json,
                 error=error,
             )
             if trace_context is not None:
