@@ -9,12 +9,12 @@ from contextlib import closing
 import pytest
 from alembic import command
 
-from fireside.bootstrap.config import FiresideConfig, StorageConfig
-from fireside.bootstrap.container import Container
-from fireside.models.ids import MediaAssetId, ModuleId, ModuleVersionId, WorldId
-from fireside.module.service.modules import ModuleService
-from fireside.store.database import alembic_config
-from fireside.store.orm.transaction import transaction_scope
+from fireside_bootstrap.config import FiresideConfig, StorageConfig
+from fireside_bootstrap.container import Container
+from fireside_models.ids import MediaAssetId, ModuleId, ModuleVersionId, WorldId
+from fireside_authoring.service.modules import ModuleService
+from fireside_store.database import alembic_config
+from fireside_store.orm.transaction import transaction_scope
 
 NOW = "2026-01-01T00:00:00Z"
 WORLD = WorldId("wld_01J00000000000000000000901")

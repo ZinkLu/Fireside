@@ -1,0 +1,33 @@
+[project]
+name = "fireside-server"
+version = "0.2.0"
+description = "HTTP and WebSocket host and bundled web frontend"
+license = "Apache-2.0"
+requires-python = ">=3.12,<3.15"
+dependencies = [
+    "fastapi>=0.115.0",
+    "fireside-access",
+    "fireside-agents",
+    "fireside-authoring",
+    "fireside-bootstrap",
+    "fireside-calc",
+    "fireside-docs",
+    "fireside-editor",
+    "fireside-kernel",
+    "fireside-llm",
+    "fireside-media",
+    "fireside-models",
+    "fireside-play",
+    "fireside-samples",
+    "fireside-store",
+    "pydantic>=2.9.0",
+    "python-multipart>=0.0.12",
+    "starlette",
+]
+
+[build-system]
+requires = ["uv_build>=0.8.17,<0.13.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+wheel-exclude = ["tests"]

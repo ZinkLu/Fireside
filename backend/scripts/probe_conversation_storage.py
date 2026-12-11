@@ -30,15 +30,15 @@ from pydantic_ai.messages import (
 )
 from sqlalchemy import event
 
-from fireside.agents.host import AgentHost
-from fireside.llm.config import LlmConfig
-from fireside.llm.gateway import build_gateway
-from fireside.llm.secrets import InMemorySecretsStore
-from fireside.models.agents import ConversationWindow
-from fireside.models.play import SeatTurnCursor
-from fireside.agents.service.conversations import FiresideConversationStore
-from fireside.play.service.games import GameService
-from fireside.store.orm.transaction import transaction_scope
+from fireside_agents.host import AgentHost
+from fireside_llm.config import LlmConfig
+from fireside_llm.gateway import build_gateway
+from fireside_llm.secrets import InMemorySecretsStore
+from fireside_models.agents import ConversationWindow
+from fireside_models.play import SeatTurnCursor
+from fireside_agents.service.conversations import FiresideConversationStore
+from fireside_play.service.games import GameService
+from fireside_store.orm.transaction import transaction_scope
 from tests.support.env import make_env, seed
 
 AT = datetime(2026, 12, 10, tzinfo=UTC)

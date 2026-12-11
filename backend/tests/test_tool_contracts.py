@@ -12,26 +12,26 @@ from fireside_llmkit.deepseek import DeepSeekBetaJsonSchemaTransformer
 from pydantic_ai.profiles.openai import OpenAIJsonSchemaTransformer
 from pydantic_ai.providers.anthropic import AnthropicJsonSchemaTransformer
 
-from fireside.agents.host import AgentHost
-from fireside.agents.service.conversations import FiresideConversationStore
-from fireside.agents.loop import LoopTool
-from fireside.agents.loops.pydantic_ai import PydanticAiLoop
-from fireside.agents.tools import TurnDeps, define_tool
-from fireside.agents.templates import ConfigTemplateSource
-from fireside.agents.config import AgentsConfig
-from fireside.agents.service.traces import RepoTraceSink
-from fireside.authoring.config import AuthoringConfig
-from fireside.authoring.service.authoring import AuthoringService
-from fireside.authoring.service.tools import AuthoringTools
-from fireside.authoring.web_search import WebSearch
-from fireside.llm.config import LlmConfig, ModelConfig, ModelDefaults, ProviderConfig
-from fireside.llm.gateway import build_gateway
-from fireside.llm.secrets import InMemorySecretsStore
-from fireside.models.authoring import Citation, SearchCapabilities
-from fireside.models.llm import CallContext, UsageQuery
-from fireside.play.service.agent_tools import TurnTools
-from fireside.store.orm.session import close_current_session
-from fireside.store.orm.transaction import transaction_scope
+from fireside_agents.host import AgentHost
+from fireside_agents.service.conversations import FiresideConversationStore
+from fireside_agents.loop import LoopTool
+from fireside_agents.loops.pydantic_ai import PydanticAiLoop
+from fireside_agents.tools import TurnDeps, define_tool
+from fireside_agents.templates import ConfigTemplateSource
+from fireside_agents.config import AgentsConfig
+from fireside_agents.service.traces import RepoTraceSink
+from fireside_authoring.config import AuthoringConfig
+from fireside_authoring.service.authoring import AuthoringService
+from fireside_authoring.service.tools import AuthoringTools
+from fireside_authoring.web_search import WebSearch
+from fireside_llm.config import LlmConfig, ModelConfig, ModelDefaults, ProviderConfig
+from fireside_llm.gateway import build_gateway
+from fireside_llm.secrets import InMemorySecretsStore
+from fireside_models.authoring import Citation, SearchCapabilities
+from fireside_models.llm import CallContext, UsageQuery
+from fireside_play.service.agent_tools import TurnTools
+from fireside_store.orm.session import close_current_session
+from fireside_store.orm.transaction import transaction_scope
 from fireside_kernel.errors import ValidationError
 from tests.support.env import make_env, seed
 

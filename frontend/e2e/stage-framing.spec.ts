@@ -232,7 +232,7 @@ test("A rule document gains stage framing with its first image on a phone", asyn
     await page.goto(`/rules/${rule.system}?doc=${doc.id}`);
     await page.getByRole("button", { name: "设置头像" }).click();
     await expect(page.getByRole("radio", { name: "舞台取景" })).toHaveCount(0);
-    await page.locator('input[type=file]').setInputFiles(resolve(import.meta.dirname, "../../backend/src/fireside/samples/play/spring-pavilion/assets/L01-spring-pavilion-default.png"));
+    await page.locator('input[type=file]').setInputFiles(resolve(import.meta.dirname, "../../backend/packages/fireside-samples/src/fireside_samples/play/spring-pavilion/assets/L01-spring-pavilion-default.png"));
     await page.getByRole("button", { name: "更换头像" }).click();
     await page.getByRole("radio", { name: "舞台取景" }).click();
     const box = page.getByRole("button", { name: "舞台取景框" });

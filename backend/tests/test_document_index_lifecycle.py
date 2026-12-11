@@ -15,18 +15,18 @@ from alembic import command
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
-from fireside.bootstrap.config import load_settings
-from fireside.models.document_index import IndexDrift, IndexRebuild, SnapshotRef
-from fireside.models.world import CharacterMeta
-from fireside.module.service.modules import ModuleService
-from fireside.play.service.document_index import DocumentIndexService
-from fireside.play.service.games import GameService
-from fireside.rule.service.rules import RuleService, parse_rule_folder
-from fireside.server.app import create_app
-from fireside.store.database import alembic_config
-from fireside.store.orm.session import get_current_session
-from fireside.world.service.entities import EntityService
-from fireside.world.service.worlds import WorldService
+from fireside_bootstrap.config import load_settings
+from fireside_models.document_index import IndexDrift, IndexRebuild, SnapshotRef
+from fireside_models.world import CharacterMeta
+from fireside_authoring.service.modules import ModuleService
+from fireside_play.service.document_index import DocumentIndexService
+from fireside_play.service.games import GameService
+from fireside_authoring.service.rules import RuleService, parse_rule_folder
+from fireside_server.app import create_app
+from fireside_store.database import alembic_config
+from fireside_store.orm.session import get_current_session
+from fireside_authoring.service.entities import EntityService
+from fireside_authoring.service.worlds import WorldService
 from tests.support.cjk import CHECK, HIDDEN, PERCEPTION, ROLL, SILVER_NOTE, WHEN
 from tests.support.env import Env, Seeded, make_env, seed
 

@@ -7,43 +7,40 @@ import sys
 import tomllib
 from pathlib import Path
 
+from packaging.requirements import Requirement
+
 BACKEND = Path(__file__).resolve().parents[1]
-SRC = BACKEND / "src"
+PACKAGES = BACKEND / "packages"
 LIBS = BACKEND / "libs"
 ROOT = BACKEND.parent
 
-# Import layers, highest first. A unit imports only units in lower layers; units in one layer do not import each other.
-# Units are the packages `fireside.<module>` (the business modules and the shared models `fireside.models`) and each
-# library under libs/.
-LAYERS = [
-    {"fireside"},
-    # Peer hosts: both reach the application only through the composition root below.
-    {"fireside.cli", "fireside.server"},
-    {"fireside.bootstrap"},
-    {"fireside.access"},
-    {"fireside.authoring", "fireside.play", "fireside.samples"},
-    {"fireside.module", "fireside.media"},
-    {"fireside.rule"},
-    {"fireside.world", "fireside.agents"},
-    {"fireside.llm"},
-    {"fireside.store"},
-    {"fireside.models"},
+# Import layers, highest first. Each unit is a distribution with one top-level Python package.
+LIBRARY_LAYERS = [
     {"fireside_docs", "fireside_files", "fireside_llmkit", "fireside_websearch"},
     {"fireside_kernel"},
-    # Standalone libraries: they import no other unit (see STANDALONE_LIBRARIES).
     {"fireside_ioc", "fireside_dice", "fireside_calc"},
 ]
+LAYERS = [
+    {"fireside_cli"},
+    {"fireside_server"},
+    {"fireside_bootstrap"},
+    {"fireside_access", "fireside_samples"},
+    {"fireside_authoring", "fireside_play"},
+    {"fireside_media", "fireside_editor", "fireside_agents"},
+    {"fireside_llm"},
+    {"fireside_store"},
+    {"fireside_models"},
+    *LIBRARY_LAYERS,
+]
 DOMAIN = {
-    "fireside.world",
-    "fireside.rule",
-    "fireside.module",
-    "fireside.authoring",
-    "fireside.play",
-    "fireside.media",
-    "fireside.access",
-    "fireside.agents",
-    "fireside.models",
+    "fireside_access",
+    "fireside_agents",
+    "fireside_authoring",
     "fireside_docs",
+    "fireside_editor",
+    "fireside_media",
+    "fireside_models",
+    "fireside_play",
 }
 IO_FORBIDDEN = {
     "sqlite3",
@@ -56,22 +53,22 @@ IO_FORBIDDEN = {
     "fastapi",
     "PIL",
     "fireside_files",
-    "fireside.server",
+    "fireside_server",
 }
 #: Business modules use the store only through its repositories; sessions and engines stay behind them.
-STORE_PUBLIC = {"fireside.store.repos", "fireside.store.repositories"}
-#: The only import between the peer hosts: `serve`, `demo` and `openapi export` launch the HTTP server.
-HOST_LAUNCH = {"fireside.cli": {"fireside.server.app"}}
+STORE_PUBLIC = {"fireside_store.repos", "fireside_store.repositories"}
+#: The CLI uses the HTTP host to serve, export its schema and locate its bundled frontend.
+HOST_LAUNCH = {"fireside_cli": {"fireside_server.app"}}
 #: The composition root and the hosts: they define no services and never write to repositories.
-HOSTS = ("fireside.bootstrap", "fireside.cli", "fireside.server")
+HOSTS = ("fireside_bootstrap", "fireside_cli", "fireside_server")
 #: The model gateway and the provider plumbing it builds on: the only units that reach model providers.
-MODEL_PROVIDER_UNITS = {"fireside.llm", "fireside_llmkit"}
+MODEL_PROVIDER_UNITS = {"fireside_llm", "fireside_llmkit"}
 #: The only units that import httpx: the model provider clients and the search provider clients.
 HTTP_CLIENTS = {*MODEL_PROVIDER_UNITS, "fireside_websearch"}
 #: The standalone web search client library, reusable outside Fireside.
 WEB_SEARCH_LIB = LIBS / "fireside-websearch"
 #: Pure derivations that define persisted identifiers, fingerprints and schemas; they ship with the shared models,
-#: as do the typed identifier constructors new_<kind>_id in fireside/models/ids.py.
+#: as do the typed identifier constructors new_<kind>_id in fireside_models/ids.py.
 MODEL_FUNCTIONS = {
     "base_world_schema",
     "check_rule_id",
@@ -107,23 +104,40 @@ PROVIDER_SDKS = {"anthropic", "openai", "httpx2"}
 #: Repository classes are named after what they store. The retired names carried the storage technology as a
 #: prefix, Sql<Name>Repository for each repository and Sql before Repositories for the set that holds them.
 RETIRED_REPOSITORY_NAME = re.compile(r"\bSql\w*Repositor(?:y|ies)\b")
-#: The shared models were once a top-level package beside fireside; they are the subpackage fireside.models now.
-RETIRED_MODELS_PACKAGE = re.compile(r"\bfireside_models\b")
+# Runtime-only plugins loaded dynamically by SQLAlchemy or FastAPI rather than imported directly in source.
+RUNTIME_ONLY_DEPENDENCIES = {
+    "fireside_store": {"aiosqlite", "greenlet"},
+    "fireside_server": {"python_multipart"},
+}
+# Distribution names that differ from their top-level import (after normalizing hyphens).
+IMPORT_NAMES = {
+    "fireside": "fireside_cli",
+    "markdown_it_py": "markdown_it",
+    "pillow": "PIL",
+    "pydantic_ai_slim": "pydantic_ai",
+    "pyyaml": "yaml",
+}
+
+
+def _import_name(distribution: str) -> str:
+    normalized = distribution.lower().replace("-", "_")
+    return IMPORT_NAMES.get(normalized, normalized)
+
+
+MEMBERS = {
+    _import_name(manifest.parent.name): manifest.parent
+    for root in (LIBS, PACKAGES)
+    for manifest in root.glob("*/pyproject.toml")
+}
+PRODUCT_UNITS = {unit for unit, member in MEMBERS.items() if member.parent == PACKAGES}
 
 
 def _rel(path: Path) -> str:
     return str(path.relative_to(BACKEND))
 
 
-def _unit(path: Path) -> str | None:
-    parts = path.relative_to(BACKEND).parts
-    if parts[0] == "src" and len(parts) > 2:
-        if parts[1] == "fireside":
-            return "fireside" if len(parts) == 3 else f"fireside.{parts[2]}"
-        return parts[1]
-    if parts[0] == "libs" and len(parts) > 4 and parts[2] == "src":
-        return parts[3]
-    return None
+def _unit(path: Path) -> str:
+    return path.relative_to(BACKEND).parts[3]
 
 
 def _layer(unit: str | None) -> int | None:
@@ -134,9 +148,8 @@ def _layer(unit: str | None) -> int | None:
 
 
 def _source_files() -> list[Path]:
-    """Production modules under src/ and libs/*/src/; colocated unit tests are not production code."""
-    files = [*SRC.rglob("*.py"), *LIBS.glob("*/src/**/*.py")]
-    return sorted(f for f in files if not {"tests", "__pycache__"} & set(f.relative_to(BACKEND).parts))
+    """Every production module, including Alembic revisions. Tests live beside each member's src/."""
+    return sorted(f for root in (LIBS, PACKAGES) for f in root.glob("*/src/**/*.py"))
 
 
 def _files(*units: str) -> list[Path]:
@@ -152,18 +165,11 @@ def _imports(files: list[Path]):
                     yield f, a.name
             elif isinstance(node, ast.ImportFrom):
                 assert node.level == 0, f"{_rel(f)}:{node.lineno}: use absolute imports"
-                if node.module == "fireside":
+                if node.module in MEMBERS:
                     for a in node.names:
-                        yield f, f"fireside.{a.name}"
+                        yield f, f"{node.module}.{a.name}"
                 elif node.module:
                     yield f, node.module
-
-
-def _target(module: str) -> str | None:
-    head, _, rest = module.partition(".")
-    if head == "fireside":
-        return f"fireside.{rest.split('.')[0]}" if rest else "fireside"
-    return head if _layer(head) is not None else None
 
 
 def _matches(module: str, names: set[str]) -> bool:
@@ -190,11 +196,17 @@ def test_every_source_file_belongs_to_a_layer():
 def test_layers_are_one_way():
     bad = []
     for f, module in _imports(_source_files()):
-        mine, target = _unit(f), _target(module)
-        if target is None or target == mine or _matches(module, HOST_LAUNCH.get(mine, set())):
+        mine, target = _unit(f), module.split(".")[0]
+        if target not in MEMBERS or target == mine:
             continue
-        if _layer(target) <= _layer(mine):
+        if _layer(target) <= _layer(mine) or (
+            mine in HOST_LAUNCH and target == "fireside_server" and not _matches(module, HOST_LAUNCH[mine])
+        ):
             bad.append(f"{_rel(f)}: {mine} → {target} ({module})")
+    for unit in MEMBERS:
+        for target in _workspace_dependencies(unit):
+            if _layer(target) <= _layer(unit):
+                bad.append(f"{unit}/pyproject.toml: {unit} → {target}")
     assert not bad, "\n".join(bad)
 
 
@@ -203,7 +215,7 @@ def test_domain_packages_do_no_io():
         f"{_rel(f)}: {module}"
         for f, module in _imports(_files(*DOMAIN))
         if _matches(module, IO_FORBIDDEN)
-        or (_matches(module, {"fireside.store"}) and not _matches(module, STORE_PUBLIC))
+        or (_matches(module, {"fireside_store"}) and not _matches(module, STORE_PUBLIC))
     ]
     assert not bad, "\n".join(bad)
 
@@ -211,31 +223,31 @@ def test_domain_packages_do_no_io():
 def test_store_imports_no_business_modules():
     bad = [
         f"{_rel(f)}: {module}"
-        for f, module in _imports(_files("fireside.store"))
-        if _matches(module, {"fireside"}) and not _matches(module, {"fireside.store", "fireside.models"})
+        for f, module in _imports(_files("fireside_store"))
+        if _matches(module, PRODUCT_UNITS - {"fireside_store", "fireside_models"})
     ]
     assert not bad, "The store persists shared models only:\n" + "\n".join(bad)
 
 
 def test_repositories_carry_no_sql_prefix():
-    """Each repository is a <Name>Repository class of fireside.store.repos, and no code, test or guide names the
+    """Each repository is a <Name>Repository class of fireside_store.repos, and no code, test or guide names the
     retired Sql-prefixed classes, so neither the classes nor stale imports, aliases or references come back."""
-    from fireside.bootstrap.bindings import repository_types
+    from fireside_bootstrap.bindings import repository_types
 
     bad = [
         f"Repositories.{member} returns {cls.__module__}.{cls.__qualname__}"
         for member, cls in repository_types().items()
-        if not cls.__module__.startswith("fireside.store.repos.")
+        if not cls.__module__.startswith("fireside_store.repos.")
         or not re.fullmatch(r"[A-Z][A-Za-z]*Repository", cls.__name__)
         or cls.__name__.startswith("Sql")
     ]
-    python = [*SRC.rglob("*.py"), *LIBS.rglob("*.py"), *(BACKEND / "tests").rglob("*.py")]
+    python = [*PACKAGES.rglob("*.py"), *LIBS.rglob("*.py"), *(BACKEND / "tests").rglob("*.py")]
     files = [*python, *(BACKEND / "scripts").rglob("*.py"), *BACKEND.glob("*.md"), *ROOT.glob("*.md")]
     for f in sorted(f for f in files if "__pycache__" not in f.parts):
         for lineno, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
             bad.extend(f"{f.relative_to(ROOT)}:{lineno}: {name}" for name in RETIRED_REPOSITORY_NAME.findall(line))
     assert not bad, (
-        "Repositories are <Name>Repository classes of fireside.store.repos, with no Sql prefix:\n" + "\n".join(bad)
+        "Repositories are <Name>Repository classes of fireside_store.repos, with no Sql prefix:\n" + "\n".join(bad)
     )
 
 
@@ -301,7 +313,7 @@ def test_provider_sdk_clients_confined_to_llmkit():
 
 def test_agents_harness_imports_confined_to_default_impl():
     native = {"pydantic_ai.py", "async_compaction.py"}
-    files = [f for f in _files("fireside.agents") if not (f.name in native and f.parent.name == "loops")]
+    files = [f for f in _files("fireside_agents") if not (f.name in native and f.parent.name == "loops")]
     bad = [
         f"{_rel(f)}: {module}"
         for f, module in _imports(files)
@@ -311,7 +323,7 @@ def test_agents_harness_imports_confined_to_default_impl():
 
 
 def test_turn_service_owns_only_event_stream_state():
-    module = ast.parse((SRC / "fireside/play/service/turns.py").read_text())
+    module = ast.parse((MEMBERS["fireside_play"] / "src/fireside_play/service/turns.py").read_text())
     banned = {
         "ConversationWindow",
         "WindowStore",
@@ -343,8 +355,8 @@ def test_turn_service_owns_only_event_stream_state():
 
 def test_worker_contracts_keep_conversation_state_opaque():
     from dataclasses import fields
-    from fireside.agents.instance import AgentInstance, InstanceResult
-    from fireside.agents.loop import AgentLoop, LoopAgent, LoopCapture, LoopRequest, LoopResult
+    from fireside_agents.instance import AgentInstance, InstanceResult
+    from fireside_agents.loop import AgentLoop, LoopAgent, LoopCapture, LoopRequest, LoopResult
 
     assert {n for n in vars(AgentLoop) if not n.startswith("_")} == {"tool_names", "run", "agent"}
     assert "name" in AgentLoop.__annotations__
@@ -360,14 +372,14 @@ def test_worker_contracts_keep_conversation_state_opaque():
 def test_agents_sdk_imports_confined_to_loop_impls():
     bad = [
         f"{_rel(f)}: {module}"
-        for f, module in _imports(_files("fireside.agents"))
+        for f, module in _imports(_files("fireside_agents"))
         if module in ("claude_agent_sdk", "openai_codex")
     ]
     assert not bad, "\n".join(bad)
 
 
 def test_no_layer_named_directories():
-    roots = [SRC, *LIBS.glob("*/src")]
+    roots = [member / "src" for member in MEMBERS.values()]
     bad = sorted(
         _rel(d)
         for root in roots
@@ -380,29 +392,28 @@ def test_no_layer_named_directories():
 def test_services_live_in_service_packages():
     bad = []
     for f in _source_files():
-        parts = f.relative_to(SRC).parts if f.is_relative_to(SRC) else ()
-        in_service = len(parts) > 3 and parts[0] == "fireside" and parts[2] == "service"
+        parts = f.relative_to(BACKEND).parts
+        in_service = f.is_relative_to(PACKAGES) and parts[4] == "service"
         for node in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
             if isinstance(node, ast.ClassDef) and "BaseService" in _base_names(node) and not in_service:
                 bad.append(f"{_rel(f)}: {node.name}")
-    assert not bad, "BaseService subclasses belong in fireside/<module>/service/:\n" + "\n".join(bad)
+    assert not bad, "BaseService subclasses belong in the product package's service/:\n" + "\n".join(bad)
 
 
 def test_module_internals_do_not_import_service():
     bad = []
-    for f, module in _imports([f for f in _source_files() if f.is_relative_to(SRC / "fireside")]):
-        parts = f.relative_to(SRC).parts
-        if len(parts) < 3 or (len(parts) > 3 and parts[2] == "service"):
+    for f, module in _imports([f for f in _source_files() if f.is_relative_to(PACKAGES)]):
+        if f.relative_to(BACKEND).parts[4] == "service":
             continue
-        if _matches(module, {f"fireside.{parts[1]}.service"}):
+        if _matches(module, {f"{_unit(f)}.service"}):
             bad.append(f"{_rel(f)}: {module}")
     assert not bad, "Code outside service/ must not depend on its module's services:\n" + "\n".join(bad)
 
 
 def test_models_are_pure_data():
-    allowed = {"pydantic", "pydantic_core", "fireside_kernel", "fireside_docs", "fireside.models"}
+    allowed = {"pydantic", "pydantic_core", "fireside_kernel", "fireside_docs", "fireside_models"}
     bad = []
-    files = _files("fireside.models")
+    files = _files("fireside_models")
     for f, module in _imports(files):
         if not _matches(module, allowed) and module.split(".")[0] not in sys.stdlib_module_names:
             bad.append(f"{_rel(f)}: imports {module}")
@@ -419,41 +430,122 @@ def test_models_are_pure_data():
     assert not bad, "\n".join(bad)
 
 
-def test_shared_models_are_nested_in_fireside():
-    """The shared models are the subpackage fireside.models in src/fireside/models/, and the root distribution ships
-    them inside its one package, fireside. No sibling package, alias or shim brings back the retired top-level package,
-    and no code, test, script, configuration or guide still names it."""
-    assert (SRC / "fireside" / "models" / "__init__.py").is_file(), "The shared models live in src/fireside/models/"
-    packages = sorted(p.name for p in SRC.iterdir() if p.is_dir() and any(p.rglob("*.py")))
-    assert packages == ["fireside"], f"src/ holds only the fireside package, found {packages}"
-    build = tomllib.loads((BACKEND / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["uv"]["build-backend"]
-    assert build["module-name"] == "fireside", "The root distribution ships one package, fireside"
-    files = [
-        *SRC.rglob("*.py"),
-        *LIBS.rglob("*.py"),
-        *(BACKEND / "tests").rglob("*.py"),
-        *(BACKEND / "scripts").glob("*"),
-        *(ROOT / "scripts").glob("*"),
-        *BACKEND.glob("*.md"),
-        *ROOT.glob("*.md"),
-        BACKEND / "pyproject.toml",
-        ROOT / ".pre-commit-config.yaml",
-    ]
-    bad = [
-        f"{f.relative_to(ROOT)}:{lineno}"
-        for f in sorted(f for f in files if f.is_file() and "__pycache__" not in f.parts)
-        for lineno, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1)
-        if RETIRED_MODELS_PACKAGE.search(line)
-    ]
-    assert not bad, "The shared models are fireside.models; the retired package name remains in:\n" + "\n".join(bad)
+def test_workspace_layout_and_package_roots():
+    root = tomllib.loads((BACKEND / "pyproject.toml").read_text())
+    assert set(root["tool"]["uv"]["workspace"]["members"]) == {"libs/*", "packages/*"}
+    assert "project" not in root and "build-system" not in root
+    assert not (BACKEND / "src").exists()
+    assert set(MEMBERS) == set.union(*LAYERS)
+    assert {unit for unit, member in MEMBERS.items() if member.parent == LIBS} == set.union(*LIBRARY_LAYERS)
+    sources = root["tool"]["uv"]["sources"]
+    assert set(sources) == {member.name for member in MEMBERS.values()}
+    assert all(entry == {"workspace": True} for entry in sources.values())
+    product_version = tomllib.loads((MEMBERS["fireside_cli"] / "pyproject.toml").read_text())["project"]["version"]
+    for unit, member in MEMBERS.items():
+        config = tomllib.loads((member / "pyproject.toml").read_text())
+        assert config["project"]["name"] == member.name
+        assert config["project"]["version"] == product_version
+        if member.parent == PACKAGES:
+            build = config["tool"]["uv"]["build-backend"]
+            assert build.get("module-name", member.name.replace("-", "_")) == unit
+            assert "tests" in build["wheel-exclude"]
+        src = member / "src"
+        assert (src / unit / "py.typed").is_file()
+        assert {p.name for p in src.iterdir() if p.name != "__pycache__"} == {unit}
+        assert (src / unit / "__init__.py").is_file()
+        assert (member / "tests").is_dir() and not list(src.rglob("tests"))
+
+
+def _provided_imports(req: Requirement) -> set[str]:
+    name = _import_name(req.name)
+    provided = {name}
+    # The llmkit wheel obtains these SDKs through the selected pydantic-ai-slim extras.
+    if name == "pydantic_ai":
+        provided.update(req.extras & {"anthropic", "openai"})
+    return provided
+
+
+def test_production_imports_have_declared_dependencies():
+    bad = []
+    for unit in MEMBERS:
+        allowed = {unit, *sys.stdlib_module_names}
+        for req in _requirements(unit):
+            allowed.update(_provided_imports(req))
+        for f, module in _imports(_files(unit)):
+            if module.split(".")[0] not in allowed:
+                bad.append(f"{_rel(f)}: declare the dependency providing {module} in {unit}")
+    assert not bad, "\n".join(bad)
+
+
+def test_declared_dependencies_are_used():
+    bad = []
+    for unit in MEMBERS:
+        imported = {module.split(".")[0] for _, module in _imports(_files(unit))}
+        runtime_only = RUNTIME_ONLY_DEPENDENCIES.get(unit, set())
+        for req in _requirements(unit):
+            normalized = req.name.lower().replace("-", "_")
+            if normalized in runtime_only:
+                continue
+            if not (_provided_imports(req) & imported):
+                bad.append(f"{_rel(MEMBERS[unit])}/pyproject.toml: unused dependency {req.name}")
+    assert not bad, "\n".join(bad)
+
+
+def test_integration_rules_reference_existing_tests():
+    script = (ROOT / "scripts/test.sh").read_text(encoding="utf-8")
+    match = re.search(r"RULES='\n(.*?)\n'", script, re.DOTALL)
+    assert match is not None, "Could not locate RULES in scripts/test.sh"
+    bad = []
+    for line in match.group(1).splitlines():
+        if not line.strip():
+            continue
+        _, backend_tests, frontend_specs = line.split(";")
+        for test_path in backend_tests.split():
+            if test_path != "all" and not (BACKEND / test_path).is_file():
+                bad.append(f"scripts/test.sh: missing backend test {test_path}")
+        for spec_path in frontend_specs.split():
+            if spec_path != "all" and not (ROOT / "frontend" / spec_path).is_file():
+                bad.append(f"scripts/test.sh: missing frontend spec {spec_path}")
+    assert not bad, "\n".join(bad)
+
+
+def test_editor_and_play_have_independent_dependency_graphs():
+    forbidden = {
+        "fireside_editor": {"fireside_authoring", "fireside_agents", "fireside_llm", "fireside_play"},
+        "fireside_play": {"fireside_authoring", "fireside_editor"},
+    }
+    for unit, excluded in forbidden.items():
+        pending = [unit]
+        seen = set()
+        while pending:
+            current = pending.pop()
+            if current not in seen:
+                seen.add(current)
+                pending.extend(_workspace_dependencies(current))
+        assert not seen & excluded, f"{unit} pulls in {seen & excluded}"
+
+
+def test_package_specific_frameworks_have_one_owner():
+    owners = {
+        "fireside_store": {"sqlalchemy", "alembic", "greenlet", "aiosqlite"},
+        "fireside_agents": {"pydantic_ai_harness"},
+        "fireside_llm": {"fireside_llmkit"},
+        "fireside_bootstrap": {"fireside_files", "fireside_websearch"},
+        "fireside_server": {"fastapi", "starlette", "python_multipart"},
+        "fireside_cli": {"typer", "uvicorn"},
+    }
+    for owner, dependencies in owners.items():
+        assert dependencies <= _declared_dependencies(owner)
+        for unit in MEMBERS.keys() - {owner}:
+            assert not dependencies & _declared_dependencies(unit), f"{unit} declares a dependency owned by {owner}"
 
 
 def test_libs_are_business_free():
     files = sorted(LIBS.glob("*/src/**/*.py"))
-    bad = [f"{_rel(f)}: {module}" for f, module in _imports(files) if _matches(module, {"fireside"})]
+    bad = [f"{_rel(f)}: {module}" for f, module in _imports(files) if _matches(module, PRODUCT_UNITS)]
     for f in files:
         for node in ast.parse(f.read_text(encoding="utf-8")).body:
-            # Business vocabulary lives in fireside.models: resource identifier types and business events.
+            # Business vocabulary lives in fireside_models: resource identifier types and business events.
             if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call):
                 callee = ast.unparse(node.value.func)
                 names = [t.id for t in node.targets if isinstance(t, ast.Name)]
@@ -464,11 +556,17 @@ def test_libs_are_business_free():
     assert not bad, "Libraries under libs/ must not depend on or define Fireside business code:\n" + "\n".join(bad)
 
 
+def _requirements(unit: str) -> list[Requirement]:
+    project = tomllib.loads((MEMBERS[unit] / "pyproject.toml").read_text())["project"]
+    return [Requirement(req) for req in project["dependencies"]]
+
+
 def _declared_dependencies(unit: str) -> set[str]:
-    """The distributions a library's pyproject.toml declares, normalized to the import names they provide."""
-    (pyproject,) = [p for p in LIBS.glob("*/pyproject.toml") if (p.parent / "src" / unit).is_dir()]
-    requirements = tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]["dependencies"]
-    return {re.split(r"[^A-Za-z0-9._-]", r, maxsplit=1)[0].lower().replace("-", "_") for r in requirements}
+    return {req.name.lower().replace("-", "_") for req in _requirements(unit)}
+
+
+def _workspace_dependencies(unit: str) -> set[str]:
+    return {_import_name(req.name) for req in _requirements(unit)} & MEMBERS.keys()
 
 
 def test_standalone_libraries_import_only_their_declared_dependencies():
@@ -519,7 +617,7 @@ async def test_tables_are_classified(tmp_path):
     import sqlite3
     from contextlib import closing
 
-    from fireside.store.database import Database
+    from fireside_store.database import Database
 
     db = Database(tmp_path / "fireside.db")
     await db.migrate()
@@ -597,9 +695,9 @@ def test_hosts_define_no_services():
 
 def test_service_packages_are_registered():
     """The composition root imports every business service package, so each service can be loaded by any host."""
-    from fireside.bootstrap.bindings import SERVICE_PACKAGES
+    from fireside_bootstrap.bindings import SERVICE_PACKAGES
 
-    found = {f"fireside.{init.parent.parent.name}.service" for init in (SRC / "fireside").glob("*/service/__init__.py")}
+    found = {f"{_unit(init)}.service" for init in PACKAGES.glob("*/src/*/service/__init__.py")}
     assert set(SERVICE_PACKAGES) == found
 
 

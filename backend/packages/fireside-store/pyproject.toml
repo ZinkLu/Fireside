@@ -1,0 +1,24 @@
+[project]
+name = "fireside-store"
+version = "0.2.0"
+description = "SQLite persistence, migrations, document index and workspace backups"
+license = "Apache-2.0"
+requires-python = ">=3.12,<3.15"
+dependencies = [
+    "aiosqlite>=0.21.0",
+    "alembic>=1.16.5",
+    "anyio>=4.0.0",
+    "fireside-docs",
+    "fireside-kernel",
+    "fireside-models",
+    "greenlet>=3.2.4",
+    "pydantic>=2.9.0",
+    "sqlalchemy[asyncio]>=2.0.43",
+]
+
+[build-system]
+requires = ["uv_build>=0.8.17,<0.13.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+wheel-exclude = ["tests"]

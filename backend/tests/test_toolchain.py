@@ -58,6 +58,13 @@ def test_environment_runs_the_locked_versions():
     assert installed == locked_versions(), "The environment is stale: run uv sync --locked in backend/"
 
 
+def test_locked_environment_installs_all_workspace_members():
+    for base in ("libs", "packages"):
+        for manifest in (BACKEND / base).glob("*/pyproject.toml"):
+            project = tomllib.loads(manifest.read_text())["project"]
+            assert importlib.metadata.version(project["name"]) == project["version"]
+
+
 def test_pre_commit_hooks_run_the_locked_tools():
     config = yaml.safe_load((ROOT / ".pre-commit-config.yaml").read_text())
     tools = set()
@@ -73,7 +80,7 @@ def test_pre_commit_hooks_run_the_locked_tools():
             tools.add(tool)
             # Resolve settings as scripts/check_backend.sh does, from the repository root where the hooks run. Ruff
             # finds backend/pyproject.toml itself (--config would resolve its relative paths against the repository
-            # root); Pyrefly needs --config, or files under libs/ stop at their own pyproject.toml.
+            # root); Pyrefly needs --config, or files under packages/ and libs/ stop at their own pyproject.toml.
             if tool == "ruff":
                 assert "--config" not in command, hook["id"]
             else:
@@ -90,3 +97,13 @@ def test_scripts_use_the_locked_environment_wherever_it_lives():
 
 def test_pyrefly_settings_name_no_environment():
     assert not ENVIRONMENT_KEYS & set(PYPROJECT["tool"]["pyrefly"])
+
+
+def test_pyrefly_hook_covers_every_workspace_source():
+    config = yaml.safe_load((ROOT / ".pre-commit-config.yaml").read_text())
+    (hook,) = (h for repo in config["repos"] for h in repo["hooks"] if h["id"] == "pyrefly-backend")
+    for base in ("libs", "packages"):
+        for source in (BACKEND / base).glob("*/src/**/*.py"):
+            path = source.relative_to(ROOT).as_posix()
+            assert re.search(hook["files"], path), path
+            assert not re.search(hook.get("exclude", "^$"), path), path

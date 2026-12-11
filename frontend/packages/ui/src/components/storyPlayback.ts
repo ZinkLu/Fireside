@@ -91,7 +91,7 @@ function joinsReadingBeat(kinds: readonly ReadingBlockKind[], kind: ReadingBlock
 /**
  * Split prose into reading beats: the blank-line-separated Markdown blocks a reader takes one at a time.
  *
- * Mirrors `fireside.play.reading` on the server, which caps live drafts at the first beat: a blockquote or a list stays
+ * Mirrors `fireside_play.reading` on the server, which caps live drafts at the first beat: a blockquote or a list stays
  * one beat across the blank lines inside it, a heading leads into the block after it, a horizontal rule stays with the
  * block before it, and every other paragraph is a beat of its own. Single line breaks stay inside a beat.
  */

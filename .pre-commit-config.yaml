@@ -29,8 +29,7 @@ repos:
         name: backend · pyrefly check
         entry: uv run --project backend --locked pyrefly check --config backend/pyproject.toml
         language: system
-        files: ^backend/(src|libs)/.*\.py$
-        exclude: ^backend/.*/(tests|migrations|schema/versions|scripts)/.*\.py$
+        files: ^backend/(packages|libs)/[^/]+/src/.*\.py$
         require_serial: true
         stages: [pre-commit, pre-merge-commit, pre-push, manual]
 
@@ -64,7 +63,7 @@ repos:
         files: ^frontend/packages/
 
       - id: backend-unit
-        name: tests · backend unit (src + libs + static gates)
+        name: tests · backend unit (packages + libs + static gates)
         entry: scripts/test.sh backend-unit
         language: system
         pass_filenames: false
@@ -76,7 +75,7 @@ repos:
         entry: scripts/test.sh smoke
         language: system
         pass_filenames: false
-        files: ^(frontend/(packages|e2e)/|backend/(libs|src)/)
+        files: ^(frontend/(packages|e2e)/|backend/(libs|packages)/)
 
       - id: integration-changed
         name: tests · integration selected by changed paths

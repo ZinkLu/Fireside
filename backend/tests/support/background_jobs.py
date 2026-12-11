@@ -3,7 +3,7 @@
 import asyncio
 from collections.abc import Awaitable, Callable
 
-from fireside.store.orm.session import close_current_session
+from fireside_store.orm.session import close_current_session
 
 
 class BackgroundJobs:

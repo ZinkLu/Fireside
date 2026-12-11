@@ -4,18 +4,18 @@ import json
 
 import httpx
 import pytest
-from fireside.agents.config import AgentRoleConfig
-from fireside.agents.loop import LoopResult
-from fireside.agents.loops.pydantic_ai import PydanticAiLoop
-from fireside.agents.tool_host import ToolHost
-from fireside.models.authoring import AuthoringAnswer
+from fireside_agents.config import AgentRoleConfig
+from fireside_agents.loop import LoopResult
+from fireside_agents.loops.pydantic_ai import PydanticAiLoop
+from fireside_agents.tool_host import ToolHost
+from fireside_models.authoring import AuthoringAnswer
 from fireside_docs import document_from_markdown, document_markdown
 from fireside_kernel.context import write_transaction
 from fireside_kernel.errors import ErrorCode, ProviderError, ValidationError
-from fireside.models.llm import Message
-from fireside.llm.testing import TestProviderControl
-from fireside.llm.config import ModelConfig, ProviderConfig
-from fireside.llm.routing import RoutingPolicy
+from fireside_models.llm import Message
+from fireside_llm.testing import TestProviderControl
+from fireside_llm.config import ModelConfig, ProviderConfig
+from fireside_llm.routing import RoutingPolicy
 
 from tests.support.collab import doc_socket, edit_body
 from tests.support.openai_responses import REASONING_EFFORT, THINKING, THINKING_IDS, function_call, responses_reply
@@ -388,7 +388,7 @@ def test_foreign_selected_entity_is_rejected_before_model_call(client, scripted)
 
 
 def test_failed_apply_rolls_back_earlier_operations(client, scripted, monkeypatch):
-    from fireside.world.service.entities import EntityService
+    from fireside_authoring.service.entities import EntityService
 
     w = world(client)
     scripted["operations"] = [create_op("Fog Tower"), create_op("Old Bridge")]
@@ -586,7 +586,7 @@ def test_module_assistant_applies_opening_as_a_text_document(client):
 
 
 def test_written_config_template_can_be_loaded_on_next_start(tmp_path, monkeypatch):
-    from fireside.bootstrap.config import load_settings, write_template
+    from fireside_bootstrap.config import load_settings, write_template
 
     monkeypatch.delenv("FIRESIDE_CONFIG", raising=False)
     target = write_template(tmp_path)
@@ -654,8 +654,8 @@ def test_small_harness_spill_threshold_preserves_visible_read_evidence(client):
     doc = entity(client, w["id"], "Chronicle", body_markdown=original)
     # Drive the real harness with a deliberately curious test responder. Its second request inspects what
     # actually survived the spill capability instead of trusting the application's tool return value.
-    from fireside.authoring.offline import respond
-    from fireside.models.llm import Purpose
+    from fireside_authoring.offline import respond
+    from fireside_models.llm import Purpose
 
     page = []
 

@@ -11,15 +11,15 @@ def test_cross_resource_ids_are_static_errors(tmp_path):
     source = tmp_path / "id_contract.py"
     source.write_text("""
 from datetime import UTC, datetime
-from fireside.models.ids import AgentTraceId, EntityId, PrincipalId, SeatId, new_entity_id, new_game_id, new_invite_id, new_module_id, new_principal_id, new_seat_id, new_world_id
-from fireside.module.service import ModuleService
-from fireside.play.service import GameService, TableService
-from fireside.server.routers.agents import AgentTraceSummaryDto
-from fireside.store.repos.access import InviteRepository
-from fireside.store.repos.games import GameEventRepository
-from fireside.world.service import WorldService
-from fireside.models.access import Invite
-from fireside.models.media import References
+from fireside_models.ids import AgentTraceId, EntityId, PrincipalId, SeatId, new_entity_id, new_game_id, new_invite_id, new_module_id, new_principal_id, new_seat_id, new_world_id
+from fireside_authoring.service import ModuleService
+from fireside_play.service import GameService, TableService
+from fireside_server.routers.agents import AgentTraceSummaryDto
+from fireside_store.repos.access import InviteRepository
+from fireside_store.repos.games import GameEventRepository
+from fireside_authoring.service import WorldService
+from fireside_models.access import Invite
+from fireside_models.media import References
 
 async def correct(worlds: WorldService, modules: ModuleService, games: GameService, table: TableService, events: GameEventRepository, invite: Invite, trace: AgentTraceSummaryDto, invites: InviteRepository) -> None:
     await worlds.get_world(new_world_id())

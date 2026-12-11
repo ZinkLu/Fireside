@@ -4,7 +4,7 @@ import sqlite3
 
 from alembic import command
 
-from fireside.store.database import alembic_config
+from fireside_store.database import alembic_config
 from tests.test_session_brief_migration import READ, UNREAD, _rows, _seat
 
 

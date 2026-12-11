@@ -16,24 +16,18 @@ locked() { uv run --locked "$@"; }
 locked ruff format --check .
 locked ruff check .
 
-# Pyrefly checks every production module: business code under src/ and the libraries under libs/*/src/.
-# Unit tests and Alembic revisions are excluded, as in [tool.pyrefly] project-excludes.
-excluded='/(tests|migrations|versions|__pycache__)/'
+# Select all production sources, including the Alembic revision modules.
 sources=()
 while IFS= read -r line; do
-  [[ -n "$line" ]] && sources+=("$line")
-done < <(
-  find src libs -type f -name '*.py' \( -path 'src/*' -o -path 'libs/*/src/*' \) \
-    | grep -v -E "$excluded" \
-    | sort
-)
+  sources+=("$line")
+done < <(find libs/*/src packages/*/src -type f -name '*.py' | sort)
 if (( ${#sources[@]} == 0 )); then
   echo "No backend source files found" >&2
   exit 1
 fi
 # Completeness: no tracked production module may fall outside the checked set.
 missing="$(comm -23 \
-  <(git ls-files -- 'src/*.py' 'libs/*/src/*.py' | grep -v -E "$excluded" | sort) \
+  <(git ls-files -- 'packages/*/src/*.py' 'libs/*/src/*.py' | sort) \
   <(printf '%s\n' "${sources[@]}"))"
 if [[ -n "$missing" ]]; then
   echo "Tracked source files missing from the Pyrefly set:" >&2
@@ -41,5 +35,5 @@ if [[ -n "$missing" ]]; then
   exit 1
 fi
 locked pyrefly check --config pyproject.toml "${sources[@]}"
-echo "Backend static checks passed (${#sources[@]} Python files across src and libs;" \
+echo "Backend static checks passed (${#sources[@]} Python files across packages and libs;" \
   "$(locked ruff --version), $(locked pyrefly --version))"

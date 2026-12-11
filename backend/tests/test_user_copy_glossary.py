@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 
 BACKEND = Path(__file__).resolve().parents[1]
-SOURCE_ROOTS = (BACKEND / "src", BACKEND / "libs")
+SOURCE_ROOTS = (BACKEND / "packages", BACKEND / "libs")
 HAN = re.compile(r"[\u3400-\u9fff]")
 
 

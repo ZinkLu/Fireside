@@ -4,11 +4,11 @@ import json
 import sqlite3
 
 from alembic import command
-from fireside.models.ids import GameId, SeatId
-from fireside.models.play import EventVisibility, GmAction, Scene, SpeakAction
-from fireside.play.service.table import TableService
-from fireside.store.database import alembic_config
-from fireside.store.orm.types import JsonOf
+from fireside_models.ids import GameId, SeatId
+from fireside_models.play import EventVisibility, GmAction, Scene, SpeakAction
+from fireside_play.service.table import TableService
+from fireside_store.database import alembic_config
+from fireside_store.orm.types import JsonOf
 
 from tests.support.env import make_env
 

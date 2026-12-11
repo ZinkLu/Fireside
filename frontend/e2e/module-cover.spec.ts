@@ -10,7 +10,7 @@ const heading = "最后一班渡船";
 const invitation = "天黑前，去山口的旧亭等船。带上信，也带上一件愿意留在对岸的东西。";
 const secret = "Only the GM knows who sealed the letter.";
 const hero = resolve("../assets/hero.webp");
-const illustration = resolve("../backend/src/fireside/samples/play/spring-pavilion/assets/L05-old-wooden-pavilion-default.png");
+const illustration = resolve("../backend/packages/fireside-samples/src/fireside_samples/play/spring-pavilion/assets/L05-old-wooden-pavilion-default.png");
 
 async function loaded(image: Locator) {
   await image.evaluate(async el => {
