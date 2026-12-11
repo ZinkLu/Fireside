@@ -31,7 +31,7 @@ from fireside.world.markdown.module import parse_module_files
 
 from tests.conftest import open_realtime, settle
 from tests.support import public_output
-from tests.support.jev import DECISION_LANE, jev
+from tests.support.jev import DECISION_LANE, jev, llm_floor
 
 API = "/api/v1"
 SAMPLE = "sunken-belfry"
@@ -980,6 +980,80 @@ def test_a_player_next_in_line_waits_for_the_judgment_the_previous_speaker_owes(
     assert client.post(base + "/posts", json={"speech": "Now I follow."}, headers=guest).is_success
     assert settle(client, gid, guest)["error"] is None
     assert len(beats) == 3
+
+
+@pytest.mark.parametrize("lane", ["jev", "llm"])
+@pytest.mark.parametrize("keep_messages", [True, False], ids=["retained", "omitted"])
+def test_judged_turn_trace_detail_serves_the_request_and_ruling(tmp_path, monkeypatch, lane, keep_messages):
+    states: list[dict] = []
+
+    def decision_answer(request):
+        states.append(request.state)
+        return jev(0.1, confidence=0.8, model="jev-1.14.0")
+
+    def language_answer(messages, seed):
+        states.append(json.loads(messages[-1].content))
+        return llm_floor("continue_queue", p_intervene=0.1, confidence=0.8)
+
+    with _server(
+        tmp_path, monkeypatch, llm=DECISION_LANE if lane == "jev" else {}, agents={"keep_messages": keep_messages}
+    ) as client:
+        TestProviderControl.register_decision_responder(Purpose.channel_judge.value, decision_answer)
+        TestProviderControl.register_responder(Purpose.channel_judge, language_answer)
+        TestProviderControl.register_responder(
+            Purpose.gm_turn,
+            _scripted_gm(
+                lambda beat: {"kind": "speak", "speakers": [s["name"] for s in beat["scene"]["on_scene"]][:2]}, []
+            ),
+        )
+        game = _open(client)
+        assert settle(client, game["id"])["error"] is None
+        assert len(states) == 1
+        listed = client.get(f"{API}/games/{game['id']}/agent-traces")
+        assert listed.status_code == 200
+        summaries = listed.json()
+        assert all("messages" not in t and "output" not in t for t in summaries)
+        (judge,) = [t for t in summaries if t["purpose"] == Purpose.channel_judge]
+        response = client.get(f"{API}/agent-traces/{judge['id']}")
+        assert response.status_code == 200, response.text
+        detail = response.json()
+        assert {key: detail[key] for key in judge} == judge
+        assert (detail["loop"], detail["outcome"], detail["requests"]) == ("decision_model", "ok", 1)
+        if keep_messages:
+            (message,) = detail["messages"]
+            assert message["kind"] == "request"
+            (part,) = message["parts"]
+            assert part["part_kind"] == "user-prompt"
+            request = json.loads(part["content"])
+            assert request["state"] == states[0]
+            assert list(request["questions"]) == ["floor"]
+            assert list(request["questions"]["floor"]["options"]) == ["gm_intervene", "continue_queue"]
+        else:
+            assert detail["messages"] is None
+        output = detail["output"]
+        assert output["route"]["kind"] == ("decision_model" if lane == "jev" else "language_model")
+        assert output["route"]["model"] == ("typesafe:jev-1.14.0" if lane == "jev" else "test:default")
+        assert output["route"]["source"] == ("decision_model" if lane == "jev" else "llm.model")
+        assert output["route"]["reason"]
+        assert output["scores"] == ("decision_model" if lane == "jev" else "self_reported")
+        assert output["floor"]["probabilities"] == {"gm_intervene": 0.1, "continue_queue": 0.9}
+        assert output["floor"]["confidence"] == 0.8
+        assert output["floor"]["choice"] == "continue_queue"
+        assert output["intervene_probability"] == 0.1
+        assert output["threshold"] == (0.5 if lane == "jev" else None)
+        assert output["escalated"] is False
+        assert output["final"]["decision"] == "continue_queue"
+        assert output["final"]["by"] == "decision_model" and output["final"]["reason"]
+        # Other loops retain their existing message histories and summary fields.
+        for summary in (t for t in summaries if t["purpose"] != Purpose.channel_judge):
+            response = client.get(f"{API}/agent-traces/{summary['id']}")
+            assert response.status_code == 200, response.text
+            other = response.json()
+            assert {key: other[key] for key in summary} == summary
+            if keep_messages:
+                assert {m["kind"] for m in other["messages"]} == {"request", "response"}
+            else:
+                assert other["messages"] is None
 
 
 def test_a_players_turn_is_judged_before_the_next_player_holds_the_floor(client):
