@@ -114,6 +114,7 @@ function renderCalcOrSystem(event: GameEvent, seats: readonly SeatPublic[]): Rea
       reason={isString(mechanics.reason) ? mechanics.reason : undefined}
       code={mechanics.code}
       result={isJsonValue(mechanics.result) ? mechanics.result : undefined}
+      committedEdits={isJsonValue(mechanics.committed_edits) && Array.isArray(mechanics.committed_edits) ? mechanics.committed_edits : undefined}
       gmOnly={event.visibility.kind === "gm_only"}
     />
   );

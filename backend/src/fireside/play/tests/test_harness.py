@@ -53,6 +53,7 @@ from fireside.play.reading import reading_beats
 from fireside.play.service.agent_tools import RollSpec, TurnTools, documents_by_path
 from fireside.play.service.director import DirectorService, DirectorTrigger
 from fireside.play.service.seat_agent import SeatAgent
+from fireside.play.service.table import CALCULATION_RESULT_NOTE
 from fireside.store.orm.session import close_current_session, get_current_session
 from fireside.store.orm.transaction import transaction_scope
 from fireside.world.service.entities import EntityService
@@ -1183,6 +1184,7 @@ async def test_calculate_reports_each_committed_edit_so_the_gm_can_verify_it(ben
     # The document, the stored key, the live value before and the committed value, in the order of the calls.
     assert wound == {
         "result": None,
+        "note": CALCULATION_RESULT_NOTE,
         "committed_edits": [
             {"doc": "Mara", "key": "hp", "previous": 10, "value": 7},
             {"doc": "Tavern", "key": "alarm", "previous": None, "value": "ringing"},
@@ -1195,6 +1197,7 @@ async def test_calculate_reports_each_committed_edit_so_the_gm_can_verify_it(ben
     # A value of None clears the runtime value: the frozen attribute is the committed value again.
     assert healed == {
         "result": "healed",
+        "note": CALCULATION_RESULT_NOTE,
         "committed_edits": [
             {"doc": "Mara", "key": "hp", "previous": 7, "value": 10, "cleared": True},
             {"doc": "Tavern", "key": "alarm", "previous": "ringing", "value": None, "cleared": True},
@@ -1202,7 +1205,11 @@ async def test_calculate_reports_each_committed_edit_so_the_gm_can_verify_it(ben
     }
     assert await bench.env.repos.game_state.for_game(game.id) == ()
     assert json.loads(await tools.read_doc(deps, "Mara"))["attributes"]["hp"] == 10
-    assert json.loads(await tools.calculate(deps, "1 + 1", "Sum")) == {"result": 2, "committed_edits": []}
+    assert json.loads(await tools.calculate(deps, "1 + 1", "Sum")) == {
+        "result": 2,
+        "committed_edits": [],
+        "note": CALCULATION_RESULT_NOTE,
+    }
     calculations = [e for e in await bench.visible(game.id, None) if e.kind == "calculation"]
     assert [e.detail.mechanics["committed_edits"] for e in calculations] == [
         wound["committed_edits"],
@@ -1229,6 +1236,47 @@ async def _since(bench, game, seq):
     return [e for e in await bench.visible(game.id, None) if e.seq > seq]
 
 
+@pytest.mark.parametrize("surface", ["tool", "desk"])
+@pytest.mark.parametrize(
+    ("code", "result", "saved_hp"),
+    [
+        ("docs['Cap']['hp'] = 1\ndocs['Mara']['hp']", 1, 27),
+        ("set_doc('Cap', 'hp', 1)\ndocs['Mara']['hp']", 27, 1),
+        ("docs['Cap']['hp'] = 1\nset_doc('Mara', 'hp', 5)\ndocs['Cap']['hp']", 1, 5),
+    ],
+    ids=["direct-mutation", "set-doc", "mixed"],
+)
+async def test_calculation_cues_distinguish_output_from_saved_attributes(bench, surface, code, result, saved_hp):
+    game, seats, tools, deps = await _aliased_game(bench)
+    async with bench.env.write():
+        await bench.table.set_state(game.id, "Mara", "hp", 27)
+    seq = await bench.env.repos.game_events.last_seq(game.id)
+    if surface == "tool":
+        cue = json.loads(await tools.calculate(deps, code, "Check HP"))
+    else:
+        calc, input_seq = await bench.table.prepare_calculation(game.id, code, "Check HP")
+        async with bench.env.write():
+            event = await bench.table.record_calculation(game.id, calc, expected_seq=input_seq)
+        cue = event.detail.mechanics
+    assert cue["result"] == result
+    expected_edits = [] if saved_hp == 27 else [{"doc": "Mara", "key": "hp", "previous": 27, "value": saved_hp}]
+    assert cue["committed_edits"] == expected_edits
+    assert "Direct changes to docs or rolls are discarded" in cue["note"]
+    assert "not the saved document attributes" in cue["note"]
+    assert "Only committed_edits are saved" in cue["note"]
+    assert (await bench.env.repos.game_state.get(game.id, seats["Mara"].entity_id, "hp")).value == saved_hp
+    assert json.loads(await tools.read_doc(deps, "Mara"))["attributes"]["hp"] == saved_hp
+    events = await _since(bench, game, seq)
+    audits = [e for e in events if e.kind == "calculation"]
+    if surface == "tool" and not expected_edits:
+        assert events == []
+    else:
+        (audit,) = audits
+        assert audit.visibility.kind == "gm_only"
+        assert json.loads(audit.text) == {"result": result, "committed_edits": expected_edits, "note": cue["note"]}
+        assert audit.detail.mechanics["note"] == cue["note"]
+
+
 async def test_calculate_commits_a_set_doc_change_with_its_state_and_audit_events(bench):
     game, seats, tools, deps = await _aliased_game(bench)
     gm, mara = seats["GM"], seats["Mara"]
@@ -1237,7 +1285,7 @@ async def test_calculate_commits_a_set_doc_change_with_its_state_and_audit_event
     reply = json.loads(await tools.calculate(deps, code, "Arrow"))
     edit = {"doc": "Mara", "key": "hp", "previous": 10, "value": 5}
     # Nothing is returned, and nothing has to be: the change itself is the outcome.
-    assert reply == {"result": None, "committed_edits": [edit]}
+    assert reply == {"result": None, "committed_edits": [edit], "note": CALCULATION_RESULT_NOTE}
     state, audit = await _since(bench, game, seq)
     assert (state.kind, state.detail.state.doc_key, state.detail.state.key, state.detail.state.value) == (
         "state",
@@ -1247,7 +1295,7 @@ async def test_calculate_commits_a_set_doc_change_with_its_state_and_audit_event
     )
     assert state.visibility == EventVisibility(kind="seats", seat_ids=(gm.id, mara.id))
     assert (audit.kind, audit.visibility.kind, audit.author_seat_id) == ("calculation", "gm_only", gm.id)
-    assert audit.detail.mechanics == {"code": code, "reason": "Arrow", "result": None, "committed_edits": [edit]}
+    assert audit.detail.mechanics == {"code": code, "reason": "Arrow", **reply}
     assert (await bench.env.repos.game_state.get(game.id, mara.entity_id, "hp")).value == 5
 
 
@@ -1265,6 +1313,7 @@ async def test_calculate_changes_one_document_through_any_of_its_aliases(bench):
     # Every reference names the one document, and the calls commit in order; docs keeps the value it started with.
     assert reply == {
         "result": 10,
+        "note": CALCULATION_RESULT_NOTE,
         "committed_edits": [
             {"doc": "Mara", "key": "hp", "previous": 10, "value": 7},
             {"doc": "Mara", "key": "hp", "previous": 7, "value": 5},
@@ -1275,7 +1324,7 @@ async def test_calculate_changes_one_document_through_any_of_its_aliases(bench):
     for ref in ("Mara", "Captain Mara", "Cap"):
         assert json.loads(await tools.read_doc(deps, ref))["attributes"]["hp"] == 5
     seen = json.loads(await tools.calculate(deps, "[docs['Cap']['hp'], docs['Captain Mara'] is docs['Mara']]", "See"))
-    assert seen == {"result": [5, True], "committed_edits": []}
+    assert seen == {"result": [5, True], "committed_edits": [], "note": CALCULATION_RESULT_NOTE}
 
 
 async def test_set_doc_with_none_clears_an_attribute_back_to_the_frozen_value(bench):
@@ -1285,7 +1334,7 @@ async def test_set_doc_with_none_clears_an_attribute_back_to_the_frozen_value(be
         assert wounded["committed_edits"] == [{"doc": "Mara", "key": "hp", "previous": 10, "value": 4}]
         # Deleting or nulling an attribute of docs is local to the calculation, so it clears nothing.
         kept = json.loads(await tools.calculate(deps, f"docs[{ref!r}]['hp'] = None\ndocs['Mara'].pop('hp')", "Heal"))
-        assert kept == {"result": None, "committed_edits": []}
+        assert kept == {"result": None, "committed_edits": [], "note": CALCULATION_RESULT_NOTE}
         cleared = json.loads(await tools.calculate(deps, f"set_doc({ref!r}, 'hp', None)", "Heal"))
         assert cleared["committed_edits"] == [
             {"doc": "Mara", "key": "hp", "previous": 4, "value": 10, "cleared": True}
@@ -1301,13 +1350,17 @@ async def test_a_pure_calculation_writes_no_event_and_no_result_reaches_the_scen
     code = "import math\nmath.floor((docs['Mara']['str'] - 10) / 2)"
     modifier = json.loads(await tools.calculate(deps, code, "Strength modifier"))
     # Scratch math stays in the tool result: no calculation event, no state, nothing on the scene.
-    assert modifier == {"result": 2, "committed_edits": []}
+    assert modifier == {"result": 2, "committed_edits": [], "note": CALCULATION_RESULT_NOTE}
     assert await _since(bench, game, seq) == []
     assert await bench.env.repos.game_state.for_game(game.id) == ()
     # A calculation that changes a document records the change and one audit event behind the screen, whatever its
     # result: a scalar never reaches the scene.
     changed = json.loads(await tools.calculate(deps, "set_doc('Mara', 'hp', 9)\n4", "Check"))
-    assert changed == {"result": 4, "committed_edits": [{"doc": "Mara", "key": "hp", "previous": 10, "value": 9}]}
+    assert changed == {
+        "result": 4,
+        "committed_edits": [{"doc": "Mara", "key": "hp", "previous": 10, "value": 9}],
+        "note": CALCULATION_RESULT_NOTE,
+    }
     state, audit = await _since(bench, game, seq)
     assert (state.kind, state.author_seat_id, state.visibility.kind) == ("state", seats["GM"].id, "seats")
     assert (audit.kind, audit.author_seat_id, audit.visibility.kind) == ("calculation", seats["GM"].id, "gm_only")
