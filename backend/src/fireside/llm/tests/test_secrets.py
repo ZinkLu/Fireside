@@ -28,13 +28,11 @@ async def test_secrets_file_mask_and_redaction(tmp_path, caplog):
 
 
 async def test_secrets_env_priority(tmp_path):
-    store = SecretsStore(
-        tmp_path, env={"ANTHROPIC_API_KEY": "sk-from-env-1234", "FIRESIDE_PROVIDER_OLLAMA_KEY": "olk-12345678"}
-    )
-    store.set("anthropic", "sk-from-file-5678")
-    assert store.get("anthropic") == "sk-from-env-1234" and store.source("anthropic") == "env"
-    assert store.get("ollama") == "olk-12345678"
-    assert store.delete("anthropic") and store.get("anthropic") == "sk-from-env-1234"
+    store = SecretsStore(tmp_path, env={"ANTHROPIC_API_KEY": "env", "FIRESIDE_PROVIDER_OLLAMA_KEY": "lan"})
+    store.set("anthropic", "disk")
+    assert store.get("anthropic") == "env" and store.source("anthropic") == "env"
+    assert store.get("ollama") == "lan"
+    assert store.delete("anthropic") and store.get("anthropic") == "env"
 
 
 async def test_provider_env_keys(tmp_path):
