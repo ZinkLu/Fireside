@@ -190,7 +190,7 @@ class ReplyRegistry:
     def cancel(self, reply_id: str) -> bool:
         """Cancel the running reply."""
         reply = self._replies.get(reply_id)
-        if reply is None or reply.status != "running" or reply.handle is None or reply.handle.task is None:
+        if reply is None or reply.status != "running" or reply.handle is None:
             return False
         reply.handle.task.cancel()
         # Cancellation may arrive before _run starts, so the task callback must publish a terminal state.

@@ -635,12 +635,8 @@ class _TestModelFunction:
             messages=tuple(flat),
             purpose=m.purpose,
             ctx=m.ctx,
-            max_tokens=m.max_tokens,
-            temperature=m.temperature,
-            timeout_s=m.timeout_s,
             schema_name=m.output_model.__name__ if structured and m.output_model else None,
             output_model=m.output_model if structured else None,
-            native_schema=True,
             repair=repair,
         )
         res = self.adapter.complete(req, apply_latency=apply_latency)

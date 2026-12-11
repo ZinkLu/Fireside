@@ -117,13 +117,9 @@ class TestAdapter:
                 text=INVALID_OUTPUT,
                 tokens_in=tokens_in,
                 tokens_out=estimate_tokens(INVALID_OUTPUT),
-                model=req.spec.id,
-                finish_reason="injected_invalid",
             )
         text = self._output(req)
-        return CompletionResult(
-            text=text, tokens_in=tokens_in, tokens_out=estimate_tokens(text), model=req.spec.id, finish_reason="stop"
-        )
+        return CompletionResult(text=text, tokens_in=tokens_in, tokens_out=estimate_tokens(text))
 
     def _raise(self, code: str, n: int) -> None:
         raise injected_failure(self.name, code, n)

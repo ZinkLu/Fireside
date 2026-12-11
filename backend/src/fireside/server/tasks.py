@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import partial
 from typing import Literal
@@ -40,7 +40,8 @@ class TaskHandle:
     error: TaskError | None = None
     started_at: datetime | None = None
     ended_at: datetime | None = None
-    task: asyncio.Task[None] | None = None
+    # submit creates the task with this handle and binds it before registering or returning the handle.
+    task: asyncio.Task[None] = field(init=False)
 
     @property
     def ref_id(self) -> str | None:
@@ -74,8 +75,8 @@ class TaskRunner:
             kind=kind,
             ref=TaskRef(type=ref_type or kind, id=ref_id) if ref_id else None,
         )
-        self._tasks[h.task_id] = h
         h.task = asyncio.get_running_loop().create_task(self._wrap(h, fn), name=f"fireside-{kind}-{h.task_id}")
+        self._tasks[h.task_id] = h
         h.task.add_done_callback(partial(self._ended, h))
         logger.info("task submitted id=%s kind=%s ref=%s", h.task_id, kind, ref_id)
         return h
@@ -112,14 +113,14 @@ class TaskRunner:
 
     async def wait_idle(self, timeout: float = 30.0) -> None:
         """Wait until active tasks finish."""
-        pending = [h.task for h in self._tasks.values() if h.task is not None and not h.task.done()]
+        pending = [h.task for h in self._tasks.values() if not h.task.done()]
         if pending:
             await asyncio.wait(pending, timeout=timeout)
 
     async def shutdown(self, grace_s: float = 5.0) -> None:
         self._closed = True
         for h in list(self._tasks.values()):
-            if h.task is not None and not h.task.done():
+            if not h.task.done():
                 h.task.cancel()
         await self.wait_idle(grace_s)
         logger.info("task runner shut down")
