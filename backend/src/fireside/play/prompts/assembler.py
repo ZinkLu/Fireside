@@ -1,15 +1,14 @@
 """Assemble the system instructions of the front-stage GM and the backstage Director from explicit blocks.
 
-Each block is wrapped in its own tag, in a fixed order: the engine kernel (the role's M1 kernel), the game profile,
-the frozen reference, the GM persona and the owner's preferences. The game profile and the preferences are optional
-and left out when empty. The same parts always give the same text, byte for byte, so a game's prompt prefix stays
+Each block has its own tag. The engine kernel, frozen reference and GM persona come first, followed by the owner's
+preferences when supplied. The same parts always give the same text, byte for byte, so a game's prompt prefix stays
 cached for as long as its parts stay the same.
 
 The front stage's kernel is adapted to the rules its game binds without a model call: its rule mode, which follows
 from the game's frozen rule snapshot alone, closes the kernel with how that game adjudicates. A rulebook whose core
 chapters the frozen reference holds is ruled from them; a rulebook that marks no core chapter is browsed before an
 unfamiliar ruling, with the attribute keys of its document types in the frozen reference; a game without a rulebook
-plays by the fiction. The game profile stays an empty slot: nothing compiles one.
+plays by the fiction.
 """
 
 from __future__ import annotations
@@ -20,9 +19,7 @@ from fireside.models.rule import RuleSnapshot
 from fireside.play.prompts import RULE_MODES, RuleMode
 
 #: The blocks in the order they are assembled. The kernel tells the model which of them prevails in a conflict.
-BLOCKS = ("engine_kernel", "game_profile", "frozen_reference", "gm_persona", "user_preferences")
-#: Blocks that are left out when empty; every other block is always present.
-_OPTIONAL = frozenset({"game_profile", "user_preferences"})
+BLOCKS = ("engine_kernel", "frozen_reference", "gm_persona", "user_preferences")
 
 
 def _contained(text: str) -> str:
@@ -59,8 +56,6 @@ class PromptAssembler:
     frozen_reference: str
     #: The GM persona the front stage and the Director share.
     gm_persona: str
-    #: How the kernel applies to this game; an empty slot for now.
-    game_profile: str = ""
     #: The owner's own instructions for the role, the weakest block.
     user_preferences: str = ""
     #: The front stage's rule mode, whose adjudication closes its engine kernel. The Director adjudicates nothing, so
@@ -72,7 +67,9 @@ class PromptAssembler:
         if self.rule_mode is not None:
             parts["engine_kernel"] = "\n\n".join(filter(None, (parts["engine_kernel"], RULE_MODES[self.rule_mode])))
         return "\n\n".join(
-            f"<{name}>\n{_contained(text)}\n</{name}>" for name, text in parts.items() if text or name not in _OPTIONAL
+            f"<{name}>\n{_contained(text)}\n</{name}>"
+            for name, text in parts.items()
+            if text or name != "user_preferences"
         )
 
 
