@@ -18,7 +18,7 @@ async def test_save_reconciles_only_a_turn_still_extending_its_original_history(
     previous = SeatAgentSession(
         seat_id=gm.id,
         model_id="test:default",
-        messages_json=json.dumps(["one", "two", "three", "four"]),
+        messages_json=json.dumps(["one", "two", "three", "four"], separators=(",", ":")),
         last_synced_seq=4,
         input_seq=3,
         brief_seq=2,
@@ -35,7 +35,7 @@ async def test_save_reconciles_only_a_turn_still_extending_its_original_history(
     }[rewrite]
     proposed = previous.model_copy(
         update={
-            "messages_json": json.dumps(result),
+            "messages_json": json.dumps(result, separators=(",", ":")),
             "model_id": "test:other" if rewrite == "model-switch" else previous.model_id,
             "last_synced_seq": 8,
             "input_seq": 6,

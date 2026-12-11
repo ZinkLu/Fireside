@@ -8,6 +8,8 @@ from fireside.store.entities.games import (
     GameEventEntity,
     GameReadingCursorEntity,
     GameStateEntity,
+    SeatAgentInstructionsEntity,
+    SeatAgentMessageEntity,
     SeatAgentSessionEntity,
     SeatEntity,
 )
@@ -42,6 +44,8 @@ __all__ = [
     "RuleSnapshotEntity",
     "SampleInstallEntity",
     "SeatEntity",
+    "SeatAgentInstructionsEntity",
+    "SeatAgentMessageEntity",
     "SeatAgentSessionEntity",
     "SessionEntity",
     "WorldEntity",

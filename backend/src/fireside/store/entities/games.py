@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Self
 
 from pydantic import JsonValue
-from sqlalchemy import CheckConstraint, ForeignKey, Index, Text, UniqueConstraint, text
+from sqlalchemy import CheckConstraint, ForeignKey, ForeignKeyConstraint, Index, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from fireside.models.ids import (
@@ -317,16 +317,47 @@ class SeatAgentSessionEntity(Base):
     seat_id: Mapped[SeatId] = mapped_column(Text, ForeignKey("seats.id", ondelete="CASCADE"), primary_key=True)
     model_id: Mapped[str]
     last_synced_seq: Mapped[int]
-    messages_json: Mapped[str]
     brief_seq: Mapped[int] = mapped_column(server_default=text("0"))
     input_seq: Mapped[int] = mapped_column(server_default=text("0"))
 
-    def to_domain(self) -> SeatAgentSession:
+    def to_domain(self, messages_json: str) -> SeatAgentSession:
         return SeatAgentSession(
             seat_id=self.seat_id,
             model_id=self.model_id,
             last_synced_seq=self.last_synced_seq,
             input_seq=self.input_seq,
-            messages_json=self.messages_json,
+            messages_json=messages_json,
             brief_seq=self.brief_seq,
         )
+
+
+class SeatAgentInstructionsEntity(Base):
+    """One exact instruction string, shared by the active requests that used it."""
+
+    __tablename__ = "seat_agent_instructions"
+
+    seat_id: Mapped[SeatId] = mapped_column(
+        Text, ForeignKey("seat_agent_sessions.seat_id", ondelete="CASCADE"), primary_key=True
+    )
+    key: Mapped[str] = mapped_column(primary_key=True)
+    content: Mapped[str]
+
+
+class SeatAgentMessageEntity(Base):
+    """One message in the active window; a normal turn inserts only its new messages."""
+
+    __tablename__ = "seat_agent_messages"
+    __table_args__ = (
+        CheckConstraint("position >= 0", name="position"),
+        CheckConstraint("json_valid(message_json)", name="message_json"),
+        ForeignKeyConstraint(
+            ["seat_id", "instructions_key"], ["seat_agent_instructions.seat_id", "seat_agent_instructions.key"]
+        ),
+    )
+
+    seat_id: Mapped[SeatId] = mapped_column(
+        Text, ForeignKey("seat_agent_sessions.seat_id", ondelete="CASCADE"), primary_key=True
+    )
+    position: Mapped[int] = mapped_column(primary_key=True)
+    message_json: Mapped[str]
+    instructions_key: Mapped[str | None]

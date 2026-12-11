@@ -1,10 +1,10 @@
 """Each AI seat's agent conversation, kept as one active working window.
 
-A seat's conversation is a single row: the messages its agent continues from, the model they were written for and
-the watermarks of what the seat has received. A turn loads it before its model calls and saves it in the write that
-publishes the turn, so the story events, the floor and the conversation commit or roll back together. Background
-compaction overwrites the same row in place; the row never grows into an archive of the uncompacted history, so
-loading a seat stays small however long the game runs.
+A seat's conversation holds the messages its agent continues from, the model they were written for and the
+watermarks of what the seat has received. A turn loads it before its model calls and saves it in the write that
+publishes the turn, so the story events, the floor and the conversation commit or roll back together. The repository
+stores instructions once and appends new messages; compaction replaces the active window and discards its obsolete
+messages and instructions. The conversation never grows into an archive of the uncompacted history.
 """
 
 from __future__ import annotations

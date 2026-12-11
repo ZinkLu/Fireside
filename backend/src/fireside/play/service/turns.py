@@ -16,9 +16,9 @@ Every role publishes only what it marks as public: the GM's narration blocks, a 
 A turn's public blocks come from every model response it completes, before, between and after its tool calls, in the
 order the model wrote them; whatever else it writes stays in its own conversation.
 
-A seat's conversation is one row of the conversation store: loaded before the turn's model calls and saved in the write
-that publishes the turn. A turn runs on the seat's long-lived agent when the table holds one, and on a fresh agent
-otherwise; both are built the same way.
+A seat's conversation is one active window in the conversation store: loaded before its model calls and saved in
+the write that publishes the turn. A turn runs on the seat's long-lived agent when the table holds one, and on a
+fresh agent otherwise; both are built the same way.
 """
 
 from __future__ import annotations
