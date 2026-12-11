@@ -623,6 +623,14 @@ class TableService(BaseService):
                 source_snapshot_id=source_snapshot_id,
                 require_image=bool(image_str),
             )
+            content = (await self.game_service.version(game)).content
+            if resolved.doc_id is not None and resolved.doc_id == content.front_page_id:
+                raise ValidationError(
+                    "The module's title page is public framing, not a location document. Read the opening to find "
+                    "the actual location, then use that location document as place for its picture."
+                )
+            if image_unset and resolved.doc_id is not None and resolved.doc_id == game.scene.place:
+                return resolved.doc_id, game.scene.image
             return resolved.doc_id, resolved.image_id
         if not image_str:
             return game.scene.place, None
@@ -654,7 +662,7 @@ class TableService(BaseService):
         `members`, when given, is exactly the set of character seats present; `add_members` and `remove_members`
         then change presence incrementally. A seat that leaves loses the floor actions it still owed, queued or
         suspended. A scene heading event is appended only when the title, time, place or image actually changed,
-        never for a pure entrance or exit.
+        never for a pure entrance or exit. An unchanged scene and membership publish no update.
         """
         game = await self._active(game_id)
         if client_key and await self.game_events.by_client_key(game.id, client_key):
@@ -669,8 +677,10 @@ class TableService(BaseService):
             raise ValidationError("A seat cannot both enter and leave the scene.")
         present = set(members) if members is not None else {s.id for s in seats if s.role != "gm" and s.on_scene}
         present = (present | set(add_members)) - set(remove_members)
+        presence_changed = False
         for s in seats:
             if s.role != "gm" and (s.id in present) != s.on_scene:
+                presence_changed = True
                 await self.seats.save(
                     s.model_copy(update={"on_scene": s.id in present, "updated_at": self.clock.now()})
                 )
@@ -691,7 +701,10 @@ class TableService(BaseService):
                 update={"paused_queue": paused, "judge_reason": channel.judge_reason if paused else ""}
             )
         changed = scene != game.scene
-        game = await self._save(_with_floor(game.model_copy(update={"scene": scene}), waiting, channel))
+        updated = _with_floor(game.model_copy(update={"scene": scene}), waiting, channel)
+        if updated == game and not presence_changed:
+            return game
+        game = await self._save(updated)
         heading = ", ".join(x for x in (scene.title, scene.time) if x)
         if changed:
             await self._append(
