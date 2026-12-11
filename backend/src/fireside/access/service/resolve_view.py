@@ -44,11 +44,6 @@ class ViewResolverService(BaseService):
             logger.info("owner principal created id=%s", p.id)
             return p
 
-    async def update_owner_profile(self, display_name: str | None, avatar_ref: str | None) -> None:
-        owner = await self.ensure_owner()
-        next_name = owner.display_name if display_name is None else display_name.strip()
-        await self.principals.save(owner.model_copy(update={"display_name": next_name, "avatar_ref": avatar_ref}))
-
     async def authenticate(
         self, *, authorization: str | None, remote_is_loopback: bool, token: str | None
     ) -> Authenticated:

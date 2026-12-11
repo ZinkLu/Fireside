@@ -33,13 +33,6 @@ class PrincipalRepository(BaseEntityRepository[PrincipalEntity]):
         await self._add_entity(PrincipalEntity.from_domain(p))
         logger.debug("principal added id=%s kind=%s", p.id, p.kind)
 
-    async def save(self, p: Principal) -> None:
-        await self._execute(
-            update(PrincipalEntity)
-            .where(PrincipalEntity.id == p.id)
-            .values(display_name=p.display_name, avatar_ref=p.avatar_ref)
-        )
-
 
 class SessionRepository(BaseEntityRepository[SessionEntity]):
     async def get_by_token_hash(self, h: str) -> Session | None:
