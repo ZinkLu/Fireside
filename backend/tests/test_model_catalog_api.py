@@ -2,8 +2,8 @@
 
 from fastapi.testclient import TestClient
 
-from fireside.bootstrap.config import load_settings
-from fireside.server.app import create_app
+from fireside_bootstrap.config import load_settings
+from fireside_server.app import create_app
 
 
 def test_models_carry_metadata_but_no_discovered_or_automatic_entries(tmp_path):

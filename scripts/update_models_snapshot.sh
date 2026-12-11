@@ -13,7 +13,7 @@ fi
 import logging
 from datetime import UTC, datetime
 
-from fireside.llm.models.models_dev import write_snapshot
+from fireside_llm.models.models_dev import write_snapshot
 
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 data = write_snapshot(now=datetime.now(UTC).replace(microsecond=0))

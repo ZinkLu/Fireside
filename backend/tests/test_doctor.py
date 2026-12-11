@@ -11,8 +11,8 @@ def test_doctor_runs_all_checks(client):
 
 
 def test_doctor_checks_only_agent_loops_in_use(client, monkeypatch):
-    import fireside.agents.loops as loops_mod
-    from fireside.models.agents import LoopStatus
+    import fireside_agents.loops as loops_mod
+    from fireside_models.agents import LoopStatus
 
     async def fake_probe(name, gateway):
         if name == "pydantic_ai":

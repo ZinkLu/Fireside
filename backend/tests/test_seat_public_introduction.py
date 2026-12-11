@@ -20,10 +20,10 @@ import pytest
 from fastapi.testclient import TestClient
 from fireside_docs.body_images import project_images_for_play
 
-from fireside.llm.testing import TestProviderControl
-from fireside.models.llm import Purpose
-from fireside.play import offline
-from fireside.play.prompts import SEAT_BASE, SEAT_POSTURES
+from fireside_llm.testing import TestProviderControl
+from fireside_models.llm import Purpose
+from fireside_play import offline
+from fireside_play.prompts import SEAT_BASE, SEAT_POSTURES
 from tests.conftest import settle
 from tests.support.cjk import han
 from tests.support.prompts import frozen_reference

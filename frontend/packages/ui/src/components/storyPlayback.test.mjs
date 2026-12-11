@@ -332,7 +332,7 @@ test("reading beats keep quotations, lists, headings and rules with their blocks
     "Nobody answers.",
   ].join("\n\n");
 
-  // The same grouping as `fireside.play.reading` on the server, which caps live drafts at the first beat.
+  // The same grouping as `fireside_play.reading` on the server, which caps live drafts at the first beat.
   assert.deepEqual(readingBeats(letter), [
     "A letter lies on the desk.",
     "> Come alone.\n>\n> Burn this.\n\n> - the harbor master",

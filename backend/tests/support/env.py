@@ -10,16 +10,16 @@ from pathlib import Path
 from fireside_ioc import ApplicationContainer, BaseService
 from fireside_kernel.clock import FrozenClock
 from fireside_kernel.events import DomainEvent, InProcessEventBus
-from fireside.models.ids import EntityId, ModuleId, ModuleVersionId, WorldId
-from fireside.models.world import CharacterMeta
+from fireside_models.ids import EntityId, ModuleId, ModuleVersionId, WorldId
+from fireside_models.world import CharacterMeta
 from sqlalchemy.exc import SQLAlchemyError
 
-from fireside.bootstrap import bindings
-from fireside.store.database import Database
-from fireside.store.orm.errors import translate_db_error
-from fireside.store.orm.session import close_current_session, get_current_session
-from fireside.store.orm.transaction import transaction_scope
-from fireside.store.repositories import Repositories
+from fireside_bootstrap import bindings
+from fireside_store.database import Database
+from fireside_store.orm.errors import translate_db_error
+from fireside_store.orm.session import close_current_session, get_current_session
+from fireside_store.orm.transaction import transaction_scope
+from fireside_store.repositories import Repositories
 
 
 @dataclass
@@ -87,8 +87,8 @@ SELF_NOTE = "You hid a brass key at the tavern."
 
 
 async def seed(env: Env) -> Seeded:
-    from fireside.module.service.modules import ModuleService
-    from fireside.world.service.entities import EntityService
+    from fireside_authoring.service.modules import ModuleService
+    from fireside_authoring.service.entities import EntityService
 
     modules = await env.load(ModuleService)
     entities = await env.load(EntityService)

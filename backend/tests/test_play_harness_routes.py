@@ -13,21 +13,21 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from fireside_ioc import BaseService
-from fireside.agents.config import AgentRoleConfig
-from fireside.bootstrap.bindings import SERVICE_PACKAGES, register_services
-from fireside.bootstrap.config import load_settings
-from fireside.llm.testing import TestProviderControl
-from fireside.models.ids import GameId, SeatId
-from fireside.models.llm import Purpose
-from fireside.models.play import Occupant, OccupantKind, Seat, SeatRole, StepKind
-from fireside.play import offline
-from fireside.play.service.director import DirectorService, DirectorTrigger
-from fireside.samples.play import load_play_sample
-from fireside.server.app import create_app
-from fireside.server.game_room import MaxAiSteps, MaxGmBeats, StepGuards, step_guards
-from fireside.server.table_status import public_audience
-from fireside.store.orm.transaction import transaction_scope
-from fireside.world.markdown.module import parse_module_files
+from fireside_agents.config import AgentRoleConfig
+from fireside_bootstrap.bindings import SERVICE_PACKAGES, register_services
+from fireside_bootstrap.config import load_settings
+from fireside_llm.testing import TestProviderControl
+from fireside_models.ids import GameId, SeatId
+from fireside_models.llm import Purpose
+from fireside_models.play import Occupant, OccupantKind, Seat, SeatRole, StepKind
+from fireside_play import offline
+from fireside_play.service.director import DirectorService, DirectorTrigger
+from fireside_samples.play import load_play_sample
+from fireside_server.app import create_app
+from fireside_server.game_room import MaxAiSteps, MaxGmBeats, StepGuards, step_guards
+from fireside_server.table_status import public_audience
+from fireside_store.orm.transaction import transaction_scope
+from fireside_authoring.markdown.module import parse_module_files
 
 from tests.conftest import open_realtime, settle
 from tests.support import public_output
@@ -1302,7 +1302,7 @@ def test_director_failure_stays_hidden_from_gm_and_retries_in_background(client)
 
 
 def test_calculate_route_ignores_ooc_whisper_and_director_note_between_prepare_and_record(client, monkeypatch):
-    from fireside.play.service.table import TableService
+    from fireside_play.service.table import TableService
 
     TestProviderControl.register_responder(Purpose.gm_prep, _echo_instruction)
     game = _open(client, gm=True)
@@ -1332,7 +1332,7 @@ def test_calculate_route_ignores_ooc_whisper_and_director_note_between_prepare_a
 
 
 def test_human_http_routes_share_unified_table_field_limits(client):
-    from fireside.play.limits import (
+    from fireside_play.limits import (
         MAX_ACTOR_NAME_CHARS,
         MAX_CLUE_TITLE_CHARS,
         MAX_DIRECTOR_INSTRUCTION_CHARS,
@@ -1424,7 +1424,7 @@ def test_human_http_routes_share_unified_table_field_limits(client):
 
 def test_interrupted_turn_reruns_cleanly_without_surfacing_error(client, monkeypatch):
     from fireside_kernel.errors import DomainError, ErrorCode
-    from fireside.play.service.turns import TurnService
+    from fireside_play.service.turns import TurnService
 
     original_run = TurnService.run
     interrupted_once = False

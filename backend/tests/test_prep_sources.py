@@ -22,34 +22,34 @@ from fireside_files.probes import PillowImageProbe, SimpleAudioProbe
 from fireside_kernel.blobs import BlobStore
 from fireside_kernel.errors import ValidationError
 
-from fireside.agents.config import AgentsConfig
-from fireside.agents.host import AgentHost
-from fireside.agents.service.conversations import FiresideConversationStore
-from fireside.agents.tools import TurnDeps
-from fireside.llm.config import LlmConfig
-from fireside.llm.gateway import build_gateway
-from fireside.llm.secrets import InMemorySecretsStore
-from fireside.llm.testing import TestProviderControl
-from fireside.media.config import MediaConfig
-from fireside.media.probes import AudioProbe, ImageProbe
-from fireside.media.service.avatars import MediaAvatarFiles
-from fireside.models.agents import AgentTrace
-from fireside.models.ids import GameId, ModuleVersionId
-from fireside.models.llm import CallContext, Purpose
-from fireside.models.module import ModuleContent
-from fireside.models.play import Game, Occupant, Seat, SeatPlan
-from fireside.module.avatars import AvatarFiles
-from fireside.play import offline
-from fireside.play.prompts import DIRECTOR_BASE, GM_BASE
-from fireside.play.service.agent_tools import ToolRole, TurnTools, documents_by_path
-from fireside.play.service.director import DirectorService
-from fireside.play.service.games import GameService
-from fireside.play.service.table import TableService
-from fireside.play.service.turns import TurnService
-from fireside.samples.play import load_play_sample, load_world_folder
-from fireside.samples.service.installs import SampleService
-from fireside.store.orm.transaction import transaction_scope
-from fireside.world.markdown.world import parse_world_folder
+from fireside_agents.config import AgentsConfig
+from fireside_agents.host import AgentHost
+from fireside_agents.service.conversations import FiresideConversationStore
+from fireside_agents.tools import TurnDeps
+from fireside_llm.config import LlmConfig
+from fireside_llm.gateway import build_gateway
+from fireside_llm.secrets import InMemorySecretsStore
+from fireside_llm.testing import TestProviderControl
+from fireside_media.config import MediaConfig
+from fireside_media.probes import AudioProbe, ImageProbe
+from fireside_media.service.avatars import MediaAvatarFiles
+from fireside_models.agents import AgentTrace
+from fireside_models.ids import GameId, ModuleVersionId
+from fireside_models.llm import CallContext, Purpose
+from fireside_models.module import ModuleContent
+from fireside_models.play import Game, Occupant, Seat, SeatPlan
+from fireside_authoring.avatars import AvatarFiles
+from fireside_play import offline
+from fireside_play.prompts import DIRECTOR_BASE, GM_BASE
+from fireside_play.service.agent_tools import ToolRole, TurnTools, documents_by_path
+from fireside_play.service.director import DirectorService
+from fireside_play.service.games import GameService
+from fireside_play.service.table import TableService
+from fireside_play.service.turns import TurnService
+from fireside_samples.play import load_play_sample, load_world_folder
+from fireside_samples.service.installs import SampleService
+from fireside_store.orm.transaction import transaction_scope
+from fireside_authoring.markdown.world import parse_world_folder
 from tests.support.env import Env, make_env
 from tests.support.public_output import narration
 
@@ -315,7 +315,7 @@ async def test_the_gm_reads_a_players_card_before_ruling_on_what_the_character_k
 
 
 async def test_the_channel_judge_reads_the_frozen_public_card_and_rule_title(table):
-    from fireside.play.service.channel import ChannelService
+    from fireside_play.service.channel import ChannelService
 
     version = await table.install("spring-pavilion")
     game, _, content = await table.open(version)

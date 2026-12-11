@@ -7,7 +7,7 @@ import pytest
 from alembic import command
 from pydantic_ai.messages import ModelMessagesTypeAdapter, ModelRequest, ModelResponse, TextPart, UserPromptPart
 
-from fireside.store.database import alembic_config
+from fireside_store.database import alembic_config
 from tests.support.env import make_env
 from tests.test_session_brief_migration import READ, UNREAD, _rows, _seat
 

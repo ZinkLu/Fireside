@@ -127,12 +127,12 @@ def test_sample_upgrade_preserves_published_games_and_custom_drafts(tmp_path):
 
 def test_v3_upgrade_refreshes_factory_entries_and_keeps_edited_entries_and_pinned_games(tmp_path, monkeypatch):
     from fireside_kernel.front_matter import split_front_matter
-    from fireside.samples.play import load_play_sample, load_rule_folder, load_world_folder
-    from fireside.samples.service import installs as samples
-    from fireside.rule.service.rules import bundled_rule_snapshot, parse_rule_folder
-    from fireside.world.markdown.entry import file_text
-    from fireside.world.markdown.module import parse_module_files
-    from fireside.world.markdown.world import parse_world_folder
+    from fireside_samples.play import load_play_sample, load_rule_folder, load_world_folder
+    from fireside_samples.service import installs as samples
+    from fireside_authoring.service.rules import bundled_rule_snapshot, parse_rule_folder
+    from fireside_authoring.markdown.entry import file_text
+    from fireside_authoring.markdown.module import parse_module_files
+    from fireside_authoring.markdown.world import parse_world_folder
 
     sample = load_play_sample("sunken-belfry")
     old_rules = [
@@ -198,9 +198,9 @@ def test_v3_upgrade_refreshes_factory_entries_and_keeps_edited_entries_and_pinne
 
 def test_rewritten_sample_upgrade_replaces_the_cast_and_keeps_opened_games(tmp_path, monkeypatch):
     from fireside_kernel.front_matter import split_front_matter
-    from fireside.samples.play import load_play_sample
-    from fireside.samples.service import installs as samples
-    from fireside.world.markdown.entry import file_text
+    from fireside_samples.play import load_play_sample
+    from fireside_samples.service import installs as samples
+    from fireside_authoring.markdown.entry import file_text
 
     sample = load_play_sample("spring-pavilion")
     first = next(p for p, s in sample.files if (split_front_matter(p, s)[0].get("meta") or {}).get("seat"))
@@ -245,9 +245,9 @@ def test_rewritten_sample_upgrade_replaces_the_cast_and_keeps_opened_games(tmp_p
 def test_v10_upgrade_turns_a_seat_into_an_extra_and_keeps_opened_tables_on_their_cast(tmp_path, monkeypatch):
     """Sample version 11 unseated one bundled NPC: new tables voice it as an extra, a v10 table keeps its seat."""
     from fireside_kernel.front_matter import split_front_matter
-    from fireside.samples.play import load_play_sample
-    from fireside.samples.service import installs as samples
-    from fireside.world.markdown.entry import file_text
+    from fireside_samples.play import load_play_sample
+    from fireside_samples.service import installs as samples
+    from fireside_authoring.markdown.entry import file_text
 
     sample = load_play_sample("spring-pavilion")
     extra = None

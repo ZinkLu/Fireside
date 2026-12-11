@@ -20,6 +20,7 @@ from PIL import Image, ImageDraw
 from scipy import ndimage as ndi
 
 SOURCE_REVISION = "e41afa7e51e4ac52e426de2536bed49efc13ec97"
+# Path inside SOURCE_REVISION.
 ASSET_PATH = "backend/src/fireside/samples/play/spring-pavilion/assets"
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]

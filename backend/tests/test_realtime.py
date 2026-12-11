@@ -6,8 +6,8 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 from fastapi.websockets import WebSocketDisconnect
-from fireside.server.app import create_app
-from fireside.bootstrap.config import load_settings
+from fireside_server.app import create_app
+from fireside_bootstrap.config import load_settings
 
 from tests.conftest import settle
 
@@ -246,9 +246,9 @@ def test_seated_player_receives_public_working_signals(client, realtime):
 
 
 def test_seated_player_never_sees_hidden_seat_working(client, realtime, monkeypatch):
-    from fireside.models.play import Step
-    from fireside.play.service.games import GameService
-    from fireside.play.service.turns import TurnService
+    from fireside_models.play import Step
+    from fireside_play.service.games import GameService
+    from fireside_play.service.turns import TurnService
 
     game = _open(client, gm=True, friend=0)
     gid = game["id"]
@@ -305,10 +305,10 @@ def test_seated_player_never_sees_hidden_seat_working(client, realtime, monkeypa
 def test_public_turn_failure_broadcasts_sanitized_error_to_players(client, realtime, monkeypatch):
     from fireside_kernel.errors import ValidationError
 
-    from fireside.models.play import Step
-    from fireside.play.service.games import GameService
-    from fireside.play.service.turns import TurnService
-    from fireside.server.table_status import PUBLIC_TURN_ERROR
+    from fireside_models.play import Step
+    from fireside_play.service.games import GameService
+    from fireside_play.service.turns import TurnService
+    from fireside_server.table_status import PUBLIC_TURN_ERROR
 
     game = _open(client, gm=True, friend=0)
     gid = game["id"]
@@ -350,11 +350,11 @@ def test_public_turn_failure_broadcasts_sanitized_error_to_players(client, realt
 def test_the_backstage_director_reaches_only_the_gm_and_leaves_a_players_error_in_place(client, realtime, monkeypatch):
     from fireside_kernel.errors import ValidationError
 
-    from fireside.llm.testing import TestProviderControl
-    from fireside.models.play import Step
-    from fireside.play.service.games import GameService
-    from fireside.play.service.turns import TurnService
-    from fireside.server.table_status import PUBLIC_TURN_ERROR
+    from fireside_llm.testing import TestProviderControl
+    from fireside_models.play import Step
+    from fireside_play.service.games import GameService
+    from fireside_play.service.turns import TurnService
+    from fireside_server.table_status import PUBLIC_TURN_ERROR
 
     game = _open(client, gm=True, friend=0)
     gid, gm = game["id"], game["my_seat_id"]

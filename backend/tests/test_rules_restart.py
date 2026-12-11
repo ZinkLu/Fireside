@@ -1,8 +1,8 @@
 import sqlite3
 from pathlib import Path
 from fastapi.testclient import TestClient
-from fireside.server.app import create_app
-from fireside.bootstrap.config import load_settings
+from fireside_server.app import create_app
+from fireside_bootstrap.config import load_settings
 
 API = "/api/v1"
 

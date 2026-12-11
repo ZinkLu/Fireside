@@ -1,0 +1,23 @@
+[project]
+name = "fireside-samples"
+version = "0.2.0"
+description = "Bundled tabletop material and sample installation"
+license = "Apache-2.0"
+requires-python = ">=3.12,<3.15"
+dependencies = [
+    "fireside-authoring",
+    "fireside-docs",
+    "fireside-ioc",
+    "fireside-kernel",
+    "fireside-media",
+    "fireside-models",
+    "fireside-store",
+    "pydantic>=2.9.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.8.17,<0.13.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+wheel-exclude = ["tests"]

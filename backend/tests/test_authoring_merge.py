@@ -7,14 +7,14 @@ import json
 from dataclasses import replace
 
 import pytest
-from fireside.agents.loop import LoopResult
-from fireside.agents.loops.pydantic_ai import PydanticAiLoop
-from fireside.agents.tool_host import ToolHost
-from fireside.models.authoring import AuthoringAnswer
+from fireside_agents.loop import LoopResult
+from fireside_agents.loops.pydantic_ai import PydanticAiLoop
+from fireside_agents.tool_host import ToolHost
+from fireside_models.authoring import AuthoringAnswer
 from fireside_docs.collaboration import open_body, replace_markdown
 from fireside_docs.fork import import_update_and_project
-from fireside.llm.testing import TestProviderControl
-from fireside.world.service.bodies import WorldBodyService
+from fireside_llm.testing import TestProviderControl
+from fireside_authoring.service.bodies import WorldBodyService
 
 from tests.support.collab import doc_socket, edit_body
 
@@ -476,7 +476,7 @@ def test_merge_apply_remaps_new_temp_id_links_in_body_update(client, staged):
 
 
 def test_patch_empty_stored_body_initializes_baseline_and_bad_frontiers_returns_conflict(client, staged):
-    from fireside.store.orm.transaction import transaction_scope
+    from fireside_store.orm.transaction import transaction_scope
 
     w = world(client)
     doc = entity(client, w["id"], "Unseeded", body_markdown="# Unseeded\n\nOriginal paragraph.")
@@ -545,7 +545,7 @@ def test_patch_empty_stored_body_initializes_baseline_and_bad_frontiers_returns_
 
 
 def test_progressive_to_proposal_validation_failure_preserves_session_reply_answer(client, staged, monkeypatch):
-    from fireside.authoring.staging.area import StagingArea
+    from fireside_authoring.staging.area import StagingArea
     from fireside_kernel.errors import ValidationError
 
     w = world(client)
@@ -653,10 +653,10 @@ def test_use_proposal_conflict_resolution_preserves_non_conflicting_concurrent_e
     assert "Para D added by author." in final_md
 
     # Static fallback proposal (no body_base/body_update) with use_proposal also preserves non-conflicting paragraphs.
-    from fireside.authoring.service.authoring import AuthoringService
-    from fireside.models.authoring import BeforeState, Operation, Proposal
-    from fireside.models.ids import new_authoring_proposal_id
-    from fireside.store.orm.transaction import transaction_scope
+    from fireside_authoring.service.authoring import AuthoringService
+    from fireside_models.authoring import BeforeState, Operation, Proposal
+    from fireside_models.ids import new_authoring_proposal_id
+    from fireside_store.orm.transaction import transaction_scope
 
     edit_body(client, doc["id"], base_md)
     static_prop_id = new_authoring_proposal_id()
@@ -742,10 +742,10 @@ def test_merge_apply_toctou_frontiers_mismatch_returns_conflict_without_interlea
 
 
 def test_merge_apply_validates_malformed_operations_like_strict_mode(client):
-    from fireside.authoring.service.authoring import AuthoringService
-    from fireside.models.authoring import Operation, Proposal
-    from fireside.models.ids import new_authoring_proposal_id
-    from fireside.store.orm.transaction import transaction_scope
+    from fireside_authoring.service.authoring import AuthoringService
+    from fireside_models.authoring import Operation, Proposal
+    from fireside_models.ids import new_authoring_proposal_id
+    from fireside_store.orm.transaction import transaction_scope
 
     client.container.config.authoring.apply_strategy = "merge"
     w = world(client)
@@ -857,7 +857,7 @@ def test_use_proposal_with_single_created_entity_binds_wiki_reference_to_real_id
 
 
 def test_merge_apply_rename_only_relaxes_toctou_for_rename_affected_documents(client, staged, monkeypatch):
-    from fireside.world.service.entities import EntityService
+    from fireside_authoring.service.entities import EntityService
 
     client.container.config.authoring.apply_strategy = "merge"
     w = world(client)

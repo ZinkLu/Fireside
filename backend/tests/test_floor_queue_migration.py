@@ -7,11 +7,11 @@ import sqlite3
 
 import pytest
 from alembic import command
-from fireside.models.ids import GameId, PrincipalId, SeatId
-from fireside.models.play import ChannelState, GmAction, RollAction, SpeakAction, Step
-from fireside.play.service.games import GameService
-from fireside.play.service.table import TableService
-from fireside.store.database import alembic_config
+from fireside_models.ids import GameId, PrincipalId, SeatId
+from fireside_models.play import ChannelState, GmAction, RollAction, SpeakAction, Step
+from fireside_play.service.games import GameService
+from fireside_play.service.table import TableService
+from fireside_store.database import alembic_config
 
 from tests.support.env import make_env
 

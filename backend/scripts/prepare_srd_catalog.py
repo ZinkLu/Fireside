@@ -5,12 +5,12 @@ import re
 from pathlib import Path
 
 from fireside_kernel.front_matter import split_front_matter
-from fireside.rule.service.rules import parse_rule_folder
-from fireside.models.rule import resolve_rule_schema
-from fireside.world.markdown.entry import file_text
-from fireside.world.markdown.world import parse_world_folder
+from fireside_authoring.service.rules import parse_rule_folder
+from fireside_models.rule import resolve_rule_schema
+from fireside_authoring.markdown.entry import file_text
+from fireside_authoring.markdown.world import parse_world_folder
 
-SAMPLES = Path(__file__).resolve().parents[1] / "src/fireside/samples"
+SAMPLES = Path(__file__).resolve().parents[1] / "packages/fireside-samples/src/fireside_samples"
 WORLD = SAMPLES / "worlds/dnd5e-srd"
 ABILITIES = ("str", "dex", "con", "int", "wis", "cha")
 DAMAGE_TYPES = r"Acid|Bludgeoning|Cold|Fire|Force|Lightning|Necrotic|Piercing|Poison|Psychic|Radiant|Slashing|Thunder"

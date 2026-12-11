@@ -5,8 +5,8 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from fireside.server.app import create_app
-from fireside.bootstrap.config import load_settings
+from fireside_server.app import create_app
+from fireside_bootstrap.config import load_settings
 from tests.support.jev import DECISION_LANE
 
 #: Collaboration rooms store edits after a short window so that acknowledgements stay fast; projection and

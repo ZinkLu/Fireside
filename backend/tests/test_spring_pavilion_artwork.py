@@ -11,11 +11,11 @@ from PIL import Image
 
 from fireside_docs.body_images import ARCHIVE_PREFIX, extract_body_images
 from fireside_kernel.front_matter import split_front_matter
-from fireside.samples.play import load_play_sample
-from fireside.media.variants import face_boxes_of
-from fireside.models.media import FaceFocus
-from fireside.world.markdown.entry import file_text
-from fireside.world.markdown.module import parse_module_files
+from fireside_samples.play import load_play_sample
+from fireside_media.variants import face_boxes_of
+from fireside_models.media import FaceFocus
+from fireside_authoring.markdown.entry import file_text
+from fireside_authoring.markdown.module import parse_module_files
 from tests.test_rules_restart import client_for
 
 API = "/api/v1"
@@ -499,7 +499,7 @@ def test_spring_pavilion_story_table_visuals_and_viewer_isolation(tmp_path):
 
 def test_spring_pavilion_upgrades_from_unillustrated_v7_in_place_preserving_existing_game(tmp_path, monkeypatch):
     """A factory v7 install gains the current artwork in place while its open game stays frozen."""
-    from fireside.samples.service import installs as samples
+    from fireside_samples.service import installs as samples
     from tests.test_game_routes import open_game
 
     sample, char_names, locations = _sample_catalog()
@@ -545,7 +545,7 @@ def test_spring_pavilion_upgrades_from_unillustrated_v7_in_place_preserving_exis
 
 def test_transparent_portrait_upgrade_keeps_existing_games_frozen(tmp_path, monkeypatch):
     """A v8 factory install gains alpha on restart while an open table keeps its opaque media."""
-    from fireside.samples.service import installs as samples
+    from fireside_samples.service import installs as samples
     from tests.test_game_routes import open_game
 
     sample = _legacy_sample(load_play_sample("spring-pavilion"))
@@ -583,7 +583,7 @@ def test_transparent_portrait_upgrade_keeps_existing_games_frozen(tmp_path, monk
 
 @pytest.mark.parametrize("edit_opening", [False, True], ids=["factory", "adapted"])
 def test_v9_title_page_upgrade_preserves_drafts_and_played_editions(tmp_path, monkeypatch, edit_opening):
-    from fireside.samples.service import installs as samples
+    from fireside_samples.service import installs as samples
     from tests.test_authoring import edit_body
     from tests.test_game_routes import open_game
 
@@ -619,7 +619,7 @@ def test_v9_title_page_upgrade_preserves_drafts_and_played_editions(tmp_path, mo
 
 
 def test_v12_game_keeps_its_speaker_art_after_the_factory_upgrade(tmp_path, monkeypatch):
-    from fireside.samples.service import installs as samples
+    from fireside_samples.service import installs as samples
     from tests.test_game_routes import open_game
 
     sample, characters, _ = _sample_catalog()

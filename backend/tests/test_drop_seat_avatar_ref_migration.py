@@ -5,9 +5,9 @@ import json
 import sqlite3
 
 from alembic import command
-from fireside.models.ids import EntityId, GameId, MediaAssetId, ModuleId, ModuleVersionId, SeatId, WorldId
-from fireside.play.service.games import GameService
-from fireside.store.database import alembic_config
+from fireside_models.ids import EntityId, GameId, MediaAssetId, ModuleId, ModuleVersionId, SeatId, WorldId
+from fireside_play.service.games import GameService
+from fireside_store.database import alembic_config
 
 from tests.support.env import make_env
 

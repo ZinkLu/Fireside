@@ -3,8 +3,8 @@
 from pathlib import Path
 
 from fastapi.testclient import TestClient
-from fireside.server.app import create_app
-from fireside.bootstrap.config import load_settings
+from fireside_server.app import create_app
+from fireside_bootstrap.config import load_settings
 
 from tests.conftest import settle
 from tests.support.models import tool_less_model
@@ -15,10 +15,10 @@ API = "/api/v1"
 def sample_seat_aliases(slug):
     """Seat aliases declared in the sample's character front matter (kept out of test literals)."""
     import yaml
-    import fireside.samples
+    import fireside_samples
 
     seats = {}
-    for path in (Path(fireside.samples.__file__).parent / "play" / slug).rglob("*.md"):
+    for path in (Path(fireside_samples.__file__).parent / "play" / slug).rglob("*.md"):
         text = path.read_text()
         if not text.startswith("---"):
             continue
@@ -169,7 +169,7 @@ def test_auto_advance_is_retired_and_restart_reuses_persisted_sessions(tmp_path,
 
 
 def test_view_stays_busy_for_visible_work_finishing_during_the_read(client, monkeypatch):
-    from fireside.play.service.games import GameService
+    from fireside_play.service.games import GameService
 
     gid = open_game(client, install(client))["id"]
     detail = settle(client, gid)
@@ -214,7 +214,7 @@ def test_view_stays_busy_for_visible_work_finishing_during_the_read(client, monk
 
 
 def test_player_error_is_sanitized_and_hidden_failures_stay_silent(client, monkeypatch):
-    from fireside.server.table_status import PUBLIC_TURN_ERROR
+    from fireside_server.table_status import PUBLIC_TURN_ERROR
 
     gid = open_game(client, install(client))["id"]
     detail = settle(client, gid)

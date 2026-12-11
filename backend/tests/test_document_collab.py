@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+from unittest.mock import create_autospec
+
 import loro
 from fastapi.testclient import TestClient
 from fireside_docs.collaboration import apply_update, export_updates, project, replace_markdown
 
-from fireside.bootstrap.config import load_settings
-from fireside.server.app import create_app
+from fireside_bootstrap.config import load_settings
+from fireside_editor.collab import ManagedDocumentCollab
+from fireside_server.app import create_app
 from tests.support.collab import doc_socket, edit_body, same_version, unb64
 
 API = "/api/v1"
@@ -30,6 +33,19 @@ def document(client, world_id, name="Lighthouse", body=""):
 
 def markdown_of(client, entity_id):
     return client.get(f"{API}/entities/{entity_id}").json()["body_markdown"]
+
+
+def test_server_uses_one_configured_collaboration_adapter_for_requests_and_lifecycle(tmp_path):
+    adapter = create_autospec(ManagedDocumentCollab, instance=True)
+    config = load_settings([], home=tmp_path, overrides={"model": "test"})
+    app = create_app(config, overrides={ManagedDocumentCollab: adapter})
+    with TestClient(app, base_url="http://localhost") as client:
+        adapter.attach.assert_called_once_with(app.state.container.bus)
+        adapter.start.assert_awaited_once_with()
+        world_id = world(client)
+        assert client.get(f"{API}/worlds/{world_id}/entities").status_code == 200
+        adapter.flush_container.assert_awaited_once_with(world_id)
+    adapter.close.assert_awaited_once_with()
 
 
 def test_edits_are_acknowledged_by_sequence_and_reach_other_editors(client):

@@ -8,7 +8,7 @@ import zipfile
 import pytest
 from PIL import Image
 
-from fireside.media.tests.media_helpers import png_bytes, wav_bytes
+from tests.support.media import png_bytes, wav_bytes
 from tests.test_rules_restart import client_for
 
 API = "/api/v1"

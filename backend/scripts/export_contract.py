@@ -7,8 +7,8 @@ import json
 import tempfile
 from pathlib import Path
 
-from fireside.server.app import create_app
-from fireside.bootstrap.config import load_settings
+from fireside_server.app import create_app
+from fireside_bootstrap.config import load_settings
 
 DEFAULT = Path(__file__).resolve().parents[2] / "frontend/openapi.json"
 
