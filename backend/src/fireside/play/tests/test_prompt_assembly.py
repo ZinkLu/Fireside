@@ -397,3 +397,7 @@ def test_the_gm_and_director_orient_the_table_on_the_opening_beat():
         "citing the opening document's ref and keeping each character's private secrets out of that public framing.",
     ):
         assert rule in director, rule
+    assert "use it as place so its default picture reaches the table" in front
+    assert "A caption in the opening is not a substitute for reading that location." in front
+    assert "the actual location document's ref for update_scene(place=...)" in director
+    assert "The title page (read_doc marks is_front_page) supplies public framing, never the location ref" in director

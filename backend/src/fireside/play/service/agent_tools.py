@@ -439,6 +439,8 @@ class TurnTools:
             "attributes": live_attributes(doc, overlay),
             "body": project_images_for_play(doc.body_markdown),
         }
+        if chosen.layer == "module" and doc.id == self.content.front_page_id:
+            payload["is_front_page"] = True
         images = extract_body_images(doc.body_markdown)
         if images:
             payload["images"] = [img.alt.strip() or str(i) for i, img in enumerate(images, 1)]
@@ -543,7 +545,8 @@ class TurnTools:
         presence = f" ({'; '.join(parts)})" if parts else ""
         doc = self.content.entity(game.scene.place) if game.scene.place is not None else None
         if doc is None:
-            return f"Scene updated{presence}."
+            image = "selected" if game.scene.image is not None else "none"
+            return f"Scene updated{presence} (place: none, image: {image})."
         body_imgs = extract_body_images(doc.body_markdown)
         labels = [img.alt.strip() or str(i) for i, img in enumerate(body_imgs, 1)]
         if game.scene.image is not None:
@@ -555,7 +558,8 @@ class TurnTools:
         if labels:
             avail = ", ".join(labels)
             return f"Scene updated{presence} (place: {doc.name}, image: default; alternates via image=...: {avail})."
-        return f"Scene updated{presence}."
+        image = "default" if doc.avatar_ref else "none"
+        return f"Scene updated{presence} (place: {doc.name}, image: {image})."
 
     async def update_scene(
         self,
@@ -567,14 +571,20 @@ class TurnTools:
         time: Annotated[str | None, Field(description="Established in-world time for the scene.")] = None,
         place: Annotated[
             str | None,
-            Field(description="Frozen location document path or name (sets default location image); pass '' to clear."),
+            Field(
+                description=(
+                    "Actual location document path or name, not the title page. A new place sets its default image; "
+                    "omitted/null keeps the place. Pass '' to clear both place and image in one call."
+                )
+            ),
         ] = None,
         image: Annotated[
             str | None,
             Field(
                 description=(
                     "Visual backdrop override: an exact [image: label], 1-based index, or 'avatar' from the place "
-                    "document; pass '' to revert to the default location image."
+                    "document. Omitted/null keeps the current image at the same place; pass '' to revert to the "
+                    "default location image."
                 )
             ),
         ] = None,
@@ -590,7 +600,8 @@ class TurnTools:
         """Update the shared scene. The public title describes only what on-scene characters perceive.
         Use add_members and remove_members for the entrances and exits of seated characters, players and seated
         NPCs alike; presence changes alone add no heading. Unseated extras have no membership: narrate them.
-        Pass place and image to change the location art, or '' to clear them.
+        Pass place='' to clear both visual fields at once; image='' alone restores the current place's default art.
+        Repeating unchanged scene fields or membership publishes no scene event or update.
         """
         async with self.write():
             added = [await self.resolve_seat(s, "scene") for s in add_members or ()]

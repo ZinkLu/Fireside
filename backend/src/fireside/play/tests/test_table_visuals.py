@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import hashlib
+import json
 
 import pytest
 from fireside_kernel.errors import ValidationError
 
 from fireside.agents.config import AgentsConfig
 from fireside.agents.tools import TurnDeps
+from fireside.models.events import GameEventAppended, GameUpdated
 from fireside.models.ids import EntityId, new_media_asset_id
 from fireside.models.llm import CallContext
 from fireside.models.media import FaceFocus, MediaAsset, MediaProvenance
@@ -232,6 +234,124 @@ async def test_runtime_doc_pointers_on_posts_rolls_scene_changes_and_agent_tools
         async with env.read():
             reveals = [e for e in await env.repos.game_events.visible(game.id, mara.id) if e.kind == "reveal"]
         assert reveals[-1].detail.doc == docs["letter"]
+    finally:
+        await env.db.dispose()
+
+
+async def test_opening_uses_the_location_picture_instead_of_the_caption_only_title_page(tmp_path):
+    env, games, tables, rules, game, version, seats, docs, assets = await _fixture(tmp_path)
+    try:
+        modules = await env.load(ModuleService)
+        entities = await env.load(EntityService)
+        async with env.write():
+            # Like Spring Pavilion, the public opening mentions several places and its illustrations reach the
+            # GM only as captions. Its cover is separate from the inn's own location picture.
+            await entities.update_entity(
+                version.content.front_page_id,
+                body_markdown=(
+                    "Two travelers meet at Harbor Tavern.\n\n"
+                    f"![The distant vault](asset:{assets['vault'].id})\n\n"
+                    f"![The tavern hearth](asset:{assets['tavern'].id})"
+                ),
+                avatar_ref=assets["vault"].id,
+            )
+            opening = await modules.save_version(game.module_id)
+            game = await games.open(opening.id)
+            seats = {s.name: s for s in await env.repos.seats.for_game(game.id)}
+        tools = TurnTools(
+            game, seats["GM"], opening.content, tables, rules, env.write, 0, EventVisibility(kind="scene"), 0
+        )
+        deps = TurnDeps(role="gm", ctx=CallContext(game_id=game.id, seat_id=seats["GM"].id), config=AgentsConfig())
+        page = json.loads(await tools.read_doc(deps, "Title Page"))
+        assert "[image: The tavern hearth]" in page["body"]
+        assert "med_" not in json.dumps(page)
+        env.events.clear()
+        with pytest.raises(ValidationError, match="title page.*location document"):
+            await tools.update_scene(deps, title="The Hearth", place="Title Page", add_members=["Oren"])
+        assert (await games.game(game.id)).scene == Scene()
+        assert not (await games.seat(game.id, seats["Oren"].id)).on_scene
+        assert env.events == []
+        assert page["is_front_page"] is True
+
+        location = json.loads(await tools.read_doc(deps, "Places/Harbor Tavern"))
+        assert location["has_avatar"] is True
+        await tools.update_scene(deps, title="The Hearth", place="Places/Harbor Tavern")
+        async with env.read():
+            view = await games.view(game.id, seats["Mara"])
+        assert view.scene_place == docs["tavern"]
+        assert view.scene_place != opening.content.front_page_id
+        assert view.images[view.scene_place].key == assets["tavern"].blob_ref
+        assert opening.content.front_page_id not in view.images
+    finally:
+        await env.db.dispose()
+
+
+@pytest.mark.parametrize(
+    "repeat",
+    [
+        {},
+        {"title": " The Hearth ", "time": " Midnight "},
+        {"place": "Places/Harbor Tavern"},
+        {"place": "Harbor Tavern", "image": "avatar"},
+        {"add_members": ["Mara"], "remove_members": ["Oren"]},
+    ],
+)
+async def test_repeated_scene_write_preserves_the_image_and_does_not_wake_the_director(tmp_path, repeat):
+    env, games, tables, rules, game, version, seats, docs, assets = await _fixture(tmp_path)
+    try:
+        tools = TurnTools(
+            game, seats["GM"], version.content, tables, rules, env.write, 0, EventVisibility(kind="scene"), 0
+        )
+        deps = TurnDeps(role="gm", ctx=CallContext(game_id=game.id, seat_id=seats["GM"].id), config=AgentsConfig())
+        await tools.update_scene(deps, title="The Hearth", time="Midnight", place="Harbor Tavern", image="avatar")
+        before = await games.game(game.id)
+        env.events.clear()
+
+        # Repetitions have distinct tool keys, so this checks semantic no-ops rather than retry deduplication.
+        await tools.update_scene(deps, **repeat)
+        await tools.update_scene(deps, **repeat)
+        assert (await games.game(game.id)) == before
+        async with env.read():
+            scenes = await env.repos.game_events.visible(game.id, None, kinds=("scene",))
+        assert len(scenes) == 1
+        assert before.scene == Scene(
+            title="The Hearth", time="Midnight", place=docs["tavern"], image=assets["tavern"].id
+        )
+        # GameRoom subscribes to both of these events to trigger its Director lane.
+        assert not any(isinstance(event, (GameUpdated, GameEventAppended)) for event in env.events)
+    finally:
+        await env.db.dispose()
+
+
+@pytest.mark.parametrize("clear", [{"place": ""}, {"place": "", "image": ""}, {"image": ""}])
+async def test_one_tool_call_clears_sticky_visuals_and_repeated_clears_are_silent(tmp_path, clear):
+    env, games, tables, rules, game, version, seats, docs, _assets = await _fixture(tmp_path)
+    try:
+        tools = TurnTools(
+            game, seats["GM"], version.content, tables, rules, env.write, 0, EventVisibility(kind="scene"), 0
+        )
+        deps = TurnDeps(role="gm", ctx=CallContext(game_id=game.id, seat_id=seats["GM"].id), config=AgentsConfig())
+        await tools.update_scene(deps, title="The Hearth", time="Midnight", place="Harbor Tavern", image="avatar")
+        reply = await tools.update_scene(deps, **clear)
+        cleared = await games.game(game.id)
+        expected_place = None if "place" in clear else docs["tavern"]
+        assert cleared.scene == Scene(title="The Hearth", time="Midnight", place=expected_place)
+        async with env.read():
+            scenes = await env.repos.game_events.visible(game.id, None, kinds=("scene",))
+        assert len(scenes) == 2
+        assert scenes[-1].detail.doc == expected_place and scenes[-1].detail.image is None
+
+        env.events.clear()
+        await tools.update_scene(deps, **clear)
+        await tools.update_scene(deps, image="")
+        assert (await games.game(game.id)) == cleared
+        assert env.events == []
+        async with env.read():
+            assert len(await env.repos.game_events.visible(game.id, None, kinds=("scene",))) == 2
+        expected_visuals = (
+            "place: none, image: none" if expected_place is None else "place: Harbor Tavern, image: default"
+        )
+        assert expected_visuals in reply
     finally:
         await env.db.dispose()
 
