@@ -93,11 +93,11 @@ async def _judge_with(bench, monkeypatch, config: LlmConfig, *, transport=None, 
     channel = await bench.env.load(ChannelService)  # The container keeps one instance, which bench.step loads.
     host = AgentHost(gateway, traces=sink, config=AgentsConfig())
 
-    def no_text_model(*args: object, **kwargs: object) -> None:
-        raise AssertionError("the channel judge never runs a text model")
+    def no_agent_run(*args: object, **kwargs: object) -> None:
+        raise AssertionError("the channel judge uses Gateway.decide")
 
-    monkeypatch.setattr(host, "utility", no_text_model)
-    monkeypatch.setattr(host, "agent", no_text_model, raising=False)
+    monkeypatch.setattr(host, "instance", no_agent_run)
+    monkeypatch.setattr(host, "agent", no_agent_run)
     monkeypatch.setattr(channel, "agent_host", host)
     return sink
 

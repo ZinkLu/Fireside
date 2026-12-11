@@ -232,32 +232,34 @@ def test_step_guards_cap_ai_turns_at_every_table_and_gm_beats_only_where_nobody_
         assert isinstance(cap, MaxAiSteps) and cap.limit == 4
         assert isinstance(beats, MaxGmBeats) and beats.limit == 1
 
-    played = step_guards(4, [ai_gm, mara, oren])
+    played_table = [ai_gm, mara, oren]
+    played = step_guards(4, played_table)
     # GM beats and seat turns alternate freely until the cap; rolls and judgments are neither counted nor held back.
     assert _allowed(played, "gsjgrgsg") == "gsjgrg"
     assert _allowed(played, "rjrj") == "rjrj" and not played.allows("gm") and not played.allows("seat")
-    played.reset()
+    played = step_guards(4, played_table)
     assert _allowed(played, "ggggg") == "gggg"
     # A line the GM voices for an unseated figure is an AI turn of its own and counts against the cap.
-    played.reset()
+    played = step_guards(4, played_table)
     assert _allowed(played, "gvjsvg") == "gvjsv" and not played.allows("voice")
 
-    spectated = step_guards(6, [ai_gm, quinn, oren])
+    spectated_table = [ai_gm, quinn, oren]
+    spectated = step_guards(6, spectated_table)
     # One GM beat, then seats only; a roll resolved for an AI seat earns the beat that adjudicates it, once.
     assert _allowed(spectated, "gsjsg") == "gsjs"
     assert _allowed(spectated, "rgg") == "rg"
-    spectated.reset()
+    spectated = step_guards(6, spectated_table)
     assert _allowed(spectated, "sgrgsg") == "sgrgs"
-    # The step cap still bounds the chain a roll extends, and a reset clears every guard at once.
-    spectated.reset()
+    # The step cap still bounds the chain a roll extends.
+    spectated = step_guards(6, spectated_table)
     assert _allowed(spectated, "grgrgrgrgrgrg") == "grgrgrgrgrgr"
     assert not spectated.allows("seat")
-    spectated.reset()
+    spectated = step_guards(6, spectated_table)
     assert _allowed(spectated, "gs") == "gs"
     # Voiced lines belong to the beat that named them: they spend the step cap but never the GM beat.
-    spectated.reset()
+    spectated = step_guards(6, spectated_table)
     assert _allowed(spectated, "gvsvg") == "gvsv"
-    spectated.reset()
+    spectated = step_guards(6, spectated_table)
     assert _allowed(spectated, "gvvvvvv") == "gvvvvv"
 
 

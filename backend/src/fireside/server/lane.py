@@ -59,7 +59,7 @@ class Lane:
     def cancel(self, *, rerun: bool = False) -> None:
         """Stop the run in progress; with `rerun` the work starts over once it stopped, else it waits for a trigger."""
         self._dirty = rerun and not self._closed
-        if self._handle is not None and self._handle.task is not None:
+        if self._handle is not None:
             self._handle.task.cancel()
 
     async def wait_idle(self) -> None:
@@ -67,7 +67,7 @@ class Lane:
 
         Waiting never cancels the run: cancelling the waiter leaves the lane as it is.
         """
-        while (handle := self._handle) is not None and handle.task is not None:
+        while (handle := self._handle) is not None:
             await asyncio.wait({handle.task})
 
     async def aclose(self) -> None:
@@ -85,8 +85,7 @@ class Lane:
             logger.info("%s lane of %s not started: the task runner is closed", self.kind, self._ref_id)
             return
         self._handle = handle
-        if handle.task is not None:
-            handle.task.add_done_callback(partial(self._ended, handle))
+        handle.task.add_done_callback(partial(self._ended, handle))
 
     async def _drive(self) -> None:
         while self._dirty and not self._closed:

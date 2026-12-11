@@ -60,8 +60,6 @@ class StepGuard(Protocol):
 
     def record(self, kind: StepKind) -> None: ...
 
-    def reset(self) -> None: ...
-
 
 #: The steps in which a model authors the story: GM beats, AI seat turns and the lines the GM voices for unseated
 #: figures. Rolls the room resolves for AI seats and channel judgments only move the floor queue forward and cannot
@@ -81,9 +79,6 @@ class MaxAiSteps:
 
     def record(self, kind: StepKind) -> None:
         self.steps += kind in _TURNS
-
-    def reset(self) -> None:
-        self.steps = 0
 
 
 class MaxGmBeats:
@@ -107,9 +102,6 @@ class MaxGmBeats:
         elif kind == "gm":
             self.beats += 1
 
-    def reset(self) -> None:
-        self.beats = 0
-
 
 class StepGuards:
     """The guards attached to one kick, evaluated together."""
@@ -123,10 +115,6 @@ class StepGuards:
     def record(self, kind: StepKind) -> None:
         for guard in self.guards:
             guard.record(kind)
-
-    def reset(self) -> None:
-        for guard in self.guards:
-            guard.reset()
 
 
 def step_guards(max_ai_steps: int, seats: Sequence[Seat]) -> StepGuards:
@@ -364,10 +352,7 @@ class GameRoom:
             finally:
                 await close_current_session()
 
-        task = self._runner.submit("compaction", run, ref_id=self.game_id).task
-        if task is None:  # pragma: no cover - the runner starts every task it accepts
-            raise RuntimeError("The task runner did not start the job.")
-        return task
+        return self._runner.submit("compaction", run, ref_id=self.game_id).task
 
     async def await_opening(self, gm_id: SeatId) -> None:
         """Hold the AI GM's opening beat until the Director has prepared the brief it opens from.

@@ -39,7 +39,7 @@ class LiveDraft:
     def __init__(self, kinds: frozenset[BlockKind]) -> None:
         self._kinds = kinds
         self._part: Hashable = _NO_PART
-        self._seen = ""
+        self._seen = 0
         self._parser = PublicOutputParser(kinds)
         self._draft: Draft | None = None
         self._settled = False
@@ -54,11 +54,8 @@ class LiveDraft:
                 self._parser.close()
                 if self._show() is not None:
                     return self._draft
-            self._part, self._seen, self._parser = part, "", PublicOutputParser(self._kinds)
-        elif not cumulative.startswith(self._seen):
-            # A part's text only grows; should it ever be rewritten, read it again from its start.
-            self._seen, self._parser = "", PublicOutputParser(self._kinds)
-        delta, self._seen = cumulative[len(self._seen) :], cumulative
+            self._part, self._seen, self._parser = part, 0, PublicOutputParser(self._kinds)
+        delta, self._seen = cumulative[self._seen :], len(cumulative)
         self._parser.feed(delta)
         return self._show()
 

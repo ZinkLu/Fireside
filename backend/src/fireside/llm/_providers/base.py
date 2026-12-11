@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Protocol
 
 from pydantic import BaseModel
 
@@ -19,15 +19,8 @@ class CompletionRequest:
     messages: tuple[Message, ...]
     purpose: Purpose
     ctx: CallContext
-    max_tokens: int | None = None
-    temperature: float | None = None
-    timeout_s: float = 120.0
-    json_schema: dict[str, Any] | None = None
     schema_name: str | None = None
     output_model: type[BaseModel] | None = None
-    # Use native structured output when supported. Otherwise the prompt contains the schema.
-    native_schema: bool = False
-    attempt: int = 0
     repair: bool = False
 
 
@@ -36,8 +29,6 @@ class CompletionResult:
     text: str
     tokens_in: int = 0
     tokens_out: int = 0
-    model: str | None = None
-    finish_reason: str | None = None
 
 
 class ProviderAdapter(Protocol):
