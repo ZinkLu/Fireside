@@ -491,7 +491,7 @@ class TurnService(BaseService):
                 messages_json=result.session_json,
                 brief_seq=brief.seq if brief else briefed,
             )
-            await self.conversations.save(saved)
+            saved = await self.conversations.save(saved, previous=session)
         return saved
 
     async def voice(

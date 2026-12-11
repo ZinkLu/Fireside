@@ -7,10 +7,18 @@ import json
 import logging
 
 import pytest
-from pydantic_ai.messages import CompactionPart, ModelMessagesTypeAdapter
+from pydantic_ai.messages import (
+    CompactionPart,
+    ModelMessagesTypeAdapter,
+    ModelRequest,
+    ModelResponse,
+    TextPart,
+    UserPromptPart,
+)
 
 from fireside.agents.defaults import default_template
 from fireside.agents.instance import AgentInstance
+from fireside.llm._pai import _TestModelFunction, get_current_metering
 from fireside.llm.testing import TestProviderControl
 from fireside.models.agents import HarnessSettings
 from fireside.models.ids import GameId, SeatId
@@ -132,9 +140,9 @@ def _saved(agent: SeatAgent) -> list[SeatAgentSession]:
     saved: list[SeatAgentSession] = []
     after_turn = agent.compaction.after_turn
 
-    async def record(session: SeatAgentSession) -> None:
+    async def record(session: SeatAgentSession, **kwargs) -> None:
         saved.append(session)
-        await after_turn(session)
+        await after_turn(session, **kwargs)
 
     agent.compaction.after_turn = record
     return saved
@@ -201,6 +209,122 @@ async def test_closing_a_seat_agent_cancels_its_compaction_and_writes_nothing_ba
     await agent.aclose()
 
 
+@pytest.mark.parametrize("seat_name", ["GM", "Mara"])
+@pytest.mark.parametrize("splice_first", [True, False], ids=["splice-before-publish", "publish-before-splice"])
+async def test_compaction_survives_an_overlapping_turn_and_reduces_its_next_input(
+    bench, monkeypatch, seat_name, splice_first
+):
+    bench.turns.agent_host.templates = _Templates(HarnessSettings(compact=False))
+    game = await bench.open()
+    seat = (await bench.seats(game.id))[seat_name]
+    purpose = Purpose.gm_turn if seat.role == "gm" else Purpose.seat_turn
+    agent = SeatAgent(bench.turns, game.id, seat.id, spawn=_spawn)
+    saved = _saved(agent)
+    if seat.role != "gm":
+        async with bench.env.write():
+            await bench.table.call_on(game.id, [seat.id])
+    async with bench.env.read():
+        await agent.take_turn()
+    async with bench.env.write() as repos:
+        original = await repos.seat_agent_sessions.get(seat.id)
+        history = ModelMessagesTypeAdapter.validate_json(original.messages_json)
+        for beat in range(12):
+            history.extend(
+                [
+                    ModelRequest(parts=[UserPromptPart(f"Beat {beat}: " + "The tower has a bell. " * 600)]),
+                    ModelResponse(parts=[TextPart(f"Decision {beat}.")]),
+                ]
+            )
+        original = original.model_copy(update={"messages_json": ModelMessagesTypeAdapter.dump_json(history).decode()})
+        await repos.seat_agent_sessions.put(original)
+    bench.turns.agent_host.templates = _Templates(
+        HarnessSettings(compact_trigger_tokens=20_000, compact_keep_messages=2)
+    )
+    TestProviderControl.register_responder(Purpose.compact, lambda messages, seed: "The bell rang twice.")
+    _gm(_handoff("Mara"), narration("The ferry arrives."), _handoff("Mara"), narration("The ferry leaves."))
+    summarized, release_summary = asyncio.Event(), asyncio.Event()
+    generated, release_turn = asyncio.Event(), asyncio.Event()
+    compact, run, answer = AgentInstance.compact, AgentInstance.run, _TestModelFunction.__call__
+    results, summaries, inputs = [], [], []
+
+    async def held_summary(self, **kwargs):
+        result = await compact(self, **kwargs)
+        summaries.append(result)
+        summarized.set()
+        await release_summary.wait()
+        return result
+
+    async def held_turn(self, **kwargs):
+        result = await run(self, **kwargs)
+        if self.purpose == purpose:
+            results.append(result)
+            generated.set()
+            await release_turn.wait()
+        return result
+
+    def record_input(self, messages, info, *, apply_latency=True):
+        result = answer(self, messages, info, apply_latency=apply_latency)
+        if get_current_metering().purpose == purpose:
+            inputs.append(result.usage.input_tokens)
+        return result
+
+    monkeypatch.setattr(AgentInstance, "compact", held_summary)
+    monkeypatch.setattr(AgentInstance, "run", held_turn)
+    monkeypatch.setattr(_TestModelFunction, "__call__", record_input)
+
+    async def turn():
+        if seat.role != "gm":
+            async with bench.env.write():
+                await bench.table.call_on(game.id, [seat.id])
+        async with bench.env.read():
+            await agent.take_turn()
+
+    task = None
+    try:
+        async with asyncio.timeout(20):
+            async with bench.env.read():
+                await agent.compaction.after_turn(original)
+            await summarized.wait()
+            task = asyncio.create_task(turn())
+            await generated.wait()
+            if splice_first:
+                # The turn has loaded the old history, but the summary commits before it can publish.
+                release_summary.set()
+                await agent.compaction.wait()
+            release_turn.set()
+            await task
+            if not splice_first:
+                release_summary.set()
+                await agent.compaction.wait()
+            async with bench.env.read() as repos:
+                after = await repos.seat_agent_sessions.get(seat.id)
+            messages = ModelMessagesTypeAdapter.validate_json(after.messages_json)
+            assert any(isinstance(part, CompactionPart) for message in messages for part in message.parts)
+            added = json.loads(results[0].session_json)[len(history) :]
+            assert added and json.loads(after.messages_json) == json.loads(summaries[0].messages_json) + added
+            assert after.model_copy(update={"messages_json": saved[-1].messages_json}) == saved[-1]
+            if splice_first:
+                assert saved[-1] == after  # The turn returns the reconciled conversation it actually committed.
+            assert not agent.compaction.running
+            next_request = len(inputs)
+            await turn()
+            assert inputs[next_request] < inputs[0] / 2
+            async with bench.env.read():
+                assert not await agent.compaction.due(saved[-1])
+            await agent.compaction.wait()
+            async with bench.env.read() as repos:
+                billed = await repos.usage.list(UsageQuery(game_id=game.id, seat_id=seat.id), limit=100)
+            assert sum(u.purpose == Purpose.compact for u in billed) == 1
+    finally:
+        release_summary.set()
+        release_turn.set()
+        if task is not None and not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        await agent.aclose()
+        TestProviderControl.unregister_responder(Purpose.compact)
+
+
 async def test_a_conversation_is_saved_only_in_the_write_that_publishes_its_turn(bench):
     game = await bench.open(bench.me())
     gm = (await bench.seats(game.id))["GM"]
@@ -211,6 +335,6 @@ async def test_a_conversation_is_saved_only_in_the_write_that_publishes_its_turn
         session = await store.load(gm.id)
         assert session is not None
         with pytest.raises(RuntimeError, match="saved in the write that publishes its turn"):
-            await store.save(session.model_copy(update={"messages_json": "[]"}))
+            await store.save(session.model_copy(update={"messages_json": "[]"}), previous=session)
     async with bench.env.read() as repos:
         assert await repos.seat_agent_sessions.get(gm.id) == session
