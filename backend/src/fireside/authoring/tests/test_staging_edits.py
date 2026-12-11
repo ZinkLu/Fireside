@@ -515,7 +515,7 @@ async def test_write_tools_and_view_changes_never_exceed_page_budget(page_chars)
 
 
 async def test_tree_move_before_unfiled_or_missing_node_raises_validation_error():
-    from fireside.authoring.staging.tree import TreeOperationInput
+    from fireside.authoring.staging.tree import TreeOperationInput, tree_move
     from fireside.authoring.staging.area import _TreeBatchState
     from fireside_kernel.errors import ValidationError
 
@@ -535,14 +535,23 @@ async def test_tree_move_before_unfiled_or_missing_node_raises_validation_error(
     )
     assert "before target" in msg
 
-    # Even if an index maps a before target to dest_id while it is absent from state.nodes, _tree_move raises ValidationError.
+    # The index places the anchor in the destination, but the persisted nodes have no such anchor.
     state = _TreeBatchState(
         nodes=[TreeNode(id=filed.id, kind="file", parent_id=None)], folder_counter=0, new_folders={}, ledger=ledger
     )
     idx = staging._tree_index(state.nodes)
     idx.parents[unfiled.id] = ""
     with pytest.raises(ValidationError, match="not filed"):
-        staging._tree_move(state, TreeOperationInput(op="move", items=[filed.id], to="", before=unfiled.id), idx, "")
+        tree_move(
+            state,
+            TreeOperationInput(op="move", items=[filed.id], to="", before=unfiled.id),
+            idx,
+            "",
+            all_doc_keys=staging._all_doc_keys(),
+            creation_keys=staging.creations,
+            existing_keys=staging.view.entities,
+            effective_name=staging._effective_name,
+        )
 
 
 async def test_failed_write_calls_consume_write_call_budget():

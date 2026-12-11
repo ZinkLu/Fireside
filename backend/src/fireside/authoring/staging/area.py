@@ -56,7 +56,6 @@ from fireside.authoring.staging.tree import (
     format_tree_echo,
     resolve_document_key,
     resolve_folder,
-    tree_move,
 )
 from fireside.authoring.validation import validate_operations
 from fireside.authoring.workspace import ReadLedger, WorkspaceView, clip, compact, fit_metadata
@@ -237,18 +236,6 @@ class StagingArea:
 
     def _tree_index(self, nodes: Sequence[TreeNode] | None = None) -> TreeIndex:
         return build_tree_index(self.tree_nodes if nodes is None else nodes, self._all_doc_keys())
-
-    def _tree_move(self, state: TreeBatchState, item: TreeOperationInput, idx: TreeIndex, prefix: str) -> None:
-        tree_move(
-            state,
-            item,
-            idx,
-            prefix,
-            all_doc_keys=self._all_doc_keys(),
-            creation_keys=self.creations,
-            existing_keys=self.view.entities,
-            effective_name=self._effective_name,
-        )
 
     def _folder_parts_of(self, doc_key: str, index: TreeIndex | None = None) -> tuple[str, ...]:
         return folder_parts_of(doc_key, index or self._tree_index())
