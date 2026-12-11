@@ -34,8 +34,9 @@ from fireside.agents.host import AgentHost
 from fireside.llm.config import LlmConfig
 from fireside.llm.gateway import build_gateway
 from fireside.llm.secrets import InMemorySecretsStore
-from fireside.models.play import SeatAgentSession
-from fireside.play.service.conversations import FiresideConversationStore
+from fireside.models.agents import ConversationWindow
+from fireside.models.play import SeatTurnCursor
+from fireside.agents.service.conversations import FiresideConversationStore
 from fireside.play.service.games import GameService
 from fireside.store.orm.transaction import transaction_scope
 from tests.support.env import make_env, seed
@@ -127,18 +128,18 @@ async def probe(turns):
                                 else [TextPart(f"<narration>The lantern reveals clue {turn}.</narration>")]
                             )
                             messages.append(ModelResponse(answer, model_name="test", timestamp=AT))
-                        proposed = SeatAgentSession(
-                            seat_id=seats[name].id,
+                        proposed = ConversationWindow(
                             model_id="test:default",
-                            last_synced_seq=turn * 3,
-                            input_seq=turn * 3 - 1,
-                            brief_seq=1,
                             messages_json=ModelMessagesTypeAdapter.dump_json(messages).decode(),
                         )
                         assert conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0] == 0
                         writes.clear()
-                        async with env.write():
-                            saved = await store.save(proposed, previous=previous)
+                        cursor = SeatTurnCursor(
+                            seat_id=seats[name].id, last_synced_seq=turn * 3, input_seq=turn * 3 - 1, brief_seq=1
+                        )
+                        async with env.write() as repos:
+                            await repos.seat_turn_cursors.put(cursor)
+                            await store.save(seats[name].id, proposed, previous=previous)
                         wal = Path(str(env.db.path) + "-wal")
                         rows.append(
                             {
@@ -150,7 +151,8 @@ async def probe(turns):
                                 "wal_bytes": wal.stat().st_size if wal.exists() else 0,
                             }
                         )
-                        async with env.read():
+                        async with env.read() as repos:
+                            assert await repos.seat_turn_cursors.get(seats[name].id) == cursor
                             previous = await store.load(seats[name].id)
                         assert (
                             ModelMessagesTypeAdapter.dump_json(
@@ -158,7 +160,6 @@ async def probe(turns):
                             )
                             == proposed.messages_json.encode()
                         )
-                        assert saved.last_synced_seq == previous.last_synced_seq
                     result["roles"][name] = {
                         "instructions_chars": instruction_chars,
                         "final": rows[-1],

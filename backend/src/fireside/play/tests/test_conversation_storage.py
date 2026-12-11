@@ -11,7 +11,7 @@ from sqlalchemy import event
 from fireside.agents.compaction import SessionSnapshot
 from fireside.llm._pai import _TestModelFunction, get_current_metering
 from fireside.models.llm import Purpose
-from fireside.models.play import SeatAgentSession
+from fireside.models.agents import ConversationWindow
 
 
 async def test_publishing_an_append_writes_only_the_new_messages(bench):
@@ -22,15 +22,12 @@ async def test_publishing_an_append_writes_only_the_new_messages(bench):
     history = [
         {"kind": "request", "instructions": instructions, "parts": [{"content": f"Old prompt {i}"}]} for i in range(30)
     ]
-    previous = SeatAgentSession(
-        seat_id=gm.id,
+    previous = ConversationWindow(
         model_id="test:default",
-        last_synced_seq=30,
-        input_seq=29,
         messages_json=json.dumps(history, separators=(",", ":")),
     )
     async with bench.env.write():
-        await store.save(previous, previous=None)
+        await store.save(gm.id, previous, previous=None)
     writes = []
 
     def record(conn, cursor, statement, parameters, context, executemany):
@@ -41,8 +38,6 @@ async def test_publishing_an_append_writes_only_the_new_messages(bench):
     try:
         proposed = previous.model_copy(
             update={
-                "last_synced_seq": 32,
-                "input_seq": 31,
                 "messages_json": json.dumps(
                     [*history, {"kind": "request", "instructions": instructions, "parts": [{"content": "New prompt"}]}],
                     separators=(",", ":"),
@@ -50,7 +45,7 @@ async def test_publishing_an_append_writes_only_the_new_messages(bench):
             }
         )
         async with bench.env.write():
-            await store.save(proposed, previous=previous)
+            await store.save(gm.id, proposed, previous=previous)
         async with bench.env.read():
             restored = await store.load(gm.id)
         assert json.loads(restored.messages_json) == json.loads(proposed.messages_json)
@@ -119,21 +114,19 @@ async def test_compaction_reconciliation_and_rewrites_retain_only_the_active_ins
             )
 
     old = [request(str(i), "Original instructions") for i in range(4)]
-    previous = SeatAgentSession(
-        seat_id=gm.id, model_id="test:default", last_synced_seq=4, input_seq=3, brief_seq=2, messages_json=history(*old)
-    )
+    previous = ConversationWindow(model_id="test:default", messages_json=history(*old))
     async with bench.env.write():
-        await store.save(previous, previous=None)
+        await store.save(gm.id, previous, previous=None)
     assert stored() == (4, {"Original instructions"})
     snapshot = SessionSnapshot.of(previous.model_id, history(*old[:2]))
     summary = request("Summary", "Summary instructions")
     assert await store.splice(gm.id, snapshot, history(summary))
     assert stored() == (3, {"Original instructions", "Summary instructions"})
     proposed = previous.model_copy(
-        update={"messages_json": history(*old, request("New turn", "Original instructions")), "last_synced_seq": 6}
+        update={"messages_json": history(*old, request("New turn", "Original instructions"))}
     )
     async with bench.env.write():
-        reconciled = await store.save(proposed, previous=previous)
+        reconciled = await store.save(gm.id, proposed, previous=previous)
     assert json.loads(reconciled.messages_json) == [summary, *old[2:], request("New turn", "Original instructions")]
     assert stored() == (4, {"Original instructions", "Summary instructions"})
     assert not await store.splice(gm.id, snapshot, history(request("Stale summary", "Stale instructions")))
@@ -144,11 +137,11 @@ async def test_compaction_reconciliation_and_rewrites_retain_only_the_active_ins
     )
     with pytest.raises(RuntimeError, match="Publish failed"):
         async with bench.env.write():
-            await store.save(rewritten, previous=reconciled)
+            await store.save(gm.id, rewritten, previous=reconciled)
             raise RuntimeError("Publish failed")
     assert stored() == (4, {"Original instructions", "Summary instructions"})
     async with bench.env.write():
-        await store.save(rewritten, previous=reconciled)
+        await store.save(gm.id, rewritten, previous=reconciled)
     assert stored() == (1, {"New instructions"})
     async with bench.env.read():
         assert await store.load(gm.id) == rewritten
@@ -156,3 +149,19 @@ async def test_compaction_reconciliation_and_rewrites_retain_only_the_active_ins
         await bench.env.sql("DELETE FROM games WHERE id = ?", (game.id,))
     assert stored() == (0, set())
     assert not await store.splice(gm.id, SessionSnapshot.of(rewritten.model_id, rewritten.messages_json), "[]")
+
+
+async def test_a_seat_cursor_can_advance_independently_of_a_native_window(bench):
+    from fireside.models.play import SeatTurnCursor
+
+    game = await bench.open()
+    gm = (await bench.seats(game.id))["GM"]
+    cursor = SeatTurnCursor(seat_id=gm.id, last_synced_seq=3, input_seq=2, brief_seq=1)
+    window = ConversationWindow(model_id="test:default", messages_json="[]")
+    async with bench.env.write() as repos:
+        await repos.seat_turn_cursors.put(cursor)
+        assert await repos.conversation_windows.get(gm.id) is None
+        await repos.conversation_windows.put(gm.id, window)
+        assert await repos.seat_turn_cursors.get(gm.id) == cursor
+        await repos.seat_turn_cursors.put(cursor.model_copy(update={"last_synced_seq": 4}))
+        assert await repos.conversation_windows.get(gm.id) == window

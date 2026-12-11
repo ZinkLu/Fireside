@@ -82,7 +82,7 @@ async def _floor(bench, game_id):
 
 async def _gm_session(bench, seat_id):
     async with bench.env.read() as repos:
-        return await repos.seat_agent_sessions.get(seat_id)
+        return await repos.conversation_windows.get(seat_id)
 
 
 def _responses(bench, monkeypatch, *responses: ModelResponse):

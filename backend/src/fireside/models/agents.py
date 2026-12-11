@@ -21,6 +21,13 @@ TraceOutcome = Literal["ok", "failed", "cancelled"]
 LoopName = Literal["pydantic_ai"]
 
 
+class ConversationWindow(FrozenModel):
+    """The active native conversation and the model that produced it."""
+
+    model_id: str
+    messages_json: str
+
+
 class HarnessSettings(BaseModel):
     "Spill and compaction preferences for a role."
 

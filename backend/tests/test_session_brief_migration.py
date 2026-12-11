@@ -158,7 +158,7 @@ async def test_sessions_start_their_brief_watermark_at_their_horizon(tmp_path):
         assert beats[UNREAD]["director_brief_update"] == SECOND
         assert beats[READ]["events"] == beats[UNREAD]["events"] == []
         async with env.read() as repos:
-            read, unread = [await repos.seat_agent_sessions.get(_seat(game, "GM")) for game in (READ, UNREAD)]
+            read, unread = [await repos.seat_turn_cursors.get(_seat(game, "GM")) for game in (READ, UNREAD)]
         assert read is not None and unread is not None
         assert (read.brief_seq, unread.brief_seq) == (3, 4)
     finally:

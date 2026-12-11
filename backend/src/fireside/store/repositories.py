@@ -23,12 +23,13 @@ if TYPE_CHECKING:
     from fireside.store.repos.docs import DocumentBodyRepository
     from fireside.store.repos.document_index import DocumentIndexRepository
     from fireside.store.repos.games import (
+        ConversationWindowRepository,
         GameEventRepository,
         GameReadingCursorRepository,
         GameRepository,
         GameStateRepository,
-        SeatAgentSessionRepository,
         SeatRepository,
+        SeatTurnCursorRepository,
     )
     from fireside.store.repos.llm import UsageRepository
     from fireside.store.repos.media import MediaAssetRepository
@@ -123,10 +124,16 @@ class Repositories:
         return GameStateRepository()
 
     @cached_property
-    def seat_agent_sessions(self) -> SeatAgentSessionRepository:
-        from fireside.store.repos.games import SeatAgentSessionRepository
+    def seat_turn_cursors(self) -> SeatTurnCursorRepository:
+        from fireside.store.repos.games import SeatTurnCursorRepository
 
-        return SeatAgentSessionRepository()
+        return SeatTurnCursorRepository()
+
+    @cached_property
+    def conversation_windows(self) -> ConversationWindowRepository:
+        from fireside.store.repos.games import ConversationWindowRepository
+
+        return ConversationWindowRepository()
 
     @cached_property
     def rule_snapshots(self) -> RuleRepository:

@@ -23,8 +23,8 @@ from fireside.llm.testing import TestProviderControl
 from fireside.models.agents import HarnessSettings
 from fireside.models.ids import GameId, SeatId
 from fireside.models.llm import Purpose, UsageQuery
-from fireside.models.play import SeatAgentSession
-from fireside.play.service.conversations import FiresideConversationStore
+from fireside.models.agents import ConversationWindow
+from fireside.agents.service.conversations import FiresideConversationStore
 from fireside.play.service.director import DirectorService
 from fireside.play.service.seat_agent import SeatAgent
 from fireside.store.orm.session import close_current_session
@@ -135,12 +135,12 @@ COMPACT_SOON = HarnessSettings(compact_trigger_tokens=1_000, compact_keep_messag
 LONG_BEAT = narration("The bell tolls over the drowned nave. " * 150)
 
 
-def _saved(agent: SeatAgent) -> list[SeatAgentSession]:
+def _saved(agent: SeatAgent) -> list[ConversationWindow]:
     """Record each conversation the agent's turns commit, as its compaction receives it."""
-    saved: list[SeatAgentSession] = []
+    saved: list[ConversationWindow] = []
     after_turn = agent.compaction.after_turn
 
-    async def record(session: SeatAgentSession, **kwargs) -> None:
+    async def record(session: ConversationWindow, **kwargs) -> None:
         saved.append(session)
         await after_turn(session, **kwargs)
 
@@ -167,12 +167,12 @@ async def test_a_turn_that_leaves_the_conversation_past_the_threshold_compacts_i
     await agent.compaction.wait()
     during = saved[-1]
     async with bench.env.read() as repos:
-        after = await repos.seat_agent_sessions.get(gm.id)
+        after = await repos.conversation_windows.get(gm.id)
         billed = [u.purpose for u in await repos.usage.list(UsageQuery(game_id=game.id, seat_id=gm.id), limit=100)]
     restored = ModelMessagesTypeAdapter.validate_json(after.messages_json)
     assert any(isinstance(part, CompactionPart) for message in restored for part in message.parts)
     assert len(json.loads(after.messages_json)) < len(json.loads(during.messages_json))
-    # Only the messages changed: the watermarks and the model belong to the turns.
+    # The summary keeps the model that produced the conversation.
     assert after.model_copy(update={"messages_json": during.messages_json}) == during
     assert billed.count(Purpose.compact) == 1
     await agent.aclose()
@@ -202,7 +202,7 @@ async def test_closing_a_seat_agent_cancels_its_compaction_and_writes_nothing_ba
     await agent.compaction.wait()
     assert not agent.compaction.running and not summarized.is_set()
     async with bench.env.read() as repos:
-        assert await repos.seat_agent_sessions.get(gm.id) == saved[-1]
+        assert await repos.conversation_windows.get(gm.id) == saved[-1]
     # A closed agent starts no further compaction.
     await agent.compaction.after_turn(saved[-1])
     assert not agent.compaction.running
@@ -226,7 +226,7 @@ async def test_compaction_survives_an_overlapping_turn_and_reduces_its_next_inpu
     async with bench.env.read():
         await agent.take_turn()
     async with bench.env.write() as repos:
-        original = await repos.seat_agent_sessions.get(seat.id)
+        original = await repos.conversation_windows.get(seat.id)
         history = ModelMessagesTypeAdapter.validate_json(original.messages_json)
         for beat in range(12):
             history.extend(
@@ -236,7 +236,7 @@ async def test_compaction_survives_an_overlapping_turn_and_reduces_its_next_inpu
                 ]
             )
         original = original.model_copy(update={"messages_json": ModelMessagesTypeAdapter.dump_json(history).decode()})
-        await repos.seat_agent_sessions.put(original)
+        await repos.conversation_windows.put(seat.id, original)
     bench.turns.agent_host.templates = _Templates(
         HarnessSettings(compact_trigger_tokens=20_000, compact_keep_messages=2)
     )
@@ -297,7 +297,7 @@ async def test_compaction_survives_an_overlapping_turn_and_reduces_its_next_inpu
                 release_summary.set()
                 await agent.compaction.wait()
             async with bench.env.read() as repos:
-                after = await repos.seat_agent_sessions.get(seat.id)
+                after = await repos.conversation_windows.get(seat.id)
             messages = ModelMessagesTypeAdapter.validate_json(after.messages_json)
             assert any(isinstance(part, CompactionPart) for message in messages for part in message.parts)
             added = json.loads(results[0].session_json)[len(history) :]
@@ -335,6 +335,6 @@ async def test_a_conversation_is_saved_only_in_the_write_that_publishes_its_turn
         session = await store.load(gm.id)
         assert session is not None
         with pytest.raises(RuntimeError, match="saved in the write that publishes its turn"):
-            await store.save(session.model_copy(update={"messages_json": "[]"}), previous=session)
+            await store.save(gm.id, session.model_copy(update={"messages_json": "[]"}), previous=session)
     async with bench.env.read() as repos:
-        assert await repos.seat_agent_sessions.get(gm.id) == session
+        assert await repos.conversation_windows.get(gm.id) == session

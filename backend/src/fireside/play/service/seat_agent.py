@@ -16,9 +16,9 @@ from collections.abc import Awaitable, Callable
 
 from fireside.agents.compaction import SessionSnapshot
 from fireside.agents.loop import LoopAgent
+from fireside.models.agents import ConversationWindow
 from fireside.models.ids import GameId, SeatId
 from fireside.models.llm import CallContext, Purpose
-from fireside.models.play import SeatAgentSession
 from fireside.play.service.turns import DraftSink, TurnService, compaction_focus
 
 logger = logging.getLogger(__name__)
@@ -76,7 +76,7 @@ class AsyncCompaction:
         """Whether a job is queued or summarizing."""
         return self._task is not None and not self._task.done()
 
-    async def after_turn(self, saved: SeatAgentSession, *, revision: int | None = None) -> None:
+    async def after_turn(self, saved: ConversationWindow, *, revision: int | None = None) -> None:
         """Start a job when the turn just committed left the conversation past the threshold.
 
         `revision` is the successful-splice count before the turn started. A job already in flight keeps the newly
@@ -98,7 +98,7 @@ class AsyncCompaction:
                 "Could not start compaction for seat %s in game %s", self.seat_id, self.game_id, exc_info=True
             )
 
-    async def due(self, session: SeatAgentSession) -> bool:
+    async def due(self, session: ConversationWindow) -> bool:
         """Whether a committed conversation crossed the seat's threshold on the model it was written for.
 
         Only an AI seat of a table in play compacts: a paused or ended table stays quiet.
