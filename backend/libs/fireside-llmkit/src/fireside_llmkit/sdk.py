@@ -114,7 +114,7 @@ def classify(exc: BaseException, provider: str) -> ProviderFailure | None:
 
 
 class SyncTransportBridge(httpx2.AsyncBaseTransport):
-    """Bridge synchronous mock transports into the asynchronous SDK."""
+    """Bridge httpx mock transports into the asynchronous SDK."""
 
     def __init__(self, transport: httpx.BaseTransport) -> None:
         self.transport = transport
@@ -124,12 +124,16 @@ class SyncTransportBridge(httpx2.AsyncBaseTransport):
         body = await request.aread()
         req = httpx.Request(request.method, str(request.url), headers=list(request.headers.raw), content=body)
         try:
-            resp = self.transport.handle_request(req)
+            if isinstance(self.transport, httpx.AsyncBaseTransport):
+                resp = await self.transport.handle_async_request(req)
+                content = await resp.aread()
+            else:
+                resp = self.transport.handle_request(req)
+                content = resp.read()
         except httpx.TimeoutException as exc:
             raise httpx2.ReadTimeout(str(exc), request=request) from exc
         except httpx.TransportError as exc:
             raise httpx2.ConnectError(str(exc), request=request) from exc
-        content = resp.read()
         return httpx2.Response(resp.status_code, headers=list(resp.headers.raw), content=content, request=request)
 
 

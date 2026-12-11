@@ -14,10 +14,12 @@ import contextlib
 import hashlib
 import logging
 from dataclasses import dataclass
+from typing import Any
 
 import httpx
 import httpx2
 
+from fireside_llmkit.http import raise_for_status, transport_failure
 from fireside_llmkit.sdk import async_http_client
 
 logger = logging.getLogger(__name__)
@@ -46,6 +48,15 @@ class PooledClient:
     client: httpx2.AsyncClient
     loop: asyncio.AbstractEventLoop
     transport: httpx.BaseTransport | None = None
+
+    async def post_json(self, url: str, *, body: dict[str, Any], headers: dict[str, str], timeout_s: float) -> object:
+        """Send and decode JSON through the SDK pool, keeping httpx2 inside the provider library."""
+        try:
+            response = await self.client.post(url, json=body, headers=headers, timeout=timeout_s)
+        except httpx2.HTTPError as exc:
+            raise transport_failure(self.endpoint.provider, exc) from exc
+        raise_for_status(response, self.endpoint.provider)
+        return response.json()
 
 
 class HttpClientPool:

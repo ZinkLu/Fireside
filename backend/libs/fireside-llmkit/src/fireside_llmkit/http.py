@@ -8,6 +8,7 @@ from email.utils import parsedate_to_datetime
 from typing import Any, TypeVar
 
 import httpx
+import httpx2
 
 from fireside_llmkit.errors import ProviderFailure, ProviderRejected, ProviderTransient, ProviderUnavailable
 
@@ -36,7 +37,7 @@ def parse_retry_after(value: str | None) -> float | None:
         return None
 
 
-def error_message(resp: httpx.Response) -> str:
+def error_message(resp: httpx.Response | httpx2.Response) -> str:
     try:
         data = resp.json()
     except ValueError:
@@ -63,7 +64,7 @@ def error_message(resp: httpx.Response) -> str:
     return str(data)[:300]
 
 
-def raise_for_status(resp: httpx.Response, provider: str) -> None:
+def raise_for_status(resp: httpx.Response | httpx2.Response, provider: str) -> None:
     """Translate an error response into a provider failure."""
     status = resp.status_code
     if 200 <= status < 300:
@@ -84,12 +85,24 @@ def raise_for_status(resp: httpx.Response, provider: str) -> None:
     raise ProviderRejected(provider, msg, status=status, reason=reason)
 
 
-def transport_failure(provider: str, exc: httpx.HTTPError) -> ProviderFailure:
+def transport_failure(provider: str, exc: httpx.HTTPError | httpx2.HTTPError) -> ProviderFailure:
     """Classify an HTTP client exception: timeouts and broken connections are transient, the rest unavailable."""
-    if isinstance(exc, httpx.TimeoutException):
+    if isinstance(exc, httpx.TimeoutException | httpx2.TimeoutException):
         logger.warning("provider %s timed out: %s", provider, type(exc).__name__)
         return ProviderTransient(provider, "timeout", kind="timeout")
-    if isinstance(exc, (httpx.ConnectError, httpx.RemoteProtocolError, httpx.ReadError, httpx.WriteError)):
+    if isinstance(
+        exc,
+        (
+            httpx.ConnectError,
+            httpx.RemoteProtocolError,
+            httpx.ReadError,
+            httpx.WriteError,
+            httpx2.ConnectError,
+            httpx2.RemoteProtocolError,
+            httpx2.ReadError,
+            httpx2.WriteError,
+        ),
+    ):
         logger.warning("provider %s unreachable: %s", provider, type(exc).__name__)
         return ProviderTransient(provider, "unreachable", kind="unreachable")
     logger.warning("provider %s http error: %s", provider, type(exc).__name__)

@@ -9,6 +9,7 @@ import math
 import httpx
 import pytest
 from fireside_kernel.errors import DomainError, ErrorCode, ProviderError, ValidationError
+from fireside_llmkit import pool as pool_module
 
 from fireside.llm.config import (
     DecisionModelConfig,
@@ -153,6 +154,63 @@ async def test_the_key_comes_from_the_typesafe_environment_variable(make_gateway
     gateway = make_gateway(lane_config(), secrets=secrets, transport=endpoint.transport)
     await gateway.decide(Purpose.channel_judge, REQUEST, ctx=ctx())
     assert endpoint.requests[0].headers["authorization"] == f"Bearer {KEY}"
+
+
+@pytest.mark.parametrize("synchronous", [False, True], ids=["async-transport", "sync-transport"])
+async def test_rulings_reuse_the_client_and_gateway_shutdown_closes_it(make_gateway, monkeypatch, synchronous):
+    endpoint = Endpoint()
+
+    class SyncTransport(httpx.BaseTransport):
+        def handle_request(self, request):
+            return endpoint(request)
+
+    transport = SyncTransport() if synchronous else endpoint.transport
+    built = []
+    original = pool_module.async_http_client
+
+    def counting(timeout_s, transport=None):
+        client = original(timeout_s, transport)
+        built.append(client)
+        return client
+
+    monkeypatch.setattr(pool_module, "async_http_client", counting)
+    secrets = InMemorySecretsStore({"typesafe": KEY})
+    gateway = make_gateway(lane_config(timeout_s=12), secrets=secrets, transport=transport)
+    try:
+        for _ in range(3):
+            result = await gateway.decide(Purpose.channel_judge, REQUEST, ctx=ctx())
+            assert result.answers["floor"].probabilities == {"gm_intervene": 0.2, "continue_queue": 0.8}
+        assert len(built) == 1 and not built[0].is_closed
+        assert built[0].timeout.read == 12
+        assert [r.headers["authorization"] for r in endpoint.requests] == [f"Bearer {KEY}"] * 3
+
+        # Credentials and transport are looked up for each ruling; replaced clients retire as for text providers.
+        retired_after = []
+        retire = gateway.models.http._retire
+
+        def retire_now(pooled, *, after_s):
+            retired_after.append(after_s)
+            retire(pooled, after_s=0)
+
+        monkeypatch.setattr(gateway.models.http, "_retire", retire_now)
+        secrets.set("typesafe", "ts-replacement-key")
+        await gateway.decide(Purpose.channel_judge, REQUEST, ctx=ctx())
+        assert len(built) == 2
+        assert endpoint.requests[-1].headers["authorization"] == "Bearer ts-replacement-key"
+        replacement = Endpoint()
+        gateway.adapters.transport = replacement.transport
+        await gateway.decide(Purpose.channel_judge, REQUEST, ctx=ctx())
+        assert len(built) == 3 and len(replacement.requests) == 1
+        assert retired_after == [12, 12]
+        for _ in range(20):
+            if all(client.is_closed for client in built[:2]):
+                break
+            await asyncio.sleep(0.01)
+        assert all(client.is_closed for client in built[:2]) and not built[2].is_closed
+    finally:
+        await gateway.aclose()
+    assert all(client.is_closed for client in built)
+    assert gateway.models.http.current("typesafe") is None
 
 
 async def test_a_missing_key_fails_before_any_request(make_gateway, env, usage_rows):
