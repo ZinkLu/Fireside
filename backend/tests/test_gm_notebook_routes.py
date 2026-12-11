@@ -21,7 +21,7 @@ from fireside.llm._pai import _TestModelFunction, get_current_metering
 from fireside.llm.testing import TestProviderControl
 from fireside.models.ids import SeatId
 from fireside.models.llm import Purpose
-from fireside.models.play import SeatAgentSession
+from fireside.models.agents import ConversationWindow
 from fireside.play import offline
 from fireside.store.orm.session import close_current_session
 from tests.conftest import settle
@@ -76,12 +76,12 @@ def _prompts(messages: list[ModelMessage]) -> list[object]:
     ]
 
 
-def _session(client: TestClient, seat_id: SeatId) -> SeatAgentSession | None:
+def _session(client: TestClient, seat_id: SeatId) -> ConversationWindow | None:
     """The seat's stored agent session, read on the server's own event loop."""
 
-    async def read() -> SeatAgentSession | None:
+    async def read() -> ConversationWindow | None:
         try:
-            return await client.container.repos.seat_agent_sessions.get(seat_id)
+            return await client.container.repos.conversation_windows.get(seat_id)
         finally:
             await close_current_session()
 

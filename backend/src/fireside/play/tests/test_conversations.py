@@ -7,7 +7,7 @@ import json
 import pytest
 
 from fireside.agents.compaction import SessionSnapshot
-from fireside.models.play import SeatAgentSession
+from fireside.models.agents import ConversationWindow
 
 
 @pytest.mark.parametrize("rewrite", ["append", "overflow", "model-switch"])
@@ -15,16 +15,12 @@ async def test_save_reconciles_only_a_turn_still_extending_its_original_history(
     game = await bench.open()
     gm = (await bench.seats(game.id))["GM"]
     store = bench.turns.conversations
-    previous = SeatAgentSession(
-        seat_id=gm.id,
+    previous = ConversationWindow(
         model_id="test:default",
         messages_json=json.dumps(["one", "two", "three", "four"], separators=(",", ":")),
-        last_synced_seq=4,
-        input_seq=3,
-        brief_seq=2,
     )
     async with bench.env.write() as repos:
-        await repos.seat_agent_sessions.put(previous)
+        await repos.conversation_windows.put(gm.id, previous)
     # Compact a snapshot older than the turn's input, then compact again before the turn publishes.
     assert await store.splice(gm.id, SessionSnapshot.of(previous.model_id, json.dumps(["one", "two"])), '["summary"]')
     assert await store.splice(gm.id, SessionSnapshot.of(previous.model_id, '["summary", "three"]'), '["new summary"]')
@@ -37,13 +33,10 @@ async def test_save_reconciles_only_a_turn_still_extending_its_original_history(
         update={
             "messages_json": json.dumps(result, separators=(",", ":")),
             "model_id": "test:other" if rewrite == "model-switch" else previous.model_id,
-            "last_synced_seq": 8,
-            "input_seq": 6,
-            "brief_seq": 5,
         }
     )
     async with bench.env.write():
-        saved = await store.save(proposed, previous=previous)
+        saved = await store.save(gm.id, proposed, previous=previous)
     async with bench.env.read():
         assert await store.load(gm.id) == saved
     expected = ["new summary", "four", "prompt", "reply"] if rewrite == "append" else result
@@ -65,7 +58,7 @@ async def test_a_reconciled_save_rolls_back_with_the_turn(bench):
     )
     with pytest.raises(RuntimeError, match="Publish failed"):
         async with bench.env.write():
-            await store.save(proposed, previous=previous)
+            await store.save(gm.id, proposed, previous=previous)
             raise RuntimeError("Publish failed")
     async with bench.env.read():
         assert await store.load(gm.id) == compacted

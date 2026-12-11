@@ -124,7 +124,7 @@ def _reply(*steps):
 
 async def _inflate(bench, seat_id, beats: int = 12) -> str:
     async with bench.env.write():
-        session = await bench.env.repos.seat_agent_sessions.get(seat_id)
+        session = await bench.env.repos.conversation_windows.get(seat_id)
         history = ModelMessagesTypeAdapter.validate_json(session.messages_json)
         for beat in range(beats):
             history.extend(
@@ -134,7 +134,7 @@ async def _inflate(bench, seat_id, beats: int = 12) -> str:
                 ]
             )
         inflated = ModelMessagesTypeAdapter.dump_json(history).decode()
-        await bench.env.repos.seat_agent_sessions.put(session.model_copy(update={"messages_json": inflated}))
+        await bench.env.repos.conversation_windows.put(seat_id, session.model_copy(update={"messages_json": inflated}))
     return inflated
 
 
@@ -214,7 +214,7 @@ async def test_an_ai_seat_reply_becomes_ordered_speech_and_action_events_without
     # The floor moves on once, and the judge reads the whole turn from its first block.
     async with bench.env.read() as repos:
         after = await bench.games.game(game.id)
-        session = await repos.seat_agent_sessions.get(mara.id)
+        session = await repos.seat_turn_cursors.get(mara.id)
     assert (after.floor_queue, after.channel.unjudged_seq) == ((*_speak(quinn), GM), events[0].seq)
     assert session.last_synced_seq == events[-1].seq
     # The live draft showed only the first beat of the first block, to the scene, and never a tag.
@@ -243,7 +243,7 @@ async def test_an_ai_seat_reply_with_nothing_to_say_stays_silent_in_the_scene(be
     )
     async with bench.env.read() as repos:
         after = await bench.games.game(game.id)
-        session = await repos.seat_agent_sessions.get(mara.id)
+        session = await repos.seat_turn_cursors.get(mara.id)
     # A silence is never judged, and her horizon passes it, so it never comes back to her as input.
     assert (after.floor_queue, after.channel.unjudged_seq) == ((*_speak(quinn), GM), 0)
     assert session.last_synced_seq == silence.seq
@@ -612,7 +612,7 @@ async def test_notify_director_queues_a_background_request(bench):
     assert json.loads(prepared[0])["instruction"] == "They skipped the harbor; plan the mill."
     assert (await bench.games.game(game.id)).director_brief == "## Now\nThe mill."
     assert await director.due(game.id) is None
-    session = await bench.env.repos.seat_agent_sessions.get(seats["GM"].id)
+    session = await bench.env.repos.conversation_windows.get(seats["GM"].id)
     assert "director_request" not in session.messages_json.split("notify_director", 1)[0]
 
 
@@ -728,7 +728,7 @@ async def test_a_brief_landing_mid_beat_reaches_the_next_beat_without_holding_th
     assert [(e["kind"], e["text"]) for e in beats[1]["events"]] == [("system", "Mara stays silent.")]
     # None of that is stage input, so the GM's horizon still covers its own roll and narration, while the brief
     # it has not read waits behind its own watermark. The floor goes to the player as the beat handed it over.
-    session = await bench.env.repos.seat_agent_sessions.get(gm.id)
+    session = await bench.env.repos.seat_turn_cursors.get(gm.id)
     assert (session.last_synced_seq, session.brief_seq) == (beat[-1].seq, opening.seq)
     assert (await bench.games.game(game.id)).floor_queue == (*_speak(mara), GM)
     assert await bench.games.next_step(game.id) == Step()
@@ -741,7 +741,7 @@ async def test_a_brief_landing_mid_beat_reaches_the_next_beat_without_holding_th
     assert [(e["seq"], e["kind"]) for e in beats[2]["events"]] == [(said.seq, "speech")]
     narrations = [e.text for e in await bench.visible(game.id, mara.id) if e.kind == "narration"]
     assert narrations == ["The harbor bell rings.", "The ferryman squints into the fog.", "A gull cries over the quay."]
-    assert (await bench.env.repos.seat_agent_sessions.get(gm.id)).brief_seq == brief.seq
+    assert (await bench.env.repos.seat_turn_cursors.get(gm.id)).brief_seq == brief.seq
     async with bench.env.write():
         await bench.table.pass_turn(game.id, mara.id)
     assert await bench.step(game.id) == "gm"
@@ -778,21 +778,21 @@ async def test_a_beat_stopped_midway_leaves_the_brief_to_its_retry(bench):
         brief = await bench.table.write_director_brief(game.id, "## Now\nThe mill burns.", through_seq=through)
     silence = (through, "system")
     assert brief is not None
-    opened = await bench.env.repos.seat_agent_sessions.get(gm.id)
+    opened = await bench.env.repos.conversation_windows.get(gm.id)
     with pytest.raises(DomainError) as stopped:
         await bench.step(game.id)
     assert stopped.value.code == ErrorCode.E_INTERRUPTED
     # The stopped beat had read the brief and committed its roll, but its session was never saved. The retry receives
     # the brief again and reads the roll as input, since its conversation never recorded it; repeating the roll
     # resolves to the one already on the table.
-    assert await bench.env.repos.seat_agent_sessions.get(gm.id) == opened
+    assert await bench.env.repos.conversation_windows.get(gm.id) == opened
     assert await bench.step(game.id) == "gm"
     events = [e for e in await bench.visible(game.id, None) if e.seq > brief.seq]
     assert [e.kind for e in events] == ["roll", "narration"]
     assert [beat.get("director_brief_update") for beat in beats[1:]] == ["## Now\nThe mill burns."] * 2
     assert [(e["seq"], e["kind"]) for e in beats[1]["events"]] == [silence]
     assert [(e["seq"], e["kind"]) for e in beats[2]["events"]] == [silence, (events[0].seq, "roll")]
-    session = await bench.env.repos.seat_agent_sessions.get(gm.id)
+    session = await bench.env.repos.seat_turn_cursors.get(gm.id)
     assert (session.last_synced_seq, session.brief_seq) == (events[-1].seq, brief.seq)
 
 
@@ -1512,7 +1512,7 @@ async def test_an_end_handoff_publishes_the_closing_narration_before_the_game_cl
     assert not [e for e in story if e.kind == "system"]
     _, transcript = await bench.games.transcript(game.id, mara)
     assert transcript.rstrip().endswith(f"{closing.text}\n\n{outcome}")
-    session = await bench.env.repos.seat_agent_sessions.get(seats["GM"].id)
+    session = await bench.env.repos.seat_turn_cursors.get(seats["GM"].id)
     assert session.last_synced_seq == last.seq
     assert await bench.games.next_step(game.id) == Step()
     # A human GM's plain end keeps the hidden system notice.
@@ -1762,7 +1762,7 @@ async def test_a_refused_handoff_to_an_off_scene_npc_recovers_in_one_step_and_th
     purposes = [call["purpose"] for call in TestProviderControl.history() if call["game_id"] == game.id]
     assert purposes.count(Purpose.seat_turn) == 1 and Purpose.gm_voice not in purposes
     async with bench.env.read() as repos:
-        assert await repos.seat_agent_sessions.get(oren.id) is not None
+        assert await repos.conversation_windows.get(oren.id) is not None
     assert await bench.games.next_step(game.id) == Step(kind="gm", seat_id=gm.id)
 
 
@@ -2186,7 +2186,7 @@ async def test_compaction_becomes_due_at_the_absolute_trigger(bench):
 
     async def due() -> bool:
         async with bench.env.read() as repos:
-            return await compaction.due(await repos.seat_agent_sessions.get(gm.id))
+            return await compaction.due(await repos.conversation_windows.get(gm.id))
 
     assert not await due()
     bench.turns.agent_host.templates = _Templates(HarnessSettings(compact_trigger_tokens=1_000))
@@ -2228,14 +2228,16 @@ async def test_background_compaction_keeps_turns_committed_meanwhile(bench, monk
     async with bench.env.write():
         await bench.table.narrate(game.id, "Meanwhile the tide turns.")
     await bench.turns.run(game.id, gm.id)
-    during = await bench.env.repos.seat_agent_sessions.get(gm.id)
+    during = await bench.env.repos.conversation_windows.get(gm.id)
+    cursor = await bench.env.repos.seat_turn_cursors.get(gm.id)
     release.set()
     assert await task
-    after = await bench.env.repos.seat_agent_sessions.get(gm.id)
+    after = await bench.env.repos.conversation_windows.get(gm.id)
     kept = json.loads(during.messages_json)[len(json.loads(snapshot)) :]
     assert kept and json.loads(after.messages_json)[-len(kept) :] == kept
     assert len(json.loads(after.messages_json)) < len(json.loads(during.messages_json))
-    assert after.last_synced_seq == during.last_synced_seq and after.model_id == during.model_id
+    assert await bench.env.repos.seat_turn_cursors.get(gm.id) == cursor
+    assert after.model_id == during.model_id
     restored = ModelMessagesTypeAdapter.validate_json(after.messages_json)
     assert any(isinstance(part, CompactionPart) for message in restored for part in message.parts)
 
@@ -2252,16 +2254,16 @@ async def test_a_summary_of_a_rewritten_history_is_discarded(bench, monkeypatch)
     async def switch_model_meanwhile(self, **kwargs):
         compacted = await original(self, **kwargs)
         async with bench.env.write():
-            current = await bench.env.repos.seat_agent_sessions.get(gm.id)
-            await bench.env.repos.seat_agent_sessions.put(
-                current.model_copy(update={"model_id": "other:model", "messages_json": "[]"})
+            current = await bench.env.repos.conversation_windows.get(gm.id)
+            await bench.env.repos.conversation_windows.put(
+                gm.id, current.model_copy(update={"model_id": "other:model", "messages_json": "[]"})
             )
         return compacted
 
     monkeypatch.setattr(AgentInstance, "compact", switch_model_meanwhile)
     assert not await _compaction(bench, game.id, gm.id).run()
     async with bench.env.read() as repos:
-        current = await repos.seat_agent_sessions.get(gm.id)
+        current = await repos.conversation_windows.get(gm.id)
     assert (current.model_id, current.messages_json) == ("other:model", "[]")
     # Discarded compactions record compaction=False in their trace instead of claiming success.
     compact_traces = [t for t in traces.recorded if t.purpose == "compact"]
@@ -2283,11 +2285,11 @@ async def test_non_shrinking_compaction_stays_message_count_based_and_records_di
     game = await bench.open(bench.me())
     gm = (await bench.seats(game.id))["GM"]
     await bench.turns.run(game.id, gm.id)
-    before = await bench.env.repos.seat_agent_sessions.get(gm.id)
+    before = await bench.env.repos.conversation_windows.get(gm.id)
     assert before is not None
     # A short session whose summary does not reduce message count is discarded and traced as compaction=False.
     assert not await _compaction(bench, game.id, gm.id).run()
-    after = await bench.env.repos.seat_agent_sessions.get(gm.id)
+    after = await bench.env.repos.conversation_windows.get(gm.id)
     assert after == before
     compact_traces = [t for t in traces.recorded if t.purpose == "compact"]
     assert len(compact_traces) == 1 and compact_traces[0].output == {"compaction": False}
@@ -2351,7 +2353,7 @@ SUMMARY_OPENING = SUMMARY_PROMPT.split("\n", 1)[0]
 
 async def _summary(repos, seat_id) -> str:
     """The one summary in the seat's stored conversation."""
-    session = await repos.seat_agent_sessions.get(seat_id)
+    session = await repos.conversation_windows.get(seat_id)
     restored = ModelMessagesTypeAdapter.validate_json(session.messages_json)
     [summary] = [p.content for m in restored for p in m.parts if isinstance(p, CompactionPart)]
     return summary

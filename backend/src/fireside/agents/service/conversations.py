@@ -1,11 +1,4 @@
-"""Each AI seat's agent conversation, kept as one active working window.
-
-A seat's conversation holds the messages its agent continues from, the model they were written for and the
-watermarks of what the seat has received. A turn loads it before its model calls and saves it in the write that
-publishes the turn, so the story events, the floor and the conversation commit or roll back together. The repository
-stores instructions once and appends new messages; compaction replaces the active window and discards its obsolete
-messages and instructions. The conversation never grows into an archive of the uncompacted history.
-"""
+"""Persistence of the built-in agent’s active conversation window."""
 
 from __future__ import annotations
 
@@ -14,22 +7,24 @@ from fireside_kernel.context import write_transaction
 from fireside_kernel.repositories import TransactionScope
 
 from fireside.agents.compaction import SessionSnapshot
+from fireside.models.agents import ConversationWindow
 from fireside.models.ids import SeatId
-from fireside.models.play import SeatAgentSession
-from fireside.store.repos.games import SeatAgentSessionRepository
+from fireside.store.repos.games import ConversationWindowRepository
 
 
 class FiresideConversationStore(BaseService):
     """Load, save and compact the active conversation window of an AI seat."""
 
-    seat_agent_sessions: SeatAgentSessionRepository
+    conversation_windows: ConversationWindowRepository
     transaction: TransactionScope
 
-    async def load(self, seat_id: SeatId) -> SeatAgentSession | None:
+    async def load(self, seat_id: SeatId) -> ConversationWindow | None:
         """The seat's conversation as last committed, or None before its first turn."""
-        return await self.seat_agent_sessions.get(seat_id)
+        return await self.conversation_windows.get(seat_id)
 
-    async def save(self, session: SeatAgentSession, *, previous: SeatAgentSession | None) -> SeatAgentSession:
+    async def save(
+        self, seat_id: SeatId, session: ConversationWindow, *, previous: ConversationWindow | None
+    ) -> ConversationWindow:
         """Save a turn against the conversation it loaded, preserving any intervening background summary.
 
         The conversation never commits apart from the turn's events and floor changes, so a turn that fails to
@@ -40,7 +35,7 @@ class FiresideConversationStore(BaseService):
         if not write_transaction.get():
             raise RuntimeError("A seat's conversation is saved in the write that publishes its turn.")
         if previous is not None and previous.model_id == session.model_id:
-            current = await self.seat_agent_sessions.get(session.seat_id)
+            current = await self.conversation_windows.get(seat_id)
             if (
                 current is not None
                 and current.model_id == session.model_id
@@ -51,7 +46,7 @@ class FiresideConversationStore(BaseService):
                 # A rewritten prefix belongs to the new window. Only an append can inherit the stored summary.
                 if reconciled is not None:
                     session = session.model_copy(update={"messages_json": reconciled})
-        await self.seat_agent_sessions.put(session)
+        await self.conversation_windows.put(seat_id, session)
         return session
 
     async def splice(self, seat_id: SeatId, snapshot: SessionSnapshot, compacted_json: str) -> bool:
@@ -63,13 +58,13 @@ class FiresideConversationStore(BaseService):
         a rewritten history or a deleted seat, is discarded and False returned.
         """
         async with self.transaction():
-            current = await self.seat_agent_sessions.get(seat_id)
+            current = await self.conversation_windows.get(seat_id)
             if current is None or current.model_id != snapshot.model_id:
                 return False
             spliced = snapshot.splice(compacted_json, current.messages_json)
             if spliced is None:
                 return False
-            await self.seat_agent_sessions.put(current.model_copy(update={"messages_json": spliced}))
+            await self.conversation_windows.put(seat_id, current.model_copy(update={"messages_json": spliced}))
             return True
 
 

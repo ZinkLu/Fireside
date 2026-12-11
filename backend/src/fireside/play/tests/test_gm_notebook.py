@@ -152,7 +152,7 @@ async def _speak(bench, game_id: GameId, seat_id: SeatId, line: str) -> None:
 
 async def _session(bench, seat_id: SeatId):
     async with bench.env.read() as repos:
-        return await repos.seat_agent_sessions.get(seat_id)
+        return await repos.conversation_windows.get(seat_id)
 
 
 async def _stored(bench, seat_id: SeatId) -> str:
@@ -257,6 +257,7 @@ async def test_an_interrupted_beats_notebook_write_reaches_the_retry_as_my_note_
     assert await bench.step(game.id) == "gm"
     await _speak(bench, game.id, mara.id, "We board.")
     opened = await _session(bench, gm.id)
+    cursor = await bench.env.repos.seat_turn_cursors.get(gm.id)
     with pytest.raises(DomainError) as stopped:
         await bench.step(game.id)
     assert stopped.value.code == ErrorCode.E_INTERRUPTED
@@ -264,7 +265,8 @@ async def test_an_interrupted_beats_notebook_write_reaches_the_retry_as_my_note_
     assert (await bench.seats(game.id))["GM"].note == PROMISE
     assert await _session(bench, gm.id) == opened
     (written,) = [e for e in await bench.visible(game.id, None) if e.kind == "note" and e.author_seat_id == gm.id]
-    assert opened is not None and written.seq > opened.last_synced_seq
+    assert cursor is not None and written.seq > cursor.last_synced_seq
+    assert await bench.env.repos.seat_turn_cursors.get(gm.id) == cursor
     assert await bench.step(game.id) == "gm"
     _, interrupted, retry = _beats(wire)
     assert isinstance(interrupted[0].prompt, str)

@@ -59,7 +59,6 @@ from fireside.store.repos.games import (
     GameReadingCursorRepository,
     GameRepository,
     GameStateRepository,
-    SeatAgentSessionRepository,
     SeatRepository,
 )
 from fireside.store.repos.media import MediaAssetRepository
@@ -120,7 +119,6 @@ class GameService(BaseService):
     module_service: ModuleService
     media_assets: MediaAssetRepository
     rule_snapshots: RuleRepository
-    seat_agent_sessions: SeatAgentSessionRepository
     #: Immutable per frozen module version: document ID -> avatar asset ID.
     _version_avatars: dict[ModuleVersionId, dict[EntityId, str]] = field(default_factory=dict, init=False, repr=False)
 

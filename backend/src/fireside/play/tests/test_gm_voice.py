@@ -111,7 +111,7 @@ def _judge(decision: str) -> list[dict]:
 
 async def _session(bench, seat_id):
     async with bench.env.read() as repos:
-        return await repos.seat_agent_sessions.get(seat_id)
+        return await repos.conversation_windows.get(seat_id)
 
 
 async def _with_bell_keeper(bench, *plans):
@@ -263,6 +263,7 @@ async def test_the_voice_fork_repeats_the_gm_prefix_byte_for_byte_and_leaves_the
     _gm(_handoff("the ferryman", "Mara"), narration("The ferry bumps against the pier."), _handoff("Mara"))
     assert await bench.step(game.id) == "gm"
     before = await _session(bench, gm.id)
+    cursor = await bench.env.repos.seat_turn_cursors.get(gm.id)
     stored = ModelMessagesTypeAdapter.validate_json(before.messages_json)
     beat = [r for r in wire if r.purpose == Purpose.gm_turn][-1]
     assert await bench.step(game.id) == "voice"
@@ -282,6 +283,7 @@ async def test_the_voice_fork_repeats_the_gm_prefix_byte_for_byte_and_leaves_the
     assert prompt_cache_key(fork.ctx, fork.purpose) == prompt_cache_key(beat.ctx, Purpose.gm_turn)
     # The fork is discarded: the GM's conversation, its event horizon and its brief watermark are as they were.
     assert await _session(bench, gm.id) == before
+    assert await bench.env.repos.seat_turn_cursors.get(gm.id) == cursor
     lines = [e for e in await bench.visible(game.id, mara.id) if e.detail.voice]
     assert [(e.kind, e.text, e.author_seat_id, e.detail.doc) for e in lines] == [
         ("action", "Looks up from the shadows.", gm.id, None),
@@ -310,7 +312,7 @@ async def test_the_voice_fork_repeats_the_gm_prefix_byte_for_byte_and_leaves_the
     session = await _session(bench, gm.id)
     assert VOICE_TASK not in session.messages_json and note not in session.messages_json
     assert not any(note in e.text for e in await bench.visible(game.id, None))
-    assert session.last_synced_seq >= lines[-1].seq
+    assert (await bench.env.repos.seat_turn_cursors.get(gm.id)).last_synced_seq >= lines[-1].seq
 
 
 async def test_the_owners_gm_prompt_ends_the_beat_and_its_fork_and_never_reaches_the_director(bench, wire, monkeypatch):
@@ -360,7 +362,7 @@ async def test_the_voice_tail_carries_the_latest_stage_the_pending_brief_and_the
     tails = _voices()
     judged = _judge("continue_queue")
     assert await bench.step(game.id) == "gm"
-    briefed = (await _session(bench, gm.id)).brief_seq
+    briefed = (await bench.env.repos.seat_turn_cursors.get(gm.id)).brief_seq
     # Play moves on after the GM's beat: the Director writes a brief and the player speaks before the keeper.
     async with bench.env.write():
         await bench.table.write_director_brief(game.id, "## Now\nThe keeper is lying.", through_seq=0)
@@ -389,7 +391,7 @@ async def test_the_voice_tail_carries_the_latest_stage_the_pending_brief_and_the
     lines = [e for e in await bench.visible(game.id, mara.id) if e.detail.voice == "Old Lantern"]
     assert {e.detail.doc for e in lines} == {keeper.id}
     # The brief reaches the GM's next beat too: the forks did not move its watermark.
-    assert (await _session(bench, gm.id)).brief_seq == briefed
+    assert (await bench.env.repos.seat_turn_cursors.get(gm.id)).brief_seq == briefed
     seen: list[str] = []
     _gm(_handoff("Mara"), seen=seen)
     assert await bench.step(game.id) == "gm"

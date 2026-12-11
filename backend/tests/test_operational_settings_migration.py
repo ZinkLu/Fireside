@@ -54,7 +54,7 @@ async def test_drop_settings_preserves_game_seat_model_history_and_sample_instal
         async with env.read() as repos:
             game = await repos.games.get(READ)
             seat = await repos.seats.get(_seat(READ, "Mara"))
-            session = await repos.seat_agent_sessions.get(_seat(READ, "GM"))
+            session = await repos.conversation_windows.get(_seat(READ, "GM"))
             sample = await repos.sample_installs.find("belfry")
             assert game is not None and game.id == READ
             assert seat is not None and seat.model_id == "openai:historical-seat"

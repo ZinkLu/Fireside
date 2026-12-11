@@ -257,7 +257,8 @@ async def test_independent_history_and_incremental_round(bench):
     seats = await bench.seats(game.id)
     gm, a, b = seats["GM"], seats["Mara"], seats["Quinn"]
     assert await bench.step(game.id) == "gm"
-    first = await bench.env.repos.seat_agent_sessions.get(gm.id)
+    first = await bench.env.repos.conversation_windows.get(gm.id)
+    first_cursor = await bench.env.repos.seat_turn_cursors.get(gm.id)
     assert first and ModelMessagesTypeAdapter.validate_json(first.messages_json)
     async with bench.env.write():
         await bench.table.reveal(game.id, seats=[a.id], text="Private clue: raven")
@@ -266,12 +267,12 @@ async def test_independent_history_and_incremental_round(bench):
     assert await bench.step(game.id) == "judge"
     assert await bench.step(game.id) == "seat"
     assert await bench.step(game.id) == "gm"
-    latest = await bench.env.repos.seat_agent_sessions.get(gm.id)
+    latest = await bench.env.repos.conversation_windows.get(gm.id)
     assert json.loads(latest.messages_json)[: len(json.loads(first.messages_json))] == json.loads(first.messages_json)
-    assert latest.last_synced_seq > first.last_synced_seq
-    assert "Private clue: raven" in (await bench.env.repos.seat_agent_sessions.get(a.id)).messages_json
-    assert "Private clue: raven" not in (await bench.env.repos.seat_agent_sessions.get(b.id)).messages_json
-    assert SECRET not in (await bench.env.repos.seat_agent_sessions.get(a.id)).messages_json
+    assert (await bench.env.repos.seat_turn_cursors.get(gm.id)).last_synced_seq > first_cursor.last_synced_seq
+    assert "Private clue: raven" in (await bench.env.repos.conversation_windows.get(a.id)).messages_json
+    assert "Private clue: raven" not in (await bench.env.repos.conversation_windows.get(b.id)).messages_json
+    assert SECRET not in (await bench.env.repos.conversation_windows.get(a.id)).messages_json
     async with bench.env.write():
         await bench.table.assign(game.id, a.id, bench.me().occupant)
         await bench.table.write_note(game.id, a.id, "Remember the raven.")
@@ -288,7 +289,7 @@ async def test_independent_history_and_incremental_round(bench):
     TestProviderControl.register_responder(Purpose.seat_turn, reply)
     # The GM re-dealt the floor after that turn, so no judgment stands between it and the next speaker.
     assert await bench.step(game.id) == "seat"
-    session = await bench.env.repos.seat_agent_sessions.get(a.id)
+    session = await bench.env.repos.conversation_windows.get(a.id)
     # What she said while a human held the seat is part of her story; the notebook written meanwhile is not: it
     # follows the turn's prompt as my_note and stays out of the stored conversation.
     assert "I will return." in session.messages_json
@@ -373,7 +374,7 @@ async def test_a_requested_roll_goes_ahead_of_queued_speakers_and_side_channels_
     assert await bench.step(game.id) == "seat"
     assert await bench.games.next_step(game.id) == Step(kind="gm", seat_id=gm.id)
     await bench.turns.run(game.id, gm.id)
-    session = await bench.env.repos.seat_agent_sessions.get(gm.id)
+    session = await bench.env.repos.conversation_windows.get(gm.id)
     messages = ModelMessagesTypeAdapter.validate_json(session.messages_json)
     payload = json.loads([p.content for m in messages for p in m.parts if isinstance(p, UserPromptPart)][-1])
     assert [e["kind"] for e in payload["events"]][:2] == ["system", "roll"]
@@ -420,7 +421,7 @@ async def test_an_ai_seat_whose_floor_moves_on_while_it_writes_is_superseded_and
     assert superseded.value.code == ErrorCode.E_INTERRUPTED
     assert all(event.author_seat_id != mara.id for event in await bench.visible(game.id, None))
     async with bench.env.read() as repos:
-        assert await repos.seat_agent_sessions.get(mara.id) is None
+        assert await repos.conversation_windows.get(mara.id) is None
         assert (await repos.games.get(game.id)).floor_queue == (
             RollAction(seat_id=quinn.id, formula="1d20", reason="Spot the boat"),
             SpeakAction(seat_id=mara.id),
@@ -448,7 +449,7 @@ async def test_compaction_restores_private_records_to_their_own_seat(bench):
         await bench.table.write_note(game.id, mara.id, "Privately promised the ferryman a silver piece.")
         await bench.table.reveal(game.id, seats=[quinn.id], title="Compass", text="The compass points to the mill.")
         for seat in (mara, quinn):
-            session = await bench.env.repos.seat_agent_sessions.get(seat.id)
+            session = await bench.env.repos.conversation_windows.get(seat.id)
             history = ModelMessagesTypeAdapter.validate_json(session.messages_json)
             for beat in range(12):
                 history.extend(
@@ -457,13 +458,14 @@ async def test_compaction_restores_private_records_to_their_own_seat(bench):
                         ModelResponse(parts=[TextPart("Wait.")]),
                     ]
                 )
-            await bench.env.repos.seat_agent_sessions.put(
-                session.model_copy(update={"messages_json": ModelMessagesTypeAdapter.dump_json(history).decode()})
+            await bench.env.repos.conversation_windows.put(
+                seat.id,
+                session.model_copy(update={"messages_json": ModelMessagesTypeAdapter.dump_json(history).decode()}),
             )
     summaries = {}
     for seat in (mara, quinn):
         assert await SeatAgent(bench.turns, game.id, seat.id).compaction.run()
-        session = await bench.env.repos.seat_agent_sessions.get(seat.id)
+        session = await bench.env.repos.conversation_windows.get(seat.id)
         restored = ModelMessagesTypeAdapter.validate_json(session.messages_json)
         summaries[seat.name] = next(p.content for m in restored for p in m.parts if isinstance(p, CompactionPart))
     assert "private bell number is 712" in summaries["Mara"] and "ferryman" in summaries["Mara"]
@@ -480,7 +482,7 @@ async def test_new_model_resumes_native_seat_history_without_prior_provider_reas
     async with bench.env.write():
         await bench.table.call_on(game.id, [seat.id])
     await bench.turns.run(game.id, seat.id)
-    session = await bench.env.repos.seat_agent_sessions.get(seat.id)
+    session = await bench.env.repos.conversation_windows.get(seat.id)
     history = ModelMessagesTypeAdapter.validate_json(session.messages_json)
     history.extend(
         [
@@ -502,17 +504,18 @@ async def test_new_model_resumes_native_seat_history_without_prior_provider_reas
         ]
     )
     async with bench.env.write():
-        await bench.env.repos.seat_agent_sessions.put(
+        await bench.env.repos.conversation_windows.put(
+            seat.id,
             session.model_copy(
                 update={
                     "model_id": "previous:model",
                     "messages_json": ModelMessagesTypeAdapter.dump_json(history).decode(),
                 }
-            )
+            ),
         )
         await bench.table.call_on(game.id, [seat.id])
     await bench.turns.run(game.id, seat.id)
-    resumed = await bench.env.repos.seat_agent_sessions.get(seat.id)
+    resumed = await bench.env.repos.conversation_windows.get(seat.id)
     assert resumed.model_id == session.model_id
     assert resumed.messages_json.count("portable-pair") == 2
     assert "Remember the gate." in resumed.messages_json
@@ -627,7 +630,7 @@ async def test_private_delivery_receipts_identify_both_audiences_without_echoing
 
     TestProviderControl.register_responder(Purpose.gm_turn, reply)
     await bench.turns.run(game.id, seats["GM"].id)
-    session = await bench.env.repos.seat_agent_sessions.get(seats["GM"].id)
+    session = await bench.env.repos.conversation_windows.get(seats["GM"].id)
     history = ModelMessagesTypeAdapter.validate_json(session.messages_json)
     receipts = [
         json.loads(p.content)
@@ -692,7 +695,7 @@ async def test_gm_tools_use_the_shared_scene_and_reject_a_party_group(bench):
     game = await bench.games.game(game.id)
     assert game.scene == Scene(title="Belfry") and game.floor_queue == (SpeakAction(seat_id=oren.id), GmAction())
     assert [s.on_scene for s in (await bench.seats(game.id)).values()] == [True, False, True, True]
-    session = await bench.env.repos.seat_agent_sessions.get(gm.id)
+    session = await bench.env.repos.conversation_windows.get(gm.id)
     returns = {
         p.tool_name: p.content
         for m in ModelMessagesTypeAdapter.validate_json(session.messages_json)

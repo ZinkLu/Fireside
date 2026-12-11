@@ -32,7 +32,6 @@ from fireside.models.play import (
     OccupantKind,
     Scene,
     Seat,
-    SeatAgentSession,
     SeatRole,
     StateItem,
 )
@@ -319,16 +318,6 @@ class SeatAgentSessionEntity(Base):
     last_synced_seq: Mapped[int]
     brief_seq: Mapped[int] = mapped_column(server_default=text("0"))
     input_seq: Mapped[int] = mapped_column(server_default=text("0"))
-
-    def to_domain(self, messages_json: str) -> SeatAgentSession:
-        return SeatAgentSession(
-            seat_id=self.seat_id,
-            model_id=self.model_id,
-            last_synced_seq=self.last_synced_seq,
-            input_seq=self.input_seq,
-            messages_json=messages_json,
-            brief_seq=self.brief_seq,
-        )
 
 
 class SeatAgentInstructionsEntity(Base):

@@ -59,7 +59,7 @@ def _read(prompt: dict) -> list[tuple[int, str]]:
 
 async def _session(bench, seat_id):
     async with bench.env.read() as repos:
-        return await repos.seat_agent_sessions.get(seat_id)
+        return await repos.seat_turn_cursors.get(seat_id)
 
 
 async def _floor(bench, game_id):

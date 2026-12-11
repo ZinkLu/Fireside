@@ -11,6 +11,7 @@ from fireside_kernel.paging import Page, decode_cursor, paginate
 from sqlalchemy import ColumnElement, delete, func, insert, select, tuple_, update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
+from fireside.models.agents import ConversationWindow
 from fireside.models.ids import GameEventId, GameId, ModuleId, PrincipalId, SeatId
 from fireside.models.play import (
     EventKind,
@@ -19,7 +20,7 @@ from fireside.models.play import (
     GameReadingCursor,
     GameStatus,
     Seat,
-    SeatAgentSession,
+    SeatTurnCursor,
     StateItem,
 )
 from fireside.store.entities.games import (
@@ -305,7 +306,27 @@ class GameStateRepository(BaseEntityRepository[GameStateEntity]):
         await self._execute(delete(s).where(s.game_id == game_id, s.doc_key == doc_key, s.key == key))
 
 
-class SeatAgentSessionRepository(BaseEntityRepository[SeatAgentSessionEntity]):
+class SeatTurnCursorRepository(BaseEntityRepository[SeatAgentSessionEntity]):
+    async def get(self, seat_id: SeatId) -> SeatTurnCursor | None:
+        session = SeatAgentSessionEntity
+        row = (
+            await self._execute(
+                select(session.last_synced_seq, session.input_seq, session.brief_seq).where(session.seat_id == seat_id)
+            )
+        ).one_or_none()
+        if row is None:
+            return None
+        return SeatTurnCursor(seat_id=seat_id, last_synced_seq=row[0], input_seq=row[1], brief_seq=row[2])
+
+    async def put(self, cursor: SeatTurnCursor) -> None:
+        # The existing metadata row requires a model ID. An external worker can advance the event stream
+        # without a local conversation window, for which the stored model ID is empty.
+        values = cursor.model_dump(exclude={"seat_id"})
+        stmt = sqlite_insert(SeatAgentSessionEntity).values(seat_id=cursor.seat_id, model_id="", **values)
+        await self._execute(stmt.on_conflict_do_update(index_elements=["seat_id"], set_=values))
+
+
+class ConversationWindowRepository(BaseEntityRepository[SeatAgentSessionEntity]):
     async def _messages(self, seat_id: SeatId) -> list[StoredMessage]:
         message = SeatAgentMessageEntity
         rows = await self._execute(
@@ -315,14 +336,16 @@ class SeatAgentSessionRepository(BaseEntityRepository[SeatAgentSessionEntity]):
         )
         return [StoredMessage(content, key) for content, key in rows]
 
-    async def get(self, seat_id: SeatId) -> SeatAgentSession | None:
+    async def get(self, seat_id: SeatId) -> ConversationWindow | None:
         # One SELECT gives readers a consistent window even if a compaction commits while it is loaded.
         # Separate reads of metadata, instructions and messages could combine different committed windows.
         message = SeatAgentMessageEntity
         instruction = SeatAgentInstructionsEntity
         rows = (
             await self._execute(
-                select(SeatAgentSessionEntity, message.message_json, message.instructions_key, instruction.content)
+                select(
+                    SeatAgentSessionEntity.model_id, message.message_json, message.instructions_key, instruction.content
+                )
                 .outerjoin(message, message.seat_id == SeatAgentSessionEntity.seat_id)
                 .outerjoin(
                     instruction,
@@ -330,63 +353,45 @@ class SeatAgentSessionRepository(BaseEntityRepository[SeatAgentSessionEntity]):
                 )
                 .where(SeatAgentSessionEntity.seat_id == seat_id)
                 .order_by(message.position)
-                .execution_options(populate_existing=True)
             )
         ).all()
-        if not rows:
+        if not rows or not rows[0][0]:
             return None
         instructions = {key: content for _, _, key, content in rows if key is not None and content is not None}
         messages = [StoredMessage(content, key) for _, content, key, _ in rows if content is not None]
-        return rows[0][0].to_domain(decode_messages(messages, instructions))
+        return ConversationWindow(model_id=rows[0][0], messages_json=decode_messages(messages, instructions))
 
-    async def put(self, session: SeatAgentSession) -> None:
+    async def put(self, seat_id: SeatId, window: ConversationWindow) -> None:
         """Keep the common prefix in place and replace only the changed suffix, in the caller's write.
 
-        Publishing normally appends messages and updates the small watermark row. Compaction, an in-turn rewrite
-        or a model switch can replace the window; obsolete messages and unused instructions are removed in the same
-        transaction, so neither the old window nor duplicate instructions accumulate as an archive.
+        Publishing normally appends messages. A history rewrite replaces the changed suffix and removes unused
+        instructions in the same transaction.
         """
-        messages, instructions = encode_messages(session.messages_json)
-        current = await self._messages(session.seat_id)
+        messages, instructions = encode_messages(window.messages_json)
+        current = await self._messages(seat_id)
         prefix = 0
         for old, new in zip(current, messages, strict=False):
             if old != new:
                 break
             prefix += 1
         instruction = SeatAgentInstructionsEntity
-        known = set(
-            (await self._execute(select(instruction.key).where(instruction.seat_id == session.seat_id))).scalars()
-        )
+        known = set((await self._execute(select(instruction.key).where(instruction.seat_id == seat_id))).scalars())
         stmt = sqlite_insert(SeatAgentSessionEntity).values(
-            seat_id=session.seat_id,
-            model_id=session.model_id,
-            last_synced_seq=session.last_synced_seq,
-            input_seq=session.input_seq,
-            brief_seq=session.brief_seq,
+            seat_id=seat_id, model_id=window.model_id, last_synced_seq=0
         )
-        await self._execute(
-            stmt.on_conflict_do_update(
-                index_elements=["seat_id"],
-                set_={
-                    "model_id": stmt.excluded.model_id,
-                    "last_synced_seq": stmt.excluded.last_synced_seq,
-                    "input_seq": stmt.excluded.input_seq,
-                    "brief_seq": stmt.excluded.brief_seq,
-                },
-            )
-        )
+        await self._execute(stmt.on_conflict_do_update(index_elements=["seat_id"], set_={"model_id": window.model_id}))
         if new_instructions := [
-            {"seat_id": session.seat_id, "key": key, "content": content}
+            {"seat_id": seat_id, "key": key, "content": content}
             for key, content in instructions.items()
             if key not in known
         ]:
             await self._execute(insert(instruction), new_instructions)
         message = SeatAgentMessageEntity
         if prefix < len(current):
-            await self._execute(delete(message).where(message.seat_id == session.seat_id, message.position >= prefix))
+            await self._execute(delete(message).where(message.seat_id == seat_id, message.position >= prefix))
         if appended := [
             {
-                "seat_id": session.seat_id,
+                "seat_id": seat_id,
                 "position": position,
                 "message_json": stored.message_json,
                 "instructions_key": stored.instructions_key,
@@ -395,6 +400,4 @@ class SeatAgentSessionRepository(BaseEntityRepository[SeatAgentSessionEntity]):
         ]:
             await self._execute(insert(message), appended)
         if unused := known - instructions.keys():
-            await self._execute(
-                delete(instruction).where(instruction.seat_id == session.seat_id, instruction.key.in_(unused))
-            )
+            await self._execute(delete(instruction).where(instruction.seat_id == seat_id, instruction.key.in_(unused)))

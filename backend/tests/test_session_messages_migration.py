@@ -44,9 +44,10 @@ async def test_migration_restores_every_original_request_and_cascades_with_its_s
     env = await make_env(tmp_path)
     try:
         async with env.read() as repos:
-            restored = await repos.seat_agent_sessions.get(_seat(READ, "GM"))
-            empty = await repos.seat_agent_sessions.get(_seat(UNREAD, "GM"))
-        assert (restored.model_id, restored.last_synced_seq, restored.input_seq, restored.brief_seq) == (
+            restored = await repos.conversation_windows.get(_seat(READ, "GM"))
+            empty = await repos.conversation_windows.get(_seat(UNREAD, "GM"))
+            cursor = await repos.seat_turn_cursors.get(_seat(READ, "GM"))
+        assert (restored.model_id, cursor.last_synced_seq, cursor.input_seq, cursor.brief_seq) == (
             "test:default",
             3,
             2,
@@ -61,11 +62,11 @@ async def test_migration_restores_every_original_request_and_cascades_with_its_s
         messages.append(ModelResponse([TextPart("After restart.")]))
         appended = restored.model_copy(update={"messages_json": ModelMessagesTypeAdapter.dump_json(messages).decode()})
         async with env.write() as repos:
-            await repos.seat_agent_sessions.put(appended)
+            await repos.conversation_windows.put(cursor.seat_id, appended)
         async with env.read() as repos:
-            assert await repos.seat_agent_sessions.get(restored.seat_id) == appended
+            assert await repos.conversation_windows.get(cursor.seat_id) == appended
         async with env.write():
-            await env.sql("DELETE FROM seats WHERE id = ?", (restored.seat_id,))
+            await env.sql("DELETE FROM seats WHERE id = ?", (cursor.seat_id,))
         assert await env.db.integrity_check() == []
         with sqlite3.connect(path) as conn:
             assert conn.execute("SELECT COUNT(*) FROM seat_agent_messages").fetchone()[0] == 0

@@ -87,7 +87,7 @@ async def _turn(bench, game_id: GameId, seat: Seat) -> None:
 
 async def _stored(bench, seat: Seat) -> str:
     async with bench.env.read() as repos:
-        session = await repos.seat_agent_sessions.get(seat.id)
+        session = await repos.conversation_windows.get(seat.id)
     assert session is not None
     return session.messages_json
 

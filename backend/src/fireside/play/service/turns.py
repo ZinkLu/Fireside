@@ -34,10 +34,12 @@ from fireside_kernel.repositories import TransactionScope
 
 from fireside.agents.host import AgentHost
 from fireside.agents.loop import LoopAgent, TextPartKey
+from fireside.agents.service.conversations import FiresideConversationStore
+from fireside.models.agents import ConversationWindow
 from fireside.models.ids import GameId, SeatId
 from fireside.models.llm import CallContext, Purpose
 from fireside.models.module import ModuleContent
-from fireside.models.play import EventVisibility, Game, GameEvent, Seat, SeatAgentSession, VoiceAction
+from fireside.models.play import EventVisibility, Game, GameEvent, Seat, SeatTurnCursor, VoiceAction
 from fireside.models.rule import RuleSnapshot
 from fireside.play.config import PlayConfig
 from fireside.play.drafts import DraftField, LiveDraft
@@ -56,8 +58,8 @@ from fireside.play.prompts import (
 from fireside.play.prompts.assembler import PromptAssembler, rule_attribute_keys, rule_mode
 from fireside.play.public_output import CHARACTER, NARRATION, Block, TurnOutput, segments
 from fireside.play.service.agent_tools import TurnTools, private_records
-from fireside.play.service.conversations import FiresideConversationStore
 from fireside.play.service.games import gm_seat
+from fireside.store.repos.games import SeatTurnCursorRepository
 
 if TYPE_CHECKING:
     from fireside.play.service.games import GameService
@@ -155,6 +157,7 @@ def scene_view(game: Game, seats: Sequence[Seat], content: ModuleContent) -> dic
 class TurnService(BaseService):
     agent_host: AgentHost
     transaction: TransactionScope
+    seat_turn_cursors: SeatTurnCursorRepository
     conversations: FiresideConversationStore
     game_service: GameService
     table_service: TableService
@@ -273,7 +276,7 @@ class TurnService(BaseService):
         seats: Sequence[Seat],
         content: ModuleContent,
         fresh: Sequence[GameEvent],
-        session: SeatAgentSession | None,
+        session: SeatTurnCursor | None,
         brief: GameEvent | None,
     ) -> str:
         names = {s.id: s.name for s in seats}
@@ -323,7 +326,7 @@ class TurnService(BaseService):
         return json.dumps(delta, ensure_ascii=False)
 
     async def _fresh(
-        self, game_id: GameId, seat_id: SeatId, session: SeatAgentSession | None
+        self, game_id: GameId, seat_id: SeatId, session: SeatTurnCursor | None
     ) -> tuple[list[GameEvent], int]:
         """The events the seat's conversation has not received yet, and the input horizon they bring it to.
 
@@ -393,7 +396,7 @@ class TurnService(BaseService):
 
     async def run(
         self, game_id: GameId, seat_id: SeatId, *, on_draft: DraftSink | None = None, agent: LoopAgent | None = None
-    ) -> SeatAgentSession:
+    ) -> ConversationWindow:
         """Play the AI seat's turn and return the conversation it saved with the turn's events.
 
         The turn runs on `agent`, the seat's long-lived agent, when one is given.
@@ -404,7 +407,8 @@ class TurnService(BaseService):
             raise ValidationError("The seat has a human controller.")
         gm = seat.role == "gm"
         seats = await self.table_service.seats.for_game(game_id)
-        session = await self.conversations.load(seat_id)
+        session = await self.seat_turn_cursors.get(seat_id)
+        window = await self.conversations.load(seat_id)
         cursor = session.last_synced_seq if session else 0
         briefed = session.brief_seq if session else 0
         content = (await self.game_service.version(game)).content
@@ -462,8 +466,8 @@ class TurnService(BaseService):
             ctx=ctx,
             tools=tools.catalogue(),
             max_tool_calls=self.config.max_tool_calls,
-            history_json=session.messages_json if session else None,
-            previous_model=session.model_id if session else None,
+            history_json=window.messages_json if window else None,
+            previous_model=window.model_id if window else None,
             completion_check=check_beat if gm else None,
             on_text=stream if on_draft is not None else None,
             on_response=output.add,
@@ -478,15 +482,17 @@ class TurnService(BaseService):
             # The horizon moves past everything committed so far, this turn's own events included, so the next turn
             # neither reads them again nor shares this turn's tool keys. Stage input another writer committed while
             # this turn ran stays new past input_seq; a Director brief written meanwhile waits on the brief watermark.
-            saved = SeatAgentSession(
-                seat_id=seat.id,
-                model_id=model.id,
-                last_synced_seq=await self.table_service.game_events.last_seq(game_id),
-                input_seq=horizon,
-                messages_json=result.session_json,
-                brief_seq=brief.seq if brief else briefed,
+            await self.seat_turn_cursors.put(
+                SeatTurnCursor(
+                    seat_id=seat.id,
+                    last_synced_seq=await self.table_service.game_events.last_seq(game_id),
+                    input_seq=horizon,
+                    brief_seq=brief.seq if brief else briefed,
+                )
             )
-            saved = await self.conversations.save(saved, previous=session)
+            saved = await self.conversations.save(
+                seat.id, ConversationWindow(model_id=model.id, messages_json=result.session_json), previous=window
+            )
         return saved
 
     async def voice(
@@ -511,7 +517,8 @@ class TurnService(BaseService):
         gm = gm_seat(seats)
         if not gm.is_ai:
             raise ValidationError("The GM seat has a human controller.")
-        session = await self.conversations.load(gm.id)
+        session = await self.seat_turn_cursors.get(gm.id)
+        window = await self.conversations.load(gm.id)
         cursor = session.last_synced_seq if session else 0
         content = (await self.game_service.version(game)).content
         visibility = await self.table_service.scene_visibility(game)
@@ -549,8 +556,8 @@ class TurnService(BaseService):
             tools=tools.catalogue(),
             max_tool_calls=0,
             tool_choice="none",
-            history_json=session.messages_json if session else None,
-            previous_model=session.model_id if session else None,
+            history_json=window.messages_json if window else None,
+            previous_model=window.model_id if window else None,
             on_text=stream if on_draft is not None else None,
             on_response=output.add,
             append_template_prompt=False,
