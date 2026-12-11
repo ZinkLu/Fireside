@@ -1,10 +1,12 @@
+import { applyProposal, getProposal, rejectProposal, updateProposal } from "../../entities/authoring/api";
 import { isApiError } from "@fireside/api-client";
 import type { JsonObject } from "@fireside/domain";
 import { DocumentEditor } from "@fireside/editor";
 import { Banner, Button, Checkbox, Collapsible, Dialog, Field, Select, Tag, TextArea, TextInput, ExternalLink } from "@fireside/ui";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router";
-import { useDocumentDirectory, useWorld } from "../../entities/world";
+import { useWorld } from "../../entities/worlds/queries";
+import { useDocumentDirectory } from "../../entities/documents/queries";
 import { useAction } from "../../shared/api/useAction";
 import { errorText } from "../../shared/i18n/errors";
 import { modulePath, worldEditorPath } from "../../shared/modules";
@@ -156,7 +158,7 @@ function ProposalEditor({ proposal, onClose, onSaved }: { proposal: AuthoringPro
   const schema = module.data?.rule_schema ?? world.data?.rule_schema;
   const [operations, setOperations] = useState(proposal.operations);
   const patch = (index: number, update: Partial<AuthoringOperation>) => { setOperations((current) => current.map((operation, i) => i === index ? { ...operation, ...update } : operation)); };
-  const save = useAction(() => client.PATCH<AuthoringProposal>(`/authoring/proposals/${proposal.id}`, { body: { operations, expected_revision: proposal.revision } }), { invalidate: targetChangeKeys(proposalTarget(proposal)), onSuccess: onSaved, onError: () => true });
+  const save = useAction(() => updateProposal(client, proposal.id, { operations, expected_revision: proposal.revision }), { invalidate: targetChangeKeys(proposalTarget(proposal)), onSuccess: onSaved, onError: () => true });
 
   return <Dialog open onClose={() => { if (!save.isPending) onClose(); }} title="编辑变更提案" footer={<><Button onClick={onClose} disabled={save.isPending}>取消</Button><Button variant="primary" loading={save.isPending} onClick={() => { save.mutate(); }}>保存提案</Button></>}>
     <div className="world-form">{operations.map((operation, index) => <section className="authoring-edit-operation" key={index}><h3>{operationLabels[operation.action]}</h3>
@@ -326,7 +328,7 @@ export function ProposalReview({ proposal: initial, compact = false }: { proposa
 
       if (vars.resolutions?.length) body.resolutions = vars.resolutions;
 
-      return client.POST<AuthoringProposal>(`/authoring/proposals/${initial.id}/apply`, { body });
+      return applyProposal(client, initial.id, body);
     },
     {
       invalidate: targetChangeKeys(proposalTarget(initial)),
@@ -352,11 +354,11 @@ export function ProposalReview({ proposal: initial, compact = false }: { proposa
     },
   );
 
-  const reject = useAction(() => client.POST<AuthoringProposal>(`/authoring/proposals/${initial.id}/reject`), {
+  const reject = useAction(() => rejectProposal(client, initial.id), {
     invalidate: targetChangeKeys(proposalTarget(initial)), successText: "提案已拒绝", onSuccess: (saved) => { setLocal(saved); setWide(false); }, onError: () => true,
   });
 
-  const reload = useAction(() => client.GET<AuthoringProposal>(`/authoring/proposals/${initial.id}`), {
+  const reload = useAction(() => getProposal(client, initial.id), {
     invalidate: targetChangeKeys(proposalTarget(initial)),
     onSuccess: (latest) => { setLocal(latest); setChoices({}); setManualDrafts({}); apply.reset(); reject.reset(); },
     onError: () => true,

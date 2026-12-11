@@ -1,10 +1,11 @@
+import { calculateRule, testRule, updateRules, useRule } from "../entities/rules/api";
 import { RuleSchemaEditor } from "../widgets/editor/RuleSchemaEditor";
-import type { RuleAiTestOut, RuleCalcOut, RuleSystem } from "@fireside/api-client";
+import type { RuleSystem } from "@fireside/api-client";
 import { Banner, Button, Dialog, Disclosure, Field, Select, TextArea, TextInput } from "@fireside/ui";
 import { useState } from "react";
 import { useParams } from "react-router";
-import { useRule } from "../entities/rules/api";
-import { useDocumentDirectory, useEntity, useWorld, useWorlds } from "../entities/world";
+import { useWorld, useWorlds } from "../entities/worlds/queries";
+import { useDocumentDirectory, useEntity } from "../entities/documents/queries";
 import { useModules } from "../entities/modules/api";
 import { useClient } from "../shared/api/client";
 import { qk } from "../shared/api/qk";
@@ -17,7 +18,7 @@ function SchemaDialog({rule, close}: {rule: RuleSystem; close: () => void}) {
   const client = useClient();
   const [title, setTitle] = useState(rule.title);
   const [types, setTypes] = useState(rule.doc_types);
-  const save = useAction(() => client.PUT(`/rules/${rule.system}`, {body: {title, doc_types:types}}), {invalidate: [qk.rule(rule.system), qk.rules(), ["world"], ["module"]], onSuccess: close, onError: () => true});
+  const save = useAction(() => updateRules(client, rule.system, {title, doc_types:types}), {invalidate: [qk.rule(rule.system), qk.rules(), qk.allWorldDetails(), qk.allModuleDetails()], onSuccess: close, onError: () => true});
 
   return <Dialog open wide title="编辑文档类型" onClose={close} footer={<Button variant="primary" loading={save.isPending} onClick={() => { save.mutate(); }}>保存类型</Button>}>
     <Field label="规则名称"><TextInput value={title} onChange={setTitle} /></Field>
@@ -49,12 +50,12 @@ function Sandbox({rule, close}: {rule: RuleSystem; close: () => void}) {
     if (!doc) throw new Error("Select a sample document");
 
     if (mode === "ai-test") {
-      const response = await client.POST<RuleAiTestOut>(`/rules/${rule.system}/ai-test`, {body:{entity_id:doc.id, prompt:question}});
+      const response = await testRule(client, rule.system, {entity_id:doc.id, prompt:question});
 
       return response.reply;
     }
 
-    const response = await client.POST<RuleCalcOut>(`/rules/${rule.system}/calculate`, {body:{entity_id:doc.id, code, reason:"Rule sandbox"}});
+    const response = await calculateRule(client, rule.system, {entity_id:doc.id, code, reason:"Rule sandbox"});
 
     return response.error || JSON.stringify(response.result, null, 2);
   }, {onSuccess: setOutput, onError: () => true});

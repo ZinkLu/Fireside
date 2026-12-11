@@ -1,3 +1,5 @@
+import { persistence, storageKeys } from "../../shared/persistence.ts";
+import { assignSeat, createInvite, revokeInvite } from "../../entities/play/api";
 import { isJsonObject } from "@fireside/domain/json";
 import type { GameDetail, InviteOut, InviteStatus, SeatOccupant, SeatPublic } from "@fireside/api-client";
 import { humanOccupantLabel, isString, type JsonValue } from "@fireside/domain";
@@ -14,7 +16,7 @@ import {
 } from "@fireside/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useGameInvites } from "../../entities/play";
+import { useGameInvites } from "../../entities/play/queries";
 import { useClient } from "../../shared/api/client";
 import { qk } from "../../shared/api/qk";
 import { useAction } from "../../shared/api/useAction";
@@ -24,10 +26,10 @@ import { SeatAvatar } from "./CastList";
 import { GmPersonaSection } from "./GmPanel";
 import { seatColorOf } from "./seatColor";
 
-const INVITE_STORAGE_PREFIX = "fireside:seat-invite:";
+
 
 function inviteStorageKey(gameId: string, seatId: string): string {
-  return `${INVITE_STORAGE_PREFIX}${gameId}:${seatId}`;
+  return storageKeys.invite(gameId, seatId);
 }
 
 
@@ -35,7 +37,7 @@ function readStoredInvite(gameId: string, seatId: string): InviteOut | null {
   if (typeof window === "undefined") return null;
 
   try {
-    const raw = window.localStorage.getItem(inviteStorageKey(gameId, seatId));
+    const raw = persistence.local.getItem(inviteStorageKey(gameId, seatId));
 
     if (!raw) return null;
     // SAFETY: localStorage stores JSON written by writeStoredInvite; fields are validated below.
@@ -67,7 +69,7 @@ function writeStoredInvite(gameId: string, seatId: string, invite: InviteOut): v
   if (typeof window === "undefined") return;
 
   try {
-    window.localStorage.setItem(inviteStorageKey(gameId, seatId), JSON.stringify(invite));
+    persistence.local.setItem(inviteStorageKey(gameId, seatId), JSON.stringify(invite));
   } catch {
     // Ignore storage failures.
   }
@@ -77,7 +79,7 @@ function clearStoredInvite(gameId: string, seatId: string): void {
   if (typeof window === "undefined") return;
 
   try {
-    window.localStorage.removeItem(inviteStorageKey(gameId, seatId));
+    persistence.local.removeItem(inviteStorageKey(gameId, seatId));
   } catch {
     // Ignore storage failures.
   }
@@ -149,7 +151,7 @@ function InvitePopupDialog({
     onClose();
   }, [claimed, game.id, onClose, seat.id]);
 
-  const create = useAction(() => client.POST<InviteOut>(`/games/${game.id}/seats/${seat.id}/invites`, { body: {} }), {
+  const create = useAction(() => createInvite(client, game.id, seat.id, {}), {
     invalidate: [qk.gameInvites(game.id)],
     onSuccess: (out) => {
       writeStoredInvite(game.id, seat.id, out);
@@ -167,7 +169,7 @@ function InvitePopupDialog({
   const activeId = confirmedInvite?.id ?? existingInvite?.id ?? null;
 
   const revoke = useAction(
-    (inviteId: string) => client.DELETE(`/invites/${inviteId}`),
+    (inviteId: string) => revokeInvite(client, inviteId),
     {
       invalidate: [qk.gameInvites(game.id)],
       successText: "已撤销邀请",
@@ -239,7 +241,7 @@ function SeatRow({
   const current = currentOccupantValue(seat, mine);
 
   const assign = useAction(
-    (occupant: SeatOccupant) => client.PUT<GameDetail>(`/games/${game.id}/seats/${seat.id}/occupant`, { body: { occupant } }),
+    (occupant: SeatOccupant) => assignSeat(client, game.id, seat.id, { occupant }),
     {
       onSuccess: (updated, occupant) => {
         qc.setQueryData(qk.game(game.id), updated);

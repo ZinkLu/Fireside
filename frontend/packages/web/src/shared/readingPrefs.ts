@@ -1,3 +1,4 @@
+import { persistence, storageKeys } from "./persistence.ts";
 import { isJsonObject } from "@fireside/domain/json";
 import type { JsonValue } from "@fireside/domain";
 import type { TableReadSize } from "@fireside/ui";
@@ -9,7 +10,7 @@ export interface ReadingPrefs {
   readSize: ReadingFontSize;
 }
 
-const STORAGE_KEY = "fireside:reading-prefs";
+const STORAGE_KEY = storageKeys.reading;
 
 export const DEFAULT_READING_PREFS: ReadingPrefs = {
   readSize: "md",
@@ -44,7 +45,7 @@ function readStoredPrefs(): ReadingPrefs {
   if (typeof window === "undefined") return DEFAULT_READING_PREFS;
 
   try {
-    return parseReadingPrefs(window.localStorage.getItem(STORAGE_KEY));
+    return parseReadingPrefs(persistence.local.getItem(STORAGE_KEY));
   } catch {
     return DEFAULT_READING_PREFS;
   }
@@ -73,7 +74,7 @@ export function updateReadingPrefs(patch: Partial<ReadingPrefs>) {
   applyReadingPrefs(current);
 
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(current));
+    persistence.local.setItem(STORAGE_KEY, JSON.stringify(current));
   } catch {
     // Ignore storage quota or privacy-mode failures.
   }

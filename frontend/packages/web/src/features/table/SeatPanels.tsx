@@ -1,3 +1,4 @@
+import { postToTable, saveNote } from "../../entities/play/api";
 import type { GameDetail, GameEvent, ImageView, SeatDetail } from "@fireside/api-client";
 import { seatNameOf } from "@fireside/domain";
 import { DocumentEditor } from "@fireside/editor";
@@ -12,7 +13,7 @@ import {
   type NotebookRevealItem,
 } from "@fireside/ui";
 import { useMemo, useRef, useState } from "react";
-import { useGameOoc, useSeatReveals } from "../../entities/play";
+import { useGameOoc, useSeatReveals } from "../../entities/play/queries";
 import { useClient } from "../../shared/api/client";
 import { gameViewKey, qk } from "../../shared/api/qk";
 import { useAction } from "../../shared/api/useAction";
@@ -29,9 +30,7 @@ export function DiscussionPanel({ game }: { game: GameDetail }) {
   const key = useRef(crypto.randomUUID());
   const [message, setMessage] = useState("");
 
-  const send = useAction(() => client.POST(`/games/${game.id}/posts`, {
-    body: { kind: "ooc", speech: message.trim(), client_key: key.current },
-  }), {
+  const send = useAction(() => postToTable(client, game.id, { kind: "ooc", action: "", speech: message.trim(), client_key: key.current }), {
     invalidate: [qk.gameOoc(game.id)],
     onSuccess: () => { setMessage(""); key.current = crypto.randomUUID(); },
   });
@@ -128,7 +127,7 @@ function NotebookSurface({
   }
 
   const save = useAction(
-    (markdown: string) => client.PUT(`/games/${gameId}/seats/${seatId}/note`, { body: { markdown } }),
+    (markdown: string) => saveNote(client, gameId, seatId, { markdown }),
     {
       invalidate: [qk.game(gameId)],
       onSuccess: (_res, savedMarkdown) => {

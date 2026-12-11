@@ -1,3 +1,4 @@
+import { callSeats, endGame, requestDirector, requestRoll, setPace, updateState, assignSeat, updateScene, reveal as revealClue } from "../../entities/play/api";
 import type { GameDetail, GamePace, SeatDetail } from "@fireside/api-client";
 import { paceLabels, type JsonValue } from "@fireside/domain";
 import {
@@ -19,7 +20,7 @@ import {
   TextInput,
 } from "@fireside/ui";
 import { useMemo, useState } from "react";
-import { useGameBook } from "../../entities/play";
+import { useGameBook } from "../../entities/play/queries";
 import { useClient } from "../../shared/api/client";
 import { tableImageOf } from "../../shared/api/mediaImage";
 import { qk } from "../../shared/api/qk";
@@ -63,16 +64,14 @@ function RevealDialog({ game, seat, onClose }: { game: GameDetail; seat: SeatDet
     ? imageSelector
     : (imageChoices.at(0)?.value ?? "");
 
-  const reveal = useAction(() => client.POST(`/games/${game.id}/reveals`, {
-    body: {
+  const reveal = useAction(() => revealClue(client, game.id, {
       seats: seat ? [seat.seat_id] : [],
       title: title.trim(),
       text: text.trim(),
       doc: doc || null,
       image: doc && effectiveImage ? effectiveImage : null,
       client_key: key,
-    },
-  }), {
+    }), {
     invalidate: [qk.gamePrivate(game.id), qk.gameEvents(game.id), qk.game(game.id)],
     successText: seat ? "已透露" : "线索已公开",
     onSuccess: onClose,
@@ -109,12 +108,12 @@ function RollDialog({ game, seat, onClose }: { game: GameDetail; seat: SeatDetai
   const [formula, setFormula] = useState("");
   const [comparator, setComparator] = useState<">=" | "<=" | ">" | "<">(">=");
 
-  const request = useGameAction<undefined>(game.id, "roll-requests", () => ({
+  const request = useGameAction<undefined>(game.id, (client) => requestRoll(client, game.id, {
     seat_id: seat.seat_id,
     reason: reason.trim(),
     target: target.trim() === "" ? null : Number(target),
     comparator,
-    formula: formula.trim(),
+    formula: formula.trim(), basis: "",
   }), { onDone: onClose });
 
   return (
@@ -152,7 +151,7 @@ function parseStateValue(raw: string): JsonValue {
 function StateDialog({ game, seat, onClose }: { game: GameDetail; seat: SeatDetail; onClose: () => void }) {
   const [key, setKey] = useState("");
   const [value, setValue] = useState("");
-  const write = useGameAction<undefined>(game.id, "state", () => ({ seat_id: seat.seat_id, key: key.trim(), value: parseStateValue(value) }), { onDone: onClose });
+  const write = useGameAction<undefined>(game.id, (client) => updateState(client, game.id, { seat_id: seat.seat_id, key: key.trim(), value: parseStateValue(value) }), { onDone: onClose });
 
   return (
     <Dialog open onClose={onClose} title={`记录${seat.name}的状态`} footer={<Button variant="primary" disabled={!key.trim()} loading={write.isPending} onClick={() => { write.mutate(undefined); }}>记录</Button>}>
@@ -166,7 +165,7 @@ function StateDialog({ game, seat, onClose }: { game: GameDetail; seat: SeatDeta
 function GmSeatRow({ game, seat, onOpen }: { game: GameDetail; seat: SeatDetail; onOpen: (dialog: SeatDialog) => void }) {
   const live = game.status === "active" && game.me?.role === "gm";
   const pub = game.seats.find((item) => item.id === seat.seat_id);
-  const call = useGameAction<undefined>(game.id, "call", () => ({ seat_ids: [seat.seat_id] }));
+  const call = useGameAction<undefined>(game.id, (client) => callSeats(client, game.id, { seat_ids: [seat.seat_id] }));
   const away = !pub?.on_scene;
   const color = seatColorOf(game.seats, seat.seat_id);
 
@@ -254,7 +253,7 @@ function SceneForm({ game }: { game: GameDetail }) {
   const placeChanged = nextPlace !== game.scene_place;
   const imageChanged = imageSelector !== initialImageSelector;
 
-  const save = useGameAction<undefined>(game.id, "scene", () => {
+  const save = useGameAction<undefined>(game.id, (client) => {
     const body: SceneUpdateBody = {
       title: title.trim() || undefined,
       time: time.trim() || undefined,
@@ -265,7 +264,7 @@ function SceneForm({ game }: { game: GameDetail }) {
 
     if (imageChanged || (placeChanged && imageSelector)) body.image = imageSelector || null;
 
-    return body;
+    return updateScene(client, game.id, body);
   }, {
     // The returned table is the new baseline: unsaved edits are gone and presence follows the seats again.
     onDone: () => {
@@ -319,7 +318,7 @@ function DirectorRequestDialog({ game, onClose }: { game: GameDetail; onClose: (
   const [key] = useState(() => crypto.randomUUID());
   const [instruction, setInstruction] = useState("");
 
-  const ask = useGameAction<undefined>(game.id, "director-requests", () => ({ instruction: instruction.trim(), client_key: key }), {
+  const ask = useGameAction<undefined>(game.id, (client) => requestDirector(client, game.id, { instruction: instruction.trim(), client_key: key }), {
     onDone: onClose,
     successText: "幕后开始准备了",
   });
@@ -396,12 +395,12 @@ export function GmPanel({ game, seats }: { game: GameDetail; seats: readonly Sea
 
   const gm = game.seats.find((seat) => seat.role === "gm");
 
-  const takeover = useAction(() => client.PUT(`/games/${game.id}/seats/${gm?.id ?? ""}/occupant`, { body: { occupant: "me" } }), {
+  const takeover = useAction(() => assignSeat(client, game.id, gm?.id ?? "", { occupant: "me" }), {
     invalidate: [qk.game(game.id)],
   });
 
-  const pace = useGameAction<GamePace>(game.id, "pace", (value) => ({ pace: value }));
-  const end = useGameAction<undefined>(game.id, "end", () => ({}), { successText: "这一局结束了" });
+  const pace = useGameAction<GamePace>(game.id, (client, value) => setPace(client, game.id, { pace: value }));
+  const end = useGameAction<undefined>(game.id, (client) => endGame(client, game.id), { successText: "这一局结束了" });
   const others = seats.filter((seat) => seat.role !== "gm");
   const close = () => { setDialog(null); };
 

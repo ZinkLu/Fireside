@@ -69,7 +69,7 @@ for (const touch of [false, true]) {
       };
 
       try {
-        if (touch) await page.addInitScript(() => { localStorage.setItem("fireside:reading-prefs", JSON.stringify({ readSize: "lg" })); });
+        if (touch) await page.addInitScript(() => { localStorage.setItem("fireside.reading-prefs", JSON.stringify({ readSize: "lg" })); });
 
         for (const [place, speaker] of [["春风亭", "杜知礼"], ["沈宅", "沈平"]]) {
           expect((await request.post(`${endpoint}/scene`, { data: { title: place, place } })).ok()).toBe(true);

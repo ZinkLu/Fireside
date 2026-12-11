@@ -1,3 +1,4 @@
+import { deleteModule, exportModule, listVersions, saveVersion, updateModule, moduleError, useModule } from "../entities/modules/api";
 import type { ModulePatch, ModuleVersion, ModuleWorkspace } from "@fireside/api-client";
 import { formatWhen } from "@fireside/domain";
 import { Banner, Button, Dialog, Field, Icon, Select, TextArea, TextInput, ThemeScope, type MenuItem } from "@fireside/ui";
@@ -5,7 +6,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { ruleOptions, useRules } from "../entities/rules/api";
-import { moduleError, useModule } from "../entities/modules/api";
 import { formatModuleVersionTitle } from "../entities/modules/versionLabel";
 import { useClient } from "../shared/api/client";
 import { qk } from "../shared/api/qk";
@@ -15,7 +15,7 @@ import { APP_MODULES } from "../shared/modules";
 import { useAppTheme } from "../shared/appTheme";
 import { QueryState } from "../shared/ui/QueryState";
 import { WorldBindings } from "../features/modules/WorldBindings";
-import { useWorlds } from "../entities/world";
+import { useWorlds } from "../entities/worlds/queries";
 import { DocumentWorkspace } from "../widgets/editor/DocumentWorkspace";
 
 type ActiveDialog = "info" | "versions" | "delete" | null;
@@ -40,12 +40,12 @@ function ModuleVersionsDialog({
 
   const query = useQuery({
     queryKey: qk.moduleVersions(module.id),
-    queryFn: () => client.GET<ModuleVersion[]>(`/modules/${module.id}/versions`),
+    queryFn: () => listVersions(client, module.id),
     enabled: open,
   });
 
   const save = useAction(
-    () => client.POST<ModuleVersion>(`/modules/${module.id}/versions`, { body: { label: label.trim() } }),
+    () => saveVersion(client, module.id, { label: label.trim() }),
     {
       invalidate: [qk.moduleVersions(module.id), qk.module(module.id), qk.playLibrary()],
       successText: "已保存版本",
@@ -59,7 +59,7 @@ function ModuleVersionsDialog({
     setExportError(null);
 
     try {
-      const blob = await client.blob(`/module-versions/${version.id}/package`);
+      const blob = await exportModule(client, version.id);
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
@@ -189,9 +189,7 @@ function ModuleEditorContent({ workspace }: { workspace: ModuleWorkspace }) {
 
   const patchModule = (build: (latest: ModuleWorkspace) => Partial<Omit<ModulePatch, "expected_revision">>) =>
     enqueueModule(async (latest) => {
-      const updated = await client.PATCH<ModuleWorkspace>(`/modules/${module.id}`, {
-        body: { expected_revision: latest.module.revision, ...build(latest) },
-      });
+      const updated = await updateModule(client, module.id, { clear_cover: false, expected_revision: latest.module.revision, ...build(latest) });
 
       qc.setQueryData(qk.module(module.id), updated);
       void qc.invalidateQueries({ queryKey: qk.modules() });
@@ -200,7 +198,7 @@ function ModuleEditorContent({ workspace }: { workspace: ModuleWorkspace }) {
       return updated;
     });
 
-  const removeModule = useAction(() => client.DELETE(`/modules/${module.id}`), {
+  const removeModule = useAction(() => deleteModule(client, module.id), {
     invalidate: [qk.modules(), qk.playLibrary()],
     successText: "模组已删除",
     onSuccess: () => { void navigate(APP_MODULES.modules.to); },

@@ -1,8 +1,8 @@
+import { importRules, updateRules, useRules } from "../entities/rules/api";
 import type { RuleSystem } from "@fireside/api-client";
 import { Banner, Button, Dialog, Field, FilePicker, MotionReveal, ProceduralCover, TextInput, ThemeScope, EmptyState, Icon, SearchField } from "@fireside/ui";
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
-import { useRules } from "../entities/rules/api";
 import { useModules } from "../entities/modules/api";
 import { useClient } from "../shared/api/client";
 import { qk } from "../shared/api/qk";
@@ -84,7 +84,7 @@ export function RulesPage() {
     return counts;
   }, [modules.data]);
 
-  const uploadPack = useAction((file: File) => client.upload<RuleSystem>("/rules/import", file), {
+  const uploadPack = useAction((file: File) => importRules(client, file), {
     invalidate: [qk.rules()],
     successText: "规则资料包已导入",
     onSuccess: (pack) => {
@@ -96,12 +96,10 @@ export function RulesPage() {
   });
 
   const createRule = useAction(
-    () => client.PUT<RuleSystem>(`/rules/${encodeURIComponent(newSystem.trim().toLowerCase())}`, {
-      body: {
+    () => updateRules(client, newSystem.trim().toLowerCase(), {
         title: newTitle.trim(),
         doc_types: [],
-      },
-    }),
+      }),
     {
       invalidate: [qk.rules()],
       successText: "规则已创建",

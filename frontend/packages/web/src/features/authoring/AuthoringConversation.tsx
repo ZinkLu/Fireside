@@ -3,7 +3,7 @@ import { authoringStarters } from "./model";
 import { Banner, Button, Disclosure, FollowLatestCue, Select, TextArea, useFollowLatest, useStreamingReveal, Icon } from "@fireside/ui";
 import { useEffect, useId, useRef, useState } from "react";
 import { isApiError } from "@fireside/api-client";
-import { useRuntimePolicy } from "../../entities/models";
+import { useRuntimePolicy } from "../../entities/models/queries";
 import { AgentEngineBadge } from "../../shared/ui/AgentEngineBadge";
 import { errorText } from "../../shared/i18n/errors";
 import { QueryState } from "../../shared/ui/QueryState";

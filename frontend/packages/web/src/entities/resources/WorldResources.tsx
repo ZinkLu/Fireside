@@ -1,18 +1,22 @@
-import type { LibraryEntry, SourceDocument, WorldSource } from "@fireside/api-client";
+import { qk } from "../../shared/api/qk";
+import { listModuleResources, readModuleResource, listGameResources, readGameResource } from "./api";
+import type { LibraryEntry, WorldSource } from "@fireside/api-client";
 import { isString } from "@fireside/domain";
 import { DocumentEditor } from "@fireside/editor";
 import { Button, Field, TextInput } from "@fireside/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { useClient } from "../api/client";
-import { scopedImageResolver } from "../api/mediaImage";
-import { documentLabel } from "../i18n/documentLabels";
-import { QueryState } from "../ui/QueryState";
+import { useClient } from "../../shared/api/client";
+import { scopedImageResolver } from "../../shared/api/mediaImage";
+import { documentLabel } from "../../shared/i18n/documentLabels";
+import { QueryState } from "../../shared/ui/QueryState";
 
-export function ResourceDocument({base, entry}: {base: string; entry: {snapshot_id: string; document_id: string}}) {
+interface ResourceScope { kind: "module" | "game"; id: string }
+
+export function ResourceDocument({scope, entry}: {scope: ResourceScope; entry: {snapshot_id: string; document_id: string}}) {
   const client = useClient();
-  const path = `${base}/${entry.snapshot_id}/${entry.document_id}`;
-  const document = useQuery({queryKey: ["world-resource", path], queryFn: () => client.GET<SourceDocument>(path)});
+
+  const document = useQuery({queryKey: qk.resource(scope, entry.snapshot_id, entry.document_id), queryFn: () => scope.kind === "game" ? readGameResource(client, scope.id, entry.snapshot_id, entry.document_id) : readModuleResource(client, scope.id, entry.snapshot_id, entry.document_id)});
 
   return <QueryState q={document}>{doc => <>
     <h3>{doc.name}</h3>
@@ -30,8 +34,8 @@ export function ResourceDocument({base, entry}: {base: string; entry: {snapshot_
   </>}</QueryState>;
 }
 
-export function WorldResources({base, sources, onReference, busy}: {
-  base: string; sources: readonly WorldSource[]; onReference?: (entry: LibraryEntry) => void; busy?: boolean;
+export function WorldResources({scope, sources, onReference, busy}: {
+  scope: ResourceScope; sources: readonly WorldSource[]; onReference?: (entry: LibraryEntry) => void; busy?: boolean;
 }) {
   const client = useClient();
   const [input, setInput] = useState("");
@@ -40,8 +44,8 @@ export function WorldResources({base, sources, onReference, busy}: {
   const [selected, setSelected] = useState<LibraryEntry | null>(null);
 
   const matches = useQuery({
-    queryKey: ["world-resources", base, query],
-    queryFn: ({signal}) => client.GET<LibraryEntry[]>(base, {query: {q: query}, signal}),
+    queryKey: qk.resources(scope, query),
+    queryFn: ({signal}) => scope.kind === "game" ? listGameResources(client, scope.id, { q: query }, signal) : listModuleResources(client, scope.id, { q: query }, signal),
   });
 
   return <div className="stack">
@@ -52,7 +56,7 @@ export function WorldResources({base, sources, onReference, busy}: {
     {selected ? <div className="stack">
       <div className="toolbar"><Button onClick={() => { setSelected(null); }}>返回结果</Button>
         {onReference && <Button variant="primary" loading={busy} onClick={() => { onReference(selected); }}>引用到模组</Button>}</div>
-      <ResourceDocument base={base} entry={selected} />
+      <ResourceDocument scope={scope} entry={selected} />
     </div> : <QueryState q={matches}>{rows => <div className="world-resource-list">
       {rows.slice(0, visible).map(row => <Button key={row.snapshot_id + row.document_id} variant="ghost" onClick={() => { setSelected(row); }}>
         {row.name} {row.aliases.join(" / ")} <small>{row.world_name || sources.find(s => s.snapshot_id === row.snapshot_id)?.name}</small>

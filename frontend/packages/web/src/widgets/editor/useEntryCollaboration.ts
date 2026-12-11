@@ -40,7 +40,7 @@ export function useEntryCollaboration(container: string, id: string) {
         if (active.get(key) === created) active.delete(key);
 
         // Lists and previews read the stored projection; refetching them passes the server's flush barrier.
-        for (const queryKey of [qk.entity(id), ["entities", container], ["module"], ["rule"]]) void qc.invalidateQueries({ queryKey });
+        for (const queryKey of [qk.entity(id), qk.entityDirectory(container), qk.allModuleDetails(), qk.allRuleDetails()]) void qc.invalidateQueries({ queryKey });
       },
     });
 

@@ -3,7 +3,7 @@ import { markdownPreview } from "@fireside/domain";
 import { Button, MotionReveal, ProceduralCover, ThemeScope, EmptyState, Icon, SearchField } from "@fireside/ui";
 import { useState } from "react";
 import { Link } from "react-router";
-import { useWorlds } from "../entities/world";
+import { useWorlds } from "../entities/worlds/queries";
 import { NewWorldDialog } from "../features/authoring/NewWorldDialog";
 import { APP_MODULES } from "../shared/modules";
 import { useAppTheme } from "../shared/appTheme";

@@ -1,25 +1,28 @@
+import { qk } from "../../shared/api/qk";
+import { persistence, storageKeys } from "../../shared/persistence.ts";
+import { createModuleSession, createWorldSession, getAuthoringSession } from "../../entities/authoring/api";
 import { ApiError, cancelAuthoringReply, followAuthoringReply, newReplyId, readAuthoringSessionAfterDisconnect, streamAuthoringMessage, type AuthoringStreamEvent } from "@fireside/api-client";
 import { isJsonObject } from "@fireside/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRealtime } from "../../shared/api/connection";
 import { useAction } from "../../shared/api/useAction";
-import { authoringKeys, targetChangeKeys, useAuthoringClient, useAuthoringSession, useAuthoringSessions } from "./api";
+import { targetChangeKeys, useAuthoringClient, useAuthoringSession, useAuthoringSessions } from "./api";
 import { AuthoringContext, AuthoringDismissContext, AuthoringHostContext, AuthoringWorkspaceContext, type AuthoringEditorContext, type AuthoringHostBridge, type AuthoringHostCallbacks, type AuthoringWorkspace } from "./context";
 import { AuthoringConversation, AuthoringControls } from "./AuthoringConversation";
-import { belongsToTarget, cacheCompletedConversation, clearSourceContext, conversationKey, draftForLaunch, effectiveEntityId, emptyConversationDraft, moveConversationDraft, recoverConversationReply, sameConversation, scopeKey, sessionTarget, targetBasePath, targetForEditorContext, type ConversationDraft, type ConversationTarget } from "./conversationState";
+import { belongsToTarget, cacheCompletedConversation, clearSourceContext, conversationKey, draftForLaunch, effectiveEntityId, emptyConversationDraft, moveConversationDraft, recoverConversationReply, sameConversation, scopeKey, sessionTarget, targetForEditorContext, type ConversationDraft, type ConversationTarget } from "./conversationState";
 import { formatAuthoringStatus } from "./model";
-import type { AuthoringDetail, AuthoringLaunch, AuthoringReply, AuthoringSession } from "./types";
+import type { AuthoringDetail, AuthoringLaunch, AuthoringReply } from "./types";
 import { clearPendingReply, loadPendingReply, savePendingReply } from "./pendingReply";
 import { useConversationDrafts } from "./useConversationDrafts";
 import "./authoring.css";
 
 // Remember the selected conversation per workspace scope in this tab. Conversation data lives on the server.
-const SESSIONS_KEY = "fireside:assistant-sessions";
+const SESSIONS_KEY = storageKeys.sessions;
 
 function loadSessionsByScope(): Record<string, string> {
   try {
-    const value: unknown = JSON.parse(sessionStorage.getItem(SESSIONS_KEY) ?? "null");
+    const value: unknown = JSON.parse(persistence.session.getItem(SESSIONS_KEY) ?? "null");
 
     if (!isJsonObject(value)) return {};
 
@@ -63,7 +66,7 @@ export function AuthoringProvider({ children, enabled }: { children: ReactNode; 
   const [hostState, setHostState] = useState({ drawerOpen: false, assistantVisible: false });
   const [editorContext, setEditorContext] = useState<AuthoringEditorContext | null>(null);
   useEffect(() => {
-    try { sessionStorage.setItem(SESSIONS_KEY, JSON.stringify(sessionsByScope)); } catch { /* ignore storage errors */ }
+    try { persistence.session.setItem(SESSIONS_KEY, JSON.stringify(sessionsByScope)); } catch { /* ignore storage errors */ }
   }, [sessionsByScope]);
   const [drafts, setDrafts] = useConversationDrafts(enabled);
   const [requestTarget, setRequestTarget] = useState<ConversationTarget | null>(null);
@@ -121,21 +124,21 @@ export function AuthoringProvider({ children, enabled }: { children: ReactNode; 
     let initialDetail: AuthoringDetail;
 
     if (nextTarget.sessionId) {
-      initialDetail = await client.GET<AuthoringDetail>(`/authoring/sessions/${nextTarget.sessionId}`);
+      initialDetail = await getAuthoringSession(client, nextTarget.sessionId);
 
       if (!request.attach && !belongsToTarget(initialDetail.session, nextTarget)) throw new ApiError({ code: "E_VALIDATION", status: 400, detail: "The selected conversation belongs to a different authoring scope." });
     } else {
-      const session = await client.POST<AuthoringSession>(`${targetBasePath(nextTarget)}/authoring/sessions`, { body: { title: request.draft.content.trim().slice(0, 60) } });
+      const session = await (nextTarget.moduleId ? createModuleSession(client, nextTarget.moduleId, { title: request.draft.content.trim().slice(0, 60) }) : createWorldSession(client, nextTarget.worldId, { title: request.draft.content.trim().slice(0, 60) }));
       initialDetail = { session, messages: [], proposals: [] };
       nextTarget = { ...nextTarget, sessionId: session.id };
       setRequestTarget(nextTarget);
       setDrafts((previous) => moveConversationDraft(previous, request.target, nextTarget));
       setScopeSession(nextTarget, session.id);
-      await qc.invalidateQueries({ queryKey: authoringKeys.sessions(scopeKey(nextTarget)) });
+      await qc.invalidateQueries({ queryKey: qk.authoringSessions(scopeKey(nextTarget)) });
     }
 
     const sessionId = initialDetail.session.id;
-    qc.setQueryData(authoringKeys.session(sessionId), initialDetail);
+    qc.setQueryData(qk.authoringSession(sessionId), initialDetail);
     const value = request.draft;
     const controller = new AbortController();
     streamController.current = controller;
@@ -167,7 +170,7 @@ export function AuthoringProvider({ children, enabled }: { children: ReactNode; 
         const recovered = saved && recoverConversationReply(initialDetail, saved, value.content);
 
         if (recovered) {
-          qc.setQueryData(authoringKeys.session(sessionId), saved);
+          qc.setQueryData(qk.authoringSession(sessionId), saved);
 
           return recovered;
         }
@@ -184,14 +187,14 @@ export function AuthoringProvider({ children, enabled }: { children: ReactNode; 
 
       if (pending?.sessionId === result.session.id) clearPendingReply(pending.replyId);
       setStreaming((previous) => ({ ...previous, completedMessageId: result.message.id }));
-      await cacheCompletedConversation(qc, authoringKeys.session(result.session.id), result, request.draft.content);
+      await cacheCompletedConversation(qc, qk.authoringSession(result.session.id), result, request.draft.content);
       const completedKey = conversationKey(sessionTarget(result.session));
       setDrafts((previous) => ({ ...previous, [completedKey]: { ...clearSourceContext(previous[completedKey] ?? emptyConversationDraft), content: "" } }));
       requestLock.current = false;
     },
     onError: () => {
       requestLock.current = false;
-      void qc.invalidateQueries({ queryKey: ["authoring-session"] });
+      void qc.invalidateQueries({ queryKey: qk.authoringSession() });
 
       return true;
     },

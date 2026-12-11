@@ -1,3 +1,4 @@
+import { narrate as publishNarration, postToTable, roll as submitRoll } from "../../entities/play/api";
 import type { GameDetail } from "@fireside/api-client";
 import { Banner, GmComposerBox, PlayerComposerBox, RollPromptCard, type RollGrabPreview } from "@fireside/ui";
 import { useEffect, useRef, useState } from "react";
@@ -46,7 +47,7 @@ export function PlayerComposer({
     onFocusChange?.(false);
   }, [onDraftChange, onFocusChange]);
 
-  const post = useGameAction<undefined>(game.id, "posts", () => ({ speech: speech.trim(), action: action.trim(), client_key: clientKey.current() }), {
+  const post = useGameAction<undefined>(game.id, (client) => postToTable(client, game.id, { kind: "story", speech: speech.trim(), action: action.trim(), client_key: clientKey.current() }), {
     onDone: () => { setSpeech(""); setAction(""); clientKey.next(); },
   });
 
@@ -100,7 +101,7 @@ export function GmComposer({
     onFocusChange?.(false);
   }, [onDraftChange, onFocusChange]);
 
-  const narrate = useGameAction<undefined>(game.id, "narration", () => ({ text: text.trim(), client_key: clientKey.current() }), {
+  const narrate = useGameAction<undefined>(game.id, (client) => publishNarration(client, game.id, { text: text.trim(), client_key: clientKey.current() }), {
     onDone: () => { setText(""); clientKey.next(); },
   });
 
@@ -139,7 +140,7 @@ export function RollPrompt({
 }) {
   const { reason, target, formula, comparator, basis } = request;
   const key = useClientKey();
-  const roll = useGameAction<undefined>(game.id, "rolls", () => ({ seat_id: seatId, client_key: key.current() }), { onDone: key.next });
+  const roll = useGameAction<undefined>(game.id, (client) => submitRoll(client, game.id, { seat_id: seatId, client_key: key.current() }), { onDone: key.next });
   const mine = seatId === game.my_seat_id;
 
   useEffect(() => {

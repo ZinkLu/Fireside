@@ -1,11 +1,14 @@
+import { createDocument } from "../../entities/documents/api";
+import { restoreDocument } from "../../entities/modules/api";
+import { uploadMedia } from "../../entities/media/api";
 import { documentLabel } from "../../shared/i18n/documentLabels";
-import type { ApiError, Entity, ImageView, MediaAsset, RuleDocumentSchema, DocProperty } from "@fireside/api-client";
+import type { ApiError, Entity, ImageView, RuleDocumentSchema, DocProperty } from "@fireside/api-client";
 import { exportEntryMarkdown, isString, parseBodyImageBlock, seatInitial, type JsonValue } from "@fireside/domain";
 import { DocumentEditor, insertBodyImageBlock, loroToMarkdown, type DocumentEditorInstance, type DocumentImageTools, type DocumentMention, type ResolvedDocumentMention } from "@fireside/editor";
 import { Banner, Button, Dialog, Icon, Menu, TextInput } from "@fireside/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useId, useMemo, useRef, useState } from "react";
-import { useMediaAsset, useMediaImages } from "../../entities/media";
+import { useMediaAsset, useMediaImages } from "../../entities/media/queries";
 import { findDocTypeSchema, formatAttrValue, seatOptionOf, toIconName, type SeatOption } from "../../entities/documents/editorTypes";
 import { useAuthoring } from "../../features/authoring/context";
 import { useClient } from "../../shared/api/client";
@@ -15,7 +18,7 @@ import { errorText } from "../../shared/i18n/errors";
 import { useEntryCollaboration } from "./useEntryCollaboration";
 import { qk } from "../../shared/api/qk";
 import { useAction } from "../../shared/api/useAction";
-import { ResourceDocument } from "../../shared/world/WorldResources";
+import { ResourceDocument } from "../../entities/resources/WorldResources";
 import { AvatarPickerDialog } from "./AvatarPickerDialog";
 import { ModuleFrontPagePreview } from "../../features/modules/ModuleFrontPagePreview";
 import { DocumentPropertyPicker } from "./DocumentPropertyPicker";
@@ -147,12 +150,12 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, frontPageTi
     const stem = file.name.replace(/\.[^.]+$/, "");
 
     try {
-      const asset = await client.upload<MediaAsset>(`/worlds/${entity.container_id}/media`, file, {
+      const asset = await uploadMedia(client, entity.container_id, file, {
         title: stem,
         role: "reference",
       });
 
-      await qc.invalidateQueries({ queryKey: ["media", entity.container_id] });
+      await qc.invalidateQueries({ queryKey: qk.media(entity.container_id) });
 
       if (asset.image) {
         const view = asset.image;
@@ -185,8 +188,8 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, frontPageTi
   const imageLabel = frontPageTitle ? (fields.avatar_ref ? "更换封面" : "设置封面") : (fields.avatar_ref ? "更换头像" : "设置头像");
   const avatarUrl = fields.avatar_ref && avatarImage ? faceImageUrl(avatarImage) : null;
 
-  const restore = useAction(() => client.POST<Entity>(`/modules/${String(moduleId)}/references/${entity.id}/restore`), {
-    invalidate: [["entities", entity.container_id], ["module"]],
+  const restore = useAction(() => restoreDocument(client, String(moduleId), entity.id), {
+    invalidate: [qk.entityDirectory(entity.container_id), qk.allModuleDetails()],
     onSuccess: doc => { qc.setQueryData(qk.entity(doc.id), doc); setSourceOpen(false); },
   });
 
@@ -465,8 +468,8 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, frontPageTi
         selectionTools={{
           entryKinds: schema.doc_types.map(t => ({value: t.key, label: documentLabel(t.label)})),
           onCreateEntry: async (name, doc_type) => {
-            const doc = await client.POST<Entity>(`/worlds/${entity.container_id}/entities`, {body: {name, doc_type}});
-            await qc.invalidateQueries({queryKey: ["entities", entity.container_id]});
+            const doc = await createDocument(client, entity.container_id, {name, doc_type, aliases: [], summary: ""});
+            await qc.invalidateQueries({queryKey: qk.entityDirectory(entity.container_id)});
 
             return {id: doc.id, label: doc.name};
           },
@@ -511,7 +514,7 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, frontPageTi
     {sourceOpen && source && moduleId ? (
       <Dialog open title="固定版本的世界原文" onClose={() => { setSourceOpen(false); }}
         footer={source.overridden && <Button disabled={editor.dirty || editor.busy || sync.dirty} loading={restore.isPending} onClick={() => { restore.mutate(); }}>恢复世界版本</Button>}>
-        <ResourceDocument base={`/modules/${moduleId}/resources`} entry={source} />
+        <ResourceDocument scope={{kind: "module", id: moduleId}} entry={source} />
       </Dialog>
     ) : null}
 

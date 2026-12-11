@@ -1,3 +1,4 @@
+import { importMarkdown, previewMarkdownImport } from "../../entities/documents/api";
 import type { MarkdownFile, MarkdownImportPreview, MarkdownImportResult } from "@fireside/api-client";
 import { Banner, Button, Dialog, FilePicker, Select } from "@fireside/ui";
 import { useState } from "react";
@@ -23,7 +24,7 @@ export function MarkdownImportDialog({ worldId, onClose }: { worldId: string; on
       text: await file.text(),
     })));
 
-    const preview = await client.POST<MarkdownImportPreview>(`/worlds/${worldId}/entries/markdown/preview`, { body: { files: texts } });
+    const preview = await previewMarkdownImport(client, worldId, { files: texts });
 
     return { texts, preview };
   }, { onSuccess: ({ texts, preview }) => {
@@ -31,8 +32,8 @@ export function MarkdownImportDialog({ worldId, onClose }: { worldId: string; on
     setActions(Object.fromEntries(preview.entries.map(entry => [entry.filename, entry.existing_id ? "skip" : "create"])));
   }, onError: () => true });
 
-  const commit = useAction(() => client.POST<MarkdownImportResult>(`/worlds/${worldId}/entries/markdown`, { body: { files, actions } }), {
-    invalidate: [["entities", worldId], ["entity"], ["module"], qk.worlds(), qk.world(worldId)], onSuccess: setResult, onError: () => true,
+  const commit = useAction(() => importMarkdown(client, worldId, { files, actions }), {
+    invalidate: [qk.entityDirectory(worldId), qk.allEntities(), qk.allModuleDetails(), qk.worlds(), qk.world(worldId)], onSuccess: setResult, onError: () => true,
   });
 
   const nothing = plan ? plan.entries.every(entry => actions[entry.filename] === "skip") : true;

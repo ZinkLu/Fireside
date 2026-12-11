@@ -1,3 +1,4 @@
+import { installSample } from "../entities/play/api";
 import type { Sample } from "@fireside/api-client";
 import { Button } from "@fireside/ui";
 import { Link, useNavigate } from "react-router";
@@ -10,7 +11,7 @@ export function SampleAction({ sample, primary = false }: { sample: Sample; prim
   const client = useClient();
   const navigate = useNavigate();
 
-  const install = useAction(() => client.POST<Sample>(`/play/samples/${sample.name}`), {
+  const install = useAction(() => installSample(client, sample.name), {
     invalidate: [qk.playLibrary(), qk.modules(), qk.worlds()],
     onSuccess: (installed) => { if (installed.module_version_id) void navigate(`/play/new/${installed.module_version_id}`); },
   });

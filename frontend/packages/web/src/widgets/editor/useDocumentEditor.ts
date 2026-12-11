@@ -1,3 +1,4 @@
+import { getDocument, updateDocument } from "../../entities/documents/api";
 import { ApiError, type Entity, type EntityPatch } from "@fireside/api-client";
 import type { JsonObject } from "@fireside/domain";
 import { useQueryClient } from "@tanstack/react-query";
@@ -77,14 +78,14 @@ export function useDocumentEditor(entity: Entity) {
 
     return () => { mounted.current = false; };
   }, []);
-  const readLatest = () => client.GET<Entity>(`/entities/${entity.id}`);
+  const readLatest = () => getDocument(client, entity.id);
   const queryKey = qk.entity(entity.id);
   const initial = useMemo(() => fields(entity), [entity]);
   // A draft stored before typed metadata existed keeps the document's current metadata.
   const draft = stored ? { ...initial, ...stored } : initial;
   const changedExternally = Boolean(stored && stored.fingerprint !== entity.fingerprint && draft.baseline !== initial.baseline);
   // Seats live on documents, so a save can change the seat count the module list shows.
-  const invalidate = [["entities", entity.container_id], qk.worlds(), qk.world(entity.container_id), ["module"], qk.modules()];
+  const invalidate = [qk.entityDirectory(entity.container_id), qk.worlds(), qk.world(entity.container_id), qk.allModuleDetails(), qk.modules()];
   const mutationKey = ["document-metadata-write", key];
 
   const save = useAction(async () => {
@@ -102,7 +103,7 @@ export function useDocumentEditor(entity: Entity) {
         throw outdated();
       }
 
-      const updated = await client.PATCH<Entity>(`/entities/${entity.id}`, { body: changes(current, saved) });
+      const updated = await updateDocument(client, entity.id, changes(current, saved));
 
       return { submitted: current, updated };
     };
@@ -132,7 +133,7 @@ export function useDocumentEditor(entity: Entity) {
   }, onError: (error) => {
     if (error instanceof ApiError && error.code === "E_AUTHORING_CONFLICT") {
       void qc.invalidateQueries({ queryKey });
-      void qc.invalidateQueries({ queryKey: ["entities", entity.container_id] });
+      void qc.invalidateQueries({ queryKey: qk.entityDirectory(entity.container_id) });
     }
 
     return true;

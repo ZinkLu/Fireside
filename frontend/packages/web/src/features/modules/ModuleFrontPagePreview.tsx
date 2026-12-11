@@ -1,4 +1,5 @@
-import type { ModuleFrontPage } from "@fireside/api-client";
+import { qk } from "../../shared/api/qk";
+import { getFrontPage } from "../../entities/modules/api";
 import { Dialog, Segmented } from "@fireside/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -12,8 +13,8 @@ export function ModuleFrontPagePreview({ moduleId, onClose }: { moduleId: string
   const client = useClient();
 
   const page = useQuery({
-    queryKey: ["modulePreview", moduleId],
-    queryFn: () => client.GET<ModuleFrontPage>(`/modules/${moduleId}/front-page`),
+    queryKey: qk.modulePreview(moduleId),
+    queryFn: () => getFrontPage(client, moduleId),
     gcTime: 0,
   });
 

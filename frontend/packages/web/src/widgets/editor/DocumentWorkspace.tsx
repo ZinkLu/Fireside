@@ -1,11 +1,15 @@
+import { createDocument, deleteDocument, exportMarkdown, updateDocument } from "../../entities/documents/api";
+import { updateWorld } from "../../entities/worlds/api";
+import { bindDocument } from "../../entities/modules/api";
+import { listModuleResources } from "../../entities/resources/api";
 import type { DocumentDirectoryEntry, EditorDocType, Entity, LibraryEntry, Module, RuleDocumentSchema, RuleSystem, TreeNode } from "@fireside/api-client";
 import type { DocumentMention } from "@fireside/editor";
 import { Banner, Button, Dialog, type MenuItem } from "@fireside/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
-import { useMediaImages } from "../../entities/media";
-import { useDocumentDirectory, useEntity } from "../../entities/world";
+import { useMediaImages } from "../../entities/media/queries";
+import { useDocumentDirectory, useEntity } from "../../entities/documents/queries";
 import { applyTreeMove, folderPathOf, inferNewDocType, normKey, reconcileTree, uniqueEntityName } from "../../entities/documents/editorTypes";
 import { useClient } from "../../shared/api/client";
 import { faceImageUrl } from "../../shared/api/mediaImage";
@@ -23,7 +27,7 @@ import type { AuthoringEditorContext } from "../../features/authoring/context";
 import { MediaPanel } from "./MediaPanel";
 import { MarkdownImportDialog } from "./MarkdownImportDialog";
 import { EntityDocEditor } from "./EntityDocEditor";
-import { WorldResources } from "../../shared/world/WorldResources";
+import { WorldResources } from "../../entities/resources/WorldResources";
 import { WorkspaceShell } from "./WorkspaceShell";
 
 type Props = {
@@ -157,14 +161,13 @@ export function DocumentWorkspace({
     }, {replace: true});
   };
 
-  const invalidate = [qk.world(containerId), ["entities", containerId], ["module"], ["rule"]];
+  const invalidate = [qk.world(containerId), qk.entityDirectory(containerId), qk.allModuleDetails(), qk.allRuleDetails()];
   const edit = useAction((run: () => Promise<void>) => run(), {invalidate, onError: () => true});
-  const resourcePath = `/modules/${String(moduleId)}/resources`;
 
   const catalog = useQuery({
-    queryKey: ["module-resource-directory", moduleId, sources?.map(s => s.snapshot_id)],
+    queryKey: qk.moduleDirectory(moduleId, sources?.map(s => s.snapshot_id)),
     enabled: Boolean(moduleId && sources?.length && (activeId !== null || dialog === "resources")),
-    queryFn: () => client.GET<LibraryEntry[]>(resourcePath),
+    queryFn: () => listModuleResources(client, String(moduleId)),
   });
 
   const references = useMemo(() => new Map(docs.flatMap(doc => doc.source ? [[resourceKey(doc.source), doc] as const] : [])), [docs]);
@@ -204,9 +207,7 @@ export function DocumentWorkspace({
     return { mentions, targets };
   }, [docs, nodesById, external, sources, avatars]);
 
-  const bind = useAction((row: LibraryEntry) => client.POST<Entity>(`/modules/${String(moduleId)}/references`, {
-    body: {snapshot_id: row.snapshot_id, document_id: row.document_id},
-  }), {invalidate});
+  const bind = useAction((row: LibraryEntry) => bindDocument(client, String(moduleId), { name: "",snapshot_id: row.snapshot_id, document_id: row.document_id}), {invalidate});
 
   const resolve = async (id: string) => {
     const row = external.get(id);
@@ -214,7 +215,7 @@ export function DocumentWorkspace({
     return row ? bind.mutateAsync(row).catch(() => undefined) : byId.get(id);
   };
 
-  const saveTree = (file_tree: TreeNode[]) => client.PATCH(`/worlds/${containerId}`, {body: {file_tree}});
+  const saveTree = (file_tree: TreeNode[]) => updateWorld(client, containerId, {file_tree});
 
   const create = async (parent_id: string | null) => {
     let created: Entity | undefined;
@@ -225,7 +226,7 @@ export function DocumentWorkspace({
       const body: EntityCreateBody = { name: uniqueEntityName("Untitled", siblings), doc_type };
 
       if (parent_id) body.parent_id = parent_id;
-      created = await client.POST<Entity>(`/worlds/${containerId}/entities`, { body });
+      created = await createDocument(client, containerId, { ...body, aliases: [], summary: "" });
       await saveTree([...tree, {id: created.id, name: "", kind: "file", parent_id}]);
       open(created.id);
     }).catch(() => undefined);
@@ -237,7 +238,7 @@ export function DocumentWorkspace({
     const removed = new Set([id, ...descendants]);
     edit.mutate(async () => {
       for (const doc of docs.filter(doc => removed.has(doc.id))) {
-        await client.DELETE(`/entities/${doc.id}`);
+        await deleteDocument(client, doc.id);
         forgetDocumentDrafts(documentDraftKey(containerId, doc.id));
       }
 
@@ -246,7 +247,7 @@ export function DocumentWorkspace({
   };
 
   const exportZip = () => { edit.mutate(async () => {
-    const url = URL.createObjectURL(await client.blob(`/worlds/${containerId}/entries/markdown.zip`));
+    const url = URL.createObjectURL(await exportMarkdown(client, containerId));
     const a = document.createElement("a");
     a.href = url; a.download = `${title}.zip`; a.click(); window.setTimeout(() => { URL.revokeObjectURL(url); }, 1000);
   }); };
@@ -270,7 +271,7 @@ export function DocumentWorkspace({
       }}
       onRenameNode={(id, name) => { edit.mutate(async () => {
         if (byId.has(id)) {
-          const entity = await client.PATCH<Entity>(`/entities/${id}`, {body: {name}});
+          const entity = await updateDocument(client, id, {name, clear_avatar: false, clear_meta: false});
           qc.setQueryData(qk.entity(id), entity);
         } else await saveTree(tree.map(node => node.id === id ? {...node, name} : node));
       }); }}>
@@ -304,7 +305,7 @@ export function DocumentWorkspace({
     </WorkspaceShell>
     {dialog === "import" && <MarkdownImportDialog worldId={containerId} onClose={() => { setDialog(null); }} />}
     {dialog === "resources" && sources && <Dialog open title="引用世界资料" onClose={() => { setDialog(null); }}>
-      <WorldResources base={resourcePath} sources={sources} busy={bind.isPending} onReference={row => {
+      <WorldResources scope={{kind: "module", id: String(moduleId)}} sources={sources} busy={bind.isPending} onReference={row => {
         const current = references.get(resourceKey(row));
 
         if (current) { setDialog(null); open(current.id); }

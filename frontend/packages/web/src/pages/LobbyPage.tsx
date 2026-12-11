@@ -1,4 +1,5 @@
-import type { GameDetail, ImageView, Lobby as LobbyData, LobbySeat, SeatOccupant } from "@fireside/api-client";
+import { openGame } from "../entities/play/api";
+import type { ImageView, Lobby as LobbyData, LobbySeat, SeatOccupant } from "@fireside/api-client";
 import { chooseOccupant, defaultSeatChoices, seatInitial, seatPlans, type SeatChoice } from "@fireside/domain";
 import {
   Banner,
@@ -17,7 +18,7 @@ import {
 } from "@fireside/ui";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
-import { useLobby } from "../entities/play";
+import { useLobby } from "../entities/play/queries";
 import { ModuleTitlePage } from "../features/modules/ModuleTitlePage";
 import { SeatAvatar } from "../features/table/CastList";
 import { GmPersonaDialog } from "../features/table/GmPersonaDialog";
@@ -161,8 +162,7 @@ function Lobby({ versionId, lobby }: { versionId: string; lobby: LobbyData }) {
     return () => { window.removeEventListener("keydown", onKeyDown); };
   }, [pickEntries.length, picking, stepFocus]);
 
-  const start = useAction(() => client.POST<GameDetail>(`/module-versions/${versionId}/games`, {
-    body: {
+  const start = useAction(() => openGame(client, versionId, {
       title: moduleTitle.trim(),
       client_key: clientKey,
       gm_persona: gmPersona,
@@ -170,8 +170,7 @@ function Lobby({ versionId, lobby }: { versionId: string; lobby: LobbyData }) {
         ...s,
         model_id: null,
       })),
-    },
-  }), {
+    }), {
     invalidate: [qk.playLibrary()],
     onSuccess: (game) => {
       launchTransition.complete(() => { void nav(`/play/${game.id}`); });

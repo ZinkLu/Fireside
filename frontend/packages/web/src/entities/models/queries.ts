@@ -1,6 +1,7 @@
+import { getRuntimePolicy } from "./api";
 import { useQuery } from "@tanstack/react-query";
-import { useClient } from "../shared/api/client";
-import { qk } from "../shared/api/qk";
+import { useClient } from "../../shared/api/client";
+import { qk } from "../../shared/api/qk";
 
 export interface RuntimePolicy {
   test_model: boolean;
@@ -13,7 +14,7 @@ export function useRuntimePolicy() {
 
   return useQuery({
     queryKey: qk.runtime("policy"),
-    queryFn: () => client.GET<RuntimePolicy>("/runtime/policy"),
+    queryFn: () => getRuntimePolicy(client),
     staleTime: 60_000,
   });
 }

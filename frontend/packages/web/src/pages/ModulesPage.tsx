@@ -1,3 +1,4 @@
+import { createModule, moduleError, useModules } from "../entities/modules/api";
 import {
   Banner,
   Button,
@@ -13,12 +14,11 @@ import {
   Icon,
   SearchField,
 } from "@fireside/ui";
-import type { ModuleListItem, ModuleWorkspace } from "@fireside/api-client";
+import type { ModuleListItem } from "@fireside/api-client";
 import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { ruleLabel, ruleOptions, useRules } from "../entities/rules/api";
-import { useWorlds } from "../entities/world";
-import { moduleError, useModules } from "../entities/modules/api";
+import { useWorlds } from "../entities/worlds/queries";
 import { WorldBindings } from "../features/modules/WorldBindings";
 import { ModulePackageImport } from "../features/modules/ModulePackages";
 import { useClient } from "../shared/api/client";
@@ -104,7 +104,7 @@ export function ModulesPage() {
 
       if (chosenRule !== null) body.rules = chosenRule;
 
-      return client.POST<ModuleWorkspace>("/modules", { body });
+      return createModule(client, body);
     },
     {
       invalidate: [qk.modules()],

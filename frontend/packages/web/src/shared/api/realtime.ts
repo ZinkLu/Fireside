@@ -44,7 +44,7 @@ export function useGameStream(gameId: string, view: string, handlers: GameStream
         qc.setQueryData<GameEvent[]>(key, (previous) => mergeEvents(previous ?? [], [event]));
 
         // Clues come only from reveal events; the recap lists them.
-        if (event.kind === "reveal") void qc.invalidateQueries({ queryKey: ["gameRecap", gameId] });
+        if (event.kind === "reveal") void qc.invalidateQueries({ queryKey: qk.gameRecap(gameId) });
         latest.current.onEvent?.(event);
         refreshGame();
       } else if (frame.type === "game.updated" || frame.type === "seat.changed") refreshGame();
@@ -95,7 +95,11 @@ export function useWorldStream(worldId: string | undefined) {
 
     const sub = subscribeWorld(rt, worldId, {}, (frame) => {
       if (frame.type.startsWith("media.")) void qc.invalidateQueries({ queryKey: qk.media(worldId) });
-      else if (frame.type === "stream.resync") void qc.invalidateQueries();
+      else if (frame.type === "stream.resync") {
+        for (const queryKey of [qk.world(worldId), qk.entityDirectory(worldId), qk.media(worldId)]) {
+          void qc.invalidateQueries({ queryKey });
+        }
+      }
     });
 
     return () => { sub.close(); };

@@ -1,8 +1,9 @@
+import { exportTranscript } from "../../entities/play/api";
 import type { GameDetail } from "@fireside/api-client";
 import { Button, EndedDockStrip, EndedRecapCard, Icon } from "@fireside/ui";
 import { useMemo } from "react";
 import { Link } from "react-router";
-import { useGameRecap } from "../../entities/play";
+import { useGameRecap } from "../../entities/play/queries";
 import { useClient } from "../../shared/api/client";
 import { useAction } from "../../shared/api/useAction";
 import { QueryState } from "../../shared/ui/QueryState";
@@ -15,7 +16,7 @@ function useDownloadGameTranscript(game: GameDetail) {
 
   return useAction(
     async () => {
-      const blob = await client.blob(`/games/${game.id}/transcript`);
+      const blob = await exportTranscript(client, game.id);
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;

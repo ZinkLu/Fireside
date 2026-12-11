@@ -1,7 +1,7 @@
 import type { GameDetail, ImageView } from "@fireside/api-client";
 import { EmptyState, Icon, Tag } from "@fireside/ui";
 import { createElement, useState, type ReactNode } from "react";
-import { useSeatReveals } from "../../entities/play";
+import { useSeatReveals } from "../../entities/play/queries";
 import { bodyImageSrcSet, mediaImageUrl } from "../../shared/api/mediaImage";
 import { readingBlocks, readingSpans } from "../../shared/ui/readingMarkdown";
 import { ClueAttachment } from "./ClueAttachment";

@@ -1,7 +1,7 @@
 import type { GameDetail, GameEvent } from "@fireside/api-client";
 import { Button, ChapterList, EmptyState, PanelSection, RollIndexList } from "@fireside/ui";
 import { useMemo } from "react";
-import { useGameRecap } from "../../entities/play";
+import { useGameRecap } from "../../entities/play/queries";
 import { mapRecapToEndedSummary } from "./endedSummary";
 import { extractKeyRolls, extractSceneChapters } from "./tableIndex";
 

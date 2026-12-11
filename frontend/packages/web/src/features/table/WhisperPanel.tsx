@@ -1,3 +1,4 @@
+import { whisper } from "../../entities/play/api";
 import type { GameDetail, GameEvent, ImageView, SeatDetail } from "@fireside/api-client";
 import { mergeEvents, seatNameOf } from "@fireside/domain";
 import {
@@ -10,7 +11,7 @@ import {
 } from "@fireside/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
-import { useGamePrivate } from "../../entities/play";
+import { useGamePrivate } from "../../entities/play/queries";
 import { useClient } from "../../shared/api/client";
 import { gameViewKey, qk } from "../../shared/api/qk";
 import { useAction } from "../../shared/api/useAction";
@@ -69,7 +70,7 @@ function WhisperInput({ game, seatId, placeholder }: { game: GameDetail; seatId?
   const [text, setText] = useState("");
   const key = useRef(crypto.randomUUID().replaceAll("-", ""));
 
-  const send = useAction(() => client.POST(`/games/${game.id}/whispers`, { body: { seat_id: seatId, text: text.trim(), client_key: key.current } }), {
+  const send = useAction(() => whisper(client, game.id, { seat_id: seatId, text: text.trim(), client_key: key.current }), {
     invalidate: [qk.gamePrivate(game.id)],
     onSuccess: () => { setText(""); key.current = crypto.randomUUID().replaceAll("-", ""); void qc.invalidateQueries({ queryKey: qk.game(game.id) }); },
     onError: () => true,

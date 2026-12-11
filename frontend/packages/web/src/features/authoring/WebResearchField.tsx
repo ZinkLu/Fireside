@@ -1,11 +1,12 @@
-import type { AuthoringCapabilities } from "@fireside/api-client";
+import { qk } from "../../shared/api/qk";
+import { getAuthoringCapabilities } from "../../entities/authoring/api";
 import { Button, Checkbox, Field, TextInput, Icon } from "@fireside/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useAuthoringClient } from "./api";
 
 export function WebResearchField({ value, onChange, query, onQueryChange, disabled, compact = false }: { value: boolean; onChange: (value: boolean) => void; query: string; onQueryChange: (value: string) => void; disabled?: boolean; compact?: boolean }) {
   const client = useAuthoringClient();
-  const capabilities = useQuery({ queryKey: ["authoring-capabilities"], queryFn: () => client.GET<AuthoringCapabilities>("/authoring/capabilities"), staleTime: 60_000 });
+  const capabilities = useQuery({ queryKey: qk.authoringCapabilities(), queryFn: () => getAuthoringCapabilities(client), staleTime: 60_000 });
   const search = capabilities.data?.web_search;
   const unavailable = !value && !search?.available;
   const reason = capabilities.isError ? "暂时无法确认搜索服务，仍可使用世界资料" : search && !search.available ? search.reason ?? "当前未配置搜索服务" : capabilities.isPending ? "正在检查搜索服务" : undefined;

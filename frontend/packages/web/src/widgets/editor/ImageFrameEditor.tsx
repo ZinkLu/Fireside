@@ -1,3 +1,4 @@
+import { updateMedia } from "../../entities/media/api";
 import type { ImageView, MediaAsset, StageFrame } from "@fireside/api-client";
 import { Button } from "@fireside/ui";
 import { useQueryClient } from "@tanstack/react-query";
@@ -38,7 +39,7 @@ export function ImageFrameEditor({ asset, image, worldId, mode, character }: {
   const save = useAction((value: StageFrame | null) => {
     const body = square ? { focus: value && { x: value.x, y: value.y, s: value.width } } : { stage_frame: value };
 
-    return client.PATCH<MediaAsset>(`/media/${asset.id}`, { body });
+    return updateMedia(client, asset.id, body);
   }, {
     invalidate: [qk.media(worldId), qk.playLibrary(), ["modulePreview"], ["lobby"], ["game"]],
     successText: square ? "头像取景已更新" : "舞台取景已更新",

@@ -1,16 +1,18 @@
+import { qk } from "../../shared/api/qk";
+import { readGameRules, searchGameRules } from "../../entities/play/api";
 import { documentLabel } from "../../shared/i18n/documentLabels";
-import type { GameDetail, ImageView, ModuleBook, ModuleBookEntry, RuleText } from "@fireside/api-client";
+import type { GameDetail, ImageView, ModuleBook, ModuleBookEntry } from "@fireside/api-client";
 import type { JsonObject } from "@fireside/domain";
 import { DocumentEditor } from "@fireside/editor";
 import { Button, Disclosure, Field, SearchField, Segmented, TextInput } from "@fireside/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import { useGameBook } from "../../entities/play";
+import { useGameBook } from "../../entities/play/queries";
 import { folderPathOf, formatAttrValue } from "../../entities/documents/editorTypes";
 import { useClient } from "../../shared/api/client";
 import { scopedImageResolver } from "../../shared/api/mediaImage";
 import { QueryState } from "../../shared/ui/QueryState";
-import { WorldResources } from "../../shared/world/WorldResources";
+import { WorldResources } from "../../entities/resources/WorldResources";
 import { MarkdownText } from "./KnowledgePanel";
 
 /** Re-type a book entry's attributes: the generated contract erases its JsonValue schema to unknown. */
@@ -70,15 +72,13 @@ function RuleLookup({ gameId, core, coreImages }: { gameId: string; core: string
   const [request, setRequest] = useState<{ mode: Lookup; text: string }>();
 
   const result = useQuery({
-    queryKey: ["gameRuleLookup", gameId, request],
+    queryKey: qk.ruleLookup(gameId, request),
     enabled: Boolean(request),
     queryFn: ({ signal }) => {
       if (!request) throw new Error("No query supplied");
       const search = request.mode === "search";
 
-      return client.GET<RuleText>(`/games/${gameId}/rules/${search ? "search" : "read"}`, {
-        signal, query: search ? { q: request.text } : { path: request.text },
-      });
+      return search ? searchGameRules(client, gameId, { q: request.text }, signal) : readGameRules(client, gameId, { path: request.text }, signal);
     },
   });
 
@@ -115,7 +115,7 @@ export function BookPanel({ game }: { game: GameDetail }) {
 
   return <div className="book-panel"><QueryState q={book}>{content => <>
     <BookDocuments content={content} />
-    {content.world_sources.length > 0 && <Disclosure lazy label="查阅世界资料"><WorldResources base={`/games/${game.id}/world-documents`} sources={content.world_sources} /></Disclosure>}
+    {content.world_sources.length > 0 && <Disclosure lazy label="查阅世界资料"><WorldResources scope={{kind: "game", id: game.id}} sources={content.world_sources} /></Disclosure>}
     {content.has_rule_snapshot ? <RuleLookup gameId={game.id} core={content.core_markdown} coreImages={content.images} /> : null}
   </>}</QueryState></div>;
 }

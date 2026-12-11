@@ -1,4 +1,5 @@
-import type { EventPage, GameDetail, GameEvent, ReadingProgress } from "@fireside/api-client";
+import { getEvents, setReadingCursor } from "../../entities/play/api";
+import type { FiresideClient, GameDetail, GameEvent } from "@fireside/api-client";
 import { mergeEvents } from "@fireside/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -7,11 +8,11 @@ import { qk } from "../../shared/api/qk";
 import { useAction } from "../../shared/api/useAction";
 
 /** Refresh from the returned table after a successful action. Callers display errors in place. */
-export function useGameAction<V = void>(gameId: string, path: string, body: (vars: V) => object, options: { successText?: string; onDone?: () => void } = {}) {
+export function useGameAction<V = void>(gameId: string, perform: (client: FiresideClient, vars: V) => Promise<GameDetail | GameEvent>, options: { successText?: string; onDone?: () => void } = {}) {
   const client = useClient();
   const qc = useQueryClient();
 
-  return useAction((vars: V) => client.POST<GameDetail | GameEvent>(`/games/${gameId}/${path}`, { body: body(vars) }), {
+  return useAction((vars: V) => perform(client, vars), {
     successText: options.successText,
     onSuccess: (result) => {
       if ("seq" in result) {
@@ -30,9 +31,7 @@ export function useReadingCursorCommit(gameId: string) {
   const qc = useQueryClient();
 
   return useAction(
-    (lastReadSeq: number) => client.PUT<ReadingProgress>(`/games/${gameId}/reading-cursor`, {
-      body: { last_read_seq: lastReadSeq },
-    }),
+    (lastReadSeq: number) => setReadingCursor(client, gameId, { last_read_seq: lastReadSeq }),
     {
       scope: { id: `reading-cursor:${gameId}` },
       onSuccess: (progress) => {
@@ -58,7 +57,7 @@ export function useEarlierEvents(gameId: string, view: string, firstSeq: number)
   const qc = useQueryClient();
   const [exhausted, setExhausted] = useState(false);
 
-  const load = useAction(() => client.GET<EventPage>(`/games/${gameId}/events`, { query: { channel: "story", limit: 500, before_seq: firstSeq } }), {
+  const load = useAction(() => getEvents(client, gameId, { channel: "story", limit: 500, before_seq: firstSeq }), {
     onSuccess: (page) => {
       qc.setQueryData<GameEvent[]>(qk.gameEvents(gameId, view), (current) => mergeEvents(current ?? [], page.events));
 

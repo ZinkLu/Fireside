@@ -1,3 +1,4 @@
+import { persistence, storageKeys } from "./persistence.ts";
 import { isJsonObject } from "@fireside/domain/json";
 import {
   deriveAccentPalette,
@@ -9,10 +10,7 @@ import {
 import type { JsonValue } from "@fireside/domain";
 import { useSyncExternalStore } from "react";
 
-const STORAGE_KEY = "fireside.theme.v1";
-
-/** Pre-global per-module theme map; migrated once to the single global choice. */
-const LEGACY_KEY = "fireside.module-themes.v1";
+const STORAGE_KEY = storageKeys.theme;
 
 type StoredThemeChoice =
   | { readonly kind: "preset"; readonly id: string }
@@ -49,79 +47,13 @@ export function parseThemeChoice(raw: string | null): StoredThemeChoice | null {
   }
 }
 
-/** Adopt the most recently written entry of the legacy per-module map. */
-export function migrateLegacyTheme(raw: string | null): StoredThemeChoice | null {
-  if (!raw) return null;
-
-  try {
-    // SAFETY: localStorage holds JSON written by the retired per-module theme store; entries are validated via parseChoice.
-    const parsed = JSON.parse(raw) as JsonValue;
-    let latest: StoredThemeChoice | null = null;
-
-    if (isJsonObject(parsed)) {
-      for (const value of Object.values(parsed)) {
-        const choice = parseChoice(value);
-
-        if (choice) latest = choice;
-      }
-    }
-
-    return latest;
-  } catch {
-    return null;
-  }
-}
-
-/** Read the legacy map once, adopt its latest choice and drop the map. */
-function migrateLegacyChoice(): StoredThemeChoice | null {
-  try {
-    const raw = window.localStorage.getItem(LEGACY_KEY);
-
-    if (!raw) return null;
-
-    const latest = migrateLegacyTheme(raw);
-    window.localStorage.removeItem(LEGACY_KEY);
-
-    return latest;
-  } catch {
-    return null;
-  }
-}
-
 function readChoice(): StoredThemeChoice | null {
-  if (typeof window === "undefined") return null;
+  const raw = persistence.local.getItem(storageKeys.theme);
 
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-
-    if (raw === cachedRaw) return cachedChoice;
+  if (raw !== cachedRaw) {
     cachedRaw = raw;
-
-    if (raw) {
-      const choice = parseThemeChoice(raw);
-
-      if (choice) {
-        cachedChoice = choice;
-
-        return cachedChoice;
-      }
-    } else {
-      const migrated = migrateLegacyChoice();
-
-      if (migrated) {
-        const nextRaw = JSON.stringify(migrated);
-        window.localStorage.setItem(STORAGE_KEY, nextRaw);
-        cachedRaw = nextRaw;
-        cachedChoice = migrated;
-
-        return cachedChoice;
-      }
-    }
-  } catch {
-    // Ignore corrupt localStorage entries.
+    cachedChoice = parseThemeChoice(raw);
   }
-
-  cachedChoice = null;
 
   return cachedChoice;
 }
@@ -132,7 +64,7 @@ function writeChoice(next: StoredThemeChoice): void {
   const raw = JSON.stringify(next);
 
   try {
-    window.localStorage.setItem(STORAGE_KEY, raw);
+    persistence.local.setItem(STORAGE_KEY, raw);
   } catch {
     // Keep the in-memory choice even when storage is unavailable.
   }

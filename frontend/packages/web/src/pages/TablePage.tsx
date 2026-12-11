@@ -1,3 +1,4 @@
+import { continueGame, passTurn } from "../entities/play/api";
 import { type GameDetail, type GameEvent, type GameWorking, isApiError } from "@fireside/api-client";
 import { isPrivateEvent, resolveTableDock, revealsFor, seatNameOf, speakerOf } from "@fireside/domain";
 import {
@@ -20,7 +21,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 import { Navigate, useParams } from "react-router";
-import { useGame, useGameEvents, useSeatReveals } from "../entities/play";
+import { useGame, useGameEvents, useSeatReveals } from "../entities/play/queries";
 import { useEarlierEvents, useGameAction, useReadingCursorCommit } from "../features/table/api";
 import { GmComposer, PlayerComposer, RollPrompt } from "../features/table/Composer";
 import { liveDraftsReducer, NO_LIVE_DRAFTS } from "../features/table/liveDrafts";
@@ -82,8 +83,8 @@ function Table({ game, isGuest }: { game: GameDetail; isGuest: boolean }) {
   const leftPanels = leftPanelsFor(game);
   const rightPanels = rightPanelsFor(game);
   const tableTheme = useAppTheme();
-  const resume = useGameAction<undefined>(game.id, "continue", () => ({}));
-  const pass = useGameAction<undefined>(game.id, "pass", () => ({}));
+  const resume = useGameAction<undefined>(game.id, (client) => continueGame(client, game.id));
+  const pass = useGameAction<undefined>(game.id, (client) => passTurn(client, game.id));
   const readingCursor = useReadingCursorCommit(game.id);
 
   const [savedLayout] = useState(() => readTableLayoutPrefs(game.id));

@@ -1,4 +1,4 @@
-import { isJsonObject } from "@fireside/domain/json";
+import { persistence, storageKeys } from "./persistence.ts";
 // Keep document body edits the server has not stored yet in IndexedDB, as the raw Loro update bytes, so that a
 // reload, a crash or a lost connection never loses them. Every page load writes its own record for a document, so
 // two tabs never overwrite each other; whoever opens the document next merges every record it finds and removes
@@ -68,8 +68,6 @@ export interface BodyDraftStore {
   idle(): Promise<void>;
 }
 
-const LEGACY_KEY = "fireside.document-body";
-
 const pageId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
 
 const readable = (record: StoredDraft): BodyDraft => ({
@@ -79,46 +77,7 @@ const readable = (record: StoredDraft): BodyDraft => ({
   stamp: record.stamp,
 });
 
-/** A JSON object; this module stays free of package imports so that it loads in plain Node tests. */
-
-function isBase64(value: unknown): value is string {
-  return typeof value === "string" && /^[A-Za-z0-9+/]+=*$/.test(value);
-}
-
-type LegacyStorage = Pick<Storage, "getItem" | "removeItem">;
-
-/** The base64 updates of a legacy session storage entry, by draft key; nothing for an unreadable entry. */
-function legacyUpdates(raw: string): [string, string][] {
-  try {
-    const saved: unknown = JSON.parse(raw);
-
-    return isJsonObject(saved) ? Object.entries(saved).flatMap(([key, value]) => isBase64(value) ? [[key, value]] : []) : [];
-  } catch {
-    return [];
-  }
-}
-
-/** Move the pending body updates that earlier versions kept in session storage into the draft backend. */
-async function migrateLegacy(backend: DraftBackend, storage: LegacyStorage | undefined) {
-  let raw: string | null = null;
-
-  try {
-    raw = storage?.getItem(LEGACY_KEY) ?? null;
-  } catch {
-    return;
-  }
-
-  if (!raw) return;
-
-  for (const [key, value] of legacyUpdates(raw)) {
-    const update = Uint8Array.from(atob(value), (char) => char.charCodeAt(0));
-    await backend.put({ id: `${key}|legacy`, key, update, stamp: "legacy" });
-  }
-
-  storage?.removeItem(LEGACY_KEY);
-}
-
-export function createBodyDraftStore(backend: DraftBackend, legacy?: LegacyStorage): BodyDraftStore {
+export function createBodyDraftStore(backend: DraftBackend): BodyDraftStore {
   const page = pageId();
   const listeners = new Set<() => void>();
   /** Record ids per document, as far as this page knows. */
@@ -189,8 +148,6 @@ export function createBodyDraftStore(backend: DraftBackend, legacy?: LegacyStora
   };
 
   void enqueue(async () => {
-    await migrateLegacy(backend, legacy);
-
     for (const record of await backend.list()) track(record.key, record.id, true);
     changed();
   });
@@ -330,7 +287,7 @@ const outcome = <T>(request: IDBRequest<T>) => new Promise<T>((resolve, reject) 
 });
 
 /** Store drafts in IndexedDB; when the database cannot be opened, keep them in memory for this page. */
-export function indexedDbDraftBackend(factory: IDBFactory, name = "fireside-document-drafts"): DraftBackend {
+export function indexedDbDraftBackend(factory: IDBFactory, name: string = storageKeys.draftDatabase): DraftBackend {
   const fallback = memoryDraftBackend();
 
   const database = new Promise<IDBDatabase | null>((resolve) => {
@@ -423,8 +380,8 @@ let shared: BodyDraftStore | undefined;
 /** The draft store of this page. */
 export function bodyDrafts(): BodyDraftStore {
   if (!shared) {
-    const legacy = typeof sessionStorage === "undefined" ? undefined : sessionStorage;
-    shared = createBodyDraftStore(typeof indexedDB === "undefined" ? memoryDraftBackend() : indexedDbDraftBackend(indexedDB), legacy);
+    const database = persistence.database;
+    shared = createBodyDraftStore(database ? indexedDbDraftBackend(database) : memoryDraftBackend());
   }
 
   return shared;

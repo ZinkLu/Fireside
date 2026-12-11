@@ -3,7 +3,7 @@ import { formatWhen, speakerOf } from "@fireside/domain";
 import { HeroBlock, HeroCallout, HeroCastItem, HeroCastList, HeroChecklist, Icon, LobbyHero, MotionReveal, ThemeScope } from "@fireside/ui";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
-import { useGame, useGameEvents } from "../entities/play";
+import { useGame, useGameEvents } from "../entities/play/queries";
 import { SeatAvatar } from "../features/table/CastList";
 import { seatColorOf } from "../features/table/seatColor";
 import { gameViewKey } from "../shared/api/qk";

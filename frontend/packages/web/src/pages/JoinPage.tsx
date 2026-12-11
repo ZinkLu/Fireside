@@ -1,9 +1,10 @@
-import { type ApiError, type ClaimOut, isApiError } from "@fireside/api-client";
+import { claimInvite } from "../entities/play/api";
+import { type ApiError, isApiError } from "@fireside/api-client";
 import { seatInitial } from "@fireside/domain";
 import { Avatar, Banner, Button, Field, Icon, MotionCard, MotionReveal, SurfaceTray, Tag, TextInput } from "@fireside/ui";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router";
-import { useInvitePreview } from "../entities/play";
+import { useInvitePreview } from "../entities/play/queries";
 import { saveGuestSession, useClient } from "../shared/api/client";
 import { faceImageUrl } from "../shared/api/mediaImage";
 import { useAction } from "../shared/api/useAction";
@@ -60,7 +61,7 @@ export function JoinPage() {
   const preview = useInvitePreview(token);
 
   const claim = useAction(
-    () => client.POST<ClaimOut>(`/invites/${encodeURIComponent(token)}/claim`, { body: { display_name: name.trim() } }),
+    () => claimInvite(client, token, { display_name: name.trim() }),
     {
       onSuccess: (claimed) => {
         saveGuestSession({

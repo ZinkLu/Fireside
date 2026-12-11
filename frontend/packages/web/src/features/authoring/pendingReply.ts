@@ -1,9 +1,10 @@
+import { persistence, storageKeys } from "../../shared/persistence.ts";
 // Keep in-flight drafts in sessionStorage so the user can recover from a server restart.
 // Use latest_reply to reconnect to a response that is still running.
 import { isJsonObject, isString } from "@fireside/domain";
 import type { ConversationDraft } from "./conversationState";
 
-const KEY = "fireside.authoring.pending-reply.v1";
+const KEY = storageKeys.pendingReply;
 
 export interface PendingReply { replyId: string; worldId: string; moduleId?: string; sessionId: string; draft: ConversationDraft }
 
@@ -14,7 +15,7 @@ function isPendingDraft(value: unknown): value is ConversationDraft {
 
 export function savePendingReply(pending: PendingReply) {
   try {
-    sessionStorage.setItem(KEY, JSON.stringify(pending));
+    persistence.session.setItem(KEY, JSON.stringify(pending));
   } catch {
     // Sending continues when draft storage is unavailable.
   }
@@ -22,7 +23,7 @@ export function savePendingReply(pending: PendingReply) {
 
 export function loadPendingReply(): PendingReply | null {
   try {
-    const value: unknown = JSON.parse(sessionStorage.getItem(KEY) ?? "null");
+    const value: unknown = JSON.parse(persistence.session.getItem(KEY) ?? "null");
 
     if (!isJsonObject(value)) return null;
     const { replyId, worldId, sessionId, moduleId, draft } = value;
@@ -40,7 +41,7 @@ export function loadPendingReply(): PendingReply | null {
 
 export function clearPendingReply(replyId: string) {
   try {
-    if (loadPendingReply()?.replyId === replyId) sessionStorage.removeItem(KEY);
+    if (loadPendingReply()?.replyId === replyId) persistence.session.removeItem(KEY);
   } catch {
     // Storage may be unavailable.
   }

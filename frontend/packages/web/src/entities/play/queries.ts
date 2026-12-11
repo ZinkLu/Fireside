@@ -1,15 +1,16 @@
-import type { EventPage, GameDetail, GameEvent, GamePage, GameRecap, InvitePreview, InviteStatus, Library, Lobby, ModuleBook } from "@fireside/api-client";
+import { getBook, getEvents, getGame, getLibrary, getLobby, getRecap, listGames, listInvites, previewInvite } from "./api";
+import type { GameDetail, GameEvent, GamePage } from "@fireside/api-client";
 import { mergeEvents, revealsFor } from "@fireside/domain";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
-import { useClient } from "../shared/api/client";
-import { gameViewKey, qk } from "../shared/api/qk";
+import { useClient } from "../../shared/api/client";
+import { gameViewKey, qk } from "../../shared/api/qk";
 
 /** Playable modules, active games and bundled adventures. */
 export function usePlayLibrary() {
   const c = useClient();
 
-  return useQuery({ queryKey: qk.playLibrary(), queryFn: ({ signal }) => c.GET<Library>("/play/library", { signal }) });
+  return useQuery({ queryKey: qk.playLibrary(), queryFn: ({ signal }) => getLibrary(c, signal) });
 }
 
 const FIRST_GAME_CURSOR: string | null = null;
@@ -24,9 +25,7 @@ export function useRecentGames(firstPage: GamePage, updatedAt: number, currentId
     initialData: { pages: [firstPage], pageParams: [FIRST_GAME_CURSOR] },
     initialDataUpdatedAt: updatedAt,
     staleTime: 30_000,
-    queryFn: ({ pageParam, signal }) => c.GET<GamePage>("/games", {
-      signal, query: { cursor: pageParam ?? undefined, exclude_game_id: currentId },
-    }),
+    queryFn: ({ pageParam, signal }) => listGames(c, { cursor: pageParam ?? undefined, exclude_game_id: currentId }, signal),
     getNextPageParam: page => page.next_cursor ?? undefined,
   });
 }
@@ -34,7 +33,7 @@ export function useRecentGames(firstPage: GamePage, updatedAt: number, currentId
 export function useLobby(versionId: string) {
   const c = useClient();
 
-  return useQuery({ queryKey: qk.lobby(versionId), queryFn: ({ signal }) => c.GET<Lobby>(`/module-versions/${versionId}/lobby`, { signal }) });
+  return useQuery({ queryKey: qk.lobby(versionId), queryFn: ({ signal }) => getLobby(c, versionId, signal) });
 }
 
 export function useGame(gameId: string) {
@@ -42,7 +41,7 @@ export function useGame(gameId: string) {
 
   return useQuery({
     queryKey: qk.game(gameId),
-    queryFn: ({ signal }) => c.GET<GameDetail>(`/games/${gameId}`, { signal }),
+    queryFn: ({ signal }) => getGame(c, gameId, signal),
     refetchInterval: (query) => query.state.data?.busy ? 2000 : 15000,
   });
 }
@@ -56,7 +55,7 @@ function useEvents(gameId: string, channel: "private" | "story" | "ooc", view: s
   return useQuery({
     queryKey: key, enabled: enabled && view !== "loading",
     queryFn: async ({ signal }) => {
-      const page = await c.GET<EventPage>(`/games/${gameId}/events`, { signal, query: { limit: 500, channel } });
+      const page = await getEvents(c, gameId, { limit: 500, channel }, signal);
 
       if (channel === "story") qc.setQueryData([...key, "hasEarlier"], page.has_more);
 
@@ -75,7 +74,7 @@ export function useGameRecap(game: GameDetail, enabled = game.status === "ended"
 
   return useQuery({
     queryKey: qk.gameRecap(game.id, gameViewKey(game)),
-    queryFn: ({ signal }) => c.GET<GameRecap>(`/games/${game.id}/recap`, { signal }),
+    queryFn: ({ signal }) => getRecap(c, game.id, signal),
     enabled,
   });
 }
@@ -100,7 +99,7 @@ export function useSeatReveals(game: GameDetail, seatId: string | null | undefin
 export function useGameBook(game: GameDetail, enabled: boolean) {
   const c = useClient();
 
-  return useQuery({ queryKey: qk.gameBook(game.id, gameViewKey(game)), queryFn: ({ signal }) => c.GET<ModuleBook>(`/games/${game.id}/book`, { signal }), enabled, staleTime: Infinity });
+  return useQuery({ queryKey: qk.gameBook(game.id, gameViewKey(game)), queryFn: ({ signal }) => getBook(c, game.id, signal), enabled, staleTime: Infinity });
 }
 
 /** Active owner-only invitations for a game. */
@@ -109,7 +108,7 @@ export function useGameInvites(gameId: string, enabled = true) {
 
   return useQuery({
     queryKey: qk.gameInvites(gameId),
-    queryFn: ({ signal }) => c.GET<InviteStatus[]>(`/games/${gameId}/invites`, { signal }),
+    queryFn: ({ signal }) => listInvites(c, gameId, signal),
     enabled,
   });
 }
@@ -120,7 +119,7 @@ export function useInvitePreview(token: string) {
 
   return useQuery({
     queryKey: qk.invitePreview(token),
-    queryFn: ({ signal }) => c.GET<InvitePreview>(`/invites/${encodeURIComponent(token)}`, { signal }),
+    queryFn: ({ signal }) => previewInvite(c, token, signal),
     enabled: token.trim().length > 0,
     staleTime: 0,
     gcTime: 0,

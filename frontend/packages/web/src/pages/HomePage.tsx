@@ -2,7 +2,7 @@ import type { GameSummary } from "@fireside/api-client";
 import { Button, EmptyState, ModuleGrid, PageHeader, SearchField, SectionHeader } from "@fireside/ui";
 import { useState } from "react";
 import { Link } from "react-router";
-import { usePlayLibrary } from "../entities/play";
+import { usePlayLibrary } from "../entities/play/queries";
 import { APP_MODULES } from "../shared/modules";
 import { QueryState } from "../shared/ui/QueryState";
 import { AdventureCard, GameActionMenu, GameDeleteDialog, RecentGamesMenu, SampleCard } from "../widgets/GameCards";

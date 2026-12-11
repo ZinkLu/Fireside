@@ -4,12 +4,6 @@ import { createBodyDraftStore, memoryDraftBackend } from "./bodyDrafts.ts";
 
 const bytes = (...values) => Uint8Array.from(values);
 
-function memoryStorage(entries = {}) {
-  const values = new Map(Object.entries(entries));
-
-  return { values, getItem: (key) => values.get(key) ?? null, removeItem: (key) => { values.delete(key); } };
-}
-
 test("each page keeps its own record and stores only the latest of a burst of writes", async () => {
   const backend = memoryDraftBackend();
   const first = createBodyDraftStore(backend);
@@ -82,16 +76,6 @@ test("a record with unreadable bytes loads with no update", async () => {
   const [draft] = await store.load("k");
   assert.equal(draft.update, null);
   assert.deepEqual([...store.keys()], ["k"]);
-});
-
-test("pending updates kept in session storage by earlier versions move into the draft store", async () => {
-  const backend = memoryDraftBackend();
-  const storage = memoryStorage({ "fireside.document-body": JSON.stringify({ "author:wld_1:ent_1": "AQID", broken: "%%%" }) });
-  const store = createBodyDraftStore(backend, storage);
-  const [draft] = await store.load("author:wld_1:ent_1");
-  assert.deepEqual([...draft.update], [1, 2, 3]);
-  assert.equal(storage.values.has("fireside.document-body"), false);
-  assert.deepEqual([...store.keys()], ["author:wld_1:ent_1"]);
 });
 
 test("subscribers hear about drafts and unsynced documents; forgetting a document removes everything", async () => {

@@ -1,7 +1,8 @@
+import { speakAsNpc, calculate, rollAsGm, narrate } from "../../entities/play/api";
 import type { GameDetail } from "@fireside/api-client";
 import { ActionRow, Banner, Button, Checkbox, Dialog, Field, PanelSection, Select, TextArea, TextInput } from "@fireside/ui";
 import { useMemo, useState } from "react";
-import { useGameBook } from "../../entities/play";
+import { useGameBook } from "../../entities/play/queries";
 import { mediaImageUrl } from "../../shared/api/mediaImage";
 import { errorText } from "../../shared/i18n/errors";
 import { useGameAction } from "./api";
@@ -44,7 +45,7 @@ function ShowImageDialog({ game, close }: { game: GameDetail; close: () => void 
   const chosenChoice = imageChoices.find((choice) => choice.value === effectiveImage);
   const preview = chosenChoice?.assetId ? book.data?.images?.[chosenChoice.assetId] : undefined;
 
-  const submit = useGameAction(game.id, "narration", () => ({
+  const submit = useGameAction(game.id, (client) => narrate(client, game.id, {
     text: caption.trim(),
     doc: selectedDoc,
     image: effectiveImage || null,
@@ -112,15 +113,15 @@ function ToolDialog({ game, tool, close }: { game: GameDetail; tool: Exclude<Too
   const [reason, setReason] = useState("");
   const [action, setAction] = useState("");
   const [target, setTarget] = useState("");
-  const [comparator, setComparator] = useState(">=");
+  const [comparator, setComparator] = useState<">=" | "<=" | ">" | "<">(">=");
   const [secret, setSecret] = useState(false);
 
-  const submit = useGameAction(game.id, tool, () => {
-    if (tool === "npc-lines") return { name: actor, speech: text, action, client_key: key };
+  const submit = useGameAction(game.id, (client) => {
+    if (tool === "npc-lines") return speakAsNpc(client, game.id, { name: actor, speech: text, action, client_key: key });
 
-    if (tool === "calculate") return { code: text, reason, client_key: key };
+    if (tool === "calculate") return calculate(client, game.id, { code: text, reason, client_key: key });
 
-    return { actor, formula: text, reason, secret, target: target.trim() ? Number(target) : null, comparator, client_key: key };
+    return rollAsGm(client, game.id, { actor, basis: "", formula: text, reason, secret, target: target.trim() ? Number(target) : null, comparator, client_key: key });
   }, { onDone: close });
 
   return (
@@ -149,7 +150,7 @@ function ToolDialog({ game, tool, close }: { game: GameDetail; tool: Exclude<Too
       {tool === "gm-rolls" && (
         <>
           <Field label="门槛（可选）"><TextInput type="number" value={target} onChange={setTarget} /></Field>
-          {target && <Field label="成功条件"><Select value={comparator} onChange={setComparator} options={[">=", "<=", ">", "<"].map((value) => ({ value, label: value }))} /></Field>}
+          {target && <Field label="成功条件"><Select value={comparator} onChange={setComparator} options={([">=", "<=", ">", "<"] as const).map((value) => ({ value, label: value }))} /></Field>}
           <Checkbox label="暗骰" checked={secret} onChange={setSecret} />
         </>
       )}

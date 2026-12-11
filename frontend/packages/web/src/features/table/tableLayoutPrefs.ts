@@ -1,3 +1,4 @@
+import { persistence, storageKeys } from "../../shared/persistence.ts";
 import { isJsonObject } from "@fireside/domain/json";
 import type { JsonValue } from "@fireside/domain";
 import {
@@ -20,7 +21,7 @@ export const DEFAULT_TABLE_LAYOUT_PREFS: TableLayoutPrefs = {
   rightWidth: TABLE_WING_LIMITS.right.default,
 };
 
-const STORAGE_PREFIX = "fireside:table-layout:";
+
 
 
 function isFiniteNumber(value: JsonValue | undefined): value is number {
@@ -32,7 +33,7 @@ function isBoolean(value: JsonValue | undefined): value is boolean {
 }
 
 export function tableLayoutStorageKey(gameId: string): string {
-  return `${STORAGE_PREFIX}${gameId}`;
+  return storageKeys.layout(gameId);
 }
 
 export function parseTableLayoutPrefs(raw: string | null): TableLayoutPrefs {
@@ -68,7 +69,7 @@ export function readTableLayoutPrefs(gameId: string): TableLayoutPrefs {
   if (typeof window === "undefined" || !gameId) return DEFAULT_TABLE_LAYOUT_PREFS;
 
   try {
-    return parseTableLayoutPrefs(window.localStorage.getItem(tableLayoutStorageKey(gameId)));
+    return parseTableLayoutPrefs(persistence.local.getItem(tableLayoutStorageKey(gameId)));
   } catch {
     return DEFAULT_TABLE_LAYOUT_PREFS;
   }
@@ -87,7 +88,7 @@ export function writeTableLayoutPrefs(gameId: string, prefs: TableLayoutPrefs): 
   if (prefs.rightCollapsed !== undefined) normalized.rightCollapsed = prefs.rightCollapsed;
 
   try {
-    window.localStorage.setItem(tableLayoutStorageKey(gameId), JSON.stringify(normalized));
+    persistence.local.setItem(tableLayoutStorageKey(gameId), JSON.stringify(normalized));
   } catch {
     // Ignore storage quota or privacy-mode failures.
   }

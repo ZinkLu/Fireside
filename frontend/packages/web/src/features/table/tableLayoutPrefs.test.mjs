@@ -10,7 +10,7 @@ import {
 } from "./tableLayoutPrefs.ts";
 
 test("tableLayoutStorageKey scopes layout preferences per game id", () => {
-  assert.equal(tableLayoutStorageKey("gam_abc"), "fireside:table-layout:gam_abc");
+  assert.equal(tableLayoutStorageKey("gam_abc"), "fireside.table-layout:gam_abc");
   assert.notEqual(tableLayoutStorageKey("gam_1"), tableLayoutStorageKey("gam_2"));
 });
 

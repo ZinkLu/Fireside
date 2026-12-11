@@ -1,9 +1,10 @@
+import { deleteGame } from "../entities/play/api";
 import type { GamePage, GameSummary, ModuleCard as ApiModuleCard, Sample } from "@fireside/api-client";
 import { formatWhen } from "@fireside/domain";
 import { Banner, Button, Dialog, Disclosure, GameList, GameRow, HeroBlock, HeroCastItem, HeroCastList, HoverCard, LobbyHero, Menu, MotionReveal, PanelSection, Tag, ThemeScope, useMediaQuery } from "@fireside/ui";
 import { useEffect, useRef } from "react";
 import { Link } from "react-router";
-import { useGame, useRecentGames } from "../entities/play";
+import { useGame, useRecentGames } from "../entities/play/queries";
 import { mergeRecentGames } from "../entities/playGames";
 import { SeatAvatar } from "../features/table/CastList";
 import { seatColorOf } from "../features/table/seatColor";
@@ -38,7 +39,7 @@ export function GameActionMenu({ game, onDelete }: { game: GameSummary; onDelete
 export function GameDeleteDialog({ game, onClose }: { game: GameSummary; onClose: () => void }) {
   const client = useClient();
 
-  const remove = useAction((target: GameSummary) => client.DELETE(`/games/${target.id}`), {
+  const remove = useAction((target: GameSummary) => deleteGame(client, target.id), {
     invalidate: [qk.playLibrary()],
     successText: "这一局已删除",
     onSuccess: onClose,

@@ -1,8 +1,10 @@
-import type { MediaAsset, Page } from "@fireside/api-client";
+import { qk } from "../../shared/api/qk";
+import { listMedia, uploadMedia } from "../../entities/media/api";
+import type { MediaAsset } from "@fireside/api-client";
 import { Banner, Button, Dialog, FilePicker, Segmented } from "@fireside/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { useMediaAsset } from "../../entities/media";
+import { useMediaAsset } from "../../entities/media/queries";
 import { useClient } from "../../shared/api/client";
 import { mediaImageUrl } from "../../shared/api/mediaImage";
 import { useAction } from "../../shared/api/useAction";
@@ -61,8 +63,8 @@ export function AvatarPickerDialog({
   const currentImage = currentAsset.data?.image;
 
   const media = useQuery({
-    queryKey: ["media", worldId, "document-avatars"],
-    queryFn: () => client.GET<Page<MediaAsset>>(`/worlds/${worldId}/media`, { query: { kind: "image", limit: 100 } }),
+    queryKey: qk.documentAvatars(worldId),
+    queryFn: () => listMedia(client, worldId, { kind: "image", limit: 100 }),
   });
 
   const chooseAsset = (asset: MediaAsset) => {
@@ -83,10 +85,10 @@ export function AvatarPickerDialog({
 
       const role = isBody ? "reference" : isCover ? "cover" : "portrait";
 
-      return client.upload<MediaAsset>(`/worlds/${worldId}/media`, file, { title, role });
+      return uploadMedia(client, worldId, file, { title, role });
     },
     {
-      invalidate: [["media", worldId]],
+      invalidate: [qk.media(worldId)],
       onSuccess: (asset) => { chooseAsset(asset); },
       onError: () => true,
     },

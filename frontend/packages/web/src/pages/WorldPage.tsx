@@ -1,9 +1,10 @@
-import type { WorldDetail, WorldWorkspace } from "@fireside/api-client";
+import { deleteWorld, forkWorld as copyWorld, updateWorld } from "../entities/worlds/api";
+import type { WorldWorkspace } from "@fireside/api-client";
 import { Banner, Button, Dialog, Field, Select, TextArea, TextInput, type MenuItem } from "@fireside/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router";
-import { useWorld } from "../entities/world";
+import { useWorld } from "../entities/worlds/queries";
 import { ruleOptions, useRules } from "../entities/rules/api";
 import { useClient } from "../shared/api/client";
 import { qk } from "../shared/api/qk";
@@ -31,8 +32,8 @@ function WorldEditorContent({ world }: { world: WorldWorkspace }) {
 
   const patchWorld = (body: { name?: string; description?: string; rules?: string }) => {
     const run = queue.current.then(async () => {
-      const updated = await client.PATCH<WorldDetail>(`/worlds/${worldId}`, { body });
-      qc.setQueryData<WorldDetail>(qk.world(worldId), (prev) => (prev ? { ...prev, ...updated } : updated));
+      const updated = await updateWorld(client, worldId, body);
+      qc.setQueryData<WorldWorkspace>(qk.world(worldId), (prev) => prev && { ...prev, ...updated });
       void qc.invalidateQueries({ queryKey: qk.worlds() });
 
       return updated;
@@ -43,13 +44,13 @@ function WorldEditorContent({ world }: { world: WorldWorkspace }) {
     return run;
   };
 
-  const removeWorld = useAction(() => client.DELETE(`/worlds/${worldId}`), {
+  const removeWorld = useAction(() => deleteWorld(client, worldId), {
     invalidate: [qk.worlds()],
     onSuccess: () => { void navigate(APP_MODULES.worlds.to); },
     onError: () => true,
   });
 
-  const forkWorld = useAction((name: string) => client.POST<WorldDetail>(`/worlds/${worldId}/fork`, { body: { name } }), {
+  const forkWorld = useAction((name: string) => copyWorld(client, worldId, { name }), {
     invalidate: [qk.worlds()],
     successText: "已复制世界",
     onSuccess: (copy) => { setDialog(null); void navigate(`/worlds/${copy.id}`); },

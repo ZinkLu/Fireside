@@ -1,3 +1,4 @@
+import { persistence, storageKeys } from "./persistence.ts";
 // Index sessionStorage drafts by tab identity and editing scope.
 // Retain drafts on refresh and navigation. Confirm before closing a tab with unsaved changes.
 // Document bodies keep their unsent edits in the IndexedDB draft store instead (bodyDrafts.ts).
@@ -31,7 +32,7 @@ function loadAll(): Map<string, Map<string, unknown>> {
 
   try {
     for (const storageKey of stores.keys()) {
-      const value: unknown = JSON.parse(sessionStorage.getItem(storageKey) ?? "{}");
+      const value: unknown = JSON.parse(persistence.session.getItem(storageKey) ?? "{}");
       const validate = stores.get(storageKey);
 
       if (isJsonObject(value) && validate) {
@@ -94,7 +95,7 @@ function storageOf<T>(storageKey: string, isValue: (value: unknown) => value is 
       entries.set(storageKey, store);
 
       try {
-        sessionStorage.setItem(storageKey, JSON.stringify(Object.fromEntries(store)));
+        persistence.session.setItem(storageKey, JSON.stringify(Object.fromEntries(store)));
       } catch {
         // The current tab retains the draft when persistence fails.
       }
@@ -142,7 +143,7 @@ function isDocumentDraft(value: unknown): value is DocumentDraft {
     && isCharacterMeta(meta);
 }
 
-const documentStore = storageOf("fireside.document-metadata", isDocumentDraft);
+const documentStore = storageOf(storageKeys.metadata, isDocumentDraft);
 
 export const documentDraftKey = (worldId: string, entityId: string) => `${documentIdentity()}:${worldId}:${entityId}`;
 export const readDocumentDraft = (key: string) => documentStore.read(key);
