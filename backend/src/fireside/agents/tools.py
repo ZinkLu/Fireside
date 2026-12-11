@@ -50,8 +50,7 @@ class TurnDeps:
     fatal: BaseException | None = None
     private_records: Callable[[], Awaitable[str]] | None = None
     completion_check: Callable[[], Awaitable[str | None]] | None = None
-    # What a summary of this conversation keeps, whether the run's history overflows the context window or a stored
-    # session is compacted in the background; empty for the loop's generic default. The private records follow it.
+    # What a background summary keeps. The current private records follow it verbatim.
     compaction_focus: str = ""
 
     def check_cancel(self) -> None:

@@ -31,7 +31,6 @@ from fireside.models.play import (
     EventVisibility,
     GmAction,
     RollAction,
-    SeatAgentSession,
     SpeakAction,
     StateItem,
     Step,
@@ -2404,58 +2403,4 @@ async def test_background_compaction_summarizes_the_gm_and_a_seat_with_their_own
         for seat, held in ((gm, "director_brief"), (mara, "The private bell number is 712.")):
             records = await bench.turns.private_records(seat)
             assert held in records
-            assert await _summary(repos, seat.id) == f"The bell rang twice.\n\nCurrent private records\n{records}"
-
-
-async def test_an_overflowing_turn_summarizes_with_the_focus_of_its_role(bench, monkeypatch):
-    window = ModelConfig(provider="test", model="window", context_window=12_288, tools=True)
-    gateway = build_gateway(
-        LlmConfig(model="test:window", models={"test:window": window}),
-        repos=bench.env.repos,
-        transaction=transaction_scope,
-        clock=bench.env.clock,
-        secrets=InMemorySecretsStore(),
-    )
-    # A long verbatim tail leaves a wide band of history sizes that pass the guard yet summarize within the window.
-    templates = _Templates(HarnessSettings(compact_keep_messages=20))
-    monkeypatch.setattr(bench.turns, "agent_host", AgentHost(gateway, templates=templates))
-    requests: dict[Purpose, list[str]] = {Purpose.gm_turn: [], Purpose.seat_turn: []}
-    for purpose, seen in requests.items():
-
-        def respond(messages, seed, *, play=TestProviderControl.responder(purpose), seen=seen):
-            # The in-run summary goes out on the turn's own purpose, ahead of the turn's request.
-            if messages[-1].content.startswith(SUMMARY_OPENING):
-                seen.append(messages[-1].content)
-                return "The bell rang twice."
-            return play(messages, seed)
-
-        TestProviderControl.register_responder(purpose, respond)
-    game = await bench.open()
-    seats = await bench.seats(game.id)
-    gm, mara = seats["GM"], seats["Mara"]
-    async with bench.env.write():
-        # Each conversation is past its turns' overflow guard at 95% of the window, while the part it summarizes
-        # still fits the window; the GM's longer prefix needs fewer beats.
-        for seat in (gm, mara):
-            await bench.env.repos.seat_agent_sessions.put(
-                SeatAgentSession(
-                    seat_id=seat.id, model_id="test:window", last_synced_seq=0, input_seq=0, messages_json="[]"
-                )
-            )
-    await _inflate(bench, gm.id, beats=34)
-    await _inflate(bench, mara.id, beats=38)
-    async with bench.env.write():
-        await bench.table.call_on(game.id, [mara.id])
-        await bench.table.reveal(game.id, seats=[mara.id], title="Cipher", text="The private bell number is 712.")
-    await bench.turns.run(game.id, mara.id)
-    await bench.turns.run(game.id, gm.id)
-    [gm_request] = requests[Purpose.gm_turn]
-    [seat_request] = requests[Purpose.seat_turn]
-    _assert_role_focus(gm_request, gm=True)
-    _assert_role_focus(seat_request, gm=False)
-    # The turn stores its summarized history, the summary followed by the seat's own current records, verbatim.
-    async with bench.env.read() as repos:
-        for seat in (gm, mara):
-            records = await bench.turns.private_records(seat)
-            assert "The private bell number is 712." in records
             assert await _summary(repos, seat.id) == f"The bell rang twice.\n\nCurrent private records\n{records}"

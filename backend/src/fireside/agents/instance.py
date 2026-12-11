@@ -93,19 +93,16 @@ class AgentInstance:
         output_budget: ToolOutputBudget | None = None,
         trace_context: dict[str, str | int] | None = None,
         previous_model: str | None = None,
-        private_records: Callable[[], Awaitable[str]] | None = None,
         completion_check: Callable[[], Awaitable[str | None]] | None = None,
         tool_choice: ToolChoice = "auto",
-        compaction_focus: str = "",
         append_template_prompt: bool = True,
         ephemeral_prompt: str = "",
         agent: LoopAgent | None = None,
     ) -> InstanceResult[OutT]:
         """Run the agent and record the trace, including failures.
 
-        With `tool_choice="none"` the tools stay advertised but the model is asked for text only. Should the history
-        overflow the context window during the run, its summary keeps what `compaction_focus` names; empty leaves the
-        loop's generic default. The role template's system prompt follows the instructions unless
+        With `tool_choice="none"` the tools stay advertised but the model is asked for text only. The role
+        template's system prompt follows the instructions unless
         `append_template_prompt` is false: then the instructions are sent as given, because the caller placed that
         prompt in them itself or left it out. An ephemeral prompt follows the prompt behind a cache boundary in this
         run's requests: the trace records it as sent, and the returned session leaves it out. `on_text` follows each
@@ -126,9 +123,7 @@ class AgentInstance:
             config=self.config,
             max_tool_calls=max_tool_calls,
             output_budget=output_budget,
-            private_records=private_records,
             completion_check=completion_check,
-            compaction_focus=compaction_focus,
         )
         request = LoopRequest(
             purpose=self.purpose,
