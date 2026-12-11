@@ -4,10 +4,18 @@ from datetime import UTC, datetime, timedelta
 from email.utils import format_datetime
 
 import httpx
+import httpx2
 import pytest
 from fireside_kernel.redaction import MASK, Redactor
 from fireside_llmkit.errors import ProviderFailure, ProviderRejected, ProviderTransient, ProviderUnavailable
-from fireside_llmkit.http import error_message, guarded, make_client, parse_retry_after, raise_for_status
+from fireside_llmkit.http import (
+    error_message,
+    guarded,
+    make_client,
+    parse_retry_after,
+    raise_for_status,
+    transport_failure,
+)
 
 SECRET = "sk-llmkit-test-secret-0123456789"
 
@@ -144,6 +152,22 @@ def test_other_http_errors_mean_the_provider_is_unavailable(exc):
     with pytest.raises(ProviderUnavailable) as caught:
         guarded("acme", raising(exc))
     assert caught.value.reason == "unreachable" and caught.value.message == str(exc)
+
+
+@pytest.mark.parametrize(
+    ("exc", "expected", "message"),
+    [
+        (httpx2.ReadTimeout("slow"), ProviderTransient, "timeout"),
+        (httpx2.ConnectError("refused"), ProviderTransient, "unreachable"),
+        (httpx2.RemoteProtocolError("closed"), ProviderTransient, "unreachable"),
+        (httpx2.ReadError("reset"), ProviderTransient, "unreachable"),
+        (httpx2.WriteError("reset"), ProviderTransient, "unreachable"),
+        (httpx2.UnsupportedProtocol("unsupported"), ProviderUnavailable, "unsupported"),
+    ],
+)
+def test_pooled_http_errors_keep_the_same_failure_classification(exc, expected, message):
+    failure = transport_failure("acme", exc)
+    assert isinstance(failure, expected) and failure.message == message
 
 
 def test_guarded_leaves_other_exceptions_alone():

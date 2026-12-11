@@ -34,7 +34,8 @@ from fireside_kernel.context import trace_id as trace_id_var
 from fireside_kernel.errors import DomainError, ErrorCode, ProviderError, ValidationError
 from fireside_kernel.money import cost_from_tokens
 from fireside_llmkit.errors import ProviderFailure, ProviderTransient, ProviderUnavailable
-from fireside_llmkit.http import raise_for_status, transport_failure
+from fireside_llmkit.http import transport_failure
+from fireside_llmkit.pool import Endpoint, HttpClientPool
 from fireside_llmkit.retry import delay_for, pause, retry_schedule
 from pydantic import BaseModel, ConfigDict, Field, create_model
 from pydantic_ai import Agent, ModelRetry, RunContext
@@ -106,11 +107,13 @@ class TypeSafeProvider:
         base_url: str,
         key: Callable[[], str | None],
         *,
+        clients: HttpClientPool,
         transport: httpx.BaseTransport | None = None,
     ) -> None:
         self.name = name
         self.base_url = base_url.rstrip("/")
         self.key = key
+        self.clients = clients
         self.transport = transport
 
     async def answer(self, model: str, request: DecisionRequest, *, timeout_s: float) -> object:
@@ -120,30 +123,16 @@ class TypeSafeProvider:
         body = system_one_body(model, request)
         headers = {"Authorization": f"Bearer {key}"}
         try:
-            response = await self._post(body, headers, timeout_s)
+            pooled = self.clients.client(
+                Endpoint.of(self.name, self.base_url, key), timeout_s=timeout_s, transport=self.transport
+            )
+            return await pooled.post_json(
+                f"{self.base_url}{SYSTEM_ONE_PATH}", body=body, headers=headers, timeout_s=timeout_s
+            )
         except httpx.HTTPError as exc:
             raise transport_failure(self.name, exc) from exc
-        raise_for_status(response, self.name)
-        try:
-            return response.json()
         except ValueError as exc:
             raise MalformedAnswer("the response body is not JSON") from exc
-
-    async def _post(self, body: dict[str, Any], headers: dict[str, str], timeout_s: float) -> httpx.Response:
-        url = f"{self.base_url}{SYSTEM_ONE_PATH}"
-        transport = self.transport
-        if transport is None or isinstance(transport, httpx.AsyncBaseTransport):
-            async with httpx.AsyncClient(timeout=timeout_s, transport=transport) as client:
-                return await client.post(url, json=body, headers=headers)
-        sync_transport = transport
-
-        def send() -> httpx.Response:  # A synchronous test transport, as the gateway's other adapters accept.
-            with httpx.Client(timeout=timeout_s, transport=sync_transport) as client:
-                response = client.post(url, json=body, headers=headers)
-                response.read()
-                return response
-
-        return await asyncio.to_thread(send)
 
 
 class OfflineProvider:
@@ -463,6 +452,7 @@ def _provider(gateway: Gateway, purpose: Purpose, lane: DecisionModelConfig, ctx
         lane.provider,
         endpoint.base_url,
         lambda: gateway.secrets.get(lane.provider),
+        clients=gateway.models.http,
         transport=gateway.adapters.transport,
     )
 
