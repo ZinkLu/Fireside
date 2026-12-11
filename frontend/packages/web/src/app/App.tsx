@@ -7,7 +7,6 @@ import { NotFoundPage } from "../pages/NotFoundPage";
 import { ClientProvider } from "../shared/api/ClientProvider";
 import { DOCUMENT_WORKSPACE_ROUTE_ID, VIEWPORT_FIT_HANDLE, WIDE_WINDOW_HANDLE } from "../shared/modules";
 import { NoticeProvider } from "../shared/ui/NoticeProvider";
-import { ConfirmationProvider } from "../shared/ui/ConfirmationProvider";
 import { LaunchTransitionProvider } from "../shared/ui/LaunchTransitionProvider";
 import { AppShell } from "./AppShell";
 import { RouteError } from "./RouteError";
@@ -63,9 +62,9 @@ export function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <ClientProvider>
-        <NoticeProvider><ConfirmationProvider><LaunchTransitionProvider>
+        <NoticeProvider><LaunchTransitionProvider>
           <Suspense fallback={<div className="app-loading" role="status">正在打开 Fireside…</div>}><RouterProvider router={router} /></Suspense>
-        </LaunchTransitionProvider></ConfirmationProvider></NoticeProvider>
+        </LaunchTransitionProvider></NoticeProvider>
       </ClientProvider>
     </QueryClientProvider>
   );

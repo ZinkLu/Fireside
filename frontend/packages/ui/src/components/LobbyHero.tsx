@@ -84,7 +84,7 @@ export function HeroCallout({ icon, label, title, urgent = false, trailing, clas
 }
 
 export interface LobbyHeroProps {
-  /** Status pill at the upper left (for example "进行中" or "开始跑团"). */
+  /** Status pill at the upper left (for example an active or new game). */
   status?: ReactNode;
   /** Highlight the status pill with a live indicator dot. */
   live?: boolean;

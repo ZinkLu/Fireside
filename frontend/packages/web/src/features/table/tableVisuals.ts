@@ -98,7 +98,7 @@ export function clueImageAlt(detail: Pick<GameEvent["detail"], "knowledge_title"
  * Resolve the scene background image for the current view or a playback cursor sequence.
  *
  * When cursorSeq is omitted (live table), follows game.scene_place (which the server zeroes for away viewers).
- * When cursorSeq is supplied (playback cursor, #68), follows the latest visible scene event at or before cursorSeq.
+ * When cursorSeq is supplied (playback cursor), follows the latest visible scene event at or before cursorSeq.
  */
 export function sceneImageAt(
   game: Pick<GameDetail, "scene_place" | "scene_image" | "images">,

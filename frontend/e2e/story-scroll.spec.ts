@@ -130,6 +130,10 @@ for (const touch of [false, true]) {
           await expect(gm).toHaveValue(draft);
           await page.screenshot({ path: info.outputPath("phone-large-text-keyboard-height.png") });
           await page.setViewportSize(viewport);
+          // Mobile Chrome publishes visualViewport.resize after the layout viewport changes.
+          await expect.poll(() => page.evaluate(() => window.visualViewport?.height)).toBe(viewport.height);
+          await expect(gm).toBeInViewport();
+          await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => { done(); }))));
         }
 
         const shortBox = await dialogue.boundingBox();

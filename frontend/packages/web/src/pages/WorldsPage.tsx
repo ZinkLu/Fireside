@@ -1,16 +1,13 @@
 import type { WorldDetail } from "@fireside/api-client";
 import { markdownPreview } from "@fireside/domain";
-import { Button, MotionReveal, ProceduralCover, ThemeScope } from "@fireside/ui";
+import { Button, MotionReveal, ProceduralCover, ThemeScope, EmptyState, Icon, SearchField } from "@fireside/ui";
 import { useState } from "react";
 import { Link } from "react-router";
 import { useWorlds } from "../entities/world";
 import { NewWorldDialog } from "../features/authoring/NewWorldDialog";
 import { APP_MODULES } from "../shared/modules";
 import { useAppTheme } from "../shared/appTheme";
-import { EmptyState } from "../shared/ui/EmptyState";
-import { Icon } from "../shared/ui/Icon";
 import { QueryState } from "../shared/ui/QueryState";
-import { SearchField } from "../shared/ui/SearchField";
 import "../features/modules/modules.css";
 import "../shared/studio-desk.css";
 

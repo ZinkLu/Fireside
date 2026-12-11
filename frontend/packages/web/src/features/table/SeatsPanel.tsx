@@ -1,5 +1,6 @@
+import { isJsonObject } from "@fireside/domain/json";
 import type { GameDetail, InviteOut, InviteStatus, SeatOccupant, SeatPublic } from "@fireside/api-client";
-import { humanOccupantLabel, isString, type JsonObject, type JsonValue } from "@fireside/domain";
+import { humanOccupantLabel, isString, type JsonValue } from "@fireside/domain";
 import {
   Banner,
   GM_OCCUPANT_OPTIONS,
@@ -29,9 +30,6 @@ function inviteStorageKey(gameId: string, seatId: string): string {
   return `${INVITE_STORAGE_PREFIX}${gameId}:${seatId}`;
 }
 
-function isJsonObject(value: JsonValue): value is JsonObject {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function readStoredInvite(gameId: string, seatId: string): InviteOut | null {
   if (typeof window === "undefined") return null;
@@ -308,7 +306,7 @@ function SeatRow({
 }
 
 /**
- * Clean grouped seating roster where choosing "留给朋友" automatically opens the invite link popup.
+ * Clean grouped seating roster where choosing the open-seat option automatically opens the invite link popup.
  * An owner seated as a character has no GM desk, so the GM persona fixed at the opening shows here, below the GM seat.
  */
 export function SeatsPanel({ game }: { game: GameDetail }) {

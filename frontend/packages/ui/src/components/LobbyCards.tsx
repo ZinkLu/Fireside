@@ -104,7 +104,7 @@ export interface ModuleCardCoverImage {
 }
 
 export interface ModuleCardProps {
-  /** Subtle top eyebrow text (for example version or "示例模组"). */
+  /** Subtle top eyebrow text (for example version or a sample module). */
   kicker?: ReactNode;
   /** Optional warning or status tag in the header. */
   badge?: ReactNode;

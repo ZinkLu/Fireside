@@ -6,7 +6,7 @@ import { Button, Disclosure, Field, SearchField, Segmented, TextInput } from "@f
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { useGameBook } from "../../entities/play";
-import { folderPathOf, formatAttrValue } from "../../entities/wiki/editorTypes";
+import { folderPathOf, formatAttrValue } from "../../entities/documents/editorTypes";
 import { useClient } from "../../shared/api/client";
 import { scopedImageResolver } from "../../shared/api/mediaImage";
 import { QueryState } from "../../shared/ui/QueryState";
@@ -91,7 +91,7 @@ function RuleLookup({ gameId, core, coreImages }: { gameId: string; core: string
       onChange={() => undefined}
       imageTools={{ resolve: scopedImageResolver(images) }}
       readOnly
-      onWikiLinkClick={readRule}
+      onDocumentLinkClick={readRule}
     />
   );
 

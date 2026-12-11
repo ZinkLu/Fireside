@@ -16,7 +16,7 @@ export function savePendingReply(pending: PendingReply) {
   try {
     sessionStorage.setItem(KEY, JSON.stringify(pending));
   } catch {
-    // 存不下只是失去"重启后还回草稿"，发送照常进行
+    // Sending continues when draft storage is unavailable.
   }
 }
 
@@ -42,6 +42,6 @@ export function clearPendingReply(replyId: string) {
   try {
     if (loadPendingReply()?.replyId === replyId) sessionStorage.removeItem(KEY);
   } catch {
-    // 同上
+    // Storage may be unavailable.
   }
 }

@@ -321,7 +321,7 @@ test("Formatting preserves keyboard focus, selections, undo and serialized Markd
   const body = page.locator(".fs-document-content");
 
   await selectWithKeys(page, 0, 4, 2);
-  expect(await selectedText(page)).toBe("灰港");
+  await expect.poll(() => selectedText(page)).toBe("灰港");
   // Right under the bar there is no room above the selection: its selection tools open below it instead of covering the bar.
   const selection = page.getByRole("toolbar", { name: "选区操作" });
   await expect(selection).toBeVisible();
@@ -333,8 +333,8 @@ test("Formatting preserves keyboard focus, selections, undo and serialized Markd
 
   await bar.getByRole("button", { name: "粗体" }).click();
   await expect(bar.getByRole("button", { name: "粗体" })).toHaveAttribute("aria-pressed", "true");
-  expect(await selectedText(page)).toBe("灰港");
-  expect(await editorFocused(page)).toBe(true);
+  await expect.poll(() => selectedText(page)).toBe("灰港");
+  await expect.poll(() => editorFocused(page)).toBe(true);
 
   // Keyboard only: Alt+F10 reaches the bar, arrows open and walk the style menu, and the keys are back in the text at once.
   await page.keyboard.press("Alt+F10");
@@ -344,11 +344,11 @@ test("Formatting preserves keyboard focus, selections, undo and serialized Markd
   await page.keyboard.press("ArrowDown");
   await expect(page.getByRole("menuitem", { name: "二级标题" })).toBeFocused();
   await page.keyboard.press("Enter");
-  expect(await editorFocused(page)).toBe(true);
+  await expect.poll(() => editorFocused(page)).toBe(true);
   await expect(body.locator("h2")).toHaveText("第一段写灰港。");
   await expect(body.locator("p")).toHaveText(["第二段写码头。"]);
   await expect(bar.getByRole("button", { name: "段落样式：二级标题" })).toBeVisible();
-  expect(await selectedText(page)).toBe("灰港");
+  await expect.poll(() => selectedText(page)).toBe("灰港");
 
   await page.keyboard.press("Control+Z");
   await expect(body.locator("h2")).toHaveCount(0);
@@ -362,8 +362,8 @@ test("Formatting preserves keyboard focus, selections, undo and serialized Markd
   await page.keyboard.press("ArrowRight");
   await expect(bar.getByRole("button", { name: "粗体" })).toBeFocused();
   await page.keyboard.press("Escape");
-  expect(await editorFocused(page)).toBe(true);
-  expect(await selectedText(page)).toBe("灰港");
+  await expect.poll(() => editorFocused(page)).toBe(true);
+  await expect.poll(() => selectedText(page)).toBe("灰港");
   await expect(bar.getByRole("button", { name: "粗体" })).toHaveAttribute("aria-pressed", "true");
 
   await expect.poll(async () => (await readEntity(request, entity.id)).body_markdown).toBe("## 第一段写**灰港**。\n\n第二段写码头。");
@@ -387,7 +387,7 @@ test("Insert and edit tables with the toolbar and slash menu", async ({ page, re
   // A selection is never replaced: the table goes below the paragraph that holds it, and the keys are in its first cell at once.
   await selectWithKeys(page, 0, 0, 2);
   await tableAction("插入表格");
-  expect(await editorFocused(page)).toBe(true);
+  await expect.poll(() => editorFocused(page)).toBe(true);
   await expect(body.locator("> *")).toHaveCount(3);
   await expect(body.locator("> p").first()).toHaveText("港口的规矩。");
   await page.keyboard.type("名称");
@@ -422,7 +422,7 @@ test("Insert and edit tables with the toolbar and slash menu", async ({ page, re
   await page.keyboard.press("Escape");
   await expect(bar.getByRole("button", { name: "表格" })).toBeFocused();
   await page.keyboard.press("Escape");
-  expect(await editorFocused(page)).toBe(true);
+  await expect.poll(() => editorFocused(page)).toBe(true);
 
   // The `/` menu replaces the empty line it was typed on.
   await page.keyboard.press("Enter");
@@ -529,7 +529,7 @@ test("Reload restores pending updates and preserves formatted wiki links", async
   const url = `/worlds/${world.id}?doc=${entity.id}`;
   await page.goto(url);
   const body = page.getByRole("textbox", { name: "正文", exact: true });
-  await expect(body.locator("strong [data-wiki-target]")).toHaveText("码头");
+  await expect(body.locator("strong [data-document-target]")).toHaveText("码头");
   wire.pause();
   await body.locator("p").nth(1).click();
   await page.keyboard.press("End");
@@ -541,7 +541,7 @@ test("Reload restores pending updates and preserves formatted wiki links", async
   wire.reconnect();
   await page.reload();
   await expect(body.locator("p").nth(1)).toHaveText("灯塔停电");
-  await expect(body.locator("strong [data-wiki-target]")).toHaveText("码头");
+  await expect(body.locator("strong [data-document-target]")).toHaveText("码头");
   await expect.poll(async () => (await readEntity(request, entity.id)).body_markdown).toBe("**[[码头]]**\n\n灯塔停电");
   // Once the server has stored the merged edit, the draft is gone.
   await expect.poll(() => storedDrafts(page)).toEqual([]);
@@ -780,11 +780,11 @@ test("Same-named documents in different folders bind by entityId and pasted Mark
 
   await page.goto(`/worlds/${world.id}?doc=${journalId}`);
   const body = page.getByRole("textbox", { name: "正文", exact: true });
-  await expect(body.locator(`[data-wiki-entity-id="${ch1Id}"]`)).toHaveText("地图");
-  await expect(body.locator(`[data-wiki-entity-id="${ch2Id}"]`)).toHaveText("南图");
+  await expect(body.locator(`[data-document-entity-id="${ch1Id}"]`)).toHaveText("地图");
+  await expect(body.locator(`[data-document-entity-id="${ch2Id}"]`)).toHaveText("南图");
 
   // Ctrl+Click bound entityId link jumps straight to Chapter 2's Map even though Chapter 1 also has "地图".
-  await body.locator(`[data-wiki-entity-id="${ch2Id}"]`).click({ modifiers: ["Control"] });
+  await body.locator(`[data-document-entity-id="${ch2Id}"]`).click({ modifiers: ["Control"] });
   await expect(page).toHaveURL(new RegExp(`doc=${ch2Id}`));
   await expect(body).toContainText("南湾暗流。");
 
@@ -799,7 +799,7 @@ test("Same-named documents in different folders bind by entityId and pasted Mark
   });
   await expect(body.locator("h2")).toHaveText("航线记录");
   await expect(body.locator("strong")).toHaveText("暗礁");
-  await expect(body.locator('[data-wiki-target="第一章/地图"]')).toHaveText("地图");
+  await expect(body.locator('[data-document-target="第一章/地图"]')).toHaveText("地图");
   await expect.poll(async () => (await readEntity(request, ch2Id)).body_markdown).toContain("## 航线记录");
   expect(errors).toEqual([]);
 });

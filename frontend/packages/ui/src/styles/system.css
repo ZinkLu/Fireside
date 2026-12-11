@@ -17,7 +17,6 @@
 @import "./character-select.css";
 @import "./layout.css";
 @import "./page.css";
-@import "./section-nav.css";
 
 /* Use Rubik Variable for Latin characters. Glow Sans SC supplies Chinese punctuation. */
 @font-face {

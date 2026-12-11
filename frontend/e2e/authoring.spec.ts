@@ -244,7 +244,7 @@ test("Sample rules supply document types, attributes and a working calculator", 
   await expect(page.getByRole("tree", { name: "规则文件" })).toBeVisible();
   await page.getByRole("treeitem", {name: "Core Rules"}).click();
   await expect(page.getByRole("textbox", {name: "标题"})).toHaveValue("Core Rules");
-  await page.locator('[data-wiki-target="D20 Tests"]').first().click({modifiers: ["ControlOrMeta"]});
+  await page.locator('[data-document-target="D20 Tests"]').first().click({modifiers: ["ControlOrMeta"]});
   await expect(page.getByRole("textbox", {name: "标题"})).toHaveValue("D20 Tests");
   await page.getByRole("button", { name: "规则试跑" }).click();
   const sandbox = page.getByRole("dialog", { name: "规则试跑" });

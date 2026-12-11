@@ -22,6 +22,7 @@ import {
   WingResizeHandle,
   type PlaybackSourceEvent,
   type StoryPlaybackController,
+  Icon,
 } from "@fireside/ui";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
@@ -29,7 +30,6 @@ import { Link } from "react-router";
 import { gameViewKey } from "../../shared/api/qk";
 import { APP_MODULES } from "../../shared/modules";
 import { useReadingPrefs } from "../../shared/readingPrefs";
-import { Icon } from "../../shared/ui/Icon";
 import { QueryState } from "../../shared/ui/QueryState";
 import { CastList } from "./CastList";
 import { EndedDockBar, EndedSummary } from "./EndedSummary";

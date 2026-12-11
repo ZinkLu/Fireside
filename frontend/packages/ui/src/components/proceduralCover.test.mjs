@@ -22,15 +22,15 @@ test("five-theme procedural cover color snapshots follow ThemeScope", () => {
 
     return {
       id: theme.id,
-      accent: style["--gap-t-cover-accent"],
-      fire: style["--gap-t-cover-fire"],
-      ground: style["--gap-t-cover-ground"],
-      panel: style["--gap-t-cover-panel"],
-      sealInk: style["--gap-t-cover-seal-ink"],
-      weight: style["--gap-t-cover-weight"],
-      angle: style["--gap-t-cover-angle"],
-      fireX: style["--gap-t-cover-fire-x"],
-      sealTurn: style["--gap-t-seal-turn"],
+      accent: style["--cover-accent"],
+      fire: style["--cover-fire"],
+      ground: style["--cover-ground"],
+      panel: style["--cover-panel"],
+      sealInk: style["--cover-seal-ink"],
+      weight: style["--cover-weight"],
+      angle: style["--cover-angle"],
+      fireX: style["--cover-fire-x"],
+      sealTurn: style["--seal-turn"],
     };
   });
 

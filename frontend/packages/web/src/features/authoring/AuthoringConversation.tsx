@@ -1,12 +1,11 @@
 // glossary-exception: Read-only YAML model status and diagnostics.
 import { authoringStarters } from "./model";
-import { Banner, Button, Disclosure, FollowLatestCue, Select, TextArea, useFollowLatest, useStreamingReveal } from "@fireside/ui";
+import { Banner, Button, Disclosure, FollowLatestCue, Select, TextArea, useFollowLatest, useStreamingReveal, Icon } from "@fireside/ui";
 import { useEffect, useId, useRef, useState } from "react";
 import { isApiError } from "@fireside/api-client";
 import { useRuntimePolicy } from "../../entities/models";
 import { AgentEngineBadge } from "../../shared/ui/AgentEngineBadge";
 import { errorText } from "../../shared/i18n/errors";
-import { Icon } from "../../shared/ui/Icon";
 import { QueryState } from "../../shared/ui/QueryState";
 import { useAuthoringWorkspace, type AuthoringScopeKind } from "./context";
 import { AuthoringSources, ProposalReview } from "./ProposalReview";

@@ -6,7 +6,7 @@ import { Banner, Button, Dialog, Icon, Menu, TextInput } from "@fireside/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useId, useMemo, useRef, useState } from "react";
 import { useMediaAsset, useMediaImages } from "../../entities/media";
-import { findDocTypeSchema, formatAttrValue, seatOptionOf, toIconName, type SeatOption } from "../../entities/wiki/editorTypes";
+import { findDocTypeSchema, formatAttrValue, seatOptionOf, toIconName, type SeatOption } from "../../entities/documents/editorTypes";
 import { useAuthoring } from "../../features/authoring/context";
 import { useClient } from "../../shared/api/client";
 import { faceImageUrl, stageImageUrl, toDocumentImageAsset } from "../../shared/api/mediaImage";
@@ -19,7 +19,7 @@ import { ResourceDocument } from "../../shared/world/WorldResources";
 import { AvatarPickerDialog } from "./AvatarPickerDialog";
 import { ModuleFrontPagePreview } from "../../features/modules/ModuleFrontPagePreview";
 import { DocumentPropertyPicker } from "./DocumentPropertyPicker";
-import { useWikiEditor } from "./useWikiEditor";
+import { useDocumentEditor } from "./useDocumentEditor";
 import { trackEditorPosition } from "./workspacePosition";
 import { SchemaProperties } from "./SchemaProperties";
 
@@ -82,7 +82,7 @@ const SEAT_LABELS: Readonly<Record<SeatOption, string>> = {
 };
 
 export function EntityDocEditor({entity, schema, mentions, moduleId, frontPageTitle, resolveMention, scope, defaultReadOnly = false, onOpenDoc, deleting, onDelete}: Props) {
-  const editor = useWikiEditor(entity);
+  const editor = useDocumentEditor(entity);
   const fields = editor.draft;
   const sync = useEntryCollaboration(entity.container_id, entity.id);
   // A stable binding: the editor rebuilds its extensions whenever this object changes.

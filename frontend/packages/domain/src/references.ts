@@ -1,10 +1,10 @@
 /** Explicit links only. Matching is limited to the current world's visible, active entries. */
-export interface WikiEntry { id: string; container_id: string; name: string; aliases: readonly string[] }
+export interface DocumentEntry { id: string; container_id: string; name: string; aliases: readonly string[] }
 
-export type WikiSpan = { kind: "text" | "code" | "strong" | "em"; text: string } | { kind: "link"; text: string; target: string };
+export type DocumentSpan = { kind: "text" | "code" | "strong" | "em"; text: string } | { kind: "link"; text: string; target: string };
 
-export function wikiSpans(text: string): WikiSpan[] {
-  const spans: WikiSpan[] = [];
+export function documentSpans(text: string): DocumentSpan[] {
+  const spans: DocumentSpan[] = [];
   const pattern = /\\([\\[\]*_`])|`([^`]+)`|\[\[([^\]\n]+)\]\]|\[([^\]\n]+)\]\(([^\s)]+)\)|\*\*([^*]+)\*\*|(?<![\p{L}\p{N}])__([^_\n]+)__(?![\p{L}\p{N}])|\*([^*]+)\*|(?<![\p{L}\p{N}])_([^_\n]+)_(?![\p{L}\p{N}])/gu;
   let from = 0;
 
@@ -29,7 +29,7 @@ export function wikiSpans(text: string): WikiSpan[] {
 /** Plain author-facing preview; source Markdown remains unchanged when a library card is shown. */
 export function markdownPreview(content: string): string {
   const inline = (text: string): string => {
-    const spans = wikiSpans(text);
+    const spans = documentSpans(text);
 
     return spans.map((span, index) => {
       if (span.kind === "code") return span.text;
@@ -67,9 +67,9 @@ export function markdownPreview(content: string): string {
   return parts.join(" ").replace(/\s+/g, " ").trim();
 }
 
-export type WikiLink = { kind: "entry"; id: string } | { kind: "external"; href: string } | { kind: "missing" };
+export type DocumentLink = { kind: "entry"; id: string } | { kind: "external"; href: string } | { kind: "missing" };
 
-export function resolveWikiLink(target: string, worldId: string, entries: readonly WikiEntry[]): WikiLink {
+export function resolveDocumentLink(target: string, worldId: string, entries: readonly DocumentEntry[]): DocumentLink {
   let name: string;
 
   try {

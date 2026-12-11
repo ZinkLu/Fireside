@@ -1,6 +1,19 @@
-import { ApiError } from "@fireside/api-client";
-import type { MediaAsset, MediaReferences, Page } from "@fireside/api-client";
-import { Button, Dialog, Field, FilePicker, MotionReveal, Select, TextArea, TextInput, Collapsible } from "@fireside/ui";
+import { ApiError, type MediaAsset, type MediaReferences, type Page } from "@fireside/api-client";
+import {
+  Button,
+  Dialog,
+  Field,
+  FilePicker,
+  MotionReveal,
+  Select,
+  TextArea,
+  TextInput,
+  Collapsible,
+  SearchField,
+  ExternalLink,
+  EmptyState,
+  Icon,
+} from "@fireside/ui";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { uploadWithProgress, UploadFailure } from "../../shared/api/upload";
@@ -9,10 +22,6 @@ import { mediaImageUrl } from "../../shared/api/mediaImage";
 import { qk } from "../../shared/api/qk";
 import { useAction } from "../../shared/api/useAction";
 import { QueryState } from "../../shared/ui/QueryState";
-import { SearchField } from "../../shared/ui/SearchField";
-import { ExternalLink } from "../../shared/ui/ExternalLink";
-import { EmptyState } from "../../shared/ui/EmptyState";
-import { Icon } from "../../shared/ui/Icon";
 
 const PROV: Readonly<Record<MediaAsset["provenance"]["kind"], string>> = { uploaded: "上传的", generated: "生成的", imported: "导入的", sample: "自带的" };
 

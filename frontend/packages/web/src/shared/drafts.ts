@@ -8,7 +8,7 @@ import { useSyncExternalStore } from "react";
 import { readGuestSession } from "./api/client";
 import { bodyDrafts } from "./bodyDrafts";
 
-export interface WikiDraft {
+export interface DocumentDraft {
   baseline: string;
   fingerprint: string;
   name: string;
@@ -46,7 +46,7 @@ function loadAll(): Map<string, Map<string, unknown>> {
       }
     }
   } catch {
-    // 读不出来的键按空处理；内存草稿仍可用
+    // Unreadable keys have no stored draft.
   }
 
   return out;
@@ -96,7 +96,7 @@ function storageOf<T>(storageKey: string, isValue: (value: unknown) => value is 
       try {
         sessionStorage.setItem(storageKey, JSON.stringify(Object.fromEntries(store)));
       } catch {
-        // 存不下只失去刷新后的恢复；本标签页里切换条目照样保留
+        // The current tab retains the draft when persistence fails.
       }
 
       if (store.size) guardUnload();
@@ -121,7 +121,7 @@ const subscribe = (listener: () => void) => {
 bodyDrafts().subscribe(() => { if (bodyDrafts().unsynced().size) guardUnload(); });
 
 // Entity field drafts
-const wikiIdentity = () => readGuestSession()?.principalId ?? "author";
+const documentIdentity = () => readGuestSession()?.principalId ?? "author";
 
 function isCharacterMeta(value: unknown): value is CharacterMeta | null | undefined {
   if (value === undefined || value === null) return true;
@@ -132,7 +132,7 @@ function isCharacterMeta(value: unknown): value is CharacterMeta | null | undefi
   return seat === undefined || seat === null || seat === "player" || seat === "npc";
 }
 
-function isWikiDraft(value: unknown): value is WikiDraft {
+function isDocumentDraft(value: unknown): value is DocumentDraft {
   if (!isJsonObject(value)) return false;
   const { baseline, fingerprint, name, doc_type, aliases, summary, attributes, avatar_ref, meta } = value;
 
@@ -142,35 +142,35 @@ function isWikiDraft(value: unknown): value is WikiDraft {
     && isCharacterMeta(meta);
 }
 
-const wikiStore = storageOf("fireside.document-metadata", isWikiDraft);
+const documentStore = storageOf("fireside.document-metadata", isDocumentDraft);
 
-export const wikiDraftKey = (worldId: string, entityId: string) => `${wikiIdentity()}:${worldId}:${entityId}`;
-export const readWikiDraft = (key: string) => wikiStore.read(key);
-export const writeWikiDraft = (key: string, draft: WikiDraft | null) => { wikiStore.write(key, draft); };
-export const useWikiDraft = (key: string) => wikiStore.useEntry(key);
+export const documentDraftKey = (worldId: string, entityId: string) => `${documentIdentity()}:${worldId}:${entityId}`;
+export const readDocumentDraft = (key: string) => documentStore.read(key);
+export const writeDocumentDraft = (key: string, draft: DocumentDraft | null) => { documentStore.write(key, draft); };
+export const useDocumentDraft = (key: string) => documentStore.useEntry(key);
 
 const underPrefix = (keys: ReadonlySet<string>, prefix: string) => [...keys].flatMap((key) => key.startsWith(prefix) ? [key.slice(prefix.length)] : []);
 
 /** Identify entries with unsaved drafts for their list badges, including body edits this device has not sent yet. */
-export function useWikiDraftIds(worldId: string): ReadonlySet<string> {
+export function useDocumentDraftIds(worldId: string): ReadonlySet<string> {
   useSyncExternalStore(subscribe, () => entries);
   const bodies = useSyncExternalStore(bodyDrafts().subscribe, bodyDrafts().keys);
-  const prefix = `${wikiIdentity()}:${worldId}:`;
+  const prefix = `${documentIdentity()}:${worldId}:`;
 
-  return new Set([...wikiStore.idsUnderPrefix(prefix), ...underPrefix(bodies, prefix)]);
+  return new Set([...documentStore.idsUnderPrefix(prefix), ...underPrefix(bodies, prefix)]);
 }
 
 /** Identify entries this tab is still saving: unsaved properties, and body edits on their way to the server. */
 export function useUnsavedIds(worldId: string): ReadonlySet<string> {
   useSyncExternalStore(subscribe, () => entries);
   const sending = useSyncExternalStore(bodyDrafts().subscribe, bodyDrafts().unsynced);
-  const prefix = `${wikiIdentity()}:${worldId}:`;
+  const prefix = `${documentIdentity()}:${worldId}:`;
 
-  return new Set([...wikiStore.idsUnderPrefix(prefix), ...underPrefix(sending, prefix)]);
+  return new Set([...documentStore.idsUnderPrefix(prefix), ...underPrefix(sending, prefix)]);
 }
 
 /** Forget every draft of a deleted document. */
 export function forgetDocumentDrafts(key: string): void {
   bodyDrafts().forget(key);
-  wikiStore.write(key, null);
+  documentStore.write(key, null);
 }

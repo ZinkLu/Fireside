@@ -1,3 +1,4 @@
+import { isJsonObject } from "@fireside/domain/json";
 import {
   deriveAccentPalette,
   findModuleTheme,
@@ -5,7 +6,7 @@ import {
   MODULE_THEME_PRESETS,
   type ModuleThemeSpec,
 } from "@fireside/theme";
-import type { JsonObject, JsonValue } from "@fireside/domain";
+import type { JsonValue } from "@fireside/domain";
 import { useSyncExternalStore } from "react";
 
 const STORAGE_KEY = "fireside.theme.v1";
@@ -21,16 +22,13 @@ const listeners = new Set<() => void>();
 let cachedRaw: string | null = null;
 let cachedChoice: StoredThemeChoice | null = null;
 
-function isJsonObjectValue(value: JsonValue): value is JsonObject {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function isStringValue(value: JsonValue): value is string {
   return typeof value === "string";
 }
 
 function parseChoice(value: JsonValue): StoredThemeChoice | null {
-  if (!isJsonObjectValue(value)) return null;
+  if (!isJsonObject(value)) return null;
 
   if (value.kind === "preset" && isStringValue(value.id)) return { kind: "preset", id: value.id };
 
@@ -60,7 +58,7 @@ export function migrateLegacyTheme(raw: string | null): StoredThemeChoice | null
     const parsed = JSON.parse(raw) as JsonValue;
     let latest: StoredThemeChoice | null = null;
 
-    if (isJsonObjectValue(parsed)) {
+    if (isJsonObject(parsed)) {
       for (const value of Object.values(parsed)) {
         const choice = parseChoice(value);
 

@@ -1,9 +1,8 @@
 // Toggle the assistant overlay for the active document workspace.
 // The shell stylesheet aligns this button with other navigation entries.
-import { Button } from "@fireside/ui";
+import { Button, Icon } from "@fireside/ui";
 import { APP_MODULES } from "../shared/modules";
 import { useAuthoring, useAuthoringDismiss, useAuthoringWorkspace } from "../features/authoring/context";
-import { Icon } from "../shared/ui/Icon";
 
 export function AgentOrb() {
   const openAssistant = useAuthoring();

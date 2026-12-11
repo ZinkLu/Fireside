@@ -12,7 +12,7 @@ export function SeatList({ children, "aria-label": ariaLabel, className }: { chi
 export interface SeatCardProps {
   avatar: ReactNode;
   name: ReactNode;
-  /** Optional inline tag next to the seat name (for example "你"). */
+  /** Optional inline tag next to the seat name (for example the current viewer). */
   badge?: ReactNode;
   /** Secondary line showing role, occupant or summary. */
   subtitle?: ReactNode;

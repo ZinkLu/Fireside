@@ -2,15 +2,15 @@ import type { ThemeVariables } from "@fireside/theme";
 import type { CSSProperties } from "react";
 
 export interface ProceduralCoverStyle extends CSSProperties {
-  "--gap-t-cover-accent": string;
-  "--gap-t-cover-fire": string;
-  "--gap-t-cover-ground": string;
-  "--gap-t-cover-panel": string;
-  "--gap-t-cover-seal-ink": string;
-  "--gap-t-cover-weight": string;
-  "--gap-t-cover-angle": string;
-  "--gap-t-cover-fire-x": string;
-  "--gap-t-seal-turn": string;
+  "--cover-accent": string;
+  "--cover-fire": string;
+  "--cover-ground": string;
+  "--cover-panel": string;
+  "--cover-seal-ink": string;
+  "--cover-weight": string;
+  "--cover-angle": string;
+  "--cover-fire-x": string;
+  "--seal-turn": string;
 }
 
 function seedHash(value: string): number {
@@ -43,14 +43,14 @@ export function proceduralCoverVariables(seed: string, variables: ThemeVariables
   const hash = seedHash(seed);
 
   return {
-    "--gap-t-cover-accent": variables["--accent"] ?? "var(--accent)",
-    "--gap-t-cover-fire": variables["--fire"] ?? "var(--fire)",
-    "--gap-t-cover-ground": variables["--bg-sunken"] ?? "var(--bg-sunken)",
-    "--gap-t-cover-panel": variables["--bg-panel"] ?? "var(--bg-panel)",
-    "--gap-t-cover-seal-ink": variables["--on-accent"] ?? "var(--on-accent)",
-    "--gap-t-cover-weight": `${String(16 + (hash % 8) * 2)}%`,
-    "--gap-t-cover-angle": `${String(135 + (hash % 6) * 15)}deg`,
-    "--gap-t-cover-fire-x": `${String(68 + (hash % 5) * 5)}%`,
-    "--gap-t-seal-turn": `${String((hash % 7) - 3)}deg`,
+    "--cover-accent": variables["--accent"] ?? "var(--accent)",
+    "--cover-fire": variables["--fire"] ?? "var(--fire)",
+    "--cover-ground": variables["--bg-sunken"] ?? "var(--bg-sunken)",
+    "--cover-panel": variables["--bg-panel"] ?? "var(--bg-panel)",
+    "--cover-seal-ink": variables["--on-accent"] ?? "var(--on-accent)",
+    "--cover-weight": `${String(16 + (hash % 8) * 2)}%`,
+    "--cover-angle": `${String(135 + (hash % 6) * 15)}deg`,
+    "--cover-fire-x": `${String(68 + (hash % 5) * 5)}%`,
+    "--seal-turn": `${String((hash % 7) - 3)}deg`,
   };
 }

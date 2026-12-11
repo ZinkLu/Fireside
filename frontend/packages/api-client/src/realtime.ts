@@ -1,3 +1,4 @@
+import { isJsonObject } from "@fireside/api-client/json";
 // Multiplex subscriptions in this tab over a single authenticated WebSocket.
 // Reconnect with exponential backoff and a cursor for each subscription.
 // The server requests a resync when its replay buffer cannot cover the gap.
@@ -146,7 +147,6 @@ interface PendingReply {
   reject: (error: ApiError) => void;
 }
 
-const isRecord = (value: unknown): value is JsonObject => value !== null && typeof value === "object" && !Array.isArray(value);
 
 export function createRealtime(opts: RealtimeOptions): Realtime {
   const Socket = opts.WebSocket ?? WebSocket;
@@ -271,9 +271,9 @@ export function createRealtime(opts: RealtimeOptions): Realtime {
       return;
     }
 
-    if (!isRecord(message)) return;
+    if (!isJsonObject(message)) return;
 
-    // SAFETY: isRecord verified the decoded frame is a JSON object; this socket only carries
+    // SAFETY: isJsonObject verified the decoded frame is a JSON object; this socket only carries
     // RealtimeServerMessage frames serialized by the server (backend realtime schema), and the
     // switch below ignores any frame whose discriminator does not match.
     const msg = message as RealtimeServerMessage;
@@ -317,7 +317,7 @@ export function createRealtime(opts: RealtimeOptions): Realtime {
         const entry = entries.get(msg.sub);
 
         if (!entry) break;
-        const data = isRecord(msg.data) ? { ...msg.data } : {};
+        const data = isJsonObject(msg.data) ? { ...msg.data } : {};
 
         if (msg.id) {
           entry.cursor = msg.id;

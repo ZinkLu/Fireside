@@ -50,8 +50,8 @@ export function WorkspaceCover({
   const hiddenTypeCount = stats.typeBreakdown.length - visibleTypes.length;
   const trimmedDesc = description?.trim() ?? "";
 
-  // On rule cover, "从这里开始" is always the primary action targeting the selection chain result.
-  // On world/module cover, if a readable last-visited document exists, "继续上次" takes primary spot.
+  // On rule cover, the start action is always the primary action targeting the selection chain result.
+  // On world/module cover, if a readable last-visited document exists, the resume action takes primary spot.
   const primaryIsContinue = scope !== "rule" && Boolean(lastDoc);
   const primaryDoc = primaryIsContinue ? lastDoc : startDoc;
   const showSecondaryContinue = !primaryIsContinue && Boolean(lastDoc) && lastDoc?.id !== primaryDoc?.id;

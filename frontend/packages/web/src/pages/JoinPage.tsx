@@ -1,5 +1,4 @@
-import type { ApiError, ClaimOut } from "@fireside/api-client";
-import { isApiError } from "@fireside/api-client";
+import { type ApiError, type ClaimOut, isApiError } from "@fireside/api-client";
 import { seatInitial } from "@fireside/domain";
 import { Avatar, Banner, Button, Field, Icon, MotionCard, MotionReveal, SurfaceTray, Tag, TextInput } from "@fireside/ui";
 import { useState } from "react";

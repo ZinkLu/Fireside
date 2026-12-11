@@ -3,8 +3,8 @@ import { ThemeStyleContext } from "../motion/themeContext";
 import { sealInitial } from "./proceduralCover";
 
 interface SealStyle extends CSSProperties {
-  "--gap-t-seal-color": string;
-  "--gap-t-seal-ink": string;
+  "--seal-color": string;
+  "--seal-ink": string;
 }
 
 export interface ProceduralSealProps extends HTMLAttributes<HTMLSpanElement> {
@@ -12,13 +12,13 @@ export interface ProceduralSealProps extends HTMLAttributes<HTMLSpanElement> {
   tone?: "accent" | "fire";
 }
 
-/** 过渡期方案，美术资源到位后替换：首字符与当前主题色组成轻量圆章。 */
+/** Render the initial in the current theme. */
 export function ProceduralSeal({ title, tone = "accent", className, style, ...rest }: ProceduralSealProps) {
   const theme = useContext(ThemeStyleContext);
 
   const sealStyle: SealStyle = {
-    "--gap-t-seal-color": tone === "fire" ? theme["--fire"] ?? "var(--fire)" : theme["--accent"] ?? "var(--accent)",
-    "--gap-t-seal-ink": theme["--on-accent"] ?? "var(--on-accent)",
+    "--seal-color": tone === "fire" ? theme["--fire"] ?? "var(--fire)" : theme["--accent"] ?? "var(--accent)",
+    "--seal-ink": theme["--on-accent"] ?? "var(--on-accent)",
     ...style,
   };
 

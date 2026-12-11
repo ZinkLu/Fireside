@@ -12,7 +12,6 @@ import {
   CharacterSpotlight,
   Checkbox,
   Collapsible,
-  Combobox,
   D20Emblem,
   Dialog,
   DieCanvas,
@@ -25,7 +24,6 @@ import {
   ExternalLink,
   Field,
   FilePicker,
-  FloatingPanel,
   FollowLatestCue,
   GameList,
   GameRow,
@@ -47,12 +45,10 @@ import {
   ModuleCard,
   ModuleGrid,
   MotionCard,
-  MultiCheck,
   Narration,
   PageHeader,
   PanelSection,
   PlayerComposerBox,
-  RadioGroup,
   RollCard,
   RollPromptCard,
   RollStageOverlay,
@@ -61,7 +57,6 @@ import {
   SeatCard,
   SeatList,
   SectionHeader,
-  SectionNav,
   Segmented,
   Select,
   Speech,
@@ -69,7 +64,6 @@ import {
   StateChangeChip,
   StateChangeCluster,
   SurfaceTray,
-  Table,
   TableDockCard,
   TableDockStatus,
   TablePlaybackCard,
@@ -146,22 +140,6 @@ const ICON_COMPARE_SAMPLES: readonly {
 
 const ALL_ICONS: readonly IconName[] = [...glyphNames, "flame", "d10", "dice"];
 
-interface SkillRow {
-  readonly id: string;
-  readonly name: string;
-  readonly stat: string;
-  readonly level: number;
-  readonly base: number;
-  readonly status: "trained" | "standard";
-}
-
-const SKILL_ROWS: readonly SkillRow[] = [
-  { id: "s1", name: "交涉谈判", stat: "魅力 7", level: 6, base: 13, status: "trained" },
-  { id: "s2", name: "觉察洞察", stat: "智力 6", level: 6, base: 12, status: "trained" },
-  { id: "s3", name: "街头门道", stat: "镇定 8", level: 5, base: 13, status: "trained" },
-  { id: "s4", name: "载具驾驶", stat: "反应 7", level: 4, base: 11, status: "standard" },
-];
-
 const CLUE_LIST = [
   { id: "c1", title: "半张炭画", note: "木板上的炭画缺了半边" },
   { id: "c2", title: "后院的门闩", note: "门内的横闩留有新鲜划痕" },
@@ -172,16 +150,13 @@ export function ComponentsView() {
   const [segment, setSegment] = useState<"scene" | "columns" | "thread">("scene");
   const [iconWeight, setIconWeight] = useState<IconWeight>("regular");
   const [tab, setTab] = useState<"play" | "cast" | "clues">("play");
-  const [sectionKey, setSectionKey] = useState<"services" | "models" | "appearance" | "usage">("services");
   const [text, setText] = useState("柳残阳");
   const [monoText, setMonoText] = useState("CF-07B");
   const [seatCount, setSeatCount] = useState("4");
   const [bio, setBio] = useState("落魄刀客，刀柄上刻着一个「活」字。");
   const [search, setSearch] = useState("");
   const [rule, setRule] = useState("");
-  const [modelCombo, setModelCombo] = useState("claude-sonnet-4");
   const [checked, setChecked] = useState(true);
-  const [multiTags, setMultiTags] = useState<string[]>(["cyberpunk", "mystery"]);
   const [enabled, setEnabled] = useState(true);
   const [owner, setOwner] = useState<"me" | "ai" | "friend">("me");
   const [pickFocus, setPickFocus] = useState<"gm" | "c1" | "c2">("c1");
@@ -189,12 +164,10 @@ export function ComponentsView() {
   const [pickOpen, setPickOpen] = useState<"c1" | "c2" | null>(null);
   const [secondToggle, setSecondToggle] = useState(false);
   const [focusDemo, setFocusDemo] = useState(false);
-  const [gmMode, setGmMode] = useState("ai");
   const [pickedFile, setPickedFile] = useState<File | null>(null);
   const [editorText, setEditorText] = useState(EDITOR_SAMPLE);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [panelOpen, setPanelOpen] = useState(false);
   const [streamKey, setStreamKey] = useState(1);
   const [streamHoldLive, setStreamHoldLive] = useState(false);
   const [streamText, setStreamText] = useState("");
@@ -418,7 +391,7 @@ export function ComponentsView() {
       <section className="wb-spec-section">
         <header className="wb-spec-head">
           <h2>导航、分段与折叠结构</h2>
-          <small>Segmented · Tabs · SectionNav · Collapsible · Disclosure</small>
+          <small>Segmented · Tabs · Collapsible · Disclosure</small>
         </header>
         <div className="wb-comp-grid">
           <MotionCard interactive={false} className="wb-comp-card">
@@ -469,20 +442,6 @@ export function ComponentsView() {
             </Disclosure>
           </MotionCard>
 
-          <MotionCard interactive={false} className="wb-comp-card">
-            <h3>分组侧导航（SectionNav）</h3>
-            <SectionNav<"services" | "models" | "appearance" | "usage">
-              label="设置分区"
-              value={sectionKey}
-              onChange={setSectionKey}
-              items={[
-                { key: "services", group: "服务与引擎", label: "服务地址与密钥", description: "配置连接与凭证" },
-                { key: "models", group: "服务与引擎", label: "默认分配", description: "为不同角色指定偏好" },
-                { key: "appearance", group: "通用", label: "个人偏好", description: "称呼、头像与语言" },
-                { key: "usage", group: "通用", label: "用量与花费", description: "近期调用次数与费用" },
-              ]}
-            />
-          </MotionCard>
         </div>
       </section>
 
@@ -490,7 +449,7 @@ export function ComponentsView() {
       <section className="wb-spec-section">
         <header className="wb-spec-head">
           <h2>完整表单与选择控件</h2>
-          <small>SearchField · Field · TextInput · NumberInput · TextArea · Select · Combobox · Checkbox · MultiCheck · RadioGroup · Toggle · FilePicker</small>
+          <small>SearchField · Field · TextInput · NumberInput · TextArea · Select · Checkbox · Toggle · FilePicker</small>
         </header>
         <div className="wb-comp-grid">
           <MotionCard interactive={false} className="wb-comp-card">
@@ -510,18 +469,6 @@ export function ComponentsView() {
             <Field label="规则系统（Select）">
               <Select value={rule} onChange={setRule} options={[...RULE_OPTIONS]} />
             </Field>
-            <Field label="可输可选（Combobox）">
-              <Combobox
-                value={modelCombo}
-                onChange={setModelCombo}
-                aria-label="选择或输入项"
-                options={[
-                  { value: "claude-sonnet-4", label: "Sonnet 4", description: "均衡叙事与速度" },
-                  { value: "gemini-2.5-pro", label: "Gemini 2.5 Pro", description: "长记忆与复杂推理" },
-                  { value: "gpt-4.1", label: "GPT-4.1", description: "稳定结构化裁定" },
-                ]}
-              />
-            </Field>
             <Field label="多行文本（TextArea）">
               <TextArea value={bio} onChange={setBio} rows={2} />
             </Field>
@@ -533,47 +480,10 @@ export function ComponentsView() {
               <TextInput type="number" min={1} max={8} value={seatCount} onChange={setSeatCount} />
             </Field>
             <Checkbox checked={checked} onChange={setChecked} label="开局自动附带世界公开知识" />
-            <Field label="题材标签（MultiCheck）" group>
-              <MultiCheck
-                value={multiTags}
-                onChange={setMultiTags}
-                options={[
-                  { value: "cyberpunk", label: "赛博朋克" },
-                  { value: "mystery", label: "密室悬疑" },
-                  { value: "wuxia", label: "古龙武侠" },
-                  { value: "scifi", label: "近未来科幻" },
-                ]}
-              />
-            </Field>
             <div className="wb-row" style={{ justifyContent: "space-between", padding: "var(--space-1) 0" }}>
               <Toggle checked={enabled} onChange={setEnabled} label="启用柔和炉火氛围光" />
               <Toggle checked={secondToggle} onChange={setSecondToggle} label="关闭态对比" />
             </div>
-            <RadioGroup
-              aria-label="主持方式"
-              value={gmMode}
-              onChange={setGmMode}
-              options={[
-                {
-                  value: "ai",
-                  label: (
-                    <>
-                      <strong>AI 主持</strong>
-                      <small style={{ display: "block" }}>随时开局，实时推演叙述与规则裁定</small>
-                    </>
-                  ),
-                },
-                {
-                  value: "human",
-                  label: (
-                    <>
-                      <strong>我来担任 GM</strong>
-                      <small style={{ display: "block" }}>自己掌控节奏、私信透露与检定难度</small>
-                    </>
-                  ),
-                },
-              ]}
-            />
             <FilePicker
               label="导入模组包或立绘素材"
               hint="支持 .fireside / .md / .png / .webp"
@@ -588,24 +498,9 @@ export function ComponentsView() {
       <section className="wb-spec-section">
         <header className="wb-spec-head">
           <h2>表格与结构化列表</h2>
-          <small>Table · List</small>
+          <small>List</small>
         </header>
         <div className="wb-comp-grid">
-          <MotionCard interactive={false} className="wb-comp-card">
-            <h3>数据表格（Table）</h3>
-            <Table<SkillRow>
-              rows={[...SKILL_ROWS]}
-              rowKey={(r) => r.id}
-              columns={[
-                { key: "name", header: "技能", render: (r) => <strong>{r.name}</strong> },
-                { key: "stat", header: "关联属性", render: (r) => r.stat },
-                { key: "level", header: "等级", render: (r) => `+${String(r.level)}` },
-                { key: "base", header: "基准值", render: (r) => <strong>{r.base}</strong> },
-                { key: "status", header: "倾向", render: (r) => <Tag tone={r.status === "trained" ? "accent" : undefined}>{r.status === "trained" ? "擅长" : "常规"}</Tag> },
-              ]}
-            />
-          </MotionCard>
-
           <MotionCard interactive={false} className="wb-comp-card">
             <h3>分隔行列表（List）</h3>
             <List
@@ -697,7 +592,7 @@ export function ComponentsView() {
       <section className="wb-spec-section">
         <header className="wb-spec-head">
           <h2>对话框、抽屉与浮动面板</h2>
-          <small>Dialog · Drawer · FloatingPanel</small>
+          <small>Dialog · Drawer</small>
         </header>
         <div className="wb-comp-grid">
           <div className="wb-specimen-stage">
@@ -764,7 +659,6 @@ export function ComponentsView() {
               >
                 打开真实 Drawer（右侧滑入）
               </Button>
-              <Button size="sm" onClick={() => { setPanelOpen(true); }}>打开浮动面板</Button>
             </div>
           </div>
         </div>
@@ -1560,13 +1454,6 @@ export function ComponentsView() {
         <p>抽屉组件用于窄屏牌桌、随身人物文档和 GM 透露面板，带柔和遮罩与流畅滑入动效。</p>
         <Banner tone="info">支持键盘 Esc 关闭与焦点还原。</Banner>
       </Drawer>
-      {panelOpen && (
-        <FloatingPanel title="我所知" onClose={() => { setPanelOpen(false); }}>
-          <div style={{ padding: "var(--space-4)" }}>
-            <Field label="角色笔记"><TextArea value={bio} onChange={setBio} rows={4} /></Field>
-          </div>
-        </FloatingPanel>
-      )}
       </div>
       {launchPreview?.phase === "expanding" ? (
         <LaunchTransitionOverlay phase="expanding" origin={launchPreview.origin} />

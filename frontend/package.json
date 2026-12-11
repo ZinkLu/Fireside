@@ -17,8 +17,8 @@
     "lint:ox:fix": "oxlint --fix",
     "gen:api": "bash ../backend/scripts/export_contract.sh && node scripts/generate-api.mjs",
     "check:api": "bash ../backend/scripts/export_contract.sh --check && node scripts/generate-api.mjs --check",
-    "test": "node --test $(rg --files packages -g '*.test.mjs')",
-    "test:unit": "node --test $(rg --files packages -g '*.test.mjs')",
+    "test": "node --test $(rg --files packages scripts -g '*.test.mjs')",
+    "test:unit": "node --test $(rg --files packages scripts -g '*.test.mjs')",
     "test:e2e": "playwright test",
     "test:e2e:smoke": "playwright test --project=desktop --grep @smoke"
   },

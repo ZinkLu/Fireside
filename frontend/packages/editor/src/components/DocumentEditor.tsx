@@ -96,7 +96,7 @@ export interface DocumentEditorProps {
   resolveMention?: (id: string) => Promise<ResolvedDocumentMention | null>;
   onMentionClick?: (id: string) => void;
   /** Open a wiki link by title when the document directory is loaded on demand. */
-  onWikiLinkClick?: (title: string) => void;
+  onDocumentLinkClick?: (title: string) => void;
   /** Compact sidebar surface: hides the sticky format bar and relies on Markdown shortcuts, `/` commands, and a floating selection bar. */
   compact?: boolean;
   onBlur?: () => void;
@@ -110,7 +110,7 @@ export interface DocumentEditorProps {
 export function DocumentEditor({
   value = "", onChange, collaboration, onMount, label, documentTitle, placeholder = "开始书写…", readOnly = false, disabled = false,
   compact = false, onBlur,
-  mentions = [], onMentionClick, onWikiLinkClick, resolveMention, selectionTools, imageTools, className = "", "data-authoring-field": authoringField,
+  mentions = [], onMentionClick, onDocumentLinkClick, resolveMention, selectionTools, imageTools, className = "", "data-authoring-field": authoringField,
 }: DocumentEditorProps) {
   const id = useId();
   const aria = useFieldAria();
@@ -123,14 +123,14 @@ export function DocumentEditor({
   const [suggestion, setSuggestion] = useState<Suggestion | null>(null);
   const [active, setActive] = useState(0);
   const formatBar = useRef<DocumentFormatBarHandle>(null);
-  const latest = useRef({ value, onChange, onBlur, collaboration, documentTitle, mentions, onMentionClick, onWikiLinkClick, resolveMention, imageTools });
+  const latest = useRef({ value, onChange, onBlur, collaboration, documentTitle, mentions, onMentionClick, onDocumentLinkClick, resolveMention, imageTools });
   const latestValue = useRef(value);
   const latestDocument = useRef(JSON.stringify(initialDocument));
   const dismissed = useRef("");
   const activeRef = useRef(0);
   useEffect(() => {
-    latest.current = { value, onChange, onBlur, collaboration, documentTitle, mentions, onMentionClick, onWikiLinkClick, resolveMention, imageTools };
-  }, [value, onChange, onBlur, collaboration, documentTitle, mentions, onMentionClick, onWikiLinkClick, resolveMention, imageTools]);
+    latest.current = { value, onChange, onBlur, collaboration, documentTitle, mentions, onMentionClick, onDocumentLinkClick, resolveMention, imageTools };
+  }, [value, onChange, onBlur, collaboration, documentTitle, mentions, onMentionClick, onDocumentLinkClick, resolveMention, imageTools]);
 
   const editorInstance = useRef<Editor | null>(null);
 
@@ -290,17 +290,17 @@ export function DocumentEditor({
     },
     handleDOMEvents: {
       click(view, event) {
-        const element = event.target instanceof Element ? event.target.closest("[data-wiki-target], a") : null;
+        const element = event.target instanceof Element ? event.target.closest("[data-document-target], a") : null;
 
         if (!element) return false;
-        const wikiLink = element.hasAttribute("data-wiki-target") || element.getAttribute("href")?.startsWith("wiki:");
+        const documentLink = element.hasAttribute("data-document-target") || element.getAttribute("href")?.startsWith("wiki:");
 
         // The DOM click handler also receives keyboard activation. Never let internal
-        // wiki links launch the browser's external protocol handler.
-        if (wikiLink) event.preventDefault();
+        // document links launch the browser's external protocol handler.
+        if (documentLink) event.preventDefault();
 
         if (view.editable && !event.metaKey && !event.ctrlKey) return false;
-        const boundEntityId = element.getAttribute("data-wiki-entity-id");
+        const boundEntityId = element.getAttribute("data-document-entity-id");
 
         if (boundEntityId && latest.current.onMentionClick) {
           event.preventDefault();
@@ -309,15 +309,15 @@ export function DocumentEditor({
           return true;
         }
 
-        const rawTarget = element.getAttribute("data-wiki-target") ?? element.getAttribute("href")?.replace(/^wiki:/, "");
+        const rawTarget = element.getAttribute("data-document-target") ?? element.getAttribute("href")?.replace(/^wiki:/, "");
 
         if (!rawTarget) return false;
         let target = rawTarget;
 
         try { target = decodeURIComponent(rawTarget); } catch { /* A malformed target remains unresolved. */ }
 
-        if (wikiLink && latest.current.onWikiLinkClick) {
-          latest.current.onWikiLinkClick(target);
+        if (documentLink && latest.current.onDocumentLinkClick) {
+          latest.current.onDocumentLinkClick(target);
 
           return true;
         }

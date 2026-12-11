@@ -37,7 +37,7 @@ export function emptyTable(): JSONContent {
 export function insertBlock(editor: Editor, block: JSONContent, caret: "inside" | "after") {
   const { from, to } = blockInsertion(editor.state);
   const content = to >= editor.state.doc.content.size ? [block, { type: "paragraph" }] : [block];
-  editor.chain().focus().insertContentAt({ from, to }, content, { updateSelection: false }).command(({ tr }) => {
+  editor.chain().insertContentAt({ from, to }, content, { updateSelection: false }).command(({ tr }) => {
     const inserted = tr.doc.nodeAt(from);
 
     if (!inserted) return false;
@@ -45,4 +45,7 @@ export function insertBlock(editor: Editor, block: JSONContent, caret: "inside" 
 
     return true;
   }).run();
+
+  // The new selection is already in the transaction. A deferred focus can steal the next keystroke from a caption.
+  if (!editor.view.hasFocus()) editor.view.focus();
 }

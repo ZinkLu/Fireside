@@ -6,7 +6,7 @@ import { Link } from "react-router";
 import { markdownPreview } from "@fireside/domain";
 import { AuthoringDrawerBody } from "../../features/authoring/AuthoringProvider";
 import { useAuthoringHost, type AuthoringEditorContext } from "../../features/authoring/context";
-import { ancestorsOf, descendantsOf, docIconFor, folderPathOf, toFileTreeNodes } from "../../entities/wiki/editorTypes";
+import { ancestorsOf, descendantsOf, docIconFor, folderPathOf, toFileTreeNodes } from "../../entities/documents/editorTypes";
 import { useDocumentSearch } from "../../entities/world";
 import { errorText } from "../../shared/i18n/errors";
 import "./workspace-editor.css";

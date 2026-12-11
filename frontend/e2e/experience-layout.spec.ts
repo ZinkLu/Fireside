@@ -361,5 +361,13 @@ test("Character select aligns avatars and frames across crest variants, portrait
   await expect(page.getByRole("textbox", { name: "方小满说" })).toBeVisible();
   const gameId = /\/play\/(gam_[^/]+)$/u.exec(page.url())?.[1];
 
-  if (gameId) await request.delete(`${API}/games/${gameId}`);
+  if (gameId) {
+    // The route can mount before the opening AI beat has finished writing its session.
+    await expect.poll(async () => {
+      const game = await (await request.get(`${API}/games/${gameId}`)).json();
+
+      return game.busy === false && game.pending_speakers.length > 0;
+    }).toBe(true);
+    expect((await request.delete(`${API}/games/${gameId}`)).ok()).toBe(true);
+  }
 });

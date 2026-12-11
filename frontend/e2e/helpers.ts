@@ -72,7 +72,8 @@ export async function readToLatest(page: Page, gameId: string) {
 
   // Beats can still be arriving when this starts; the durable reading cursor says when the page caught up.
   await expect(async () => {
-    for (let step = 0; step < 20 && (await advance.count()) > 0; step += 1) await advance.first().click();
+    // Auto-advance can dismiss a beat between locating it and clicking. Let the outer assertion recheck the cursor.
+    for (let step = 0; step < 20 && (await advance.count()) > 0; step += 1) await advance.first().click({ timeout: 750 });
 
     expect(await unreadOf(page, gameId)).toBe(0);
     await expect(advance).toHaveCount(0, { timeout: 500 });

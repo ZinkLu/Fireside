@@ -14,8 +14,7 @@
     "./roll-model": "./src/components/rollCheckModel.ts",
     "./story-playback": "./src/components/storyPlayback.ts",
     "./table-wings": "./src/components/tableWings.ts",
-    "./styles.css": "./src/styles/system.css",
-    "./src/styles/*": "./src/styles/*"
+    "./styles.css": "./src/styles/system.css"
   },
   "scripts": {
     "build": "tsc --noEmit",

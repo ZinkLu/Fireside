@@ -5,10 +5,10 @@ import { useEffect, useMemo, useRef } from "react";
 import { useClient } from "../../shared/api/client";
 import { qk } from "../../shared/api/qk";
 import { useAction } from "../../shared/api/useAction";
-import { readWikiDraft, useWikiDraft, wikiDraftKey, writeWikiDraft, type WikiDraft } from "../../shared/drafts";
+import { readDocumentDraft, useDocumentDraft, documentDraftKey, writeDocumentDraft, type DocumentDraft } from "../../shared/drafts";
 import { useAutosave } from "../../shared/useAutosave";
 
-type EntryFields = Omit<WikiDraft, "baseline" | "fingerprint">;
+type EntryFields = Omit<DocumentDraft, "baseline" | "fingerprint">;
 
 /** Re-type the entity's attributes: the generated contract erases its JsonValue schema to unknown. */
 function attributeRecord(value: Entity["attributes"]): JsonObject {
@@ -21,7 +21,7 @@ function content(entry: EntryFields) {
   return JSON.stringify([entry.name, entry.doc_type, entry.aliases, entry.summary, entry.avatar_ref, entry.attributes, entry.meta ?? null]);
 }
 
-function fields(entity: Entity): WikiDraft {
+function fields(entity: Entity): DocumentDraft {
   const entry: EntryFields = {
     name: entity.name, doc_type: entity.doc_type, aliases: entity.aliases.join(", "),
     summary: entity.summary, avatar_ref: entity.avatar_ref, attributes: attributeRecord(entity.attributes),
@@ -31,7 +31,7 @@ function fields(entity: Entity): WikiDraft {
   return {...entry, baseline: content(entry), fingerprint: entity.fingerprint};
 }
 
-function changes(current: WikiDraft, saved: WikiDraft): EntityPatch {
+function changes(current: DocumentDraft, saved: DocumentDraft): EntityPatch {
   const patch: EntityPatch = {
     clear_avatar: current.avatar_ref !== saved.avatar_ref && current.avatar_ref === null,
     clear_meta: false,
@@ -65,11 +65,11 @@ function changes(current: WikiDraft, saved: WikiDraft): EntityPatch {
 }
 
 /** Recoverable local drafts, serialized automatic writes, and optimistic conflict protection. */
-export function useWikiEditor(entity: Entity) {
+export function useDocumentEditor(entity: Entity) {
   const client = useClient();
   const qc = useQueryClient();
-  const key = wikiDraftKey(entity.container_id, entity.id);
-  const stored = useWikiDraft(key);
+  const key = documentDraftKey(entity.container_id, entity.id);
+  const stored = useDocumentDraft(key);
   const mounted = useRef(false);
   const continueSaving = useRef<() => void>(() => undefined);
   useEffect(() => {
@@ -85,10 +85,10 @@ export function useWikiEditor(entity: Entity) {
   const changedExternally = Boolean(stored && stored.fingerprint !== entity.fingerprint && draft.baseline !== initial.baseline);
   // Seats live on documents, so a save can change the seat count the module list shows.
   const invalidate = [["entities", entity.container_id], qk.worlds(), qk.world(entity.container_id), ["module"], qk.modules()];
-  const mutationKey = ["wiki-entity-write", key];
+  const mutationKey = ["document-metadata-write", key];
 
   const save = useAction(async () => {
-    const current = readWikiDraft(key);
+    const current = readDocumentDraft(key);
     const outdated = () => new ApiError({ code: "C_DRAFT_OUTDATED", status: 0 });
 
     if (!current) throw outdated();
@@ -116,12 +116,12 @@ export function useWikiEditor(entity: Entity) {
       return write();
     }
   }, { mutationKey, onSuccess: ({ submitted, updated }) => {
-    const current = readWikiDraft(key);
+    const current = readDocumentDraft(key);
 
-    if (current === submitted) writeWikiDraft(key, null);
+    if (current === submitted) writeDocumentDraft(key, null);
     else if (current) {
       const saved = fields(updated);
-      writeWikiDraft(key, { ...current, fingerprint: saved.fingerprint, baseline: saved.baseline });
+      writeDocumentDraft(key, { ...current, fingerprint: saved.fingerprint, baseline: saved.baseline });
     }
 
     qc.setQueryData(queryKey, updated);
@@ -144,11 +144,11 @@ export function useWikiEditor(entity: Entity) {
   return {
     draft, dirty: stored !== null, changedExternally, save,
     busy: save.isWorking,
-    cancel: () => { writeWikiDraft(key, null); save.reset(); void qc.invalidateQueries({ queryKey }); },
+    cancel: () => { writeDocumentDraft(key, null); save.reset(); void qc.invalidateQueries({ queryKey }); },
     change: (patch: Partial<EntryFields>) => {
-      const current = readWikiDraft(key);
+      const current = readDocumentDraft(key);
       const next = { ...(current ?? initial), ...patch };
-      writeWikiDraft(key, content(next) === initial.baseline && !save.isWorking ? null : next);
+      writeDocumentDraft(key, content(next) === initial.baseline && !save.isWorking ? null : next);
 
       if (save.isError) save.reset();
     },

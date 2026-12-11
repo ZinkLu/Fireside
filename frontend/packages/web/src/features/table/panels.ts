@@ -1,5 +1,5 @@
 import type { GameDetail } from "@fireside/api-client";
-import type { IconName } from "../../shared/ui/Icon";
+import type { IconName } from "@fireside/ui";
 
 /** Left wing hosts read-only reference panels; right wing hosts interactive / writable tools. */
 export type LeftPanelKey = "scene" | "card" | "book" | "archive" | "recap";

@@ -22,7 +22,7 @@ export function LaunchTransitionOverlay({
       aria-hidden={phase === "revealing" ? true : undefined}
     >
       <div className="fs-launch-curtain__disk" aria-hidden="true" />
-      {/* 过渡期方案，美术资源到位后替换：开局与入座共用一次性火环扩散。 */}
+      {/* A single expanding ring accompanies entry. */}
       <div className="fs-launch-curtain__fire" aria-hidden="true" />
       {phase === "holding" ? (
         <div className="fs-launch-curtain__hold" role="status">

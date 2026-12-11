@@ -6,13 +6,13 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
 import { useMediaImages } from "../../entities/media";
 import { useDocumentDirectory, useEntity } from "../../entities/world";
-import { applyTreeMove, folderPathOf, inferNewDocType, normKey, reconcileTree, uniqueEntityName } from "../../entities/wiki/editorTypes";
+import { applyTreeMove, folderPathOf, inferNewDocType, normKey, reconcileTree, uniqueEntityName } from "../../entities/documents/editorTypes";
 import { useClient } from "../../shared/api/client";
 import { faceImageUrl } from "../../shared/api/mediaImage";
 import { qk } from "../../shared/api/qk";
 import { useAction } from "../../shared/api/useAction";
 import { useWorldStream } from "../../shared/api/realtime";
-import { forgetDocumentDrafts, useWikiDraftIds, wikiDraftKey } from "../../shared/drafts";
+import { forgetDocumentDrafts, useDocumentDraftIds, documentDraftKey } from "../../shared/drafts";
 import { readLastDocument, rememberDocument } from "./workspacePosition";
 import { firstReadableDocument, resolveRuleDefaultDocumentId, resolveRuleInitialDocument, ruleVersionPositionKey } from "./workspaceCover";
 import { WorkspaceCover } from "./WorkspaceCover";
@@ -75,7 +75,7 @@ export function DocumentWorkspace({
   const directory = useDocumentDirectory(containerId);
   const docs = directory.data ?? emptyDirectory;
   const byId = useMemo(() => new Map(docs.map(doc => [doc.id, doc])), [docs]);
-  const dirtyIds = useWikiDraftIds(containerId);
+  const dirtyIds = useDocumentDraftIds(containerId);
   // Document pickers show each entry's portrait as its face crop, so every avatar in this container is resolved once.
   const avatarIds = useMemo(() => docs.flatMap(doc => doc.avatar_ref ? [doc.avatar_ref] : []), [docs]);
   const avatars = useMediaImages(avatarIds);
@@ -238,7 +238,7 @@ export function DocumentWorkspace({
     edit.mutate(async () => {
       for (const doc of docs.filter(doc => removed.has(doc.id))) {
         await client.DELETE(`/entities/${doc.id}`);
-        forgetDocumentDrafts(wikiDraftKey(containerId, doc.id));
+        forgetDocumentDrafts(documentDraftKey(containerId, doc.id));
       }
 
       await saveTree(tree.filter(node => !removed.has(node.id)));

@@ -1,11 +1,11 @@
-import { wikiSpans } from "@fireside/domain";
+import { documentSpans } from "@fireside/domain";
 import { createElement } from "react";
-import { ExternalLink } from "../../shared/ui/ExternalLink";
+import { ExternalLink } from "@fireside/ui";
 import { readingBlocks } from "../../shared/ui/readingMarkdown";
 import { safeCitationUrl } from "./model";
 
 function inline(text: string) {
-  return wikiSpans(text).map((span, index) => {
+  return documentSpans(text).map((span, index) => {
     if (span.kind === "text") return span.text;
 
     if (span.kind === "link") {

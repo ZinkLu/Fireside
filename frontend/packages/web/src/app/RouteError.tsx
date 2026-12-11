@@ -1,6 +1,5 @@
-import { Button } from "@fireside/ui";
+import { Button, EmptyState } from "@fireside/ui";
 import { APP_MODULES } from "../shared/modules";
-import { EmptyState } from "../shared/ui/EmptyState";
 
 export function RouteError() {
   return (

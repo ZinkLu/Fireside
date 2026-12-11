@@ -103,7 +103,11 @@ test("An author publishes one illustrated title page, and readers can open, skip
     const insert = page.getByRole("dialog", { name: "插入图片" });
     await insert.locator("input[type=file]").setInputFiles(illustration);
     await expect(insert).toBeHidden();
-    await editor.getByRole("textbox", { name: "图片说明" }).fill("通往渡口的山亭");
+    const caption = editor.getByRole("textbox", { name: "图片说明" });
+    await caption.click();
+    await expect(caption).toBeFocused();
+    await caption.fill("通往渡口的山亭");
+    await expect(caption).toHaveValue("通往渡口的山亭");
     await expect.poll(async () => {
       const doc: Entity = await (await request.get(`${API}/entities/${ws.module.front_page_id}`)).json();
 

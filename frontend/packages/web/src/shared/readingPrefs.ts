@@ -1,4 +1,5 @@
-import type { JsonObject, JsonValue } from "@fireside/domain";
+import { isJsonObject } from "@fireside/domain/json";
+import type { JsonValue } from "@fireside/domain";
 import type { TableReadSize } from "@fireside/ui";
 import { useSyncExternalStore } from "react";
 
@@ -14,9 +15,6 @@ export const DEFAULT_READING_PREFS: ReadingPrefs = {
   readSize: "md",
 };
 
-function isJsonObjectValue(value: JsonValue): value is JsonObject {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function isReadingFontSize(value: JsonValue): value is ReadingFontSize {
   return value === "sm" || value === "md" || value === "lg";
@@ -29,7 +27,7 @@ export function parseReadingPrefs(raw: string | null): ReadingPrefs {
     // SAFETY: localStorage holds JSON written by updateReadingPrefs; fields are validated via type guards below.
     const parsed = JSON.parse(raw) as JsonValue;
 
-    if (!isJsonObjectValue(parsed)) return DEFAULT_READING_PREFS;
+    if (!isJsonObject(parsed)) return DEFAULT_READING_PREFS;
 
     const readSize = isReadingFontSize(parsed.readSize) ? parsed.readSize : DEFAULT_READING_PREFS.readSize;
 

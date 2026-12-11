@@ -10,7 +10,7 @@ import {
   normKey,
   matchesSchemaProp,
   type SeatOption,
-} from "../../entities/wiki/editorTypes";
+} from "../../entities/documents/editorTypes";
 
 interface CustomPropRow {
   id: string;

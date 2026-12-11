@@ -1,7 +1,6 @@
 import type { AuthoringCapabilities } from "@fireside/api-client";
-import { Button, Checkbox, Field, TextInput } from "@fireside/ui";
+import { Button, Checkbox, Field, TextInput, Icon } from "@fireside/ui";
 import { useQuery } from "@tanstack/react-query";
-import { Icon } from "../../shared/ui/Icon";
 import { useAuthoringClient } from "./api";
 
 export function WebResearchField({ value, onChange, query, onQueryChange, disabled, compact = false }: { value: boolean; onChange: (value: boolean) => void; query: string; onQueryChange: (value: string) => void; disabled?: boolean; compact?: boolean }) {

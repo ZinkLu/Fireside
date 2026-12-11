@@ -4,6 +4,7 @@ import {
   LaunchTransitionOverlay,
   launchTransitionVars,
   ThemeScope,
+  useReducedMotion,
   type LaunchOrigin,
   type LaunchTransitionPhase,
 } from "@fireside/ui";
@@ -18,12 +19,9 @@ interface ActiveTransition {
   theme?: ModuleThemeSpec;
 }
 
-function prefersReducedMotion(): boolean {
-  return typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
-
 /** Persists a pure-CSS concentric curtain and fire ring across route changes from Lobby to Table. */
 export function LaunchTransitionProvider({ children }: { children: ReactNode }) {
+  const reducedMotion = useReducedMotion();
   const [transition, setTransition] = useState<ActiveTransition | null>(null);
 
   const stateRef = useRef<{
@@ -69,7 +67,7 @@ export function LaunchTransitionProvider({ children }: { children: ReactNode }) 
   const begin = useCallback((origin?: LaunchOrigin, theme?: ModuleThemeSpec) => {
     clearTimers();
 
-    if (prefersReducedMotion()) {
+    if (reducedMotion) {
       stateRef.current.active = false;
       stateRef.current.expanded = false;
       stateRef.current.pendingNav = null;
@@ -102,7 +100,7 @@ export function LaunchTransitionProvider({ children }: { children: ReactNode }) 
     }, EXPAND_MS);
 
     stateRef.current.timers.push(expandTimer);
-  }, [clearTimers, finishAndReveal]);
+  }, [clearTimers, finishAndReveal, reducedMotion]);
 
   const complete = useCallback((onNavigate: () => void) => {
     if (!stateRef.current.active) {

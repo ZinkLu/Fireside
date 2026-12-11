@@ -1,3 +1,4 @@
+import { useReducedMotion } from "@fireside/ui";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
@@ -30,6 +31,7 @@ function readingAnchor(el: HTMLElement) {
 export function useStoryPresentation(
   view: StoryView, onChange: (view: StoryView) => void, readingKey: string, beat: string | undefined,
 ) {
+  const reducedMotion = useReducedMotion();
   const host = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const [history, setHistory] = useState<{ key: string; seq?: number }>();
@@ -73,7 +75,7 @@ export function useStoryPresentation(
       if (focusRegion) el.focus({ preventScroll: true });
     };
 
-    if (!("startViewTransition" in document) || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (!("startViewTransition" in document) || reducedMotion) {
       update();
 
       return;
@@ -86,7 +88,7 @@ export function useStoryPresentation(
       transitioning.current = false;
       delete document.documentElement.dataset.storyTransition;
     });
-  }, [onChange, scroller, view]);
+  }, [onChange, reducedMotion, scroller, view]);
 
   useEffect(() => {
     const area = host.current;

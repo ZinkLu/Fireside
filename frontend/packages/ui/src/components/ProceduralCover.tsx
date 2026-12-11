@@ -16,7 +16,7 @@ export interface ProceduralCoverProps extends Omit<HTMLAttributes<HTMLDivElement
   showSpine?: boolean;
 }
 
-/** 过渡期方案，美术资源到位后替换：主题派生暗调渐变、局部噪点与首字章封面。 */
+/** Build a cover from the theme and an initial. */
 export function ProceduralCover({
   title,
   seed,

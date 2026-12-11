@@ -6,7 +6,7 @@ import { useMemo, useSyncExternalStore } from "react";
 import { useRealtime } from "../../shared/api/connection";
 import { qk } from "../../shared/api/qk";
 import { bodyDrafts } from "../../shared/bodyDrafts";
-import { wikiDraftKey } from "../../shared/drafts";
+import { documentDraftKey } from "../../shared/drafts";
 import { DocumentSession } from "./documentSession";
 
 /** One session per document and connection, shared by every editor showing it and kept while it still sends. */
@@ -22,7 +22,7 @@ const createDoc = () => {
 export function useEntryCollaboration(container: string, id: string) {
   const realtime = useRealtime();
   const qc = useQueryClient();
-  const key = wikiDraftKey(container, id);
+  const key = documentDraftKey(container, id);
 
   const session = useMemo(() => {
     const active = sessions.get(realtime) ?? new Map<string, DocumentSession>();

@@ -1,7 +1,7 @@
 // Central registry for navigation labels and page titles.
 // Register new modules here before using them in navigation or a page heading.
 // Registry tests verify both route ownership and heading sources.
-import type { IconName } from "./ui/Icon";
+import type { IconName } from "@fireside/ui";
 
 export type AppModuleIconName = IconName | "d20";
 

@@ -1,5 +1,4 @@
-import type { GameDetail, GameEvent, GameWorking } from "@fireside/api-client";
-import { isApiError } from "@fireside/api-client";
+import { type GameDetail, type GameEvent, type GameWorking, isApiError } from "@fireside/api-client";
 import { isPrivateEvent, resolveTableDock, revealsFor, seatNameOf, speakerOf } from "@fireside/domain";
 import {
   Button,
@@ -15,6 +14,8 @@ import {
   useStoryPlayback,
   type PlaybackSourceEvent,
   type RollStageEntry,
+  Icon,
+  useMediaQuery,
 } from "@fireside/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
@@ -49,9 +50,7 @@ import { gameViewKey, qk } from "../shared/api/qk";
 import { useGameStream } from "../shared/api/realtime";
 import { errorText } from "../shared/i18n/errors";
 import { useAppTheme } from "../shared/appTheme";
-import { Icon } from "../shared/ui/Icon";
 import { QueryState } from "../shared/ui/QueryState";
-import { useMediaQuery } from "../shared/ui/useMediaQuery";
 import { TraceList } from "../widgets/agentTraces/AgentTraceViews";
 import "../shared/play.css";
 

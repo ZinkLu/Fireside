@@ -99,7 +99,7 @@ export function ClueCue({ title, text, media }: ClueCueProps) {
 }
 
 export interface StateChangeChipProps {
-  /** Attribute name (e.g. 体力, 亭内炭火). */
+  /** Attribute name (for example, stamina). */
   label: string;
   /** Optional character/owner prefix (omitted for table-wide shared state). */
   owner?: string;

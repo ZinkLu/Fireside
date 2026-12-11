@@ -540,8 +540,15 @@ test("Pending roll prompt reuses the centered breathing D20 button and launches 
     const emblem = rollBtn.locator(".fs-d20-emblem.is-framed.is-breathing");
     await expect(emblem).toBeVisible();
 
-    const btnBox = await rollBtn.boundingBox();
-    const emblemBox = await emblem.boundingBox();
+    await rollBtn.click({ trial: true });
+
+    // Read both rectangles in one animation frame while the breathing cue is moving.
+    const { btnBox, emblemBox } = await emblem.evaluate(node => {
+      const button = node.closest("button");
+
+      return { btnBox: button?.getBoundingClientRect().toJSON(), emblemBox: node.getBoundingClientRect().toJSON() };
+    });
+
     expect(btnBox).not.toBeNull();
     expect(emblemBox).not.toBeNull();
 

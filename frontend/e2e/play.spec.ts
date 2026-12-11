@@ -520,6 +520,7 @@ test("A GM persona chosen in the lobby is fixed for the game: the seated owner r
   await friend.getByLabel("你的名字").fill("小林");
   await friend.getByRole("button", { name: "加入对局" }).click();
   await friend.waitForURL(/\/play\/gam_/);
+  await readToLatest(friend, gameId);
   await expect(friend.getByRole("textbox", { name: "方小满说" })).toBeVisible();
   await expect(friend.getByRole("button", { name: "座位与邀请" })).toHaveCount(0);
   await expect(friend.getByText("冷峻简洁，多写风雪声。")).toHaveCount(0);
@@ -604,6 +605,8 @@ test("An invited player joins, rolls and receives clues from the human GM @consu
   await friend.getByLabel("你的名字").fill("小林");
   await friend.getByRole("button", { name: "加入对局" }).click();
   await friend.waitForURL(/\/play\/gam_/);
+  const gameId = new URL(friend.url()).pathname.split("/").at(-1) ?? "";
+  await readToLatest(friend, gameId);
   await expect(friend.getByRole("textbox", { name: "方小满说" })).toBeVisible();
   await expect(seatRow(host, "方小满")).toContainText("小林");
 
@@ -659,7 +662,6 @@ test("An invited player joins, rolls and receives clues from the human GM @consu
   await friend.getByRole("button", { name: /^掷 / }).click();
   await Promise.all([collectRollStage(friend), collectRollStage(host)]);
   await expect(story(friend).locator(".table-roll, [class*=roll]").filter({ hasText: "察看门闩" }).first()).toBeVisible();
-  const gameId = new URL(friend.url()).pathname.split("/").at(-1);
 
   const record: GameEvents = await (await request.get(`${API}/games/${gameId}/events`)).json();
 
@@ -739,16 +741,20 @@ test("Staying silent on a turn works on mobile, shows in the story and preserves
 });
 
 test("Page back from the latest story records to older events", async ({ page, request }) => {
+  test.setTimeout(100_000);
   const versionId = await sampleVersion(request);
   const url = await openGame(page, versionId, { GM: "me" });
   const gameId = url.split("/").at(-1) ?? "";
+
+  // Seed the history before connecting a realtime viewer to the table.
+  await page.goto("about:blank");
 
   for (let index = 0; index < 505; index += 1) {
     const posted = await request.post(`${API}/games/${gameId}/narration`, { data: { text: `第 ${String(index)} 段。`, client_key: `line-${String(index)}` } });
     expect(posted.ok()).toBe(true);
   }
 
-  await page.reload();
+  await page.goto(url);
   await expect(story(page).getByText("第 504 段。")).toBeVisible();
   await expect(story(page).getByText("第 0 段。", { exact: true })).toBeHidden();
   await page.getByRole("button", { name: "查看更早的记录" }).click();

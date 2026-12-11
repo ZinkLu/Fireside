@@ -1,7 +1,6 @@
-import { Suspense, useEffect, useState } from "react";
+import { Suspense } from "react";
 import { Link, Navigate, Outlet, useLocation, useMatches } from "react-router";
-import { D20Emblem, InteractionBoundary, MotionReveal } from "@fireside/ui";
-import { Icon } from "../shared/ui/Icon";
+import { useMediaQuery, D20Emblem, InteractionBoundary, MotionReveal, Icon } from "@fireside/ui";
 import { useGuestSession } from "../shared/api/client";
 import { AuthoringProvider } from "../features/authoring/AuthoringProvider";
 import { AgentOrb } from "../widgets/AgentOrb";
@@ -42,15 +41,7 @@ export function AppShell() {
       ? { to: APP_MODULES.worlds.to, label: "返回世界列表" }
       : { to: APP_MODULES.rules.to, label: "返回规则列表" };
 
-  const [compact, setCompact] = useState(() => window.matchMedia("(max-width: 1023px)").matches);
-  useEffect(() => {
-    const media = window.matchMedia("(max-width: 1023px)");
-    const update = () => { setCompact(media.matches); };
-
-    media.addEventListener("change", update);
-
-    return () => { media.removeEventListener("change", update); };
-  }, []);
+  const compact = useMediaQuery("(max-width: 1023px)");
 
   if (guest) return <Navigate replace to={`/play/${guest.gameId}`} />;
   const workspaceClass = `workspace-content${pathname === "/" ? " hearth-workspace fs-scroll-reveal" : ""}${editor ? " studio-workspace-host" : ""}${viewportFit ? " viewport-fit-host" : ""}`;

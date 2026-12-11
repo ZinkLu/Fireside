@@ -10,16 +10,6 @@
 .skip-link:focus { top: 10px; }
 
 /* World navigation */
-.world-rail { flex: none; width: var(--layout-sidebar); min-width: 0; border-right: 1px solid var(--line); background: var(--bg-panel); display: flex; flex-direction: column; overflow-y: auto; scrollbar-width: thin; }
-.world-rail .shell-brand { flex: none; padding: var(--space-4) var(--space-4) var(--space-2); }
-.world-rail .world-brand { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
-.world-rail .brand-back { display: grid; place-items: center; width: 32px; height: 32px; flex: none; color: var(--text-2); border-radius: var(--radius-sm); }
-.world-rail .brand-back:hover { background: var(--bg-hover); color: var(--text); }
-.world-rail .brand-back svg { transform: rotate(180deg); }
-.world-rail .world-brand-menu { flex: 1; min-width: 0; }
-.world-rail .world-brand-menu .fs-menu-trigger { width: 100%; display: flex; gap: var(--space-2); padding: var(--space-1) 0; color: var(--text); }
-.world-rail .brand-world { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 700 15px/22px var(--font-sans); color: var(--text); text-align: left; }
-.world-rail .world-brand-menu .fs-menu-trigger > svg { flex: none; transform: rotate(90deg); color: var(--text-3); }
 
 
 .app-body { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }

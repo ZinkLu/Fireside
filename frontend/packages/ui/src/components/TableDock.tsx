@@ -132,7 +132,7 @@ export interface TablePlaybackCardProps {
   stepText?: string;
   /** Optional secondary preview text. */
   nextText?: string;
-  /** Action copy on the right, defaults to "继续". */
+  /** Action copy on the right, defaults to the continue action. */
   actionLabel?: string;
   /** Show Space keycap hint on desktop. */
   showShortcut?: boolean;

@@ -29,9 +29,9 @@ test("Lobby adventure covers keep their themed gradient and bounded grain @smoke
     const scopeStyle = scope ? getComputedStyle(scope) : style;
 
     return {
-      accent: style.getPropertyValue("--gap-t-cover-accent").trim(),
+      accent: style.getPropertyValue("--cover-accent").trim(),
       scopedAccent: scopeStyle.getPropertyValue("--accent").trim(),
-      fire: style.getPropertyValue("--gap-t-cover-fire").trim(),
+      fire: style.getPropertyValue("--cover-fire").trim(),
       scopedFire: scopeStyle.getPropertyValue("--fire").trim(),
       filterBox: element.querySelector("filter")?.getAttribute("width"),
     };

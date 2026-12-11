@@ -1,8 +1,8 @@
 import { useId } from "react";
 
-/** 过渡期方案，美术资源到位后替换：小范围内联 SVG 颗粒，不使用外部图片。 */
+/** Inline grain texture for the cover. */
 export function ProceduralTexture() {
-  const filterId = `gap-t-grain-${useId().replace(/:/g, "")}`;
+  const filterId = `cover-grain-${useId().replace(/:/g, "")}`;
 
   return (
     <svg

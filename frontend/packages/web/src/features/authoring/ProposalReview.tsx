@@ -1,14 +1,13 @@
 import { isApiError } from "@fireside/api-client";
 import type { JsonObject } from "@fireside/domain";
 import { DocumentEditor } from "@fireside/editor";
-import { Banner, Button, Checkbox, Collapsible, Dialog, Field, Select, Tag, TextArea, TextInput } from "@fireside/ui";
+import { Banner, Button, Checkbox, Collapsible, Dialog, Field, Select, Tag, TextArea, TextInput, ExternalLink } from "@fireside/ui";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router";
 import { useDocumentDirectory, useWorld } from "../../entities/world";
 import { useAction } from "../../shared/api/useAction";
 import { errorText } from "../../shared/i18n/errors";
 import { modulePath, worldEditorPath } from "../../shared/modules";
-import { ExternalLink } from "../../shared/ui/ExternalLink";
 import { useNotify } from "../../shared/ui/notice";
 import { EntryAttributes } from "./EntryAttributes";
 import { useModule } from "../../entities/modules/api";

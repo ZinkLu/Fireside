@@ -1,4 +1,18 @@
-import { Banner, Button, Dialog, Field, MotionReveal, ProceduralCover, Select, TextArea, TextInput, ThemeScope } from "@fireside/ui";
+import {
+  Banner,
+  Button,
+  Dialog,
+  Field,
+  MotionReveal,
+  ProceduralCover,
+  Select,
+  TextArea,
+  TextInput,
+  ThemeScope,
+  EmptyState,
+  Icon,
+  SearchField,
+} from "@fireside/ui";
 import type { ModuleListItem, ModuleWorkspace } from "@fireside/api-client";
 import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
@@ -12,10 +26,7 @@ import { qk } from "../shared/api/qk";
 import { useAction } from "../shared/api/useAction";
 import { APP_MODULES } from "../shared/modules";
 import { useAppTheme } from "../shared/appTheme";
-import { EmptyState } from "../shared/ui/EmptyState";
-import { Icon } from "../shared/ui/Icon";
 import { QueryState } from "../shared/ui/QueryState";
-import { SearchField } from "../shared/ui/SearchField";
 import "../features/modules/modules.css";
 import "../shared/studio-desk.css";
 

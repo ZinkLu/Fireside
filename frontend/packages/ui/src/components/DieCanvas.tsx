@@ -10,7 +10,7 @@ export interface DieCanvasProps {
   value: number;
   /** Optional explicit mesh key (e.g. "D10T" / "D10U" for D100 percentile pairs, where value is 0..9). */
   modelKey?: DieModelKey;
-  /** Custom accessible label override (e.g. "D100，47 点"). */
+  /** Custom accessible label override (e.g. a percentile result). */
   ariaLabel?: string;
   rolling?: boolean;
   replayKey?: string | number;

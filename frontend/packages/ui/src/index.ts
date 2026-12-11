@@ -39,14 +39,6 @@ export { Select } from "./components/Select";
 
 export type { SelectOption, SelectProps } from "./components/Select";
 
-export { Combobox } from "./components/Combobox";
-
-export type { ComboboxOption, ComboboxProps } from "./components/Combobox";
-
-export { MultiCheck } from "./components/MultiCheck";
-
-export type { MultiCheckProps } from "./components/MultiCheck";
-
 export { Banner } from "./components/Banner";
 
 export type { BannerProps } from "./components/Banner";
@@ -55,9 +47,7 @@ export { Tag } from "./components/Tag";
 
 export type { TagProps } from "./components/Tag";
 
-export { Table, List } from "./components/Table";
-
-export type { Column, TableProps } from "./components/Table";
+export { List } from "./components/List";
 
 export {
   Action,
@@ -91,10 +81,7 @@ export {
 } from "./components/StoryItems";
 
 export {
-  formatCalcPayload,
-  formatStateValue,
   groupStateRuns,
-  stateDirectionOf,
   type FeedRun,
   type FormattedStateValue,
   type StateDirection,
@@ -102,7 +89,6 @@ export {
 } from "./components/storyItemsModel";
 
 export {
-  DiceTray,
   RollCard,
   RollPromptCard,
   type DiceTrayProps,
@@ -119,9 +105,6 @@ export {
 } from "./components/RollStageOverlay";
 
 export {
-  expandTrayDice,
-  parseDiceFaces,
-  rollConditionText,
   rollVerdictOf,
   type RollComparator,
   type RollData,
@@ -132,9 +115,7 @@ export {
 } from "./components/rollCheckModel";
 
 export {
-  hasScriptWrapper,
   preventOrphanMiddleDot,
-  stripOuterScriptWrapper,
   type ScriptLineKind,
 } from "./components/scriptText";
 
@@ -149,29 +130,11 @@ export {
 export { StoryMarkdown, type StoryMarkdownProps } from "./components/StoryMarkdown";
 
 export {
-  countBlockChars,
-  countInlineChars,
-  parseStoryBlocks,
-  parseStoryInline,
-  sliceInlineNodes,
-  sliceStoryBlocks,
   type StoryBlockNode,
   type StoryInlineNode,
 } from "./components/storyMarkdown";
 
 export {
-  advancePlayback,
-  buildPlaybackBeats,
-  countPendingSteps,
-  describePlaybackProgress,
-  firstReadingBeat,
-  flushPlaybackThrough,
-  INITIAL_PLAYBACK_STATE,
-  isCleanFeedAdvanceClick,
-  nextBeatSpeakerLabel,
-  nextCursorAfterRelease,
-  readingBeats,
-  reconcilePlayback,
   type FeedClickGuardInput,
   type OuterWrapperStripper,
   type PlaybackProgressInput,
@@ -198,7 +161,6 @@ export {
 } from "./components/TableDock";
 
 export {
-  TABLE_READ_SIZE_OPTIONS,
   type TableReadSize,
 } from "./components/readingSize";
 
@@ -206,7 +168,6 @@ export {
   TableOptionsMenu,
   TableTopBar,
   UnreadDot,
-  WingGlyph,
   type TableOptionsMenuProps,
   type TableThemePresetOption,
   type TableTopBarProps,
@@ -266,19 +227,13 @@ export {
   type TableSeatOccupantOption,
 } from "./components/tableSeatsModel";
 
-export { StreamingText, type StreamingTextProps } from "./components/StreamingText";
-
 export { useStreamingReveal } from "./components/useStreamingReveal";
 
-export { advanceReveal, revealCut, DEFAULT_PACE, STORY_PACE, type RevealPace } from "./components/reveal";
+export { type RevealPace } from "./components/reveal";
 
 export { Checkbox } from "./components/Checkbox";
 
 export type { CheckboxProps } from "./components/Checkbox";
-
-export { RadioGroup } from "./components/RadioGroup";
-
-export type { RadioGroupProps } from "./components/RadioGroup";
 
 export { Segmented } from "./components/Segmented";
 
@@ -294,13 +249,9 @@ export { Disclosure } from "./components/Disclosure";
 
 export { HoverCard, type HoverCardProps } from "./components/HoverCard";
 
-export { FloatingPanel } from "./components/FloatingPanel";
-
 export { InteractionBoundary } from "./components/InteractionBoundary";
 
 export { FollowLatestCue, type FollowLatestCueProps } from "./components/FollowLatestCue";
-
-export { Seal, type SealProps } from "./components/Seal";
 
 // Icons, structural components, and the 3D dice canvas.
 export { Avatar, type AvatarProps } from "./components/Avatar";
@@ -324,11 +275,10 @@ export { GameList, GameRow, ModuleCard, ModuleGrid, type GameRowProps, type Modu
 
 export { ProceduralCover, type ProceduralCoverProps, type ProceduralCoverVariant } from "./components/ProceduralCover";
 
-export { ProceduralSeal, type ProceduralSealProps } from "./components/ProceduralSeal";
+export { type ProceduralSealProps } from "./components/ProceduralSeal";
 
-export { ProceduralTexture } from "./components/ProceduralTexture";
 
-export { proceduralCoverVariables, sealInitial, type ProceduralCoverStyle } from "./components/proceduralCover";
+export { type ProceduralCoverStyle } from "./components/proceduralCover";
 
 export { SeatCard, SeatList, type SeatCardProps } from "./components/SeatCard";
 
@@ -350,7 +300,6 @@ export {
 } from "./components/CharacterSelect";
 
 export {
-  D20ActionButton,
   D20Emblem,
   type D20ActionButtonProps,
   type D20EmblemProps,
@@ -389,11 +338,9 @@ export { SearchField, type SearchFieldProps } from "./components/SearchField";
 
 export { ExternalLink, type ExternalLinkProps } from "./components/ExternalLink";
 
-export { SectionNav, type SectionNavItem, type SectionNavProps } from "./components/SectionNav";
-
 export { DieCanvas, DieIcon, type DieCanvasProps, type DieModelKey, type DieSides } from "./components/DieCanvas";
 
-export { drawDie, isDieSides, ROLL_DURATION_MS, type DiePalette } from "./components/diceMesh";
+export { type DiePalette } from "./components/diceMesh";
 
 export { useMediaQuery } from "./hooks/useMediaQuery";
 

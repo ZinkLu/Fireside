@@ -1,3 +1,4 @@
+import { isJsonObject } from "@fireside/domain/json";
 // Keep document body edits the server has not stored yet in IndexedDB, as the raw Loro update bytes, so that a
 // reload, a crash or a lost connection never loses them. Every page load writes its own record for a document, so
 // two tabs never overwrite each other; whoever opens the document next merges every record it finds and removes
@@ -79,9 +80,6 @@ const readable = (record: StoredDraft): BodyDraft => ({
 });
 
 /** A JSON object; this module stays free of package imports so that it loads in plain Node tests. */
-function isObject(value: unknown): value is object {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function isBase64(value: unknown): value is string {
   return typeof value === "string" && /^[A-Za-z0-9+/]+=*$/.test(value);
@@ -94,7 +92,7 @@ function legacyUpdates(raw: string): [string, string][] {
   try {
     const saved: unknown = JSON.parse(raw);
 
-    return isObject(saved) ? Object.entries(saved).flatMap(([key, value]) => isBase64(value) ? [[key, value]] : []) : [];
+    return isJsonObject(saved) ? Object.entries(saved).flatMap(([key, value]) => isBase64(value) ? [[key, value]] : []) : [];
   } catch {
     return [];
   }

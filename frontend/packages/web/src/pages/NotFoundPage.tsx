@@ -1,6 +1,6 @@
 import { Link } from "react-router";
 import { APP_MODULES } from "../shared/modules";
-import { EmptyState } from "../shared/ui/EmptyState";
+import { EmptyState } from "@fireside/ui";
 
 export function NotFoundPage() {
   return (

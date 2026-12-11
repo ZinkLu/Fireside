@@ -1,7 +1,6 @@
-import { Button } from "@fireside/ui";
+import { Button, Icon } from "@fireside/ui";
 import { useState } from "react";
 import { stageImageUrl } from "../../shared/api/mediaImage";
-import { Icon } from "../../shared/ui/Icon";
 import type { ActiveSpeaker } from "./tableVisuals";
 
 /** Artwork is decorative; the scene and speaker labels remain readable without it. */

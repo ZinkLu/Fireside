@@ -18,7 +18,7 @@ export { thinkingSegments, messageTimeline } from "./agentTrace";
 
 export type { TraceMessage, TraceThinking, TraceMessageView } from "./agentTrace";
 
-export { markdownPreview, wikiSpans, resolveWikiLink, selectionActionPosition, type WikiEntry, type WikiSpan } from "./wiki";
+export { markdownPreview, documentSpans, resolveDocumentLink, selectionActionPosition, type DocumentEntry, type DocumentSpan } from "./references";
 
 export { captureTextSelection, replaceTextSelection, type TextSelection } from "./selection";
 

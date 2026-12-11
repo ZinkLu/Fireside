@@ -1,4 +1,5 @@
-import type { JsonObject, JsonValue } from "@fireside/domain";
+import { isJsonObject } from "@fireside/domain/json";
+import type { JsonValue } from "@fireside/domain";
 import {
   clampWingWidth,
   resolveTableWidths,
@@ -21,9 +22,6 @@ export const DEFAULT_TABLE_LAYOUT_PREFS: TableLayoutPrefs = {
 
 const STORAGE_PREFIX = "fireside:table-layout:";
 
-function isJsonObjectValue(value: JsonValue): value is JsonObject {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function isFiniteNumber(value: JsonValue | undefined): value is number {
   return typeof value === "number" && Number.isFinite(value);
@@ -44,7 +42,7 @@ export function parseTableLayoutPrefs(raw: string | null): TableLayoutPrefs {
     // SAFETY: localStorage holds JSON written by writeTableLayoutPrefs; every field is validated via type guards below.
     const parsed = JSON.parse(raw) as JsonValue;
 
-    if (!isJsonObjectValue(parsed)) return DEFAULT_TABLE_LAYOUT_PREFS;
+    if (!isJsonObject(parsed)) return DEFAULT_TABLE_LAYOUT_PREFS;
 
     const leftWidth = isFiniteNumber(parsed.leftWidth)
       ? clampWingWidth("left", parsed.leftWidth)

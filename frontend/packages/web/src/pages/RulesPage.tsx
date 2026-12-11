@@ -1,5 +1,5 @@
 import type { RuleSystem } from "@fireside/api-client";
-import { Banner, Button, Dialog, Field, FilePicker, MotionReveal, ProceduralCover, TextInput, ThemeScope } from "@fireside/ui";
+import { Banner, Button, Dialog, Field, FilePicker, MotionReveal, ProceduralCover, TextInput, ThemeScope, EmptyState, Icon, SearchField } from "@fireside/ui";
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { useRules } from "../entities/rules/api";
@@ -10,9 +10,6 @@ import { useAction } from "../shared/api/useAction";
 import { errorText } from "../shared/i18n/errors";
 import { APP_MODULES, rulePath } from "../shared/modules";
 import { useAppTheme } from "../shared/appTheme";
-import { EmptyState } from "../shared/ui/EmptyState";
-import { Icon } from "../shared/ui/Icon";
-import { SearchField } from "../shared/ui/SearchField";
 import "../features/modules/modules.css";
 import "../shared/studio-desk.css";
 

@@ -467,7 +467,7 @@ export interface PlaybackProgressSummary {
   readonly stepText?: string;
   /** Optional secondary preview label when callers supply one. */
   readonly nextText?: string;
-  /** Concise right-hand action label ("继续" or "立即显示"). */
+  /** Concise right-hand action label for advancing or revealing text. */
   readonly actionLabel: string;
   /** Normalized 0..1 progress for the 2px top progress bar. */
   readonly progress: number;

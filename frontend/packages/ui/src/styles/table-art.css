@@ -1,5 +1,5 @@
 /* Story Table visual assets: scene backdrop, standing portrait, speaker faces, roll avatars, character sheet portrait, and clue attachments.
- * Kept standalone from table.css and layout.css to avoid merge conflicts with #67 / PR #68. */
+ */
 
 /* Raise reading and dock layers above backdrop (z-index: 0) and standing portrait (z-index: 1). */
 .fs-story-surface > :is(.fs-read, .fs-phone__feed) {
