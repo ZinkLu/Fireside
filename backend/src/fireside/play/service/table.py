@@ -40,6 +40,7 @@ from fireside.models.play import (
     VoiceAction,
     WaitingAction,
 )
+from fireside.models.rule import RuleSnapshot
 from fireside.models.world import Entity
 from fireside.play.calculator import run_calculation
 from fireside.play.dice import parse_formula, roll_check
@@ -1115,18 +1116,24 @@ class TableService(BaseService):
         document stays private to that seat and the GM, and every other document to the GM. A value set by hand at
         the GM desk has no author, so an AI GM's session reads it as new input on its next beat.
         """
-        event, _ = await self._set_state(await self._active(game_id), doc, key, value)
+        game = await self._active(game_id)
+        snapshot = await self.rule_snapshots.get(game.rule_snapshot_id) if game.rule_snapshot_id else None
+        entity, key = await self._state_attribute(game, snapshot, doc, key, value)
+        event, _ = await self._write_state(game, entity, key, value)
         return event
 
-    async def _set_state(
-        self, game: Game, doc: str, key: str, value: JsonValue, *, author: SeatId | None = None
-    ) -> tuple[GameEvent, StateChange]:
+    async def _state_attribute(
+        self, game: Game, snapshot: RuleSnapshot | None, doc: str, key: str, value: JsonValue
+    ) -> tuple[Entity, str]:
         key = _text(key, MAX_STATE_KEY_CHARS)
         entity = await self._state_doc(game, doc)
+        return entity, checked_attribute(snapshot, entity, key, value)
+
+    async def _write_state(
+        self, game: Game, entity: Entity, key: str, value: JsonValue, *, author: SeatId | None = None
+    ) -> tuple[GameEvent, StateChange]:
         seats = await self.seats.for_game(game.id)
         holder = next((s for s in seats if s.entity_id == entity.id), None)
-        snapshot = await self.rule_snapshots.get(game.rule_snapshot_id) if game.rule_snapshot_id else None
-        key = checked_attribute(snapshot, entity, key, value)
         frozen = entity.attributes.get(key)
         row = await self.game_state.get(game.id, entity.id, key)
         previous = row.value if row is not None else frozen
@@ -1191,16 +1198,16 @@ class TableService(BaseService):
         events = await self.game_events.visible(game_id, None, kinds=_CALCULATION_INPUT_KINDS)
         rows = await self.game_state.for_game(game_id)
         content = (await self.game_service.version(game)).content
+        refs = module_doc_refs(content)
         calc = await asyncio.to_thread(
             run_calculation,
             code,
-            docs=calculation_docs(content, rows),
+            docs=calculation_docs(refs, rows),
             rolls=[e.detail.roll.value for e in events if e.detail.roll],
             reason=clean_reason,
         )
         if calc.error:
             raise ValidationError(calc.error)
-        refs = module_doc_refs(content)
         edits = tuple(e.model_copy(update={"doc": refs[e.doc].id}) for e in calc.edits)
         return calc.model_copy(update={"edits": edits}), events[-1].seq if events else 0
 
@@ -1223,14 +1230,15 @@ class TableService(BaseService):
         ):
             raise ValidationError("State changed during calculation. Read the latest values and calculate again.")
         snapshot = await self.rule_snapshots.get(game.rule_snapshot_id) if game.rule_snapshot_id else None
+        validated: list[tuple[Entity, str, JsonValue]] = []
         for edit in calc.edits:
-            key = _text(edit.key, MAX_STATE_KEY_CHARS)
-            checked_attribute(snapshot, await self._state_doc(game, edit.doc), key, edit.value)
+            entity, key = await self._state_attribute(game, snapshot, edit.doc, edit.key, edit.value)
+            validated.append((entity, key, edit.value))
         gm = gm_seat(await self.seats.for_game(game_id))
         committed: list[JsonValue] = []
-        for edit in calc.edits:
-            _, change = await self._set_state(game, edit.doc, edit.key, edit.value, author=gm.id)
-            committed.append(_committed_edit(change, cleared=edit.value is None))
+        for entity, key, value in validated:
+            _, change = await self._write_state(game, entity, key, value, author=gm.id)
+            committed.append(_committed_edit(change, cleared=value is None))
         receipt: dict[str, JsonValue] = {
             "result": calc.result,
             "committed_edits": committed,
