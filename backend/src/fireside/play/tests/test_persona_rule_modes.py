@@ -154,7 +154,6 @@ def _descriptions(schema: dict, root: dict | None = None) -> list[str]:
 async def test_the_rule_mode_closes_the_front_stage_kernel_and_adds_only_what_it_rules_from(bench, wire, mode):
     game = await _game(bench, mode)
     gm, director = await _instructions(bench, game)
-    # Nothing compiles a profile: no model is asked, and the game profile stays an empty slot on both sides.
     assert wire == []
     front, back = blocks(gm), blocks(director)
     assert list(front) == list(back) == ["engine_kernel", "frozen_reference", "gm_persona"]
