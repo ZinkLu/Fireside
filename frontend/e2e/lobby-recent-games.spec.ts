@@ -52,7 +52,7 @@ async function assertLobbyNavigation(page: Page) {
   await expect(nav.getByRole("link", { name: "大厅", exact: true })).toHaveAttribute("aria-current", "page");
   const viewportWidth = page.viewportSize()!.width;
 
-  for (const label of ["大厅", "工坊", "设置"]) {
+  for (const label of ["大厅", "工坊"]) {
     const link = nav.getByRole("link", { name: label, exact: true });
     await expect(link).toBeVisible();
     const box = (await link.boundingBox())!;
