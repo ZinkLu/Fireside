@@ -1,5 +1,5 @@
 import workspaceEditorStyles from "./workspace-editor.module.css";
-import { documentLabel } from "@/shared/i18n/documentLabels";
+import { documentLabel } from "@fireside/play-ui";
 import type { DocProperty, EditorDocType, PropertySchema, RuleDocumentSchema } from "@fireside/api-client";
 import { isJsonObject } from "@fireside/domain";
 import { PropertyList, PropertyRow } from "@fireside/editor";

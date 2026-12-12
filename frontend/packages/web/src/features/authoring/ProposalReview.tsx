@@ -1,3 +1,4 @@
+import { CardComparison } from "./CardComparison";
 import authoringStyles from "./authoring.module.css";
 import { applyProposal, getProposal, rejectProposal } from "@/entities/authoring";
 import { isApiError } from "@fireside/api-client";
@@ -176,6 +177,7 @@ export function ProposalReview({ proposal: initial, compact = false }: { proposa
                   ? <small className={authoringStyles["authoring-op-status"]}>无冲突</small>
                   : <span className={authoringStyles["authoring-op-badge"]}>修订</span>}
         </div>
+        {(operation.doc_type ?? operation.before?.doc_type) === "table_ui" ? <CardComparison operation={operation} proposal={proposal} /> : null}
         {isConflictOp ? <ConflictThreeWayReview
           operation={operation}
           index={index}

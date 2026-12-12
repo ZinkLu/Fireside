@@ -1,3 +1,4 @@
+import { CardToggle } from "./CardPanel";
 import { statusText, phoneTabKeys } from "./tableNavigation";
 import { useTableData, useTableLayout, useTableActions } from "./tableContexts";
 import { Button, Drawer, Icon } from "@fireside/ui";
@@ -79,6 +80,7 @@ export function PhoneLayout() {
           <small>{preventOrphanMiddleDot(`${game.title} · ${statusText(game)}`)}</small>
         </div>
         <div className="fs-phone__top-actions">
+          <CardToggle />
           {!data.isGuest ? (
             <Button variant="ghost" icon size="lg" aria-label="座位与邀请" title="座位与邀请" onClick={actions.onOpenSeats}>
               <Icon name="users" size={19} />
@@ -113,7 +115,7 @@ export function PhoneLayout() {
         })}
       </nav>
       {sheet ? (
-        <Drawer open fill={sheet === "messages" || sheet === "ooc" || sheet === "note"} title={panelLabel(sheet, layout.roleMode)} closeLabel="关闭" onClose={layout.closeSheet}>
+        <Drawer open fill={sheet === "messages" || sheet === "ooc" || sheet === "note"} title={<>{panelLabel(sheet, layout.roleMode)} <CardToggle /></>} closeLabel="关闭" onClose={layout.closeSheet}>
           <div className="fs-phone__sheet">
             <WingPanelBody page={sheet} />
           </div>

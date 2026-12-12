@@ -1,7 +1,7 @@
 import workspaceEditorStyles from "./workspace-editor.module.css";
 import { findDocTypeSchema, seatOptionOf, toIconName, type SeatOption } from "@/entities/documents";
 import { useMediaAsset, faceImageUrl, stageImageUrl } from "@/entities/media";
-import { documentLabel } from "@/shared/i18n/documentLabels";
+import { documentLabel } from "@fireside/play-ui";
 import type { Entity, RuleDocumentSchema } from "@fireside/api-client";
 import { exportEntryMarkdown, seatInitial } from "@fireside/domain";
 import { loroToMarkdown } from "@fireside/editor";

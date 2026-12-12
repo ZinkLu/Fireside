@@ -1063,9 +1063,10 @@ async def module_book(
         content = (await games.version(game)).content
         snapshot = await rules.snapshot(game_id) if game.rule_snapshot_id else None
         core = snapshot.core_markdown if snapshot else ""
-        imgs = await body_images(c.repos.media_assets, *(e.body_markdown for e in content.entities), core)
+        imgs = await body_images(c.repos.media_assets, *(e.body_markdown for e in content.play_entities), core)
+    excluded = {e.id for e in content.entities if e.doc_type == "table_ui"}
     return ModuleBookOut(
-        file_tree=content.file_tree,
+        file_tree=tuple(n for n in content.file_tree if n.id not in excluded),
         core_markdown=core,
         world_sources=content.sources,
         has_rule_snapshot=snapshot is not None,
@@ -1084,7 +1085,7 @@ async def module_book(
                 has_image=bool(e.avatar_ref or extract_body_asset_ids(e.body_markdown)),
                 has_avatar=bool(e.avatar_ref),
             )
-            for e in content.entities
+            for e in content.play_entities
         ],
     )
 

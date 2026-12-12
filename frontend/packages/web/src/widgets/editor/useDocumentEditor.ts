@@ -26,7 +26,7 @@ function fields(entity: Entity): DocumentDraft {
   const entry: EntryFields = {
     name: entity.name, doc_type: entity.doc_type, aliases: entity.aliases.join(", "),
     summary: entity.summary, avatar_ref: entity.avatar_ref, attributes: attributeRecord(entity.attributes),
-    meta: entity.meta ?? null,
+    meta: entity.meta && "seat" in entity.meta ? entity.meta : null,
   };
 
   return {...entry, baseline: content(entry), fingerprint: entity.fingerprint};

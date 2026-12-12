@@ -45,6 +45,7 @@ export function UnreadDot({ privateTone = false, pulseKey, srLabel = "，有新�
 }
 
 export interface TableOptionsMenuProps {
+  cardToggle?: ReactNode;
   readSize: TableReadSize;
   onChangeReadSize: (size: TableReadSize) => void;
   footerAction?: {
@@ -56,6 +57,7 @@ export interface TableOptionsMenuProps {
 
 /** Consolidated options menu housing reading size, and optional GM traces action. */
 export function TableOptionsMenu({
+  cardToggle,
   readSize,
   onChangeReadSize,
   footerAction,
@@ -109,6 +111,7 @@ export function TableOptionsMenu({
       </Button>
       {open ? (
         <div ref={menuRef} className="fs-table-menu" role="dialog" aria-label="牌桌选项" tabIndex={-1}>
+          {cardToggle}
           <div className="fs-table-menu__section">
             <div className="fs-table-menu__head">
               <span>阅读字号</span>

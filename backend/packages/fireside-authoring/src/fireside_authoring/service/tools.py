@@ -28,7 +28,7 @@ from fireside_authoring.workspace import (
     outline,
 )
 from fireside_models.authoring import Operation
-from fireside_models.world import Entity
+from fireside_models.world import Entity, TableUiMeta
 
 Row = dict[str, Any]
 CONTINUED = " ↩ continues"
@@ -529,19 +529,27 @@ class AuthoringTools:
             Json[dict[str, JsonValue]] | None,
             Field(description='Attribute values as the text of one JSON object, for example {"hp": 12, "tags": []}.'),
         ] = None,
+        meta: Json[TableUiMeta] | None = None,
+        body_markdown: str | None = None,
     ) -> str:
-        """Create a staged document and return its temporary ID (new:N) for follow-up edits or links."""
+        """Create a staged document and return its temporary ID.
+
+        For table_ui pass XML body_markdown with <character_card version="1"> containing stack, grid, frame,
+        section, avatar, field key, group name, text or remaining_fields. Inline style only. Pass meta as JSON
+        text with version 1 and assets mapping aliases to installed image IDs for url(asset:alias).
+        """
         staging = self._require_staging()
         if self.on_status is not None and name.strip():
             emit_status(self.on_status, "creating_document", {"name": clip(name.strip(), 80)})
         return staging.create_document(
             name=name,
             doc_type=doc_type,
-            content=content,
+            content=body_markdown if body_markdown is not None else content,
             folder=folder,
             summary=summary,
             aliases=aliases or (),
             attributes=attributes,
+            meta=meta,
             ledger=self.ledger,
             page_limit=self.budget.page_limit,
         )
@@ -563,17 +571,24 @@ class AuthoringTools:
                 )
             ),
         ] = None,
+        meta: Json[TableUiMeta] | None = None,
+        body_markdown: str | None = None,
     ) -> str:
-        """Update document metadata or merge-patch attributes (set a key to null to remove it)."""
+        """Update metadata or merge-patch attributes (null removes a key).
+
+        For table_ui you can replace both XML body_markdown and meta (JSON text with version 1 and assets) together.
+        """
         staging = self._require_staging()
         self._emit_doc_status("updating_document", doc)
-        return staging.set_document_fields(
+        return await staging.set_document_fields(
             doc,
+            body_markdown=body_markdown,
             name=name,
             doc_type=doc_type,
             summary=summary,
             aliases=aliases,
             attributes=attributes,
+            meta=meta,
             ledger=self.ledger,
             page_limit=self.budget.page_limit,
         )

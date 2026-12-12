@@ -15,9 +15,10 @@ from fireside_kernel.text import normalize_name
 from pydantic import JsonValue
 
 from fireside_authoring.service.references import WorldReferenceService, build_link_catalog, validate_names
+from fireside_authoring.table_ui import validate_cards
 from fireside_models.ids import EntityId, MediaAssetId, WorldId, new_entity_id
 from fireside_models.rule import DocumentTypeSchema, RuleDocumentSchema, base_world_schema
-from fireside_models.world import SPECIAL_DOC_TYPES, DocumentMeta, Entity, TreeNode, document_paths
+from fireside_models.world import SPECIAL_DOC_TYPES, DocumentMeta, Entity, TableUiMeta, TreeNode, document_paths
 from fireside_store.repos.media import MediaAssetRepository
 from fireside_store.repos.modules import ModuleRepository
 from fireside_store.repos.rules import RuleRepository
@@ -42,7 +43,7 @@ def _meta_for(doc_type: str, meta: DocumentMeta | None, *, requested: bool) -> D
             raise ValidationError("This document type has no metadata", {"doc_type": doc_type})
         return None
     if meta is None:
-        return None
+        return TableUiMeta() if doc_type == "table_ui" else None
     if type(meta) is not model:
         raise ValidationError("Metadata does not belong to this document type", {"doc_type": doc_type})
     return meta
@@ -134,6 +135,8 @@ class EntityService(BaseService):
         if body_markdown is None:
             body_markdown = definition.body_template
 
+        if entity.doc_type == "table_ui":
+            await self.validate_card(entity.model_copy(update={"body_markdown": body_markdown}))
         await self.entities.add(entity)
         updated_tree = (*world.file_tree, TreeNode(id=entity.id, kind="file", parent_id=parent_id))
         await self.worlds.save(world.model_copy(update={"file_tree": updated_tree}))
@@ -142,6 +145,12 @@ class EntityService(BaseService):
             await self.references.resolve(world_id, attribute_targets(entity.attributes))
         await self.rule_snapshots.refresh(world_id)
         return entity.model_copy(update={"body_markdown": edit.markdown})
+
+    async def validate_card(self, entity: Entity) -> None:
+        others = await self.entities.list(entity.container_id)
+        validate_cards([entity, *(e for e in others if e.id != entity.id)])
+        if isinstance(entity.meta, TableUiMeta):
+            await self.media_assets.require_card_images(entity.meta)
 
     async def restore_source(self, entity_id: EntityId) -> Entity:
         entity = await self.get_entity(entity_id)
@@ -222,6 +231,10 @@ class EntityService(BaseService):
             # Typed metadata is container-local: seating a reference must not turn it into a module override.
             updated = updated.model_copy(update={"source": entity.source.model_copy(update={"overridden": True})})
         await self._validate(updated, tree=tree)
+        if updated.doc_type == "table_ui":
+            await self.validate_card(
+                updated if body_markdown is None else updated.model_copy(update={"body_markdown": body_markdown})
+            )
         await self.entities.save(updated)
         if body_markdown is not None:
             await self.bodies.replace(updated, body_markdown, resolve_links=resolve_links, bind_links=True)

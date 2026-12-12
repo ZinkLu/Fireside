@@ -167,7 +167,7 @@ class ReplayService(BaseService):
                 "id": snapshot.id,
                 "title": snapshot.title,
                 "fingerprint": snapshot.fingerprint,
-                "documents": len(snapshot.documents),
+                "documents": len(snapshot.play_documents),
             },
             "seats": [
                 _record(seat) if view == "owner" else {"id": seat.id, "name": seat.name, "role": seat.role}

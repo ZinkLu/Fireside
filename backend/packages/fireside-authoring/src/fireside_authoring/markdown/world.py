@@ -27,7 +27,7 @@ def folder_documents(
         if len(set(surfaces)) != len(surfaces) or folder_key in seen_paths:
             raise ValidationError("Duplicate document name in the same folder", {"file": entry.filename})
         seen_paths.add(folder_key)
-        # A public world carries no typed metadata: a module reference owns its own seat in its own container.
+        # Seats are module-local. A layout keeps its own image bindings.
         doc = Entity(
             id=EntityId(stable_id("ent", f"{world_id}/{entry.filename}")),
             container_id=world_id,
@@ -36,6 +36,7 @@ def folder_documents(
             doc_type=entry.doc_type,
             summary=entry.summary,
             attributes=entry.attributes,
+            meta=entry.meta if entry.doc_type == "table_ui" else None,
             avatar_ref=entry.avatar_ref,
             body_markdown=entry.body,
         )

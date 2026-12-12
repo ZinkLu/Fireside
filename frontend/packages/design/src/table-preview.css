@@ -99,3 +99,6 @@
   animation: fs-motion-fade var(--duration-fast) var(--ease-enter);
 }
 }
+
+.wb-card-preview { max-width: 100%; margin: var(--space-3) auto; }
+.wb-card-preview :where(.fs-card__avatar[data-fit="face"] img) { object-position: top; transform: scale(3.8); transform-origin: 50% 0; }

@@ -197,7 +197,7 @@ def module_documents(content: ModuleContent) -> list[IndexDocument]:
             folders=folders.get(entity.id, ()),
             text=_searchable(entity),
         )
-        for entity in content.entities
+        for entity in content.play_entities
     ]
 
 
@@ -208,6 +208,7 @@ def world_documents(snapshot_id: str, edition: WorldEdition, documents: Sequence
     snapshot and document ID instead.
     """
     folders = document_paths(edition.file_tree)
+    documents = [d for d in documents if d.doc_type != "table_ui"]
     uses = Counter(doc.name.casefold() for doc in documents)
     return [
         IndexDocument(
@@ -235,7 +236,7 @@ def rule_documents(snapshot: RuleSnapshot) -> list[IndexDocument]:
             folders=tuple(doc.path.split("/")[:-1]),
             text=_searchable(doc),
         )
-        for doc in snapshot.documents
+        for doc in snapshot.play_documents
     ]
 
 

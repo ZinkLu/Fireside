@@ -13,6 +13,7 @@ from sqlalchemy import ColumnElement, Select, func, literal_column, or_, select,
 
 from fireside_models.ids import EntityId, MediaAssetId, ModuleVersionId, WorldId
 from fireside_models.media import FaceFocus, MediaAsset, MediaRole, MediaStatus, References, StageFrame
+from fireside_models.world import TableUiMeta
 from fireside_store.entities.access import PrincipalEntity
 from fireside_store.entities.media import MediaAssetData, MediaAssetEntity
 from fireside_store.entities.modules import ModuleEntity, ModuleVersionEntity
@@ -60,6 +61,15 @@ class MediaAssetRepository(BaseEntityRepository[MediaAssetEntity]):
             .limit(1)
         )
         return found[0] if found else None
+
+    async def require_card_images(self, meta: TableUiMeta) -> None:
+        ids = {MediaAssetId(ref) for ref in meta.assets.values()}
+        if ids:
+            images = await self.get_many(ids)
+            if len(images) != len(ids) or any(
+                asset.kind != "image" or (asset.width or 0) <= 0 or (asset.height or 0) <= 0 for asset in images
+            ):
+                raise ValidationError("table_ui assets must be installed images with positive dimensions")
 
     async def require_image(self, asset_id: MediaAssetId | None, *, field: str) -> None:
         if asset_id is None:

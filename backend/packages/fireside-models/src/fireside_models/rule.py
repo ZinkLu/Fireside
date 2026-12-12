@@ -56,7 +56,7 @@ class RuleDocument(Entity):
 
     @property
     def core(self) -> bool:
-        return self.attributes.get("core") is True
+        return self.doc_type != "table_ui" and self.attributes.get("core") is True
 
 
 class RuleSnapshot(FrozenModel):
@@ -69,15 +69,19 @@ class RuleSnapshot(FrozenModel):
     documents: tuple[RuleDocument, ...]
 
     @property
+    def play_documents(self) -> tuple[RuleDocument, ...]:
+        return tuple(doc for doc in self.documents if doc.doc_type != "table_ui")
+
+    @property
     def core_markdown(self) -> str:
-        return "\n\n".join(f"# {doc.name}\n\n{doc.body_markdown}" for doc in self.documents if doc.core)
+        return "\n\n".join(f"# {doc.name}\n\n{doc.body_markdown}" for doc in self.play_documents if doc.core)
 
     def document(self, reference: str) -> RuleDocument | None:
-        for doc in self.documents:
+        for doc in self.play_documents:
             if doc.path == reference:
                 return doc
         target = normalize_name(link_target(reference))
-        matches = [d for d in self.documents if any(normalize_name(n) == target for n in (d.name, *d.aliases))]
+        matches = [d for d in self.play_documents if any(normalize_name(n) == target for n in (d.name, *d.aliases))]
         return matches[0] if len(matches) == 1 else None
 
 
@@ -176,6 +180,10 @@ class RuleDocumentSchema(FrozenModel):
         return None
 
 
+TABLE_UI_TYPE = DocumentTypeSchema(
+    key="table_ui", label="Table UI", body_template='<character_card version="1"><remaining_fields /></character_card>'
+)
+
 BASE_DOC_TYPES = (
     DocumentTypeSchema(key="text", label="Text"),
     DocumentTypeSchema(key="character", label="Character", icon="user"),
@@ -191,9 +199,11 @@ def resolve_rule_schema(
     if not system:
         types[item.key] = item
     for definition in extra_doc_types:
-        if definition.key != "text":
+        if definition.key not in {"text", "table_ui"}:
             types[definition.key] = definition.model_copy(update={"from_rule": True})
-    return RuleDocumentSchema(system=system, title=title or system or "World", doc_types=(text, *types.values()))
+    return RuleDocumentSchema(
+        system=system, title=title or system or "World", doc_types=(text, *types.values(), TABLE_UI_TYPE)
+    )
 
 
 def base_world_schema() -> RuleDocumentSchema:

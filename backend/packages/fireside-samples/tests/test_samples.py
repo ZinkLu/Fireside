@@ -120,7 +120,15 @@ def test_spring_pavilion_binds_every_character_scene_and_title_page_image():
     }
 
     cover = "assets/P01-snowbound-baiyang.webp"
-    assert set(manifest) == expected_portraits | expected_default_locations | expected_alt_locations | {cover}
+    assert set(manifest) == expected_portraits | expected_default_locations | expected_alt_locations | {
+        cover,
+        "assets/U01-character-card-bg.webp",
+        "assets/U02-character-card-paper.webp",
+        "assets/U03-ink-divider.webp",
+    }
+    layout = next(doc for doc in folder.content.entities if doc.doc_type == "table_ui")
+    assert set(layout.meta.assets) == {"card_bg", "card_paper", "ink_divider"}
+    assert all(manifest[path].role == "other" for path in layout.meta.assets.values())
     assert set(sample.asset_files) == set(manifest)
     portraits = {path: item for path, item in manifest.items() if item.role == "portrait"}
     scenes = {path: item for path, item in manifest.items() if item.role == "scene"}

@@ -369,7 +369,9 @@ test("Install a sample to play with AI, write a note and whisper to the GM", asy
   await expect(page.getByRole("tab", { name: "GM", exact: true })).toHaveCount(0);
 
   await openPanel(page, "人物");
-  await expect(page.getByRole("region", { name: "方小满的人物文档" }).getByRole("heading", { name: "正文", exact: true })).toBeVisible();
+  const sheet = page.getByRole("region", { name: "方小满的人物文档" });
+  await sheet.getByText("人物小传", { exact: true }).click();
+  await expect(sheet.getByText(/你是南边县城镖局出身/)).toBeVisible();
   // The AI GM calls on the cast; read the opening beats once this seat holds the floor.
   const gameId = page.url().split("/").at(-1)!;
   await awaitFloor(request, gameId, "方小满");

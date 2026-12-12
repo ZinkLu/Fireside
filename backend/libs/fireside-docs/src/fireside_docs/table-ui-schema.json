@@ -1,0 +1,61 @@
+{
+  "limits": {"bytes": 32768, "nodes": 160, "depth": 10, "text": 240, "ratio": [0.5, 4]},
+  "root": "character_card",
+  "containers": ["character_card","stack","grid","section"],
+  "anchors": ["x","y","w","h"],
+  "frameChildren": ["stack","avatar","field","text"],
+  "required": {"character_card":["version"], "field":["key"], "group":["name"]},
+  "tags": {
+    "character_card":{"version":"1","tone":"dark|light"},
+    "stack":{"dir":"col|row","wrap":"true|false","align":"start|center|end|stretch|baseline","justify":"start|center|end|space-between|space-around|space-evenly","gap":"@gap"},
+    "grid":{"cols":"1|2|3|4|auto","gap":"@gap"},
+    "frame":{"ratio":"@ratio"},
+    "section":{"title":"@string","collapsible":"true|false","default_open":"true|false"},
+    "avatar":{"shape":"circle|rounded|rect","fit":"face|full"},
+    "field":{"key":"@key","as":"auto|stat|bar|badge|title|text|list|markdown","label":"@string","max":"@key","fill":"@color","track":"@color","fallback":"@string"},
+    "group":{"name":"@key","layout":"list|grid","cols":"2|3","title":"@string"},
+    "remaining_fields":{"title":"@string"},
+    "text":{}
+  },
+  "properties": {
+    "background":"background","background-image":"image","background-color":"color",
+    "background-position":"position","background-size":"size","background-repeat":"repeat","background-blend-mode":"blend",
+    "opacity":"opacity","backdrop-filter":"filter",
+    "border":"border","border-top":"border","border-bottom":"border","border-left":"border","border-right":"border",
+    "border-width":"widths","border-style":"styles","border-color":"colors","border-radius":"radius","box-shadow":"box",
+    "color":"color","font-family":"sans|serif|mono|display","font-size":"font","font-weight":"400|500|600|700",
+    "font-style":"normal|italic|oblique","line-height":"line","letter-spacing":"spacing","text-align":"left|right|center|start|end|justify",
+    "text-transform":"none|uppercase|lowercase|capitalize","text-shadow":"shadow",
+    "padding":"pads","padding-top":"pad","padding-bottom":"pad","padding-left":"pad","padding-right":"pad",
+    "margin":"margins","margin-top":"margin","margin-bottom":"margin","margin-left":"margin","margin-right":"margin",
+    "gap":"gap","min-height":"height","max-height":"height","overflow-y":"auto|hidden",
+    "flex":"flex","align-self":"auto|stretch|start|center|end|flex-start|flex-end|baseline",
+    "justify-self":"auto|stretch|start|center|end","grid-column":"column"
+  },
+  "lists":{"pads":"pad","margins":"margin","colors":"color","widths":"width","styles":"lineStyle","radius":"corner"},
+  "ranges":{
+    "opacity":{"":[0,1]},"blur":{"px":[0,20]},"brightness":{"":[0.2,2]},"saturate":{"":[0,2]},
+    "font":{"px":[10,36],"rem":[0.65,2.25]},"line":{"":[1,2.2]},"spacing":{"px":[-2,8],"em":[-0.1,0.5]},
+    "corner":{"px":[0,32]},"width":{"px":[0,8]},"pad":{"px":[0,48]},"margin":{"px":[0,32]},
+    "gap":{"px":[0,32]},"height":{"px":[0,640],"%":[0,100]},"offset":{"px":[-48,48]},
+    "boxBlur":{"px":[0,48]},"shadowBlur":{"px":[0,24]},"spread":{"px":[-16,16]}
+  },
+  "shadows":{"box":["offset","offset","boxBlur","spread"],"shadow":["offset","offset","shadowBlur"]},
+  "layers":{"box":3,"shadow":2},
+  "patterns":{
+    "lineStyle":"none|solid|dashed|dotted|double",
+    "column":"span [1-4]|1 */ *-1",
+    "flex":"none|auto|initial|[0-9]+(?:[.][0-9]+)?(?: [0-9]+(?:[.][0-9]+)?(?: (?:auto|0|[0-9]+(?:px|%)))?)?",
+    "color":"#[a-f0-9]{3}(?:[a-f0-9]|[a-f0-9]{3}|[a-f0-9]{5})?|currentcolor|transparent|COLOR",
+    "filter":"FILTER(?: FILTER){0,2}",
+    "image":"IMAGE|none",
+    "blend":"normal|multiply|screen|overlay|darken|lighten|color-dodge|color-burn|hard-light|soft-light|difference|exclusion|hue|saturation|color|luminosity",
+    "position":"center|top|left|bottom|right|-?(?:[0-9]*[.])?[0-9]+(?:px|%)|0",
+    "size":"auto|cover|contain|(?:[0-9]*[.])?[0-9]+(?:px|%)|0",
+    "repeat":"repeat|no-repeat|repeat-x|repeat-y|round|space"
+  },
+  "backgrounds":["image","size","position","repeat","blend","background"],
+  "gradient":"linear-gradient|radial-gradient|conic-gradient|repeating-linear-gradient|repeating-radial-gradient",
+  "colorFunctions":"rgb|rgba|hsl|hsla|oklch",
+  "filters":["blur","brightness","saturate"]
+}

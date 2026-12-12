@@ -13,9 +13,20 @@ from fireside_kernel.text import normalize_name
 
 from fireside_authoring.copy import WorldCopy, copy_world_content, remap_file_tree
 from fireside_authoring.service.references import build_link_catalog
+from fireside_authoring.table_ui import validate_cards
 from fireside_models.ids import WorldId, new_world_id
 from fireside_models.rule import check_rule_id
-from fireside_models.world import Entity, Origin, TreeNode, World, WorldEdition, WorldKind, WorldSnapshot, WorldSource
+from fireside_models.world import (
+    Entity,
+    Origin,
+    TableUiMeta,
+    TreeNode,
+    World,
+    WorldEdition,
+    WorldKind,
+    WorldSnapshot,
+    WorldSource,
+)
 from fireside_store.repos.media import MediaAssetRepository
 from fireside_store.repos.rules import RuleRepository
 from fireside_store.repos.world import EntityRepository, WorldRepository
@@ -136,9 +147,16 @@ class WorldService(BaseService):
         await self.worlds.save_snapshot(snapshot)
         return snapshot.binding
 
+    async def validate_layouts(self, documents: Sequence[Entity]) -> None:
+        validate_cards(documents)
+        for doc in documents:
+            if isinstance(doc.meta, TableUiMeta):
+                await self.media_references.require_card_images(doc.meta)
+
     async def install_edition(
         self, snapshot: WorldSnapshot, origin: Origin, *, previous_snapshot_id: str | None = None
     ) -> None:
+        await self.validate_layouts(snapshot.documents)
         edition = snapshot.edition
         world = await self.worlds.get(edition.world_id)
         if world is None:
@@ -178,6 +196,8 @@ class WorldService(BaseService):
             )
 
     async def copy_document(self, entity: Entity) -> None:
+        if entity.doc_type == "table_ui":
+            await self.validate_layouts([entity, *await self.entities.list(entity.container_id)])
         await self.entities.add(entity)
         if not entity.source or entity.source.overridden:
             await self.bodies.replace(entity, entity.body_markdown)

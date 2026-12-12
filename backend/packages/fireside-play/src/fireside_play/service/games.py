@@ -8,6 +8,7 @@ from dataclasses import field
 from typing import Literal
 
 from fireside_docs.body_images import extract_body_asset_ids
+from fireside_docs.table_ui import validate_xml
 from fireside_ioc import BaseService
 from fireside_kernel.clock import Clock
 from fireside_kernel.errors import ErrorCode, NotFound, PreconditionFailed, ValidationError
@@ -27,6 +28,7 @@ from fireside_models.ids import (
 from fireside_models.media import ImageView
 from fireside_models.module import ModuleContent, ModuleVersion
 from fireside_models.play import (
+    CardField,
     DocumentState,
     EventKind,
     EventPage,
@@ -48,11 +50,14 @@ from fireside_models.play import (
     SpeakAction,
     StateItem,
     Step,
+    TableUiView,
     VoiceAction,
     WhisperThread,
 )
-from fireside_models.world import Entity
+from fireside_models.rule import RuleSnapshot
+from fireside_models.world import Entity, TableUiMeta
 from fireside_play.limits import MAX_GAME_TITLE_CHARS, MAX_GM_PERSONA_CHARS
+from fireside_play.live import state_property
 from fireside_play.recap import build_game_recap, render_transcript_markdown
 from fireside_store.repos.games import (
     GameEventRepository,
@@ -64,6 +69,7 @@ from fireside_store.repos.games import (
 from fireside_store.repos.media import MediaAssetRepository
 from fireside_store.repos.modules import ModuleVersionRepository
 from fireside_store.repos.rules import RuleRepository
+from fireside_store.repos.world import WorldRepository
 
 logger = logging.getLogger(__name__)
 
@@ -117,6 +123,7 @@ class GameService(BaseService):
     module_versions: ModuleVersionRepository
     media_assets: MediaAssetRepository
     rule_snapshots: RuleRepository
+    worlds: WorldRepository
     #: Immutable per frozen module version: document ID -> avatar asset ID.
     _version_avatars: dict[ModuleVersionId, dict[EntityId, str]] = field(default_factory=dict, init=False, repr=False)
 
@@ -264,7 +271,7 @@ class GameService(BaseService):
         if cached is not None:
             return cached
         version = await self.module_versions.require(version_id)
-        mapping = {entity.id: entity.avatar_ref for entity in version.content.entities if entity.avatar_ref}
+        mapping = {entity.id: entity.avatar_ref for entity in version.content.play_entities if entity.avatar_ref}
         if len(self._version_avatars) >= 256:
             self._version_avatars.pop(next(iter(self._version_avatars)))
         self._version_avatars[version_id] = mapping
@@ -276,6 +283,27 @@ class GameService(BaseService):
         assets = await self.media_assets.get_many(asset_ids)
         return {asset.id: view for asset in assets if (view := image_view(asset)) is not None}
 
+    async def _cards(
+        self, content: ModuleContent, rule: RuleSnapshot | None
+    ) -> Sequence[tuple[str, dict[str, MediaAssetId]]]:
+        ids = [source.snapshot_id for source in content.sources]
+        worlds = await self.worlds.table_uis(ids)
+        candidates = [
+            *content.entities,
+            *(worlds[sid] for sid in ids if sid in worlds),
+            *(rule.documents if rule else ()),
+        ]
+        cards = []
+        for doc in candidates:
+            if doc.doc_type != "table_ui" or not isinstance(doc.meta, TableUiMeta) or doc.attributes or doc.avatar_ref:
+                continue
+            try:
+                validate_xml(doc.body_markdown, doc.meta.assets, frozen=True)
+            except ValidationError:
+                continue
+            cards.append((doc.body_markdown, {alias: MediaAssetId(ref) for alias, ref in doc.meta.assets.items()}))
+        return cards
+
     async def _project_view_images(
         self,
         version_id: ModuleVersionId,
@@ -284,7 +312,10 @@ class GameService(BaseService):
         scene: Scene,
         visible: Sequence[GameEvent],
         detail_seats: Sequence[Seat],
-    ) -> tuple[dict[EntityId | MediaAssetId, ImageView], dict[SeatId, dict[MediaAssetId, ImageView]]]:
+        cards: Sequence[tuple[str, dict[str, MediaAssetId]]],
+    ) -> tuple[
+        dict[EntityId | MediaAssetId, ImageView], dict[SeatId, dict[MediaAssetId, ImageView]], TableUiView | None
+    ]:
         wanted_docs: set[EntityId] = {s.entity_id for s in known if s.entity_id is not None}
         if scene.place is not None:
             wanted_docs.add(scene.place)
@@ -300,7 +331,10 @@ class GameService(BaseService):
             if refs:
                 seat_refs[s.id] = refs
         views = await self._asset_views(
-            set(doc_assets.values()) | dispatched | {aid for refs in seat_refs.values() for aid in refs}
+            {ref for _, assets in cards for ref in assets.values()}
+            | set(doc_assets.values())
+            | dispatched
+            | {aid for refs in seat_refs.values() for aid in refs}
         )
         images: dict[EntityId | MediaAssetId, ImageView] = {
             doc_id: view for doc_id, asset_id in doc_assets.items() if (view := views.get(asset_id))
@@ -309,7 +343,14 @@ class GameService(BaseService):
             if (view := views.get(asset_id)) is not None:
                 images[asset_id] = view
         by_seat = {sid: {aid: views[aid] for aid in refs if aid in views} for sid, refs in seat_refs.items()}
-        return images, by_seat
+        for xml, assets in cards:
+            if all(ref in views for ref in assets.values()):
+                return (
+                    images,
+                    by_seat,
+                    TableUiView(xml=xml, assets={alias: views[ref] for alias, ref in assets.items()}),
+                )
+        return images, by_seat, None
 
     async def view(
         self, game_id: GameId, seat: Seat | None, principal_id: PrincipalId | None = None, *, owner: bool = False
@@ -331,8 +372,14 @@ class GameService(BaseService):
         detail_seats = [s for s in seats if s.role != "gm"] if privileged else ([seat] if seat is not None else [])
         if privileged and seat is not None and seat.role == "gm":
             detail_seats.append(seat)
-        images, seat_images = await self._project_view_images(
-            game.module_version_id, known=known, scene=scene, visible=visible, detail_seats=detail_seats
+        rule = await self.rule_snapshots.get(game.rule_snapshot_id) if game.rule_snapshot_id else None
+        images, seat_images, table_ui = await self._project_view_images(
+            game.module_version_id,
+            known=known,
+            scene=scene,
+            visible=visible,
+            detail_seats=detail_seats,
+            cards=await self._cards(content, rule),
         )
         desk = None
         if privileged:
@@ -346,7 +393,9 @@ class GameService(BaseService):
                         )
                     )
             desk = GmDesk(
-                seats=tuple(_detail(game, s, content, rows, seat_images.get(s.id)) for s in seats if s.role != "gm"),
+                seats=tuple(
+                    _detail(game, s, content, rows, rule, seat_images.get(s.id)) for s in seats if s.role != "gm"
+                ),
                 documents=_document_states(game, content, seats, rows),
                 threads=tuple(threads),
                 notes=gm.note,
@@ -357,10 +406,10 @@ class GameService(BaseService):
         # floor, so no speaker is shown as waiting.
         head = game.floor_head
         judging = judgment_due(game, gm) or isinstance(head, VoiceAction)
-        rule = await self.rule_snapshots.get(game.rule_snapshot_id) if game.rule_snapshot_id else None
         cursor = await self.game_reading_cursors.get(game_id, principal_id) if principal_id else None
         progress = _progress(cursor.last_read_seq if cursor else 0, visible)
         return GameView(
+            table_ui=table_ui,
             id=game.id,
             module_id=game.module_id,
             module_version_id=game.module_version_id,
@@ -381,7 +430,7 @@ class GameService(BaseService):
             ),
             seats=tuple(_public(s) for s in known),
             my_seat_id=viewer,
-            me=_detail(game, seat, content, rows, seat_images.get(seat.id)) if seat else None,
+            me=_detail(game, seat, content, rows, rule, seat_images.get(seat.id)) if seat else None,
             gm=desk,
             # A seated owner sees the persona chosen in the lobby but not the desk, so reading it spoils nothing.
             gm_persona=game.gm_persona if privileged or owner else None,
@@ -541,7 +590,7 @@ def _document_states(
     """
     seated = {s.entity_id or s.id for s in seats}
     keys = dict.fromkeys(EntityId(i.doc_key) for i in rows if i.doc_key and i.doc_key not in seated)
-    docs = [doc for key in keys if (doc := content.entity(key)) is not None]
+    docs = [doc for key in keys if (doc := content.play_entity(key)) is not None]
     return tuple(DocumentState(doc_key=doc.id, name=doc.name, state=_live_rows(game, doc, rows)) for doc in docs)
 
 
@@ -564,15 +613,27 @@ def _detail(
     s: Seat,
     content: ModuleContent,
     rows: Sequence[StateItem],
+    rule: RuleSnapshot | None,
     images: dict[MediaAssetId, ImageView] | None = None,
 ) -> SeatDetail:
-    doc = content.entity(s.entity_id) if s.entity_id else None
+    doc = content.play_entity(s.entity_id) if s.entity_id else None
     if doc is not None:
         state = _live_rows(game, doc, rows)
     else:
         # A seat without a character document keeps the runtime values migrated under its seat ID.
         state = tuple(i for i in rows if i.doc_key == (s.entity_id or s.id))
+    fields = []
+    aliases = {}
+    if doc:
+        for row in state:
+            if prop := state_property(rule, doc, row.key):
+                fields.append(CardField(key=row.key, group=prop.group, kind=prop.kind))
+                for alias in (prop.key, *prop.aliases):
+                    if alias != row.key:
+                        aliases[alias] = row.key
     return SeatDetail(
+        state_fields=tuple(fields),
+        state_aliases=aliases,
         seat_id=s.id,
         name=s.name,
         role=s.role,

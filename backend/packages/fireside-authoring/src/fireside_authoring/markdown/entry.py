@@ -38,6 +38,11 @@ class EntryFile(BaseModel):
         if not isinstance(data, dict):
             return data
         values = {key: value for key, value in data.items() if key not in _RETIRED_KEYS}
+        if data.get("type", data.get("doc_type")) == "table_ui":
+            if data.get("seat") is not None:
+                raise ValueError("A table_ui cannot have a seat")
+            if values.get("meta") in (None, {}):
+                values["meta"] = {"version": 1}
         if values.get("meta") is None and data.get("seat") is not None:
             values["meta"] = {"seat": data["seat"]}
         return values

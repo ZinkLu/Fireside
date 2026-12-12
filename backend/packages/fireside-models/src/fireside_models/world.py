@@ -8,9 +8,19 @@ from collections.abc import Mapping, Sequence
 from datetime import datetime
 from functools import cached_property
 from types import MappingProxyType
-from typing import Literal, Self
+from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    ModelWrapValidatorHandler,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
+from pydantic import ValidationError as InputError
 
 from fireside_models.base import FrozenModel
 from fireside_models.ids import EntityId, WorldId
@@ -24,6 +34,7 @@ CharacterSeat = Literal["player", "npc"]
 class CharacterMeta(FrozenModel):
     """Structured fields of the system-special `character` document type."""
 
+    model_config = ConfigDict(extra="forbid")
     seat: CharacterSeat | None = None
 
     def __bool__(self) -> bool:
@@ -31,11 +42,38 @@ class CharacterMeta(FrozenModel):
         return self.seat is not None
 
 
+AssetAlias = Annotated[str, Field(pattern=r"^[A-Za-z][A-Za-z0-9_-]{0,63}$")]
+ImageId = Annotated[str, Field(pattern=r"^med_[a-zA-Z0-9_-]+$")]
+PackedPath = Annotated[str, Field(pattern=r"^assets/[^/\\]+(?:/[^/\\]+)*$")]
+
+
+class TableUiMeta(FrozenModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    version: Literal[1] = 1
+    assets: dict[AssetAlias, ImageId | PackedPath] = Field(default_factory=dict, max_length=16)
+
+    @field_validator("version", mode="before")
+    @classmethod
+    def _integer_version(cls, value: object) -> object:
+        if type(value) is not int:
+            raise ValueError("Expected an integer layout version")
+        return value
+
+    @field_validator("assets")
+    @classmethod
+    def _asset_paths(cls, assets: dict[str, str]) -> dict[str, str]:
+        if any(part in {".", ".."} for ref in assets.values() for part in ref.split("/")):
+            raise ValueError("Expected relative asset paths without dot segments")
+        return assets
+
+
 #: System-special document types and the typed metadata each one carries. Plain text and rule-defined types
 #: have no metadata; a new special type joins this allowlist with its own model and no schema migration.
-SPECIAL_DOC_TYPES: Mapping[str, type[FrozenModel]] = MappingProxyType({"character": CharacterMeta})
+SPECIAL_DOC_TYPES: Mapping[str, type[FrozenModel]] = MappingProxyType(
+    {"character": CharacterMeta, "table_ui": TableUiMeta}
+)
 #: The typed union of the allowlist's metadata models, keyed by `doc_type` when a document is built.
-DocumentMeta = CharacterMeta
+DocumentMeta = CharacterMeta | TableUiMeta
 
 
 class TreeNode(FrozenModel):
@@ -115,6 +153,23 @@ class Entity(FrozenModel):
         if self.meta is not None and type(self.meta) is not expected:
             raise ValueError(f"{type(self.meta).__name__} is not metadata of document type {self.doc_type!r}")
         return self
+
+    @model_validator(mode="wrap")
+    @classmethod
+    def _read_layout(cls, value: object, handler: ModelWrapValidatorHandler[Self], info: ValidationInfo) -> Self:
+        if not isinstance(value, dict) or value.get("doc_type") != "table_ui":
+            return handler(value)
+        if value.get("meta") == {}:
+            value = {**value, "meta": TableUiMeta()}
+        try:
+            return handler(value)
+        except InputError:
+            if not (info.context and info.context.get("stored")):
+                raise
+            # A persisted layout from another version can have an unknown metadata or
+            # body format. Keep its identity in the tree but skip it in the cascade.
+            identity = {k: value[k] for k in ("id", "container_id", "name", "doc_type", "path") if k in value}
+            return handler(identity)
 
     @property
     def seat(self) -> CharacterSeat | None:

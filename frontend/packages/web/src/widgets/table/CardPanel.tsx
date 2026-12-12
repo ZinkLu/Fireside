@@ -1,5 +1,7 @@
 import type { ImageView, SeatDetail, StateItem } from "@fireside/api-client";
-import { isNumber, isString, seatRoleLabels } from "@fireside/domain";
+import { CharacterCard, SheetFields } from "@fireside/play-ui";
+import { Button } from "@fireside/ui";
+import { useTableData, useTableLayout } from "./tableContexts";
 import { useState } from "react";
 import { mediaImageUrl } from "@/entities/media";
 import { MarkdownText } from "./KnowledgePanel";
@@ -9,23 +11,30 @@ import { SeatAvatar } from "@/features/cast";
 export function StateList({ items }: { items: readonly StateItem[] }) {
   if (!items.length) return <p className="fs-field__hint">GM 还没记下什么。</p>;
 
+  return <SheetFields items={items} />;
+}
+
+export function CardToggle() {
+  const { game } = useTableData();
+  const { cardView, changeCardView } = useTableLayout();
+
+  if (!game.table_ui) return null;
+  const custom = cardView === "module";
+
   return (
-    <dl className="fs-facts">
-      {items.map((item) => (
-        <div key={item.key} className={isNumber(item.value) ? "is-num" : undefined}>
-          <dt>{item.key}</dt>
-          <dd>{isString(item.value) ? item.value : JSON.stringify(item.value)}</dd>
-        </div>
-      ))}
-    </dl>
+    <Button
+      size="sm"
+      variant="ghost"
+      aria-label={custom ? "原生外观" : "自定义外观"}
+      onClick={() => {
+        changeCardView(custom ? "native" : "module");
+      }}
+    >
+      {custom ? "原生外观" : "自定义外观"}
+    </Button>
   );
 }
 
-function Part({ label, text }: { label: string; text?: string | null }) {
-  return text ? <div className="fs-sheet__section"><h4>{label}</h4><p>{text}</p></div> : null;
-}
-
-/** Clean character reference placing live status above summary and character sheet prose. */
 export function SeatCardView({
   seat,
   seatColor,
@@ -38,28 +47,45 @@ export function SeatCardView({
   const [failedKey, setFailedKey] = useState<string | null>(null);
   const showPortrait = Boolean(image && failedKey !== image.key);
 
+  const { game } = useTableData();
+  const { cardView } = useTableLayout();
+  const ui = cardView === "module" ? game.table_ui : null;
+
   return (
-    <section className="fs-sheet" aria-label={`${seat.name}的人物文档`}>
-      {showPortrait && image ? (
-        <figure data-testid="sheet-portrait" className="fs-sheet__portrait">
-          <img
-            src={mediaImageUrl(image.key, "medium")}
-            alt={seat.name}
-            width={image.width}
-            height={image.height}
-            loading="lazy"
-            decoding="async"
-            onError={() => { setFailedKey(image.key); }}
-          />
-        </figure>
-      ) : null}
-      <header data-testid="sheet-head" className="fs-sheet__head">
-        <SeatAvatar seat={{ name: seat.name, entity_id: seat.entity_id, role: seat.role }} image={image} color={seatColor} size="lg" />
-        <div><h3>{seat.name}</h3><p>{seatRoleLabels[seat.role]}</p></div>
-      </header>
-      {seat.state.length ? <div className="fs-sheet__section"><h4>状态</h4><StateList items={seat.state} /></div> : null}
-      <Part label="简介" text={seat.summary} />
-      <div className="fs-sheet__section"><h4>正文</h4><MarkdownText text={seat.body_markdown} images={seat.images} /></div>
-    </section>
+    <CharacterCard
+      seat={seat}
+      xml={ui?.xml}
+      assets={Object.fromEntries(
+        Object.entries(ui?.assets ?? {}).map(([name, asset]) => [name, mediaImageUrl(asset.key, "medium")]),
+      )}
+      faceUrl={image ? mediaImageUrl(image.key, image.face) : undefined}
+      fullUrl={image ? mediaImageUrl(image.key, "medium") : undefined}
+      avatar={
+        <SeatAvatar
+          seat={{ name: seat.name, entity_id: seat.entity_id, role: seat.role }}
+          image={image}
+          color={seatColor}
+          size="lg"
+        />
+      }
+      markdown={(text) => <MarkdownText text={text} images={seat.images} />}
+      portrait={
+        showPortrait && image ? (
+          <figure data-testid="sheet-portrait" className="fs-sheet__portrait">
+            <img
+              src={mediaImageUrl(image.key, "medium")}
+              alt={seat.name}
+              width={image.width}
+              height={image.height}
+              loading="lazy"
+              decoding="async"
+              onError={() => {
+                setFailedKey(image.key);
+              }}
+            />
+          </figure>
+        ) : null
+      }
+    />
   );
 }

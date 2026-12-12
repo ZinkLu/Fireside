@@ -7,13 +7,16 @@ from collections.abc import Mapping, Sequence
 from fireside_docs.body_images import extract_body_asset_ids
 from fireside_kernel.errors import ValidationError
 
+from fireside_authoring.table_ui import validate_cards
 from fireside_models.authoring import MAX_PROPOSAL_OPERATIONS, Operation, Snapshot
 from fireside_models.ids import EntityId
-from fireside_models.world import Entity
+from fireside_models.world import Entity, TableUiMeta
 
 _FIELDS_BY_ACTION: dict[str, frozenset[str]] = {
-    "create_entity": frozenset({"name", "body_markdown", "doc_type", "summary", "attributes", "aliases"}),
-    "update_entity": frozenset({"entity_id", "name", "body_markdown", "doc_type", "summary", "attributes", "aliases"}),
+    "create_entity": frozenset({"name", "body_markdown", "doc_type", "summary", "attributes", "aliases", "meta"}),
+    "update_entity": frozenset(
+        {"entity_id", "name", "body_markdown", "doc_type", "summary", "attributes", "aliases", "meta"}
+    ),
     "update_world": frozenset({"name", "description"}),
     "update_module": frozenset({"name", "description"}),
     "replace_tree": frozenset({"file_tree"}),
@@ -95,8 +98,31 @@ def validate_operations(
     if len(operations) > max_operations:
         raise ValidationError(f"A proposal can contain at most {max_operations} operations.")
     entities_by_id = {doc.id: doc for doc in snapshot.entities}
-    for op in operations:
+    cards = {doc.id: doc for doc in snapshot.entities if doc.doc_type == "table_ui"}
+    for index, op in enumerate(operations):
         _validate_one(snapshot, entities_by_id, op, allow_deleted=allow_deleted)
+        if op.action not in ("create_entity", "update_entity"):
+            continue
+        key = op.entity_id or EntityId(f"new:{index}")
+        base = entities_by_id.get(key)
+        if (op.doc_type or (base.doc_type if base else "text")) == "table_ui":
+            meta = op.meta or (base.meta if base and isinstance(base.meta, TableUiMeta) else TableUiMeta())
+            cards[key] = Entity(
+                id=key,
+                container_id=snapshot.world.id,
+                name=op.name or "layout",
+                doc_type="table_ui",
+                attributes=op.attributes if op.attributes is not None else base.attributes if base else {},
+                meta=meta,
+                avatar_ref=base.avatar_ref if base else None,
+                source=base.source if base else None,
+                body_markdown=op.body_markdown if op.body_markdown is not None else base.body_markdown if base else "",
+            )
+        elif op.meta is not None:
+            raise ValidationError("Only table_ui accepts layout metadata")
+        else:
+            cards.pop(key, None)
+    validate_cards(cards.values())
 
 
 __all__ = ["MAX_PROPOSAL_OPERATIONS", "validate_operations"]

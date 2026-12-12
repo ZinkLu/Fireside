@@ -10,7 +10,7 @@ from pydantic_core import core_schema
 from fireside_models.base import FrozenModel
 from fireside_models.ids import AuthoringMessageId, AuthoringProposalId, AuthoringSessionId, EntityId, ModuleId, WorldId
 from fireside_models.module import Module
-from fireside_models.world import CharacterSeat, Entity, TreeNode, World
+from fireside_models.world import CharacterSeat, Entity, TableUiMeta, TreeNode, World
 
 AuthoringMode = Literal["ask", "edit"]
 MessageRole = Literal["user", "assistant"]
@@ -42,6 +42,7 @@ class Citation(BaseModel):
 
 
 class BeforeState(BaseModel):
+    meta: TableUiMeta | None = None
     model_config = ConfigDict(frozen=True, extra="forbid")
     name: str | None = None
     body_markdown: str | None = None

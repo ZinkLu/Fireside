@@ -6125,6 +6125,16 @@
       },
       "BeforeState": {
         "properties": {
+          "meta": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TableUiMeta"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "name": {
             "anyOf": [
               {
@@ -6439,6 +6449,37 @@
         ],
         "title": "Capabilities"
       },
+      "CardField": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "group": {
+            "type": "string",
+            "title": "Group"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "text",
+              "number",
+              "boolean",
+              "select",
+              "list",
+              "object"
+            ],
+            "title": "Kind"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "group",
+          "kind"
+        ],
+        "title": "CardField"
+      },
       "CharacterMeta": {
         "properties": {
           "seat": {
@@ -6457,6 +6498,7 @@
             "title": "Seat"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "title": "CharacterMeta",
         "description": "Structured fields of the system-special `character` document type."
@@ -6624,9 +6666,13 @@
                 "$ref": "#/components/schemas/CharacterMeta"
               },
               {
+                "$ref": "#/components/schemas/TableUiMeta"
+              },
+              {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Meta"
           }
         },
         "type": "object",
@@ -6816,9 +6862,13 @@
                 "$ref": "#/components/schemas/CharacterMeta"
               },
               {
+                "$ref": "#/components/schemas/TableUiMeta"
+              },
+              {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Meta"
           },
           "parent_id": {
             "anyOf": [
@@ -6906,9 +6956,13 @@
                 "$ref": "#/components/schemas/CharacterMeta"
               },
               {
+                "$ref": "#/components/schemas/TableUiMeta"
+              },
+              {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Meta"
           },
           "fingerprint": {
             "type": "string",
@@ -7035,9 +7089,13 @@
                 "$ref": "#/components/schemas/CharacterMeta"
               },
               {
+                "$ref": "#/components/schemas/TableUiMeta"
+              },
+              {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Meta"
           },
           "clear_meta": {
             "type": "boolean",
@@ -7328,6 +7386,16 @@
       },
       "GameDetail": {
         "properties": {
+          "table_ui": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TableUiView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "type": "string",
             "title": "Id"
@@ -9543,6 +9611,16 @@
       },
       "Operation": {
         "properties": {
+          "meta": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TableUiMeta"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "name": {
             "anyOf": [
               {
@@ -11343,6 +11421,21 @@
             "type": "array",
             "title": "State"
           },
+          "state_fields": {
+            "items": {
+              "$ref": "#/components/schemas/CardField"
+            },
+            "type": "array",
+            "title": "State Fields",
+            "default": []
+          },
+          "state_aliases": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "State Aliases"
+          },
           "images": {
             "additionalProperties": {
               "$ref": "#/components/schemas/ImageView"
@@ -11619,9 +11712,13 @@
                 "$ref": "#/components/schemas/CharacterMeta"
               },
               {
+                "$ref": "#/components/schemas/TableUiMeta"
+              },
+              {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Meta"
           },
           "images": {
             "additionalProperties": {
@@ -11797,6 +11894,65 @@
         ],
         "title": "StateItem",
         "description": "A runtime value of the attribute `key` of the module document `doc_key` names.\n\nA stored row with an empty `doc_key` is shared game state from before tables kept every value on a document. Play\nignores it; only an owner's replay export still lists it."
+      },
+      "TableUiMeta": {
+        "properties": {
+          "version": {
+            "type": "integer",
+            "const": 1,
+            "title": "Version",
+            "default": 1
+          },
+          "assets": {
+            "patternProperties": {
+              "^[A-Za-z][A-Za-z0-9_-]{0,63}$": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^med_[a-zA-Z0-9_-]+$"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^assets/[^/\\\\]+(?:/[^/\\\\]+)*$"
+                  }
+                ]
+              }
+            },
+            "type": "object",
+            "maxProperties": 16,
+            "title": "Assets"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "TableUiMeta"
+      },
+      "TableUiView": {
+        "properties": {
+          "version": {
+            "type": "integer",
+            "const": 1,
+            "title": "Version",
+            "default": 1
+          },
+          "xml": {
+            "type": "string",
+            "title": "Xml"
+          },
+          "assets": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ImageView"
+            },
+            "type": "object",
+            "title": "Assets"
+          }
+        },
+        "type": "object",
+        "required": [
+          "xml",
+          "assets"
+        ],
+        "title": "TableUiView"
       },
       "ToolCallDto": {
         "properties": {

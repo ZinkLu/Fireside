@@ -65,7 +65,7 @@ def snapshots(version_id: str, content: ModuleContent, rule_snapshot_id: str | N
 
 def shadowed(content: ModuleContent) -> frozenset[tuple[str, str]]:
     """The world documents a module version refers to or rewrites, as (snapshot ID, document ID)."""
-    return frozenset((e.source.snapshot_id, e.source.document_id) for e in content.entities if e.source)
+    return frozenset((e.source.snapshot_id, e.source.document_id) for e in content.play_entities if e.source)
 
 
 def module_docs(version_id: str, content: ModuleContent, world: Sequence[LibraryEntry] = ()) -> list[LibraryDoc]:
@@ -75,7 +75,7 @@ def module_docs(version_id: str, content: ModuleContent, world: Sequence[Library
     bound = {source.snapshot_id: source.name for source in content.sources}
     originals = {(row.snapshot_id, row.document_id): row for row in world}
     docs: list[LibraryDoc] = []
-    for entity in content.entities:
+    for entity in content.play_entities:
         paths = ["/".join((*folders.get(entity.id, ()), entity.name))]
         ids, names, aliases = [str(entity.id)], [entity.name], list(entity.aliases)
         source = entity.source
@@ -108,7 +108,7 @@ def world_docs(content: ModuleContent, world: Sequence[LibraryEntry]) -> list[Li
     hidden = shadowed(content)
     docs: list[LibraryDoc] = []
     for row in world:
-        if (row.snapshot_id, row.document_id) in hidden:
+        if row.doc_type == "table_ui" or (row.snapshot_id, row.document_id) in hidden:
             continue
         named, by_id = f"{row.world_name}/{row.name}", f"{row.snapshot_id}/{row.document_id}"
         docs.append(
@@ -142,7 +142,7 @@ def rule_docs(snapshot: RuleSnapshot) -> list[LibraryDoc]:
             aliases=doc.aliases,
             entity=doc,
         )
-        for doc in snapshot.documents
+        for doc in snapshot.play_documents
     ]
 
 
@@ -361,14 +361,14 @@ def doc_types(content: ModuleContent, world_types: Iterable[str], rule: RuleSnap
     """The document types a game's material has, in a fixed order: those of its module and world documents by
     key, labelled as its rules define them, then `rule` when its rule snapshot holds documents."""
     defined = {normalize_name(d.key): d for d in (*BASE_DOC_TYPES, *(rule.doc_types if rule else ()))}
-    keys = sorted({entity.doc_type for entity in content.entities} | set(world_types))
+    keys = sorted({entity.doc_type for entity in content.play_entities} | (set(world_types) - {"table_ui"}))
     types = [
         DocType(key=key, label=definition.label, description=definition.description)
         if (definition := defined.get(normalize_name(key))) is not None
         else DocType(key=key, label=key)
         for key in keys
     ]
-    if rule is not None and rule.documents and RULE_DOC_TYPE not in keys:
+    if rule is not None and rule.play_documents and RULE_DOC_TYPE not in keys:
         types.append(DocType(key=RULE_DOC_TYPE, label="Rule", description=f"The rule documents of {rule.title}"))
     return tuple(types)
 

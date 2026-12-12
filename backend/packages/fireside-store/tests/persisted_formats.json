@@ -90,6 +90,17 @@
           }
         ],
         "body_template": "## Effect"
+      },
+      {
+        "key": "table_ui",
+        "label": "Table UI",
+        "icon": "file",
+        "description": "",
+        "from_rule": false,
+        "default_folder": "",
+        "aliases": [],
+        "properties": [],
+        "body_template": "<character_card version=\"1\"><remaining_fields /></character_card>"
       }
     ]
   },

@@ -41,6 +41,10 @@ LOCATION_PAIRS = (
 )
 
 
+def _layout(by_name):
+    return next(doc for doc in by_name.values() if doc["doc_type"] == "table_ui")
+
+
 def _pixel_digest(data: bytes) -> bytes:
     """Installation strips image metadata. Compare decoded colors and alpha across the archive boundary."""
     with Image.open(io.BytesIO(data)) as source:
@@ -77,7 +81,10 @@ def _legacy_sample(sample):
     title_path = manifest.pop("front_page")
     sources.pop(title_path)
     manifest["tree_order"].remove(title_path)
-    added = {sample.spec.cover_ref, *PORTRAIT_PATHS[-2:]}
+    layout = next(path for path, text in sources.items() if "type: table_ui" in text)
+    layout_meta, _ = split_front_matter(layout, sources.pop(layout))
+    manifest["tree_order"].remove(layout)
+    added = {*layout_meta["meta"]["assets"].values(), sample.spec.cover_ref, *PORTRAIT_PATHS[-2:]}
     for path in added:
         del manifest["assets"][path]
     patient = manifest["assets"][PATIENT_PORTRAIT]
@@ -209,8 +216,14 @@ def test_spring_pavilion_install_renditions_zip_round_trip_and_strict_validation
 
         page = next(doc for doc in entities if doc["id"] == workspace["module"]["front_page_id"])
         cover_id = page["avatar_ref"]
-        all_asset_ids = {cover_id, *portrait_ids.values(), *location_avatar_ids.values(), *location_body_ids.values()}
-        assert len(all_asset_ids) == len(raw_sample.asset_files) == 18
+        all_asset_ids = {
+            *_layout(by_name)["meta"]["assets"].values(),
+            cover_id,
+            *portrait_ids.values(),
+            *location_avatar_ids.values(),
+            *location_body_ids.values(),
+        }
+        assert len(all_asset_ids) == len(raw_sample.asset_files) == 21
         lobby = src.get(f"{API}/module-versions/{version_id}/lobby").json()
         assert lobby["description"] == raw_sample.spec.description
         assert lobby["cover"]["stage_frame"] and lobby["cover"] == workspace["cover"]
@@ -277,6 +290,7 @@ def test_spring_pavilion_install_renditions_zip_round_trip_and_strict_validation
             dst_asset_ids.update((default_id, alt_id))
 
         restored_page = next(doc for doc in dst_entities if doc["id"] == imported["module"]["front_page_id"])
+        dst_asset_ids.update(_layout(dst_by_name)["meta"]["assets"].values())
         dst_asset_ids.add(restored_page["avatar_ref"])
         assert dst_asset_ids.isdisjoint(all_asset_ids) and len(dst_asset_ids) == len(all_asset_ids)
         restored = dst.get(f"{API}/module-versions/{imported['latest_version']['id']}/lobby").json()
@@ -334,7 +348,7 @@ def test_spring_pavilion_media_refcount_purge_and_gc(tmp_path):
         page = next(doc for doc in entities if doc["id"] == workspace["module"]["front_page_id"])
         avatar_assets = {by_name[name]["avatar_ref"] for name in (*illustrated_chars, *location_names, page["name"])}
         body_assets = {image.asset_id for doc in entities for image in extract_body_images(doc["body_markdown"])}
-        all_assets = avatar_assets | body_assets
+        all_assets = avatar_assets | body_assets | set(_layout(by_name)["meta"]["assets"].values())
         assert len(avatar_assets) == 15 and len(body_assets) == 5 and len(all_assets) == len(sample.asset_files)
 
         # Live + frozen references block purge for every avatar and body asset.

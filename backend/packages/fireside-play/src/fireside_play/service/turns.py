@@ -131,7 +131,7 @@ def stage_input(events: Sequence[GameEvent], seat_id: SeatId) -> list[GameEvent]
 
 def scene_view(game: Game, seats: Sequence[Seat], content: ModuleContent) -> dict[str, object]:
     """The shared scene with the seated characters on and off it, as the GM sees it."""
-    place = content.entity(game.scene.place) if game.scene.place is not None else None
+    place = content.play_entity(game.scene.place) if game.scene.place is not None else None
 
     def entry(s: Seat) -> dict[str, str]:
         return {"name": s.name, "role": s.role, "controller": s.occupant.kind}
@@ -302,7 +302,7 @@ class TurnService(BaseService):
         if brief is not None:
             delta["director_brief_update"] = project_images_for_play(brief.text)
         delta["events"] = [event_message(e, names) for e in stage_events(fresh)]
-        character = content.entity(voice.doc) if voice.doc is not None else None
+        character = content.play_entity(voice.doc) if voice.doc is not None else None
         if character is not None:
             overlay = state_overlay(await self.table_service.game_state.for_game(game.id))
             delta["character"] = {
@@ -343,7 +343,7 @@ class TurnService(BaseService):
         self, game: Game, seat: Seat, seats: Sequence[Seat], content: ModuleContent, fresh: Sequence[GameEvent]
     ) -> str:
         names = {s.id: s.name for s in seats}
-        place = content.entity(game.scene.place) if game.scene.place is not None else None
+        place = content.play_entity(game.scene.place) if game.scene.place is not None else None
         scene: dict[str, object] = (
             {
                 "title": game.scene.title,
@@ -358,7 +358,7 @@ class TurnService(BaseService):
             if seat.on_scene
             else {"you_are_away": True}
         )
-        character = content.entity(seat.entity_id) if seat.entity_id else None
+        character = content.play_entity(seat.entity_id) if seat.entity_id else None
         overlay = state_overlay(await self.table_service.game_state.for_game(game.id))
         # Its own notebook writes are the only notes a seat sees, and they stay out of its stage input.
         return json.dumps(

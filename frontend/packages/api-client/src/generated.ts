@@ -1943,6 +1943,7 @@ export interface components {
             doc_type?: string | null;
             /** File Tree */
             file_tree?: components["schemas"]["TreeNode"][] | null;
+            meta?: components["schemas"]["TableUiMeta"] | null;
             /** Name */
             name?: string | null;
             /** Summary */
@@ -2030,6 +2031,18 @@ export interface components {
         Capabilities: {
             web_search: components["schemas"]["SearchCapabilities"];
         };
+        /** CardField */
+        CardField: {
+            /** Group */
+            group: string;
+            /** Key */
+            key: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "text" | "number" | "boolean" | "select" | "list" | "object";
+        };
         /**
          * CharacterMeta
          * @description Structured fields of the system-special `character` document type.
@@ -2086,7 +2099,8 @@ export interface components {
             doc_type: string;
             /** Id */
             id: string;
-            meta?: components["schemas"]["CharacterMeta"] | null;
+            /** Meta */
+            meta?: components["schemas"]["CharacterMeta"] | components["schemas"]["TableUiMeta"] | null;
             /** Name */
             name: string;
             source: components["schemas"]["DocumentSource"] | null;
@@ -2182,7 +2196,8 @@ export interface components {
              * @default text
              */
             doc_type: string;
-            meta?: components["schemas"]["CharacterMeta"] | null;
+            /** Meta */
+            meta?: components["schemas"]["CharacterMeta"] | components["schemas"]["TableUiMeta"] | null;
             /** Name */
             name: string;
             /** Parent Id */
@@ -2217,7 +2232,8 @@ export interface components {
             images?: {
                 [key: string]: components["schemas"]["ImageView"];
             };
-            meta?: components["schemas"]["CharacterMeta"] | null;
+            /** Meta */
+            meta?: components["schemas"]["CharacterMeta"] | components["schemas"]["TableUiMeta"] | null;
             /** Name */
             name: string;
             source?: components["schemas"]["DocumentSource"] | null;
@@ -2248,7 +2264,8 @@ export interface components {
             doc_type?: string | null;
             /** Expected Fingerprint */
             expected_fingerprint?: string | null;
-            meta?: components["schemas"]["CharacterMeta"] | null;
+            /** Meta */
+            meta?: components["schemas"]["CharacterMeta"] | components["schemas"]["TableUiMeta"] | null;
             /** Name */
             name?: string | null;
             /** Summary */
@@ -2418,6 +2435,7 @@ export interface components {
              * @enum {string}
              */
             status: "active" | "ended";
+            table_ui?: components["schemas"]["TableUiView"] | null;
             /** Title */
             title: string;
             /** Unread Count */
@@ -3245,6 +3263,7 @@ export interface components {
             file_tree?: components["schemas"]["TreeNode"][] | null;
             /** Merge Status */
             merge_status?: ("clean" | "needs_review") | null;
+            meta?: components["schemas"]["TableUiMeta"] | null;
             /** Name */
             name?: string | null;
             /** Summary */
@@ -4224,6 +4243,15 @@ export interface components {
             seat_id: string;
             /** State */
             state: components["schemas"]["StateItem"][];
+            /** State Aliases */
+            state_aliases?: {
+                [key: string]: string;
+            };
+            /**
+             * State Fields
+             * @default []
+             */
+            state_fields: components["schemas"]["CardField"][];
             /** Summary */
             summary: string;
         };
@@ -4329,7 +4357,8 @@ export interface components {
             images?: {
                 [key: string]: components["schemas"]["ImageView"];
             };
-            meta?: components["schemas"]["CharacterMeta"] | null;
+            /** Meta */
+            meta?: components["schemas"]["CharacterMeta"] | components["schemas"]["TableUiMeta"] | null;
             /** Name */
             name: string;
             source?: components["schemas"]["DocumentSource"] | null;
@@ -4421,6 +4450,34 @@ export interface components {
              */
             updated_at: string;
             value: components["schemas"]["JsonValue"];
+        };
+        /** TableUiMeta */
+        TableUiMeta: {
+            /** Assets */
+            assets?: {
+                [key: string]: string;
+            };
+            /**
+             * Version
+             * @default 1
+             * @constant
+             */
+            version: 1;
+        };
+        /** TableUiView */
+        TableUiView: {
+            /** Assets */
+            assets: {
+                [key: string]: components["schemas"]["ImageView"];
+            };
+            /**
+             * Version
+             * @default 1
+             * @constant
+             */
+            version: 1;
+            /** Xml */
+            xml: string;
         };
         /** ToolCallDto */
         ToolCallDto: {

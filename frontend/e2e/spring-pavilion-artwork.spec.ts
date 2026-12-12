@@ -273,6 +273,8 @@ test("Spring Pavilion renders bundled portraits, location scenes, GM book art, f
     await page.getByRole("button", { name: "马长顺的操作" }).click();
     await page.getByRole("menuitem", { name: "查看人物文档和线索" }).click();
     const sheetDialog = page.getByRole("dialog", { name: "马长顺" });
+    await expectImageLoaded(sheetDialog.getByTestId("card-avatar").locator("img"));
+    await sheetDialog.getByRole("button", {name:"原生外观"}).click();
     await expectImageLoaded(sheetDialog.locator("[data-testid='sheet-portrait'] > img"));
     await expectImageLoaded(sheetDialog.locator("[data-testid='sheet-head'] [data-testid='avatar'] > img"));
     await sheetDialog.getByRole("button", { name: "关闭" }).click();
@@ -349,6 +351,9 @@ test("Spring Pavilion renders bundled portraits, location scenes, GM book art, f
 
     // Away player still sees their own portrait in their 人物 tab.
     await openPanel(guestPage, "人物");
+    await expectImageLoaded(guestPage.getByTestId("card-avatar").locator("img"));
+    await guestPage.getByRole("button",{name:"牌桌选项"}).click();
+    await guestPage.getByRole("button",{name:"原生外观"}).click();
     const fangSheetPortrait = guestPage.locator("[data-testid='sheet-portrait'] > img");
     await expectImageLoaded(fangSheetPortrait);
     await expect(fangSheetPortrait).toHaveAttribute(

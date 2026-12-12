@@ -33,6 +33,7 @@ export function useTablePanels(game: GameDetail) {
   const leftPanels = leftPanelsFor(game);
   const rightPanels = rightPanelsFor(game);
   const [savedLayout] = useState(() => readTableLayoutPrefs(game.id));
+  const [cardView, setCardView] = useState(savedLayout.cardView ?? "module");
   const [chosenLeft, setChosenLeft] = useState<LeftPanelKey | null>(null);
   const [chosenRight, setChosenRight] = useState<RightPanelKey | null>(null);
   const [leftCollapsedPref, setLeftCollapsedPref] = useState<boolean | undefined>(() => savedLayout.leftCollapsed);
@@ -123,6 +124,13 @@ export function useTablePanels(game: GameDetail) {
   };
 
   const layout: TableLayoutState = {
+    cardView,
+    changeCardView: (next) => {
+      setCardView(next);
+      writeTableLayoutPrefs(game.id, {
+        leftWidth, rightWidth, leftCollapsed: leftCollapsedPref, rightCollapsed: rightCollapsedPref, cardView: next,
+      });
+    },
     roleMode,
     compact,
     narrow,

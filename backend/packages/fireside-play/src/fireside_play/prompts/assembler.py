@@ -37,13 +37,17 @@ def rule_mode(rules: RuleSnapshot | None) -> RuleMode:
     when they mark none as core, or from the fiction when the game binds no rules."""
     if rules is None:
         return "freeform"
-    return "core" if any(doc.core for doc in rules.documents) else "browse"
+    return "core" if any(doc.core for doc in rules.play_documents) else "browse"
 
 
 def rule_attribute_keys(rules: RuleSnapshot) -> dict[str, list[str]]:
     """The attribute keys each document type of the rules defines, in the rules' own order: the statistics a game's
     documents can have. A type that defines none is left out."""
-    return {item.key: [prop.key for prop in item.properties] for item in rules.doc_types if item.properties}
+    return {
+        item.key: [prop.key for prop in item.properties]
+        for item in rules.doc_types
+        if item.key != "table_ui" and item.properties
+    }
 
 
 @dataclass(frozen=True, slots=True)

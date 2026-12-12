@@ -115,6 +115,9 @@ Event permissions, in-game state, version immutability, gateway accounting, idem
 
 ## Content and packaging invariants
 
+- Each module, world or rule may contain one presentation-only `table_ui` document. The game projects the first usable card from the frozen module, bound worlds in source order and pinned rule. A missing or unreadable card falls back to the native sheet. Use `play_entities`, `play_entity` and `play_documents` for game material. Packaging still walks every document.
+- The card vocabulary and CSS limits live in `backend/libs/fireside-docs/src/fireside_docs/table-ui-schema.json`. Both the Python write validator and the play-ui renderer consume this file. Image aliases map to installed image IDs in workspaces, manifest paths in portable packages and projected image views at the table. A viewer's card preference stays in that game's local table layout.
+
 - Installing any bundled adventure also installs the D&D SRD 5.2.1 resolution rules and an independently editable public-reference world. Bundled content lives in `backend/packages/fireside-samples/src/fireside_samples/`; its CC BY 4.0 attribution is `rules/dnd5e-srd/Credits.md` and must stay visible from the README.
 - Bundled adventures upgrade on service start: factory modules keep their ID and gain a new version; adapted drafts are kept separately.
 - Public-domain worlds upgrade factory entries attribute by attribute; author-edited entries are preserved.

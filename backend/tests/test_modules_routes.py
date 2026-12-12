@@ -178,7 +178,7 @@ def test_rules_schema_applies_to_bound_worlds_and_modules(client):
     )
     assert doc.status_code == 201, doc.text
     module = client.post(f"{API}/modules", json={"title": "Straits", "source_world_id": wid}).json()
-    assert {dt["key"] for dt in module["rule_schema"]["doc_types"]} == {"text", "character", "ship"}
+    assert {dt["key"] for dt in module["rule_schema"]["doc_types"]} == {"text", "character", "ship", "table_ui"}
     path = f"{API}/modules/{module['module']['id']}"
     (page,) = client.get(f"{API}/worlds/{module['world']['id']}/entities").json()
     assert page["id"] == module["module"]["front_page_id"]

@@ -9,6 +9,7 @@ license: 原创写实武侠单幕示例模组（CC-BY-NC-SA-4.0），人物、�
 rule_folder: dnd5e-srd
 world_folder: dnd5e-srd
 tree_order:
+- 角色卡样式.md
 - 雪夜访友.md
 - GM手册.md
 - GM速查.md
@@ -76,6 +77,18 @@ tree_order:
 - 物件/马掌钉.md
 - 规则约定.md
 assets:
+  assets/U01-character-card-bg.webp:
+    name: U01-character-card-bg.webp
+    mime: image/webp
+    role: other
+  assets/U02-character-card-paper.webp:
+    name: U02-character-card-paper.webp
+    mime: image/webp
+    role: other
+  assets/U03-ink-divider.webp:
+    name: U03-ink-divider.webp
+    mime: image/webp
+    role: other
   assets/C01-ma-changshun.png:
     name: C01-ma-changshun.png
     mime: image/png

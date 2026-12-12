@@ -44,6 +44,8 @@ export function useTableData() {
 
 export interface TableLayout {
 
+  cardView: "module" | "native";
+  changeCardView: (next: "module" | "native") => void;
   roleMode: TableRoleMode;
   /** Collapse the right interactive wing below 1100px. */
   compact: boolean;

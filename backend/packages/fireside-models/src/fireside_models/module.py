@@ -77,6 +77,14 @@ class ModuleContent(FrozenModel):
         content._cast_order = tuple(EntityId(entity_id) for entity_id in roles)
         return content
 
+    @property
+    def play_entities(self) -> tuple[Entity, ...]:
+        return tuple(entry for entry in self.entities if entry.doc_type != "table_ui")
+
+    def play_entity(self, entity_id: EntityId) -> Entity | None:
+        doc = self.entity(entity_id)
+        return doc if doc and doc.doc_type != "table_ui" else None
+
     def entity(self, entity_id: EntityId) -> Entity | None:
         return next((entry for entry in self.entities if entry.id == entity_id), None)
 
@@ -84,7 +92,7 @@ class ModuleContent(FrozenModel):
     def introduction(self) -> str:
         if self.front_page_id is None:
             return self.seed  # Versions predating title pages displayed this field in the lobby.
-        page = self.entity(self.front_page_id)
+        page = self.play_entity(self.front_page_id)
         return page.body_markdown if page else ""
 
     @property

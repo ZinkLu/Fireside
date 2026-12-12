@@ -62,7 +62,7 @@ from fireside_authoring.workspace import ReadLedger, WorkspaceView, clip, compac
 from fireside_models.authoring import MAX_PROPOSAL_OPERATIONS, AuthoringTarget, Citation, Operation, Proposal, Snapshot
 from fireside_models.ids import AuthoringSessionId, EntityId
 from fireside_models.rule import DocumentTypeSchema, RuleDocumentSchema
-from fireside_models.world import Entity, StoredBody, TreeNode
+from fireside_models.world import Entity, StoredBody, TableUiMeta, TreeNode
 
 BodyLoader = Callable[[EntityId], Awaitable[StoredBody | None]]
 
@@ -100,6 +100,7 @@ class StagedBody:
 
 @dataclass
 class StagedFields:
+    meta: TableUiMeta | None = None
     name: str | None = None
     doc_type: str | None = None
     summary: str | None = None
@@ -108,7 +109,8 @@ class StagedFields:
 
     def is_empty(self) -> bool:
         return (
-            self.name is None
+            self.meta is None
+            and self.name is None
             and self.doc_type is None
             and self.summary is None
             and self.aliases is None
@@ -127,6 +129,7 @@ class StagedCreation:
     folder_id: str | None
     fork: DocumentFork
     current_markdown: str
+    meta: TableUiMeta | None = None
     version: int = 0
     linked_temp_ids: set[str] = field(default_factory=set)
 
@@ -247,8 +250,12 @@ class StagingArea:
         return folder_card(folder_id, index or self._tree_index())
 
     def document_card(self, doc: StagedDocument) -> dict[str, object]:
+        meta = self.creations[doc.key].meta if doc.is_new else self.fields.get(EntityId(doc.key), StagedFields()).meta
+        if meta is None and doc.base_entity and isinstance(doc.base_entity.meta, TableUiMeta):
+            meta = doc.base_entity.meta
         return {
             "id": doc.key,
+            **({"meta": meta.model_dump()} if meta else {}),
             "name": clip(doc.name, 120),
             "type": clip(doc.doc_type, 64),
             "path": clip(doc.path, 240),
@@ -689,6 +696,32 @@ class StagingArea:
         except ValidationError as exc:
             raise self._record_failure(doc.key, exc) from exc
 
+    def _replace_body(
+        self, doc: StagedDocument, content: str, ledger: ReadLedger, tool_name: str
+    ) -> tuple[str, list[str]]:
+        if len(content) > self.limits.max_single_write_chars:
+            raise ValidationError(
+                f"Content exceeds {self.limits.max_single_write_chars:,} chars. "
+                "Use edit_document or insert_text to write in segments."
+            )
+        self._check_staged_chars(len(content))
+        if not doc.is_new:
+            if len(doc.body_markdown) > self.limits.max_single_write_chars:
+                raise ValidationError(
+                    f'"{doc.name}" has {len(doc.body_markdown):,} chars. '
+                    "Use edit_document or insert_text for targeted changes."
+                )
+            unread_line = ledger.first_unread_line(doc.key, doc.body_markdown)
+            if unread_line is not None:
+                raise ValidationError(
+                    f'Read all of "{doc.name}" before calling {tool_name} '
+                    f'(first unread line: {unread_line}). Call read_document(doc="{doc.key}", '
+                    f"start_line={unread_line}) first, or use edit_document/insert_text."
+                )
+
+        tree = self._parse_and_bind(content, doc.folder_parts)
+        return self._commit_body(doc, (tree,), tool_name=tool_name, written_md=content, added_chars=len(content))
+
     async def write_document(
         self,
         doc_ref: str,
@@ -702,30 +735,7 @@ class StagingArea:
         self._begin_write(doc.key, adding_existing_doc=None if doc.is_new else EntityId(doc.key))
 
         try:
-            if len(content) > self.limits.max_single_write_chars:
-                raise ValidationError(
-                    f"Content exceeds {self.limits.max_single_write_chars:,} chars. "
-                    "Use edit_document or insert_text to write in segments."
-                )
-            self._check_staged_chars(len(content))
-            if not doc.is_new:
-                if len(doc.body_markdown) > self.limits.max_single_write_chars:
-                    raise ValidationError(
-                        f'"{doc.name}" has {len(doc.body_markdown):,} chars. '
-                        "Use edit_document or insert_text for targeted changes."
-                    )
-                unread_line = ledger.first_unread_line(doc.key, doc.body_markdown)
-                if unread_line is not None:
-                    raise ValidationError(
-                        f'Read all of "{doc.name}" before calling write_document '
-                        f'(first unread line: {unread_line}). Call read_document(doc="{doc.key}", '
-                        f"start_line={unread_line}) first, or use edit_document/insert_text."
-                    )
-
-            tree = self._parse_and_bind(content, doc.folder_parts)
-            canonical_md, unresolved = self._commit_body(
-                doc, (tree,), tool_name="write_document", written_md=content, added_chars=len(content)
-            )
+            canonical_md, unresolved = self._replace_body(doc, content, ledger, "write_document")
             window = changed_line_window(doc.body_markdown, canonical_md)
             notices = edit_notices(content, canonical_md, unresolved)
             header = (
@@ -749,6 +759,7 @@ class StagingArea:
         summary: str = "",
         aliases: Sequence[str] = (),
         attributes: dict[str, JsonValue] | None = None,
+        meta: TableUiMeta | None = None,
         ledger: ReadLedger,
         page_limit: int,
     ) -> str:
@@ -783,6 +794,7 @@ class StagingArea:
         # Temporarily insert creation so links resolve against snapshot ∪ creations.
         fork = DocumentFork.empty()
         creation = StagedCreation(
+            meta=meta,
             temp_id=temp_id,
             name=clean_name,
             doc_type=definition.key,
@@ -849,10 +861,12 @@ class StagingArea:
         next_summary: str,
         clean_aliases: tuple[str, ...],
         next_attrs: dict[str, JsonValue],
+        meta: TableUiMeta | None,
         supplied: tuple[bool, bool, bool, bool, bool],
     ) -> None:
         if doc.is_new:
             created = self.creations[doc.key]
+            created.meta = meta or created.meta
             created.name, created.doc_type = clean_name, doc_type_key
             created.summary, created.aliases, created.attributes = next_summary, clean_aliases, next_attrs
             return
@@ -869,10 +883,12 @@ class StagingArea:
             staged.aliases = None if clean_aliases == entity.aliases else clean_aliases
         if has_attrs:
             staged.attributes = None if next_attrs == entity.attributes else next_attrs
+        if meta is not None:
+            staged.meta = meta if entity.meta != meta else None
         if staged.is_empty():
             self.fields.pop(entity.id, None)
 
-    def set_document_fields(
+    async def set_document_fields(
         self,
         doc_ref: str,
         *,
@@ -881,14 +897,16 @@ class StagingArea:
         summary: str | None = None,
         aliases: Sequence[str] | None = None,
         attributes: dict[str, JsonValue] | None = None,
+        meta: TableUiMeta | None = None,
+        body_markdown: str | None = None,
         ledger: ReadLedger,
         page_limit: int,
     ) -> str:
         self._charge_write_call()
-        if all(value is None for value in (name, doc_type, summary, aliases, attributes)):
-            raise ValidationError("Supply at least one field to update (name, doc_type, summary, aliases, attributes).")
+        if all(value is None for value in (name, doc_type, summary, aliases, attributes, meta, body_markdown)):
+            raise ValidationError("Supply at least one field to update.")
         doc_key = self.resolve_document_key(doc_ref)
-        doc = self._build_document(doc_key)
+        doc = self._build_document(doc_key) if body_markdown is None else await self.load_document(doc_key)
         self._begin_write(doc.key, adding_existing_doc=None if doc.is_new else EntityId(doc.key))
 
         try:
@@ -901,6 +919,8 @@ class StagingArea:
                 doc.name if name is None else name, doc.aliases if aliases is None else aliases
             )
             definition = self._resolve_doc_type_schema(doc, doc.doc_type if doc_type is None else doc_type)
+            if (meta is not None or body_markdown is not None) and definition.key != "table_ui":
+                raise ValidationError("Only table_ui supports meta and body_markdown in set_document_fields")
             next_attrs = merge_patch(doc.attributes, attributes) if attributes is not None else dict(doc.attributes)
             validate_attributes_schema(definition, next_attrs)
             next_summary = doc.summary if summary is None else summary
@@ -909,7 +929,7 @@ class StagingArea:
                 + (len(next_summary) if summary is not None else 0)
                 + (len(compact(attributes)) if attributes is not None else 0)
             )
-            self._check_staged_chars(added)
+            self._check_staged_chars(added + len(body_markdown or ""))
             idx = self._tree_index()
             current_parent = idx.parents.get(doc.key, "")
             parent_id = None if (not current_parent or current_parent == idx.unfiled) else current_parent
@@ -929,6 +949,7 @@ class StagingArea:
                     self.creations[doc.key].summary,
                     self.creations[doc.key].aliases,
                     dict(self.creations[doc.key].attributes),
+                    self.creations[doc.key].meta,
                 )
                 if doc.is_new
                 else None
@@ -945,6 +966,7 @@ class StagingArea:
                 next_summary=next_summary,
                 clean_aliases=clean_aliases,
                 next_attrs=next_attrs,
+                meta=meta,
                 supplied=(
                     name is not None,
                     doc_type is not None,
@@ -954,7 +976,11 @@ class StagingArea:
                 ),
             )
             try:
-                self._validate_current_staging()
+                if body_markdown is None:
+                    self._validate_current_staging()
+                else:
+                    canonical, _ = self._replace_body(doc, body_markdown, ledger, "set_document_fields")
+                    ledger.mark_all_read(doc.key, canonical)
             except BaseException:
                 if prev_created is not None:
                     created = self.creations[doc.key]
@@ -964,6 +990,7 @@ class StagingArea:
                         created.summary,
                         created.aliases,
                         created.attributes,
+                        created.meta,
                     ) = prev_created
                 elif prev_existing is None:
                     self.fields.pop(EntityId(doc.key), None)

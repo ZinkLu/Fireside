@@ -5,11 +5,12 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from fireside_docs.collaboration import initial_body_state
+from fireside_docs.table_ui import validate_xml
 from fireside_kernel.errors import NotFound, ValidationError
 from sqlalchemy import delete, func, insert, select, update
 
 from fireside_models.ids import EntityId
-from fireside_models.world import Entity, StoredBody
+from fireside_models.world import Entity, StoredBody, TableUiMeta
 from fireside_store.entities.world import DocumentBodyUpdateEntity, EntityEntity
 from fireside_store.orm.repository import BaseRepository
 from fireside_store.repos.world import EntityRepository
@@ -57,6 +58,8 @@ class DocumentBodyRepository(BaseRepository):
 
         Return False when the reference is pristine and the text is unchanged, so nothing needs storing.
         """
+        if doc.doc_type == "table_ui":
+            validate_xml(markdown, doc.meta.assets if isinstance(doc.meta, TableUiMeta) else {})
         if not doc.source or doc.source.overridden:
             return True
         if doc.body_markdown == markdown:
@@ -112,6 +115,8 @@ class DocumentBodyRepository(BaseRepository):
         doc = await self._entities.get(entity_id)
         if doc is None:
             raise ValidationError("Unknown document")
+        if doc.doc_type == "table_ui":
+            validate_xml(markdown, doc.meta.assets if isinstance(doc.meta, TableUiMeta) else {})
         if doc.source and not doc.source.overridden:
             if doc.body_markdown != markdown:
                 await self._entities.save(
@@ -133,6 +138,8 @@ class DocumentBodyRepository(BaseRepository):
         doc = await self._entities.get(entity_id)
         if doc is None:
             return False
+        if doc.doc_type == "table_ui":
+            validate_xml(markdown, doc.meta.assets if isinstance(doc.meta, TableUiMeta) else {})
         if doc.source and not doc.source.overridden:
             # A pristine reference keeps no body of its own; its text is the world original's.
             return True
@@ -151,6 +158,8 @@ class DocumentBodyRepository(BaseRepository):
         doc = await self._entities.get(entity_id)
         if doc is None:
             return False
+        if doc.doc_type == "table_ui":
+            validate_xml(markdown, doc.meta.assets if isinstance(doc.meta, TableUiMeta) else {})
         if doc.source and not doc.source.overridden:
             return True
         await self._execute(update(EntityEntity).where(EntityEntity.id == entity_id).values(body_markdown=markdown))

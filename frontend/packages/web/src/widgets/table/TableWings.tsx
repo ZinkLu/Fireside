@@ -1,3 +1,4 @@
+import { CardToggle } from "./CardPanel";
 import { statusText } from "./tableNavigation";
 import { useTableData, useTableLayout, useTablePresentation, useTableActions, type TableLayout as TableLayoutState } from "./tableContexts";
 import { presentSeatCount } from "@fireside/domain";
@@ -207,7 +208,7 @@ export function TopBar() {
         onToggleRight: layout.onToggleRight,
       } : undefined}
       optionsMenu={(
-        <TableOptionsMenu
+        <TableOptionsMenu cardToggle={<CardToggle />}
           readSize={prefs.readSize}
           onChangeReadSize={(readSize) => { update({ readSize }); }}
           footerAction={!data.isGuest && data.game.gm ? { label: "调用记录", icon: "archive", onClick: actions.onTraces } : undefined}
@@ -260,7 +261,7 @@ export function SheetDrawer() {
   if (!sheet) return null;
 
   return (
-    <Drawer open side="right" title="这一局的资料" closeLabel="关闭资料" onClose={layout.closeSheet}>
+    <Drawer open side="right" title={<>这一局的资料 <CardToggle /></>} closeLabel="关闭资料" onClose={layout.closeSheet}>
       <Tabs
         panel
         value={sheet}
