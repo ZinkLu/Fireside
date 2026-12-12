@@ -218,9 +218,6 @@ importers:
 
   packages/ui:
     dependencies:
-      '@fireside/dice-stage':
-        specifier: workspace:*
-        version: link:../dice-stage
       '@fireside/theme':
         specifier: workspace:*
         version: link:../theme

@@ -10,7 +10,7 @@ const packages = new Map(names.map(path => [path.split("/")[1], JSON.parse(read(
 
 const packageDependencies = {
   "api-client": [], theme: [], domain: ["api-client"], "dice-stage": ["theme"],
-  ui: ["theme", "dice-stage"],
+  ui: ["theme"],
   "play-ui": ["theme", "domain", "ui", "dice-stage"],
   editor: ["theme", "domain", "api-client", "ui"],
   web: ["api-client", "domain", "theme", "ui", "editor", "play-ui"],
@@ -72,6 +72,7 @@ export function audit() {
   const classWords = name => new Set([...texts].filter(([file]) => packagesOf(file) === name && file.endsWith(".tsx")).flatMap(([, body]) => body.match(/[a-z][\w-]*-[\w-]+/g) ?? []));
   const web = classWords("web");
   const ui = classWords("ui");
+  const playUi = classWords("play-ui");
   const primitiveUtilities = new Set(["fs-kbd", "fs-sr"]);
 
   for (const [name, pkg] of packages) {
@@ -131,13 +132,15 @@ export function audit() {
 
     if (/packages\/web\/src\/(pages|widgets)\//.test(file) && /(?:\.(?:GET|POST|PUT|DELETE|PATCH|upload|blob)(?:<|\()|\bfetch\()/.test(text) && !file.endsWith(".mjs")) problems.add(file + " issues HTTP requests");
 
-    if (!file.endsWith(".css") || !["web", "ui"].includes(owner)) continue;
+    if (!file.endsWith(".css") || !["web", "ui", "play-ui"].includes(owner)) continue;
     const selectors = text.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{/g);
 
     for (const [, selector] of selectors) for (const [, cls] of selector.matchAll(/\.([a-z][\w-]*)/g)) {
       if (owner === "ui" && web.has(cls) && !ui.has(cls) && !primitiveUtilities.has(cls) && !ui.has(cls.split("--")[0]) && !cls.startsWith("is-")) problems.add(file + " styles web class ." + cls);
 
-      if (owner === "web" && ui.has(cls) && cls.startsWith("fs-")) problems.add(file + " styles UI class ." + cls);
+      if (owner === "play-ui" && web.has(cls) && !playUi.has(cls) && !ui.has(cls) && !playUi.has(cls.split("--")[0]) && !ui.has(cls.split("--")[0]) && !cls.startsWith("fs-") && !cls.startsWith("is-")) problems.add(file + " styles web class ." + cls);
+
+      if (owner === "web" && (ui.has(cls) || playUi.has(cls)) && cls.startsWith("fs-")) problems.add(file + " styles UI class ." + cls);
     }
   }
 

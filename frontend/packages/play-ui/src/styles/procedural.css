@@ -111,13 +111,13 @@
   50% { opacity: 0.62; }
 }
 
-.hearth-home .fs-procedural-cover__hearth {
+.fs-hearth-home .fs-procedural-cover__hearth {
   animation: hearth-breathe 8s var(--ease-standard) infinite;
   will-change: opacity;
 }
 
-.hearth-home .fs-lobby-hero:hover .fs-procedural-cover__hover,
-.hearth-home .fs-module-card:hover .fs-procedural-cover__hover {
+.fs-hearth-home .fs-lobby-hero:hover .fs-procedural-cover__hover,
+.fs-hearth-home .fs-module-card:hover .fs-procedural-cover__hover {
   opacity: 0.72;
 }
 

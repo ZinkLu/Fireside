@@ -71,7 +71,7 @@ export { InteractionBoundary } from "./components/InteractionBoundary";
 
 export { FollowLatestCue, type FollowLatestCueProps } from "./components/FollowLatestCue";
 
-// Icons, structural components, and the 3D dice canvas.
+// Icons and structural components.
 export { Avatar, type AvatarProps } from "./components/Avatar";
 
 export { PageHeader, SectionHeader, type PageHeaderProps, type SectionHeaderProps } from "./components/PageHeader";
@@ -91,9 +91,6 @@ export { EmptyState, type EmptyStateProps, type EmptyStateTone } from "./compone
 export { SearchField, type SearchFieldProps } from "./components/SearchField";
 
 export { ExternalLink, type ExternalLinkProps } from "./components/ExternalLink";
-
-export { DieCanvas, DieIcon, type DieCanvasProps, type DieModelKey, type DieSides } from "./components/DieCanvas";
-
 
 export { useMediaQuery } from "./hooks/useMediaQuery";
 

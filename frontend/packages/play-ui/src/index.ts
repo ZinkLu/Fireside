@@ -38,6 +38,14 @@ export {
 } from "./components/storyItemsModel";
 
 export {
+  DieCanvas,
+  DieIcon,
+  type DieCanvasProps,
+  type DieModelKey,
+  type DieSides,
+} from "./components/DieCanvas";
+
+export {
   RollCard,
   RollPromptCard,
   type DiceTrayProps,

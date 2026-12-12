@@ -34,7 +34,6 @@
     "@fontpkg/glow-sans-sc": "0.93.2",
     "@fontsource-variable/rubik": "^5.3.0",
     "@fontsource/maple-mono": "^5.3.0",
-    "@mingcute/icons": "^3.1.0",
-    "@fireside/dice-stage": "workspace:*"
+    "@mingcute/icons": "^3.1.0"
   }
 }

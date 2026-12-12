@@ -1,7 +1,8 @@
 /** Shared dice tray, check result card, and pending roll prompt used by both web and design. */
 import { useCallback, useEffect, useRef, type PointerEvent, type ReactNode } from "react";
-import { useReducedMotion, D20ActionButton, D20Emblem, DieCanvas } from "@fireside/ui";
+import { useReducedMotion, D20ActionButton, D20Emblem } from "@fireside/ui";
 import { isDieSides } from "@fireside/dice-stage/types";
+import { DieCanvas } from "./DieCanvas";
 import {
   parseDiceFaces,
   rollBasisText,

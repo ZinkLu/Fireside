@@ -18,7 +18,7 @@ export function HomePage() {
   const query = search.trim().toLocaleLowerCase();
 
   return (
-    <main className="lobby-page hearth-home">
+    <main className="lobby-page fs-hearth-home">
       <QueryState q={library}>
         {(data) => {
           const { current_game: current, active_game_count: activeCount } = data;
