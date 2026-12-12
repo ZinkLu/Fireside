@@ -522,11 +522,11 @@ export function ComponentsView() {
         </div>
       </section>
 
-      {/* 06 · Card elevation, obsidian trays, and paper props */}
+      {/* 06 · Card elevation, obsidian trays, private clues, and dark diff */}
       <section className="wb-spec-section">
         <header className="wb-spec-head">
-          <h2>卡片层级、嵌套托盘与实体纸面</h2>
-          <small>SurfaceTray · MotionCard · Private Reveal · Paper Prop</small>
+          <h2>卡片层级、嵌套托盘与深色线索/审阅卡</h2>
+          <small>SurfaceTray · MotionCard · Private Clue · Proposal Review</small>
         </header>
         <div className="wb-comp-grid">
           <div>
@@ -581,10 +581,15 @@ export function ComponentsView() {
               <footer>已自动收录至「我所知」</footer>
             </div>
 
-            <div className="wb-paper-card">
-              <h4>纸面道具卡</h4>
-              <p>残页 CF-07B。纸上有炭迹，背面写着「从后院进」。</p>
-              <small>--paper / --paper-ink / --shadow-paper，跨主题保持纸质讲义质感</small>
+            <div className="wb-diff-card">
+              <div className="wb-row" style={{ justifyContent: "space-between", marginBottom: 6 }}>
+                <h4 style={{ margin: 0 }}>① 修订 · 潮汐钟楼</h4>
+                <Tag tone="new">新</Tag>
+              </div>
+              <p>
+                黄昏时分，<del>陈旧的青铜钟</del> <ins>铭刻银纹的古钟</ins>在雾中敲响。
+              </p>
+              <small>暗色高对比审阅卡片：翡翠绿新增与珊瑚红删改在 --bg-raised 上清晰可辨</small>
             </div>
           </div>
         </div>

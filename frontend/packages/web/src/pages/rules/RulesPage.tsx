@@ -1,6 +1,6 @@
 import { importRules, updateRules, useRules } from "@/entities/rules";
 import type { RuleSystem } from "@fireside/api-client";
-import { Banner, Button, Dialog, Field, FilePicker, MotionReveal, TextInput, ThemeScope, EmptyState, Icon, SearchField } from "@fireside/ui";
+import { Banner, Button, Dialog, Field, FilePicker, MotionReveal, Tag, TextInput, EmptyState, Icon, SearchField } from "@fireside/ui";
 import { ProceduralCover } from "@fireside/play-ui";
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
@@ -10,7 +10,6 @@ import { qk } from "@/shared/api/qk";
 import { useAction } from "@/entities/mutations";
 import { errorText } from "@/shared/i18n/errors";
 import { APP_MODULES, rulePath } from "@/entities/navigation";
-import { useAppTheme } from "@/entities/preferences";
 import "@/features/modules";
 import "@/widgets/editor";
 
@@ -24,7 +23,6 @@ function RuleStudioCard({
   moduleCount: number;
   index: number;
 }) {
-  const { theme } = useAppTheme();
   const ruleTypes = item.doc_types.filter((docType) => docType.key !== "text");
 
   const typePreview = ruleTypes
@@ -32,30 +30,24 @@ function RuleStudioCard({
     .join(" · ");
 
   return (
-    <MotionReveal variant="rise" delayIndex={index}>
-      <ThemeScope theme={theme} className="studio-module-scope">
-        <Link className="studio-module-card fs-motion-card is-interactive" to={rulePath(item.system)}>
-          <ProceduralCover className="studio-module-cover" title={item.title} seed={item.system} variant="studio">
-            <div className="studio-cover-chips">
-              <span className="studio-chip-glass">
-                <Icon name="dice" size={12} />
-                {item.system}
-              </span>
-            </div>
-          </ProceduralCover>
-          <div className="studio-module-body">
-            <h2 className="studio-module-title">{item.title}</h2>
-            {typePreview ? <p className="studio-module-seed">{typePreview}</p> : null}
+    <MotionReveal variant="rise" delayIndex={index} className="studio-module-scope">
+      <Link className="studio-module-card fs-motion-card is-interactive" to={rulePath(item.system)}>
+        <ProceduralCover className="studio-module-cover" title={item.title} seed={item.system} variant="studio" />
+        <div className="studio-module-body">
+          <div className="studio-module-meta">
+            <Tag><Icon name="dice" size={12} />{item.system}</Tag>
           </div>
-          <div className="studio-module-foot">
-            <span>
-              {ruleTypes.length} 种文档类型
-              {moduleCount > 0 ? ` · ${String(moduleCount)} 个模组` : ""}
-            </span>
-            <span className="studio-module-foot-action">进入编辑 →</span>
-          </div>
-        </Link>
-      </ThemeScope>
+          <h2 className="studio-module-title">{item.title}</h2>
+          {typePreview ? <p className="studio-module-seed">{typePreview}</p> : null}
+        </div>
+        <div className="studio-module-foot">
+          <span>
+            {ruleTypes.length} 种文档类型
+            {moduleCount > 0 ? ` · ${String(moduleCount)} 个模组` : ""}
+          </span>
+          <span className="studio-module-foot-action">进入编辑 →</span>
+        </div>
+      </Link>
     </MotionReveal>
   );
 }

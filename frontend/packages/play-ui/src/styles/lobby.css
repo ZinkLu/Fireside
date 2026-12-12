@@ -88,7 +88,7 @@
   font-size: 13.5px;
 }
 
-/* Atmospheric game-lobby hero */
+/* Clean matte game-lobby hero */
 .fs-lobby-hero {
   position: relative;
   isolation: isolate;
@@ -96,12 +96,9 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   border-radius: var(--radius-lg);
-  border: 1px solid color-mix(in srgb, var(--accent-line) 55%, var(--line));
-  background:
-    radial-gradient(ellipse 68% 85% at 92% -10%, color-mix(in srgb, var(--fire) 22%, transparent), transparent 64%),
-    radial-gradient(ellipse 56% 70% at 8% 112%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 62%),
-    linear-gradient(155deg, color-mix(in srgb, var(--bg-raised) 86%, var(--stage-ground)) 0%, var(--stage-ground) 100%);
-  box-shadow: var(--shadow-dialog);
+  border: 1px solid var(--line);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-card);
   color: var(--text);
 }
 .fs-lobby-hero.has-aside {
@@ -125,8 +122,8 @@
   position: absolute;
   inset: 0;
   background:
-    linear-gradient(180deg, color-mix(in srgb, var(--stage-ground) 55%, transparent) 0%, color-mix(in srgb, var(--stage-ground) 84%, transparent) 78%, var(--stage-ground) 100%),
-    linear-gradient(90deg, color-mix(in srgb, var(--stage-ground) 80%, transparent) 0%, transparent 72%);
+    linear-gradient(180deg, color-mix(in srgb, var(--bg-sunken) 55%, transparent) 0%, color-mix(in srgb, var(--bg-sunken) 84%, transparent) 78%, var(--bg-sunken) 100%),
+    linear-gradient(90deg, color-mix(in srgb, var(--bg-sunken) 80%, transparent) 0%, transparent 72%);
 }
 .fs-lobby-hero__main {
   display: flex;
@@ -162,7 +159,6 @@
   height: 6px;
   border-radius: var(--radius-full);
   background: var(--success);
-  box-shadow: 0 0 8px var(--success);
 }
 .fs-lobby-hero__meta {
   display: inline-flex;
@@ -367,8 +363,7 @@
 }
 .fs-hero-callout.is-urgent {
   border-color: var(--accent-line);
-  background: color-mix(in srgb, var(--accent-soft) 68%, var(--bg-raised));
-  box-shadow: var(--shadow-ember);
+  background: var(--bg-raised-hover);
 }
 .fs-hero-callout__icon {
   display: grid;
@@ -423,11 +418,9 @@
   height: 8px;
   border-radius: var(--radius-full);
   background: var(--success);
-  box-shadow: 0 0 8px color-mix(in srgb, var(--success) 55%, transparent);
 }
 .fs-game-row__dot.is-ended {
   background: var(--line-strong);
-  box-shadow: none;
 }
 .fs-game-row__body {
   flex: 1;
@@ -527,39 +520,24 @@
     box-shadow var(--duration-base) var(--ease-enter);
 }
 .fs-module-card:hover {
-  border-color: color-mix(in srgb, var(--accent-line) 75%, var(--line-strong));
+  border-color: var(--line-strong);
   background: var(--bg-raised-hover);
-  box-shadow: var(--shadow-card-hover);
+  box-shadow: var(--shadow-card);
 }
-.fs-module-card__crest {
-  height: 4px;
-  flex: none;
-  background: linear-gradient(90deg, var(--accent) 0%, color-mix(in srgb, var(--fire) 65%, transparent) 55%, transparent 100%);
-  opacity: 0.72;
-  transition: opacity var(--duration-fast) var(--ease-standard);
-}
-.fs-module-card:hover .fs-module-card__crest {
-  opacity: 1;
-}
-.fs-module-card__cover--image {
+.fs-module-card__cover {
   position: relative;
   flex: none;
-  height: 152px;
+  height: 156px;
   overflow: hidden;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--line-subtle);
   background: var(--bg-sunken);
 }
 .fs-module-card__cover-img {
   display: block;
   width: 100%;
   height: 100%;
-  object-fit: contain;
-}
-.fs-module-card__cover-scrim {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: linear-gradient(180deg, transparent 58%, color-mix(in srgb, var(--bg-raised) 44%, transparent) 100%);
+  object-fit: cover;
+  object-position: center 35%;
 }
 @media (prefers-reduced-motion: reduce) {
   .fs-module-card__cover-img {
@@ -576,7 +554,6 @@
   gap: var(--space-2);
   padding: var(--space-4) var(--space-5) var(--space-4);
   min-width: 0;
-  background: radial-gradient(ellipse 90% 50% at 15% 0%, color-mix(in srgb, var(--fire) 9%, transparent), transparent 72%);
 }
 .fs-module-card__kicker {
   display: flex;

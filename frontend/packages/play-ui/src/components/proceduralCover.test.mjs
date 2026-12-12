@@ -1,15 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MODULE_THEME_PRESETS, moduleThemeVariables } from "@fireside/theme";
-import { proceduralCoverVariables, sealInitial, shouldShowCoverImage } from "./proceduralCover.ts";
-
-test("procedural seal falls back to the first Unicode letter or number", () => {
-  assert.equal(sealInitial("春风亭·雪夜刀"), "春");
-  assert.equal(sealInitial("  「沉钟礼拜堂」"), "沉");
-  assert.equal(sealInitial("𐀀冒险"), "𐀀");
-  assert.equal(sealInitial("…"), "·");
-  assert.equal(sealInitial(""), "·");
-});
+import { proceduralCoverVariables, shouldShowCoverImage } from "./proceduralCover.ts";
 
 test("cover geometry is deterministic and distinguishes titles", () => {
   assert.deepEqual(proceduralCoverVariables("module-a"), proceduralCoverVariables("module-a"));
@@ -26,11 +18,9 @@ test("five-theme procedural cover color snapshots follow ThemeScope", () => {
       fire: style["--cover-fire"],
       ground: style["--cover-ground"],
       panel: style["--cover-panel"],
-      sealInk: style["--cover-seal-ink"],
       weight: style["--cover-weight"],
       angle: style["--cover-angle"],
       fireX: style["--cover-fire-x"],
-      sealTurn: style["--seal-turn"],
     };
   });
 
@@ -39,61 +29,51 @@ test("five-theme procedural cover color snapshots follow ThemeScope", () => {
       id: "fireside",
       accent: "#e8a45c",
       fire: "#f27c38",
-      ground: "#090807",
-      panel: "#14110f",
-      sealInk: "#181008",
-      weight: "16%",
+      ground: "#09090b",
+      panel: "#16171c",
+      weight: "12%",
       angle: "135deg",
       fireX: "73%",
-      sealTurn: "-1deg",
     },
     {
       id: "cyberpunk-red",
       accent: "#ee6b6e",
       fire: "#49b6d6",
-      ground: "#070809",
-      panel: "#111317",
-      sealInk: "#180a0b",
-      weight: "16%",
+      ground: "#08090c",
+      panel: "#14171f",
+      weight: "12%",
       angle: "135deg",
       fireX: "73%",
-      sealTurn: "-1deg",
     },
     {
       id: "zero-hour",
       accent: "#6ec2e4",
       fire: "#708ee8",
-      ground: "#06080b",
-      panel: "#0f151d",
-      sealInk: "#08141a",
-      weight: "16%",
+      ground: "#07090d",
+      panel: "#121821",
+      weight: "12%",
       angle: "135deg",
       fireX: "73%",
-      sealTurn: "-1deg",
     },
     {
       id: "spring-pavilion",
       accent: "#72ccb9",
       fire: "#dfb469",
-      ground: "#060908",
-      panel: "#0e1514",
-      sealInk: "#081714",
-      weight: "16%",
+      ground: "#070a0a",
+      panel: "#121918",
+      weight: "12%",
       angle: "135deg",
       fireX: "73%",
-      sealTurn: "-1deg",
     },
     {
       id: "velvet-opera",
       accent: "#e5bc73",
       fire: "#c95472",
-      ground: "#0a0709",
-      panel: "#171015",
-      sealInk: "#1a1207",
-      weight: "16%",
+      ground: "#0a080b",
+      panel: "#18131b",
+      weight: "12%",
       angle: "135deg",
       fireX: "73%",
-      sealTurn: "-1deg",
     },
   ]);
 });

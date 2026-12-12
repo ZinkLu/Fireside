@@ -14,7 +14,7 @@ import { QueryState } from "@/entities/queries";
 import { EndedDockBar, EndedSummary } from "./EndedSummary";
 import { stageImageUrl } from "@/entities/media";
 import { immersiveFocus, isFocus, offStage, type ImmersiveFocus } from "./immersiveStory";
-import { SceneBackdrop, StandingPortrait } from "./SceneArt";
+import { SceneBackdrop } from "./SceneArt";
 import { EventLine, GameDraftLine, StateRunLine } from "./StoryFeed";
 import { sceneHeadingOf } from "./tableIndex";
 import { activeSpeakerAt, sceneImageAt } from "./tableVisuals";
@@ -279,9 +279,9 @@ export function StorySurface({ phone = false, children }: { phone?: boolean; chi
     <TableStoryFrame host={host} scroller={scroller} dockRef={dock} phone={phone} view={presentation.storyView} away={hideDock}
       onFeedClick={presentation.playback.onFeedClick}
       art={<>
-        <SceneBackdrop image={frame.scene} />
+        {immersive ? <SceneBackdrop image={frame.scene} /> : null}
         {immersive ? <ImmersiveStage speaker={frame.speaker ? { src: stageImageUrl(frame.speaker.image, true), name: frame.speaker.name } : null}
-          title={frame.title} time={frame.time} onBack={switchView} /> : !phone && <StandingPortrait speaker={frame.speaker} />}
+          title={frame.title} time={frame.time} onBack={switchView} /> : null}
         {children}
       </>}
       dock={<UnifiedDock phone={phone} onJumpToSummary={follow.jumpToLatest} />}

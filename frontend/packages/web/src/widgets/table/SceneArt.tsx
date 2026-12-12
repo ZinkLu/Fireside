@@ -1,13 +1,10 @@
 import type { ImageView } from "@fireside/api-client";
-import { useMediaQuery } from "@fireside/ui";
 import { useEffect, useState } from "react";
 import { backdropSrcSet, stageImageUrl } from "@/entities/media";
-import type { ActiveSpeaker } from "./tableVisuals";
 
 // A cover-fitted landscape on a tall screen needs enough pixels for its height as well.
 const BACKDROP_SIZES = "max(100vw, 160dvh)";
 const CROSSFADE_MS = 520;
-const PORTRAIT_FADE_MS = 380;
 
 interface TransitionState<T> {
   current: T | null;
@@ -80,10 +77,9 @@ function useCrossfadeImage<T>(
 }
 
 const identityImage = (image: ImageView): ImageView => image;
-const speakerImage = (speaker: ActiveSpeaker): ImageView => speaker.image;
 
 /**
- * Shared table backdrop. Decode before crossfading, including when browsing earlier scenes.
+ * Immersive-mode table backdrop. Decode before crossfading, including when browsing earlier scenes.
  */
 export function SceneBackdrop({ image }: { image: ImageView | null }) {
   const { current, leaving, clear } = useCrossfadeImage(image, identityImage, {
@@ -116,45 +112,6 @@ export function SceneBackdrop({ image }: { image: ImageView | null }) {
           srcSet={backdropSrcSet(current)}
           sizes={BACKDROP_SIZES}
           fetchPriority="high"
-          alt=""
-          decoding="async"
-          onError={clear}
-        />
-      ) : null}
-    </div>
-  );
-}
-
-/**
- * Wide-desktop (>1360px) right-margin standing portrait for the active speaker.
- * Never loads below 1361px so narrow screens and mobile spend zero bytes on full portraits.
- */
-export function StandingPortrait({ speaker }: { speaker: ActiveSpeaker | null }) {
-  const wideDesktop = useMediaQuery("(min-width: 1361px)");
-
-  const { current, leaving, clear } = useCrossfadeImage(wideDesktop ? speaker : null, speakerImage, {
-    durationMs: PORTRAIT_FADE_MS,
-    character: true,
-  });
-
-  if (!wideDesktop || (!current && !leaving)) return null;
-
-  return (
-    <div data-testid="table-portrait" className="fs-table-portrait" aria-hidden="true">
-      {leaving ? (
-        <img
-          key={`leave:${leaving.image.key}`}
-          data-testid="table-portrait-img" data-leaving="true" className="fs-table-portrait__img is-leaving"
-          src={stageImageUrl(leaving.image, true)}
-          alt=""
-          decoding="async"
-        />
-      ) : null}
-      {current ? (
-        <img
-          key={`enter:${current.image.key}`}
-          data-testid="table-portrait-img" className="fs-table-portrait__img is-entering"
-          src={stageImageUrl(current.image, true)}
           alt=""
           decoding="async"
           onError={clear}

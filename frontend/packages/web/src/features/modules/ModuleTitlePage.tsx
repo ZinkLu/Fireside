@@ -22,7 +22,7 @@ export function ModuleTitlePage({ page, moduleId, action }: { page: ModuleFrontP
             <img src={src} srcSet={backdropSrcSet(cover)} sizes="(max-width: 760px) 100vw, 800px"
               alt={`${title} 封面`} width={frame?.width} height={frame?.height} onError={() => { setFailed(src); }} />
           </figure>
-        ) : <ProceduralCover title={title} seed={moduleId} className={moduleTitlePageStyles["module-intro-fallback"]} showSeal={false} />}
+        ) : <ProceduralCover title={title} seed={moduleId} className={moduleTitlePageStyles["module-intro-fallback"]} />}
         <div className={moduleTitlePageStyles["module-intro-copy"]}>
           <h1>{title}</h1>
           {body && <DocumentEditor readOnly label="模组介绍" documentTitle={title} value={body} imageTools={tools} />}

@@ -49,8 +49,7 @@
   background-color: var(--accent-hover);
   border-color: var(--accent-hover);
   color: var(--on-accent);
-  transform: translateY(-1px);
-  box-shadow: inset 0 1px 0 #ffffff44, var(--shadow-ember);
+  box-shadow: inset 0 1px 0 #ffffff33;
 }
 .fs-btn--primary:active:not(:disabled) {
   transform: translateY(0) scale(0.975);
@@ -65,7 +64,6 @@
   background-color: color-mix(in srgb, var(--danger-soft) 72%, var(--danger));
   border-color: var(--danger);
   color: var(--text);
-  box-shadow: 0 3px 12px -5px color-mix(in srgb, var(--danger) 42%, transparent);
 }
 .fs-btn--sm { height: var(--size-control-sm); padding: 0 var(--space-2); gap: var(--space-2); font-size: 13px; }
 .fs-btn--lg { height: var(--size-control-lg); padding: 0 var(--space-5); font-size: 15px; font-weight: 700; }
@@ -131,7 +129,7 @@
 }
 .fs-seg__thumb.is-you {
   background: var(--accent);
-  box-shadow: inset 0 1px 0 #ffffff33, var(--shadow-ember);
+  box-shadow: inset 0 1px 0 #ffffff24;
 }
 .fs-seg__opt {
   position: relative;
@@ -400,7 +398,7 @@ textarea.fs-input { resize: vertical; line-height: 22px; }
 }
 .fs-tag .fs-icon { width: 12px; height: 12px; }
 .fs-tag--outline { background: transparent; box-shadow: inset 0 0 0 1px var(--line-strong); }
-.fs-tag--new { background: var(--bg-inverse); box-shadow: none; color: var(--on-inverse); font-weight: 700; }
+.fs-tag--new { background: var(--accent); box-shadow: none; color: var(--on-accent); font-weight: 700; }
 .fs-tag--you, .fs-tag--accent { --tag-mark: var(--accent); }
 .fs-tag--success { --tag-mark: var(--success); }
 .fs-tag--warning { --tag-mark: var(--warning); }
@@ -428,11 +426,4 @@ textarea.fs-input { resize: vertical; line-height: 22px; }
 .fs-banner--danger { border-color: var(--danger-line); background: color-mix(in srgb, var(--danger-soft) 52%, var(--bg-panel)); }
 .fs-banner--danger > .fs-icon { color: var(--danger); }
 .fs-banner--muted { color: var(--text-2); }
-
-.fs-check--paper { color: var(--paper-ink); padding: 2px 0; min-height: 24px; }
-.fs-check--paper:disabled { color: var(--paper-muted); opacity: .82; }
-.fs-check--paper .fs-check__copy { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 4px; text-align: left; }
-.fs-check--paper .fs-check__box { border-color: var(--paper-dim); background: var(--paper-surface); color: var(--paper); }
-.fs-check--paper:hover:not(:disabled) .fs-check__box { border-color: var(--paper-ink); box-shadow: 0 0 0 3px color-mix(in srgb, var(--paper-ink) 10%, transparent); }
-.fs-check--paper[aria-checked="true"] .fs-check__box { border-color: var(--paper-ink); background: var(--paper-ink); color: var(--paper); }
 }

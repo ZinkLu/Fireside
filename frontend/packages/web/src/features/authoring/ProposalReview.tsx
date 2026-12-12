@@ -164,7 +164,7 @@ export function ProposalReview({ proposal: initial, compact = false }: { proposa
         <div className={authoringStyles["authoring-operation-heading"]}>
           <div className={authoringStyles["authoring-operation-title"]}>
             <span data-testid="authoring-op-num" className={authoringStyles["authoring-op-num"]} aria-hidden="true">{circledNumber(index)}</span>
-            <Checkbox tone="paper" checked={pending ? picked.includes(index) : accepted} disabled={!pending || busy} onChange={(checked) => { setPicked(checked ? [...picked, index] : picked.filter((item) => item !== index)); }} label={<><strong>{operationLabels[operation.action]}</strong>{title ? <span> · {title}</span> : null}</>} />
+            <Checkbox checked={pending ? picked.includes(index) : accepted} disabled={!pending || busy} onChange={(checked) => { setPicked(checked ? [...picked, index] : picked.filter((item) => item !== index)); }} label={<><strong>{operationLabels[operation.action]}</strong>{title ? <span> · {title}</span> : null}</>} />
           </div>
           {!pending
             ? <small className={authoringStyles["authoring-op-status"]}>{proposal.status === "rejected" ? "已拒绝" : accepted ? "已采纳" : "已略过"}</small>

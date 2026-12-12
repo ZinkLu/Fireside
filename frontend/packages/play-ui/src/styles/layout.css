@@ -2,7 +2,7 @@
 /* Below 1100px the right sidebar becomes a drawer, below 900px the left follows, and below 720px the table switches to its mobile layout. */
 
 /* Table layouts — full-width topbar framing symmetrical wings (left read-only reference, right interactive tools). */
-.fs-table-shell { display: flex; flex-direction: column; flex: 1; min-width: 0; height: 100%; min-height: 0; overflow: hidden; background: var(--bg-base) var(--fs-grain); }
+.fs-table-shell { display: flex; flex-direction: column; flex: 1; min-width: 0; height: 100%; min-height: 0; overflow: hidden; background: var(--bg-base); }
 .fs-table { display: grid; flex: 1; min-width: 0; min-height: 0; }
 .fs-table--columns, .fs-table--thread {
   --table-left: var(--layout-table-left);
@@ -21,14 +21,14 @@
   container-type: inline-size;
   overflow: hidden;
   border-right: 1px solid var(--line-subtle);
-  background: color-mix(in srgb, var(--bg-panel) 84%, var(--bg-base)) var(--fs-grain);
+  background: var(--bg-panel);
   transition: opacity var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard);
 }
 .fs-col--aside {
   container-type: inline-size;
   overflow: hidden;
   border-left: 1px solid var(--line-subtle);
-  background: color-mix(in srgb, var(--bg-panel) 84%, var(--bg-base)) var(--fs-grain);
+  background: var(--bg-panel);
   transition: opacity var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard);
 }
 .fs-col--side.is-collapsed, .fs-col--aside.is-collapsed {
@@ -67,14 +67,13 @@
 }
 .fs-wing-handle.is-dragging::after {
   background: var(--accent-ink);
-  box-shadow: 0 0 10px color-mix(in srgb, var(--fire) 55%, transparent);
 }
 .fs-resizing-col,
 .fs-resizing-col * {
   cursor: col-resize !important;
   user-select: none !important;
 }
-/* The script page's lower glow brightens when a roll or contribution is due. */
+/* Script reading column sits on clean matte obsidian without ambient glow wash. */
 .fs-col--main {
   --script-cue-w: 5.75rem;
   --script-cue-gap: 18px;
@@ -84,25 +83,7 @@
   --script-dock-h: 112px;
   position: relative;
   isolation: isolate;
-  background: var(--bg-base) var(--fs-grain);
-}
-.fs-col--main::after {
-  content: "";
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  z-index: var(--z-behind);
-  height: 55%;
-  pointer-events: none;
-  background: radial-gradient(75% 85% at 50% 108%, color-mix(in srgb, var(--fire) var(--fire-glow), transparent), transparent 72%);
-  transition: opacity var(--duration-slow) var(--ease-standard), background var(--duration-slow) var(--ease-standard);
-}
-.fs-col--main:has(.fs-dock-card.is-turn, .fs-dock-card.is-roll-mine, .fs-composer.is-turn, .fs-roll-prompt.is-mine)::after {
-  background: radial-gradient(80% 90% at var(--fs-hearth-x) var(--fs-hearth-y), color-mix(in srgb, var(--fire) var(--fire-turn), transparent), transparent 74%);
-  animation:
-    fs-hearth-orbit-main 11s linear infinite,
-    fs-hearth-breathe 5.2s ease-in-out infinite;
+  background: var(--bg-base);
 }
 /* Pin both wing tablists while their panels scroll independently (or fill full height for chat & rich notebooks). */
 .fs-col--side > .fs-tabset, .fs-col--aside > .fs-tabset { flex: 1; }
@@ -290,26 +271,6 @@
     opacity var(--duration-base) var(--ease-standard) 55ms,
     visibility 0s linear 0s;
 }
-.fs-dock::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: var(--z-base);
-  pointer-events: none;
-  opacity: 0;
-  background: radial-gradient(
-    66% 120% at var(--fs-dock-x) var(--fs-dock-y),
-    color-mix(in srgb, var(--fire) 16%, transparent),
-    transparent 72%
-  );
-  transition: opacity var(--duration-slow) var(--ease-standard);
-}
-.fs-dock:has(.fs-dock-card.is-turn, .fs-dock-card.is-roll-mine)::before {
-  opacity: 1;
-  animation:
-    fs-hearth-orbit-dock 9.5s linear infinite,
-    fs-hearth-breathe 4.6s ease-in-out infinite;
-}
 .fs-dock.is-away {
   transform: translateY(22px);
   opacity: 0;
@@ -360,7 +321,6 @@
   color: var(--text-3);
   font-size: 12px;
   letter-spacing: .08em;
-  opacity: 0.72;
 }
 
 /* Conversation groups align message bodies with the speaker badge. */
@@ -410,14 +370,7 @@
 .fs-rules__row small { display: block; margin-top: 6px; color: var(--text-3); font: 400 12px/18px var(--font-sans); }
 
 /* The mobile table uses hanging-indent speaker cues, a unified dock, and slim reference drawers. */
-.fs-phone { position: relative; isolation: isolate; display: flex; flex-direction: column; height: 100%; overflow: hidden; background: var(--bg-base) var(--fs-grain); }
-.fs-phone::after { content: ""; position: absolute; right: 0; bottom: 0; left: 0; z-index: var(--z-behind); height: 45%; pointer-events: none; background: radial-gradient(90% 80% at 50% 110%, color-mix(in srgb, var(--fire) var(--fire-glow), transparent), transparent 72%); }
-.fs-phone:has(.fs-dock-card.is-turn, .fs-dock-card.is-roll-mine, .fs-composer.is-turn, .fs-roll-prompt.is-mine)::after {
-  background: radial-gradient(95% 85% at var(--fs-hearth-x) var(--fs-hearth-y), color-mix(in srgb, var(--fire) var(--fire-turn), transparent), transparent 74%);
-  animation:
-    fs-hearth-orbit-main 11s linear infinite,
-    fs-hearth-breathe 5.2s ease-in-out infinite;
-}
+.fs-phone { position: relative; isolation: isolate; display: flex; flex-direction: column; height: 100%; overflow: hidden; background: var(--bg-base); }
 .fs-phone__top { display: grid; flex: none; grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center; gap: var(--space-1); height: 54px; padding: 0 var(--space-2) 0 var(--space-1); border-bottom: 1px solid var(--line-subtle); background: color-mix(in srgb, var(--bg-base) 88%, transparent); backdrop-filter: blur(12px); }
 .fs-phone__top-actions { display: inline-flex; align-items: center; gap: 0; }
 .fs-phone__title { min-width: 0; max-width: 100%; text-align: center; }
@@ -459,26 +412,6 @@
     transform var(--motion-settle) var(--ease-enter) 50ms,
     opacity var(--duration-base) var(--ease-standard) 50ms,
     visibility 0s linear 0s;
-}
-.fs-phone__dock::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: var(--z-base);
-  pointer-events: none;
-  opacity: 0;
-  background: radial-gradient(
-    72% 120% at var(--fs-dock-x) var(--fs-dock-y),
-    color-mix(in srgb, var(--fire) 15%, transparent),
-    transparent 72%
-  );
-  transition: opacity var(--duration-slow) var(--ease-standard);
-}
-.fs-phone__dock:has(.fs-dock-card.is-turn, .fs-dock-card.is-roll-mine)::before {
-  opacity: 1;
-  animation:
-    fs-hearth-orbit-dock 9.5s linear infinite,
-    fs-hearth-breathe 4.6s ease-in-out infinite;
 }
 .fs-phone__dock.is-away {
   transform: translateY(20px);
@@ -546,9 +479,6 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .fs-table--columns, .fs-table--thread, .fs-col--side, .fs-col--aside, .fs-dock, .fs-phone__dock { transition: none; }
-  .fs-col--main::after, .fs-dock::before, .fs-phone::after, .fs-phone__dock::before { animation: none; }
-  .fs-dock:has(.fs-dock-card.is-turn, .fs-dock-card.is-roll-mine)::before,
-  .fs-phone__dock:has(.fs-dock-card.is-turn, .fs-dock-card.is-roll-mine)::before { opacity: 0.85; }
   .fs-dot.is-pulsing::after { animation: none; display: none; }
 }
 @media (max-width: 720px) {

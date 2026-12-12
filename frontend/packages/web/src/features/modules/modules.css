@@ -12,7 +12,7 @@
 /* Module cards share typography with the play library. */
 
 .module-empty { padding: var(--space-8); border: 1px dashed var(--line); text-align: center; }
-.module-paper { min-width: 0; padding: var(--space-6) var(--space-7); background: var(--bg-panel); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-tray); --editor-format-background: color-mix(in srgb, var(--bg-raised) 90%, transparent); }
+.module-paper { min-width: 0; padding: var(--space-6) var(--space-7); background: var(--bg-panel); border: 1px solid var(--line); border-radius: var(--radius-lg); --editor-format-background: color-mix(in srgb, var(--bg-raised) 90%, transparent); }
 .module-paper > h2 { margin-bottom: 0; font-size: 16px; }
 .module-paper > h2.module-section-heading { margin-top: var(--space-6); }
 .module-paper > p { margin-block: 0; }

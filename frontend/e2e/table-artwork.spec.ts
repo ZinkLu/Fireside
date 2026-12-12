@@ -11,7 +11,7 @@ test.afterEach(async ({ page, request }) => {
   await request.delete(`${API}/games/${gameId}`);
 });
 
-test("Lobby adventure covers keep their themed gradient and bounded grain @smoke", async ({ page, request }) => {
+test("Lobby adventure covers keep their themed tonal header without noise or seals @smoke", async ({ page, request }) => {
   expect((await request.post(`${API}/play/samples/sunken-belfry`)).ok()).toBe(true);
   await page.goto("/");
 
@@ -20,8 +20,7 @@ test("Lobby adventure covers keep their themed gradient and bounded grain @smoke
   await expect(cover).toBeVisible();
   await expect(page.locator("[data-testid='module-card'] [data-testid='procedural-seal'], [data-testid='module-card'] [data-testid='procedural-cover-spine']")).toHaveCount(0);
   await expect(cover.locator("img")).toHaveCount(0);
-  await expect(cover.locator("feTurbulence")).toHaveCount(1);
-  await expect(cover.getByTestId("procedural-texture")).toHaveCSS("opacity", "0.025");
+  await expect(cover.locator("feTurbulence")).toHaveCount(0);
 
   const palette = await cover.evaluate((element) => {
     const style = getComputedStyle(element);
@@ -33,13 +32,11 @@ test("Lobby adventure covers keep their themed gradient and bounded grain @smoke
       scopedAccent: scopeStyle.getPropertyValue("--accent").trim(),
       fire: style.getPropertyValue("--cover-fire").trim(),
       scopedFire: scopeStyle.getPropertyValue("--fire").trim(),
-      filterBox: element.querySelector("filter")?.getAttribute("width"),
     };
   });
 
   expect(palette.accent).toBe(palette.scopedAccent);
   expect(palette.fire).toBe(palette.scopedFire);
-  expect(palette.filterBox).toBe("100%");
 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(cover).toBeVisible();
@@ -58,7 +55,7 @@ test("Reduced motion keeps hearth and GM waiting static and skips the launch cur
   await readToLatest(page, gameId);
 
   await page.goto("/");
-  await expect(page.getByTestId("procedural-cover-hearth").first()).toHaveCSS("animation-name", "none");
+  await expect(page.getByTestId("lobby-hero")).toBeVisible();
 
   await page.route(`**/api/v1/games/${gameId}`, async (route) => {
     const response = await route.fetch();

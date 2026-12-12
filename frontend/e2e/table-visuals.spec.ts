@@ -134,13 +134,12 @@ test("Story Table renders scene backdrop, speaker faces, standing portrait, roll
       data: { seats: [], title: "告示", text: "城门今夜不闭。" },
     })).ok()).toBe(true);
 
-    // Desktop (>1360px): backdrop, CastList face crops, speaker face run, RollCard avatar, standing portrait, clue attachment.
+    // Desktop (>1360px): reading mode stays clean (no backdrop/standing portrait); CastList, RollCard, clues render avatars.
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`/play/${gameId}`);
 
-    const backdrop = page.getByTestId("table-backdrop-img");
-    await expect(backdrop).toBeVisible();
-    await expect(backdrop).toHaveAttribute("src", new RegExp(`/api/v1/media/img/${sceneArt.key}/medium\\.webp$`));
+    await expect(page.getByTestId("table-backdrop")).toHaveCount(0);
+    await expect(page.getByTestId("table-portrait")).toHaveCount(0);
 
     const castImg = page.getByTestId("cast-row").filter({ hasText: "林青" }).locator("[data-testid='avatar'] > img");
     await expect(castImg).toBeVisible();
@@ -168,11 +167,6 @@ test("Story Table renders scene backdrop, speaker faces, standing portrait, roll
     // The public clue joins the story as a clue cue.
     await expect(page.getByTestId("clue-cue").filter({ hasText: "告示" })).toContainText("城门今夜不闭。");
 
-    // Standing portrait appears on >1360px for active illustrated speaker.
-    const standing = page.getByTestId("table-portrait-img");
-    await expect(standing).toBeVisible();
-    await expect(standing).toHaveAttribute("src", new RegExp(`/api/v1/media/img/${portrait.key}/medium\\.webp$`));
-
     // GM private whisper panel displays the clue attachment lazily via medium rendition.
     await openPanel(page, "私信");
     const clueImg = page.locator("[data-testid='clue-attachment'] > img");
@@ -180,14 +174,23 @@ test("Story Table renders scene backdrop, speaker faces, standing portrait, roll
     await expect(clueImg).toHaveAttribute("loading", "lazy");
     await expect(clueImg).toHaveAttribute("src", new RegExp(`/api/v1/media/img/${clueArt.key}/medium\\.webp$`));
 
-    // Mobile (390px): shares the scene backdrop and does not mount standing portrait.
+    // Immersive view shows the scene backdrop and active speaker stage portrait.
+    await page.getByRole("button", { name: "进入沉浸视图" }).click();
+    const backdrop = page.getByTestId("table-backdrop-img");
+    await expect(backdrop).toBeVisible();
+    await expect(backdrop).toHaveAttribute("src", new RegExp(`/api/v1/media/img/${sceneArt.key}/medium\\.webp$`));
+    const stagePortrait = page.getByTestId("immersive-stage-portrait");
+    await expect(stagePortrait).toBeVisible();
+    await expect(stagePortrait).toHaveAttribute("src", new RegExp(`/api/v1/media/img/${portrait.key}/medium\\.webp$`));
+
+    // Mobile (390px) in immersive view: shares the scene backdrop and does not mount reading standing portrait.
     await page.setViewportSize({ width: 390, height: 844 });
     const mobileBackdrop = page.locator("[data-testid='story-surface'][data-layout='phone'] [data-testid='table-backdrop-img']:not([data-leaving])");
     await expect(mobileBackdrop).toBeVisible();
     await expect(mobileBackdrop).toHaveAttribute("src", new RegExp(`/api/v1/media/img/${sceneArt.key}/medium\\.webp$`));
     await expect(page.getByTestId("table-portrait")).toHaveCount(0);
 
-    // Clearing scene place falls back cleanly to paper with no empty placeholders.
+    // Clearing scene place falls back cleanly with no empty placeholders.
     expect((await request.post(`${API}/games/${gameId}/scene`, { data: { place: null } })).ok()).toBe(true);
     await expect(page.locator("[data-testid='story-surface'][data-layout='phone'] [data-testid='table-backdrop']")).toHaveCount(0);
 

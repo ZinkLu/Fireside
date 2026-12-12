@@ -77,9 +77,7 @@
   border-color: var(--accent-line);
   background: color-mix(in srgb, var(--accent-soft) 68%, var(--bg-overlay));
   color: var(--accent-ink);
-  box-shadow:
-    var(--shadow-pop),
-    0 0 24px -6px color-mix(in srgb, var(--fire) 56%, transparent);
+  box-shadow: var(--shadow-pop);
 }
 
 .fs-latest-cue--attention:hover {
@@ -94,7 +92,6 @@
   flex: none;
   border-radius: 50%;
   background: var(--accent-ink);
-  box-shadow: 0 0 8px color-mix(in srgb, var(--fire) 80%, transparent);
 }
 
 
