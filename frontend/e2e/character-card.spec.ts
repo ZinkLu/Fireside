@@ -31,10 +31,29 @@ test("Spring Pavilion cards stay live through resize, native view and GM inspect
   const photo = async (viewer: Page, label: string) => {
     const card = viewer.getByTestId("character-card");
     await expect(card.getByTestId("card-avatar").locator("img")).toBeVisible();
-    await expect(card.getByTestId("card-frame")).toHaveCSS(
-      "background-image",
-      /linear-gradient.*\/media\/img\/.+medium.webp/,
-    );
+    await expect(card).toHaveAttribute("data-tone", "light");
+    await expect(card).toHaveCSS("background-image", /linear-gradient.*\/media\/img\/.+medium.webp/);
+    await expect(card).toHaveCSS("box-shadow", /inset.*inset/);
+    const frame = card.getByTestId("card-frame");
+    await expect(frame).toHaveCSS("background-image", /linear-gradient.*\/media\/img\/.+medium.webp/);
+
+    const layers = await card.evaluate(async (node) => {
+      const urls = new Set<string>();
+
+      for (const el of [node, ...node.querySelectorAll("*")]) {
+        for (const [, url] of getComputedStyle(el).backgroundImage.matchAll(/url\("([^"]+)"\)/g)) urls.add(url);
+      }
+
+      for (const url of urls) {
+        const image = new Image();
+        image.src = url;
+        await image.decode();
+      }
+
+      return urls.size;
+    });
+
+    expect(layers).toBe(3);
     await expect
       .poll(() =>
         card
@@ -45,6 +64,7 @@ test("Spring Pavilion cards stay live through resize, native view and GM inspect
       .toBe(true);
     await viewer.evaluate(() => document.fonts.ready);
     expect(await card.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+    expect(await frame.evaluate((node) => node.scrollHeight <= node.clientHeight + 1)).toBe(true);
 
     if (label.endsWith("phone")) return;
     await card.screenshot({ path: info.outputPath(label + ".png") });
@@ -56,7 +76,10 @@ test("Spring Pavilion cards stay live through resize, native view and GM inspect
   };
 
   try {
-    expect(game.table_ui?.assets.card_bg.key).toMatch(/^[a-f0-9]{64}$/);
+    const assets = game.table_ui?.assets ?? {};
+    expect(Object.keys(assets).sort()).toEqual(["card_bg", "card_paper", "ink_divider"]);
+
+    for (const asset of Object.values(assets)) expect(asset.key).toMatch(/^[a-f0-9]{64}$/);
     expect(JSON.stringify(game.table_ui)).not.toContain("med_");
     const ma = game.seats.find((seat) => seat.name === "马长顺");
 

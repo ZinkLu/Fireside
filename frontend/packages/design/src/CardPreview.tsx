@@ -9,6 +9,8 @@ import fang from "../../../../backend/packages/fireside-samples/src/fireside_sam
 import maImage from "../../../../backend/packages/fireside-samples/src/fireside_samples/play/spring-pavilion/assets/C01-ma-changshun.png";
 import fangImage from "../../../../backend/packages/fireside-samples/src/fireside_samples/play/spring-pavilion/assets/C02-fang-xiaoman.png";
 import background from "../../../../backend/packages/fireside-samples/src/fireside_samples/play/spring-pavilion/assets/U01-character-card-bg.webp";
+import paper from "../../../../backend/packages/fireside-samples/src/fireside_samples/play/spring-pavilion/assets/U02-character-card-paper.webp";
+import divider from "../../../../backend/packages/fireside-samples/src/fireside_samples/play/spring-pavilion/assets/U03-ink-divider.webp";
 
 const templates = new Map([
   ["雪夜", template.split("---")[2]],
@@ -111,7 +113,7 @@ export function CardPreview() {
             key={person}
             seat={seat}
             xml={templates.get(mode)}
-            assets={{ card_bg: background }}
+            assets={{ card_bg: background, card_paper: paper, ink_divider: divider }}
             faceUrl={image}
             fullUrl={image}
           />

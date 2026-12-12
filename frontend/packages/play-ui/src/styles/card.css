@@ -8,7 +8,15 @@
   font: var(--type-body);
   font-variant-numeric: tabular-nums;
 }
-.fs-card[data-tone="light"] { background: var(--bg-inverse); color: var(--bg-base); }
+/* Light cards derive ink and rules from their own foreground, independent of the table theme. */
+.fs-card[data-tone="light"] {
+  --card-ink: currentColor;
+  --card-rule: color-mix(in srgb, currentColor 32%, transparent);
+  --card-corner: calc(var(--radius-xs) / 2);
+  background: var(--bg-inverse);
+  color: var(--bg-base);
+  font-variant-numeric: lining-nums tabular-nums;
+}
 .fs-card :where(*) { box-sizing: border-box; min-width: 0; }
 .fs-card__stack { display: flex; }
 .fs-card__frame { position: relative; overflow: hidden; width: 100%; }
@@ -33,8 +41,8 @@
 .fs-card__avatar img { width: 100%; height: 100%; object-fit: cover; }
 .fs-card__avatar[data-fit="full"] img { object-fit: contain; }
 .fs-card__field[data-as="bar"] { display: flex; justify-content: space-between; flex-wrap: wrap; gap: var(--space-1); align-items: baseline; }
-.fs-card__track { width: 100%; height: 7px; overflow: hidden; border-radius: var(--radius-full); background: var(--bg-chip); }
-.fs-card__track > div { height: 100%; background: var(--accent); border-radius: var(--radius-full); }
+.fs-card__track { width: 100%; height: 7px; overflow: hidden; border-radius: var(--card-corner, var(--radius-full)); background: var(--bg-chip); }
+.fs-card__track > div { height: 100%; background: var(--accent); border-radius: var(--card-corner, var(--radius-full)); }
 .fs-card__field[data-as="title"] { font: var(--type-title); line-height: 1.2; }
 .fs-card__field[data-as="badge"] { font: var(--type-caption); }
 .fs-card__field[data-as="stat"] { text-align: center; }
@@ -45,7 +53,7 @@
 .fs-card details[open] > summary { margin-bottom: var(--space-2); }
 .fs-card :where(ul, p), .fs-values ul { margin: 0; }
 .fs-card ul, .fs-values ul { padding-inline-start: 1.25em; }
-.fs-card li::marker { color: var(--accent); }
+.fs-card li::marker { color: var(--card-ink, var(--accent)); }
 .fs-values { margin: 0; font: var(--type-body); overflow-wrap: anywhere; }
 .fs-values > div { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 var(--space-2); padding: var(--space-1) 0; }
 .fs-values dt { flex: 1 1 auto; opacity: .8; }
@@ -55,7 +63,40 @@
 .fs-values[data-cols] > div { display: grid; text-align: center; padding: var(--space-1); border: 1px solid var(--line); border-radius: var(--radius-sm); }
 .fs-values[data-cols] dt { font: var(--type-caption); }
 .fs-values[data-cols] dd { font: var(--type-heading); }
-.fs-values__object { padding-inline-start: var(--space-2); border-inline-start: 1px solid var(--line-strong); }
+.fs-values__object { padding-inline-start: var(--space-2); border-inline-start: 1px solid var(--card-rule, var(--line-strong)); }
+
+/* Leave room for the title on narrow sheets and keep short descriptions on even lines. */
+.fs-card[data-tone="light"] .fs-card__avatar { width: clamp(46px, 27cqi - 7px, 84px); }
+.fs-card[data-tone="light"] .fs-card__value { text-wrap: balance; }
+
+/* Keep the author's typeface throughout the ledger and in expanded Markdown. */
+.fs-card[data-tone="light"] :where(.fs-card__label, .fs-values, .fs-know__text :is(h5, ul, ol, blockquote)) {
+  font-family: inherit;
+}
+.fs-card:where([data-tone="light"]) .fs-card__field[data-as="stat"] :where(.fs-card__value),
+.fs-card:where([data-tone="light"]) .fs-values[data-cols] :where(dt, dd) { font-family: inherit; }
+.fs-card[data-tone="light"] .fs-card__label,
+.fs-card[data-tone="light"] :where(summary, .fs-know__text h5) {
+  font-weight: 700;
+  letter-spacing: .08em;
+}
+.fs-card[data-tone="light"] :where(.fs-card__label, .fs-values dt) { opacity: .74; }
+.fs-card[data-tone="light"] :where(.fs-know__text h5, .fs-know__text ul, .fs-know__text ol) { color: var(--card-ink); }
+.fs-card[data-tone="light"] .fs-card__track {
+  background: color-mix(in srgb, var(--card-ink) 14%, transparent);
+}
+.fs-card[data-tone="light"] :where(.fs-card__track > div) { background: var(--card-ink); }
+.fs-card:where([data-tone="light"]) .fs-values[data-cols] {
+  gap: 0;
+  border-top: 1px solid var(--card-rule);
+  border-left: 1px solid var(--card-rule);
+}
+:where(.fs-card[data-tone="light"]) .fs-values[data-cols] > div {
+  border: 0;
+  border-right: 1px solid var(--card-rule);
+  border-bottom: 1px solid var(--card-rule);
+  border-radius: var(--radius-none, 0);
+}
 
 @container (max-width: 280px) {
   .fs-card__grid:is([data-cols="3"], [data-cols="4"]), .fs-values[data-cols="3"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }

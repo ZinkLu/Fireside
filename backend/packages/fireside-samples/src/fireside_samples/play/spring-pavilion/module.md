@@ -81,6 +81,14 @@ assets:
     name: U01-character-card-bg.webp
     mime: image/webp
     role: other
+  assets/U02-character-card-paper.webp:
+    name: U02-character-card-paper.webp
+    mime: image/webp
+    role: other
+  assets/U03-ink-divider.webp:
+    name: U03-ink-divider.webp
+    mime: image/webp
+    role: other
   assets/C01-ma-changshun.png:
     name: C01-ma-changshun.png
     mime: image/png
