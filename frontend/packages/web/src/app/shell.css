@@ -22,8 +22,8 @@
 .avatar-preview { width: 56px; height: 56px; border-radius: var(--radius-full); object-fit: cover; border: 1px solid var(--line); }
 
 .editor-window-notice { min-height: 100dvh; display: grid; place-content: center; justify-items: center; gap: var(--space-3); padding: var(--space-8); background: var(--bg-raised); color: var(--text); text-align: center; }
-.editor-window-notice h1 { margin: 0; font-size: 22px; }
-.editor-window-notice p { margin: 0 0 var(--space-2); color: var(--text-2); font-size: 14px; }
+.editor-window-notice h1 { margin: 0; font: var(--type-title); line-height: 1.25; }
+.editor-window-notice p { margin: 0 0 var(--space-2); color: var(--text-2); font: var(--type-body); }
 
 /* First-run hearth setup hint beneath the home hero card. */
 .hearth-setup-hint {
@@ -53,11 +53,11 @@
 .page-header { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-6); margin-bottom: var(--space-7, 28px); }
 .page-header > :first-child { min-width: 0; }
 .page-header > :is(a, button, .toolbar, [aria-haspopup="listbox"]) { flex-shrink: 0; }
-.page-header h1 { margin-bottom: var(--space-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 700 clamp(24px, 2.5vw, 30px)/1.25 var(--font-display); letter-spacing: -0.01em; }
+.page-header h1 { margin-bottom: var(--space-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--type-scene-title); line-height: 1.25; letter-spacing: -0.01em; }
 
 .section-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); margin: var(--space-8) 0 18px; }
 .section-heading h2, .section-heading h3, .section-heading p { margin-bottom: 0; }
-.section-heading small { margin-left: 10px; font-size: 12px; font-weight: 400; }
+.section-heading small { margin-left: 10px; font: var(--type-caption); font-weight: 400; }
 .section-heading > div > :is(h2, h3) + small { display: block; margin: var(--space-1) 0 0; }
 .section-heading > :is(button) { flex-shrink: 0; white-space: nowrap; }
 @media (max-width: 720px) {
@@ -86,16 +86,16 @@ section.panel[data-open] { padding: var(--space-2) var(--space-6); }
 .notice[data-tone="warning"] { --notice-tone: var(--warning); --notice-line: var(--warning-line); }
 .notice[data-tone="danger"] { --notice-tone: var(--danger); --notice-line: var(--danger-line); }
 .notice.is-exiting { animation: notice-exit 140ms ease-in forwards; }
-.notice-text { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 13px; }
-.notice button { white-space: nowrap; background: transparent; border: 0; color: inherit; padding: var(--space-1); flex-shrink: 0; }
-.notice .notice-close { min-width: 32px; min-height: 32px; font-size: 20px; }
-.notice-spinner { width: 14px; height: 14px; flex-shrink: 0; border: 2px solid var(--line); border-top-color: var(--notice-tone); border-radius: 50%; animation: fs-spin 900ms linear infinite; }
+.notice-text { flex: 1; min-width: 0; overflow-wrap: anywhere; font: var(--type-label); font-weight: 400; }
+.notice button { white-space: nowrap; background: transparent; border: 0; padding: var(--space-1); flex-shrink: 0; }
+.notice .notice-close { min-width: 32px; min-height: 32px; font: var(--type-title); font-weight: 400; line-height: 1; }
+.notice-spinner { width: 14px; height: 14px; flex-shrink: 0; border: 2px solid var(--line); border-top-color: var(--notice-tone); border-radius: var(--radius-full); animation: fs-spin 900ms linear infinite; }
 @keyframes notice-enter { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes notice-exit { to { opacity: 0; } }
 @media (hover: none) { .notice[data-tone] { pointer-events: none; } .notice button { pointer-events: auto; } }
 @media (max-width: 720px) { .notice-stack { top: 68px; left: 50%; width: calc(100vw - 24px); } }
 
-@media (max-width: 700px) {
+@media (max-width: 720px) {
   .page-header { flex-wrap: nowrap; gap: var(--space-3); }
   .panel { padding: var(--space-5); }
   th, td { padding: var(--space-2); }

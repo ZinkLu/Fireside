@@ -165,9 +165,9 @@
   min-width: 0;
   min-height: 0;
   padding: 0;
-  border-color: transparent;
+  border: 1px solid transparent;
   background: transparent;
-  box-shadow: none;
+  outline: none;
   color: var(--text);
   font: var(--type-scene-title);
 }
@@ -177,9 +177,9 @@
 .ed-summary:focus-visible {
   min-height: 0;
   padding: 2px 0;
-  border-color: transparent;
+  border: 1px solid transparent;
   background: transparent;
-  box-shadow: none;
+  outline: none;
   color: var(--text-2);
   font: var(--type-body);
 }
@@ -207,7 +207,8 @@
   border-radius: var(--radius-full);
   background: var(--bg-chip);
   color: var(--text-3);
-  font: 500 11px/16px var(--font-sans);
+  font: var(--type-caption);
+  line-height: 16px;
 }
 /* When tags need another line, keep the trigger next to its inline panel. */
 .ed-meta-bar {
@@ -279,7 +280,7 @@
 }
 .ed-meta-pill-sub:global(.is-seat-active) {
   color: var(--accent-ink);
-  font-weight: 600;
+  font-weight: 500;
 }
 .ed-meta-source {
   display: inline-flex;
@@ -467,12 +468,19 @@
   min-height: 0;
   padding: 0;
   border: 2px solid var(--accent);
-  border-radius: 0;
+  border-radius: var(--radius-xs);
   background: transparent;
-  box-shadow: 0 0 0 9999px rgb(0 0 0 / 45%);
   transform: none;
   cursor: move;
   touch-action: none;
+}
+/* The crop mask fills the stage beyond the frame, independently of focus. */
+.ed-face-box::before {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  outline: 100vmax solid color-mix(in srgb, var(--ink-black) 45%, transparent);
+  pointer-events: none;
 }
 .ed-face-box:focus-visible {
   outline: 2px solid var(--focus);
@@ -485,7 +493,7 @@
   width: 16px;
   height: 16px;
   border: 2px solid var(--accent);
-  border-radius: 50%;
+  border-radius: var(--radius-full);
   background: var(--bg-raised);
   cursor: nwse-resize;
   touch-action: none;
@@ -502,14 +510,14 @@
   width: 72px;
   height: 72px;
   overflow: hidden;
-  border-radius: 50%;
+  border-radius: var(--radius-full);
   background: var(--bg-panel);
 }
 .ed-stage-preview {
   height: auto;
   border-radius: var(--radius-sm);
 }
-@media (max-width: 540px) {
+@media (max-width: 480px) {
   .ed-face-editor { grid-template-columns: minmax(0, 1fr) minmax(112px, 38%); }
 }
 .ed-face-preview > img {
@@ -562,9 +570,9 @@
 .ed-stat-cell input {
   min-height: 24px;
   padding: 0 2px;
-  border-color: transparent;
+  border: 1px solid transparent;
   background: transparent;
-  font-weight: 600;
+  font-weight: 500;
 }
 .ed-stat-cell input:focus {
   border-color: var(--accent-line);
@@ -624,7 +632,9 @@
   border-radius: var(--radius-full);
   background: var(--bg-raised);
   color: var(--text-3);
-  font: 500 11.5px/1 var(--font-mono);
+  font: var(--type-caption);
+  font-family: var(--font-mono);
+  line-height: 1;
   font-variant-numeric: tabular-nums;
 }
 :global(.ed-version-pill):hover:not(:disabled) {
@@ -678,7 +688,8 @@
 .ed-cover-title {
   margin: 0;
   color: var(--text);
-  font: 700 clamp(24px, 3vw, 32px)/1.28 var(--font-display);
+  font: var(--type-scene-title);
+  line-height: 1.28;
   letter-spacing: -0.01em;
   overflow-wrap: anywhere;
 }
@@ -711,7 +722,8 @@
 .ed-cover-stat dd {
   margin: 0;
   color: var(--text);
-  font: 700 20px/26px var(--font-display);
+  font: var(--type-title);
+  line-height: 26px;
   font-variant-numeric: tabular-nums;
 }
 .ed-cover-types {
@@ -777,14 +789,16 @@
   grid-template-rows: auto minmax(0, 1fr);
   min-height: 0;
   border: 1px solid var(--line-strong);
-  border-radius: var(--radius-lg);
   background: var(--bg-overlay);
   box-shadow: var(--shadow-dialog);
   overflow: hidden;
   animation: fs-drawer-right var(--duration-base) var(--ease-enter);
   transition: width var(--duration-base) var(--ease-standard);
 }
-@media (min-width: 1280px) {
+@media (width > 720px) {
+  .ed-assistant { border-radius: var(--radius-lg); }
+}
+@media (min-width: 1360px) {
   .ed-assistant:has(:global(.authoring-proposal):global(.is-pending)) {
     width: min(540px, calc((100% - var(--layout-sidebar)) / 2 - var(--space-5)));
   }
@@ -793,7 +807,7 @@
     width: min(1080px, calc(100% - var(--layout-sidebar) - var(--space-6)));
   }
 }
-@media (min-width: 721px) and (max-width: 1279px) {
+@media (720px < width < 1360px) {
   .ed-assistant:has(:global(.authoring-proposal):global(.has-conflict)),
   .ed-assistant:has(:global(.authoring-proposal):global(.is-wide)) {
     width: min(860px, calc(100% - var(--layout-sidebar) - var(--space-6)));
@@ -836,7 +850,6 @@
     inset: 0;
     width: 100%;
     border: 0;
-    border-radius: 0;
   }
   .ed-files {
     max-height: 32dvh;

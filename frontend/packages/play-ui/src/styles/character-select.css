@@ -123,7 +123,8 @@
 .fs-pick-head__lead h1 {
   margin: 0;
   color: var(--text);
-  font: 700 clamp(20px, 2vw, 25px)/1.25 var(--font-display);
+  font: var(--type-title);
+  line-height: 1.25;
   letter-spacing: -0.015em;
 }
 
@@ -327,7 +328,10 @@
   justify-content: center;
   color: color-mix(in srgb, var(--spotlight-color) 52%, var(--text));
   opacity: 0.065;
-  font: 700 clamp(188px, 19vw, 258px)/1 var(--font-display);
+  font: var(--type-display);
+  line-height: 1;
+  /* Enlarge the decorative initial behind the medallion. */
+  scale: 5.5;
   letter-spacing: -0.04em;
   user-select: none;
   pointer-events: none;
@@ -357,7 +361,8 @@
 
 .fs-spotlight__medallion-char {
   color: var(--text);
-  font: 700 clamp(40px, 5dvh, 48px)/1 var(--font-display);
+  font: var(--type-display);
+  line-height: 1;
   letter-spacing: -0.02em;
 }
 
@@ -393,7 +398,7 @@
 
 .fs-spotlight__eyebrow-role {
   color: var(--text-3);
-  font: 600 12px/18px var(--font-sans);
+  font: var(--type-caption);
   letter-spacing: 0.06em;
 }
 
@@ -443,7 +448,8 @@
 .fs-spotlight__counter {
   padding: 0 var(--space-2);
   color: var(--text-2);
-  font: 500 12px/18px var(--font-mono);
+  font: var(--type-caption);
+  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -486,7 +492,9 @@
   margin: 0;
   padding-left: calc(4px + var(--space-3));
   color: color-mix(in srgb, var(--spotlight-color) 36%, var(--text-2));
-  font: 500 13.5px/20px var(--font-sans);
+  font: var(--type-body);
+  font-weight: 500;
+  line-height: 20px;
   letter-spacing: 0.03em;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -506,7 +514,8 @@
   flex: 1;
   min-width: 0;
   color: var(--text);
-  font: 700 clamp(28px, 3vw, 38px)/1.18 var(--font-display);
+  font: var(--type-scene-title);
+  line-height: 1.18;
   letter-spacing: -0.02em;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -522,12 +531,14 @@
   overflow-y: auto;
   scrollbar-width: thin;
   color: color-mix(in srgb, var(--text) 92%, var(--text-2));
-  font: 400 16px/28px var(--font-story);
+  font: var(--type-heading);
+  font-weight: 400;
+  line-height: 28px;
   overflow-wrap: anywhere;
 }
 
 .fs-spotlight__desc.is-empty {
-  color: transparent;
+  visibility: hidden;
   user-select: none;
 }
 
@@ -551,7 +562,8 @@
   min-height: 20px;
   margin-top: 2px;
   color: var(--text-3);
-  font: 400 13px/20px var(--font-sans);
+  font: var(--type-label);
+  font-weight: 400;
 }
 
 .fs-spotlight__note.is-empty {
@@ -569,9 +581,13 @@
   gap: var(--space-3);
   padding: var(--space-3) var(--space-5);
   border: 1px solid var(--line-strong);
-  border-radius: var(--radius-lg);
   background: var(--bg-panel);
-  box-shadow: var(--shadow-card);
+}
+@media (width > 720px) {
+  .fs-launch-bar {
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-card);
+  }
 }
 
 .fs-launch-bar__inner {
@@ -686,7 +702,7 @@
   border-color: color-mix(in srgb, var(--pip-color) 85%, var(--text));
 }
 
-.fs-launch-bar__pip.is-active.is-picked .fs-launch-bar__pip-ring {
+:where(.fs-launch-bar__pip).is-active.is-picked .fs-launch-bar__pip-ring {
   border-color: var(--accent);
 }
 
@@ -703,7 +719,9 @@
   border: 1.5px solid var(--bg-overlay);
   background: var(--accent);
   color: var(--on-accent);
-  font: 700 10px/1 var(--font-sans);
+  font: var(--type-caption);
+  font-weight: 700;
+  line-height: 1;
 }
 
 .fs-launch-bar__pip-badge.is-open {
@@ -717,7 +735,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font: 500 11.5px/15px var(--font-sans);
+  font: var(--type-caption);
+  line-height: 15px;
 }
 
 .fs-launch-bar__pip.is-active .fs-launch-bar__pip-name,
@@ -743,7 +762,9 @@
 
 .fs-launch-bar__headline {
   color: var(--text);
-  font: 700 14px/20px var(--font-display);
+  font: var(--type-body);
+  font-weight: 700;
+  line-height: 20px;
   white-space: nowrap;
 }
 
@@ -757,7 +778,8 @@
 
 .fs-launch-bar__meta {
   color: var(--text-3);
-  font: 400 12px/18px var(--font-sans);
+  font: var(--type-caption);
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -765,7 +787,11 @@
 /* Ceremonial Game Start Button inherits `.fs-d20-btn` from d20-emblem.css; responsive sizing below. */
 
 /* Tablet / medium desktop: keep horizontal 2-column stage while tightening proportions */
-@media (max-width: 960px) {
+@media (width > 1100px) {
+  .fs-spotlight__name { font: var(--type-display); line-height: 1.18; }
+}
+
+@media (max-width: 900px) {
   .fs-spotlight {
     grid-template-columns: clamp(230px, 37%, 320px) minmax(0, 1fr);
   }
@@ -863,14 +889,11 @@
     inset: 30px;
   }
   .fs-pick-stage .fs-spotlight__watermark {
-    font-size: clamp(128px, 34vw, 184px);
+    scale: 3.5;
   }
   .fs-pick-stage .fs-spotlight__medallion {
     width: 88px;
     height: 88px;
-  }
-  .fs-pick-stage .fs-spotlight__medallion-char {
-    font-size: 36px;
   }
   .fs-pick-stage .fs-spotlight__scrim {
     opacity: 1;
@@ -902,7 +925,7 @@
     background: color-mix(in srgb, var(--bg-panel) 78%, transparent);
     backdrop-filter: blur(8px);
     color: var(--text-2);
-    font-size: 11.5px;
+    font: var(--type-caption);
     line-height: 16px;
   }
   .fs-pick-stage .fs-spotlight__dossier {
@@ -918,18 +941,13 @@
   .fs-pick-stage .fs-spotlight__bar {
     height: 24px;
   }
-  .fs-pick-stage .fs-spotlight__name {
-    font-size: clamp(22px, 6vw, 28px);
-  }
   .fs-pick-stage .fs-spotlight__subtitle {
-    font-size: 12.5px;
-    line-height: 18px;
+    font: var(--type-caption);
   }
   .fs-pick-stage .fs-spotlight__desc {
     min-height: 0;
     max-height: 66px;
-    font-size: 13.5px;
-    line-height: 22px;
+    font: var(--type-body);
   }
   .fs-pick-stage .fs-spotlight__foot {
     gap: 6px;
@@ -941,13 +959,13 @@
     background: color-mix(in srgb, var(--bg-panel) 78%, transparent);
     backdrop-filter: blur(12px);
   }
-  .fs-pick-stage .fs-spotlight__foot > .fs-seg--lg .fs-seg__opt {
+  :where(.fs-pick-stage) .fs-spotlight__foot > .fs-seg--lg .fs-seg__opt {
     height: 34px;
-    font-size: 13px;
+    font: var(--type-label);
   }
   .fs-pick-stage .fs-spotlight__note {
-    font-size: 12px;
-    line-height: 18px;
+    font: var(--type-caption);
+    font-weight: 400;
     min-height: 18px;
   }
   /* Dock LaunchBar flush to the bottom edge of the stage to avoid double-nested box borders */
@@ -959,10 +977,8 @@
     padding: var(--space-2) var(--space-3) var(--space-3);
     border: 0;
     border-top: 1px solid color-mix(in srgb, var(--accent-line) 36%, var(--line-strong));
-    border-radius: 0;
     background: color-mix(in srgb, var(--bg-overlay) 78%, transparent);
     backdrop-filter: blur(20px);
-    box-shadow: none;
   }
   .fs-pick-stage .fs-launch-bar__inner {
     flex-direction: column;
@@ -985,7 +1001,6 @@
   }
   .fs-pick-stage .fs-launch-bar__pip-name {
     max-width: 54px;
-    font-size: 11px;
   }
   .fs-pick-stage .fs-launch-bar__launch {
     width: 100%;
@@ -1009,7 +1024,8 @@
     min-width: 156px;
     height: 42px;
     padding: 0 12px 0 7px;
-    font-size: 14px;
+    font: var(--type-body);
+    font-weight: 700;
     flex: none;
   }
   .fs-pick-stage .fs-launch-btn .fs-d20-btn__content {
@@ -1018,9 +1034,8 @@
 }
 
 @media (max-width: 480px) {
-  .fs-pick-head__lead h1 {
-    font-size: 18px;
-  }
+  .fs-pick-head__lead h1 { font: var(--type-heading); line-height: 1.25; }
+  .fs-spotlight__name { font: var(--type-title); line-height: 1.18; }
   /* Visually hide button text while preserving accessible names for screen readers and tests */
   .fs-pick-head__actions .fs-btn span {
     position: absolute;

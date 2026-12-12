@@ -114,7 +114,7 @@ function GamePreview({ summary }: { summary: GameSummary }) {
 export function RecentGamesMenu({ firstPage, updatedAt, currentId, onDelete }: {
   firstPage: GamePage; updatedAt: number; currentId?: string; onDelete: (game: GameSummary) => void;
 }) {
-  const wide = useMediaQuery("(min-width: 901px)");
+  const wide = useMediaQuery("(width > 900px)");
   const recent = useRecentGames(firstPage, updatedAt, currentId);
   const games = mergeRecentGames(recent.data.pages);
   const loadMore = useRef<HTMLLIElement>(null);

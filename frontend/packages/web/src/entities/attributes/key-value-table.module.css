@@ -1,35 +1,35 @@
 @layer features {
 /* Author-named keys and values (entry attributes, a character's stats): one compact table, edited in place. */
-.key-value-table { width: 100%; min-width: 0; table-layout: fixed; border-collapse: collapse; font-size: 13px; }
+.key-value-table { width: 100%; min-width: 0; table-layout: fixed; border-collapse: collapse; font: var(--type-label); font-weight: 400; }
 .key-value-name-column { width: 32%; }
 .key-value-kind-column { width: 96px; }
 .key-value-action-column { width: 80px; }
-.key-value-table thead th { padding: 0 var(--space-2) var(--space-1); color: var(--text-2); font-size: 11px; font-weight: 500; text-align: left; white-space: nowrap; }
+.key-value-table thead th { padding: 0 var(--space-2) var(--space-1); color: var(--text-2); font: var(--type-caption); text-align: left; white-space: nowrap; }
 .key-value-table td { padding: 2px 0; vertical-align: top; }
 .key-value-table td + td { padding-left: 6px; }
 .key-value-table tbody tr + tr > *, .key-value-table tfoot td { border-top: 1px solid var(--line); }
 .key-value-table tfoot td { padding-top: 6px; }
 
-.key-value-table input[type="text"], .key-value-table :global(.key-value-control) { width: 100%; min-width: 0; min-height: 30px; padding: var(--space-1) var(--space-2); font-size: 13px; }
+.key-value-table input[type="text"], .key-value-table :global(.key-value-control) { width: 100%; min-width: 0; min-height: 30px; padding: var(--space-1) var(--space-2); font: var(--type-label); font-weight: 400; }
 .key-value-table :global(.key-value-select) { width: 100%; display: flex; }
 /* Existing rows read as text until hovered or focused; the new row keeps visible fields. */
-.key-value-table tbody input[type="text"] { border-color: transparent; background: transparent; }
-.key-value-table tbody input[type="text"]:hover:not(:disabled) { border-color: var(--line); }
-.key-value-table tbody input[type="text"]:focus-visible { border-color: var(--accent-line); background: var(--bg-raised); }
-.key-value-table tr.key-value-new td input[type="text"], .key-value-table tr.key-value-new td :global(.key-value-control) { border-color: var(--line); background: var(--bg-raised); }
-.key-value-table td input[type="text"][aria-invalid="true"], .key-value-table td input[type="text"][aria-invalid="true"]:hover:not(:disabled) { border-color: var(--danger); }
+.key-value-table :where(tbody input)[type="text"] { border: 1px solid transparent; background: transparent; }
+.key-value-table :where(tbody input)[type="text"]:hover:where(:not(:disabled)) { border-color: var(--line); }
+.key-value-table :where(tbody input)[type="text"]:focus-visible { border-color: var(--accent-line); background: var(--bg-raised); }
+.key-value-table .key-value-new :where(td input)[type="text"], .key-value-table .key-value-new :global(.key-value-control) { border-color: var(--line); background: var(--bg-raised); }
+.key-value-table :where(td input)[type="text"][aria-invalid="true"] { border-color: var(--danger); }
 
-.key-value-kind { color: var(--text-2); font-size: 12px; line-height: 30px; white-space: nowrap; }
+.key-value-kind { color: var(--text-2); font: var(--type-caption); line-height: 30px; white-space: nowrap; }
 .key-value-table td.key-value-kind { padding-left: 14px; }
-.key-value-table tr.key-value-new td.key-value-kind { padding-left: 6px; line-height: normal; }
-:global(.key-value-fixed) { display: block; padding: 6px var(--space-2); color: var(--text-2); font: inherit; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.key-value-table .key-value-new .key-value-kind { padding-left: 6px; line-height: normal; }
+:global(.key-value-fixed) { display: block; padding: 6px var(--space-2); color: var(--text-2); font: var(--type-caption); font-weight: 400; white-space: pre-wrap; overflow-wrap: anywhere; }
 .key-value-table :global(.key-value-check) { min-height: 30px; padding-inline: var(--space-2); }
-.key-value-table button.key-value-remove { min-width: 28px; min-height: 28px; padding: 2px var(--space-2); border-color: transparent; background: transparent; color: var(--text-2); box-shadow: none; }
-.key-value-table button.key-value-remove:hover:not(:disabled) { color: var(--danger); }
-.key-value-table button.key-value-add { min-height: 30px; padding: var(--space-1) 10px; font-size: 12px; white-space: nowrap; }
-:global(.key-value-problem) { margin: 2px 8px 0; color: var(--danger); font-size: 12px; line-height: 1.5; }
+.key-value-table .key-value-remove { min-width: 28px; min-height: 28px; padding: 2px var(--space-2); border: 1px solid transparent; background: transparent; color: var(--text-2); }
+.key-value-table .key-value-remove:hover:where(:not(:disabled)) { color: var(--danger); }
+.key-value-table button.key-value-add { min-height: 30px; padding: var(--space-1) 10px; font: var(--type-caption); white-space: nowrap; }
+:global(.key-value-problem) { margin: 2px 8px 0; color: var(--danger); font: var(--type-caption); font-weight: 400; line-height: 1.5; }
 
-.key-value-table:global(.is-readonly) th[scope="row"] { padding: 6px var(--space-2); color: var(--text-2); font-weight: 400; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.key-value-table:global(.is-readonly) :where(th)[scope="row"] { padding: 6px var(--space-2); color: var(--text-2); font-weight: 400; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
 .key-value-table:global(.is-readonly) td { padding: 6px var(--space-2); overflow-wrap: anywhere; white-space: pre-wrap; }
-.key-value-empty { margin: 0; padding: 6px 0; color: var(--text-2); font-size: 13px; }
+.key-value-empty { margin: 0; padding: 6px 0; color: var(--text-2); font: var(--type-label); font-weight: 400; }
 }

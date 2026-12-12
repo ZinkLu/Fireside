@@ -24,7 +24,7 @@
   z-index: var(--z-base);
   height: 100%;
   border: 0;
-  border-radius: inherit;
+  border-radius: var(--radius-lg);
   background: var(--bg-raised);
 }
 

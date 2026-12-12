@@ -1,6 +1,6 @@
-@layer ui-primitives {
+@layer features {
 /* Body portals and native popovers are suspended together with the workspace. */
-body:has(> .fs-interaction-boundary) > :not(.fs-interaction-boundary) { display: none !important; }
-body:has(> .fs-interaction-boundary) :popover-open { visibility: hidden !important; pointer-events: none !important; }
+body:has(> .fs-interaction-boundary) > :not(.fs-interaction-boundary) { display: none; }
+body:has(> .fs-interaction-boundary) :popover-open { visibility: hidden; pointer-events: none; }
 .fs-interaction-boundary { position: fixed; inset: 0; overflow: auto; outline: none; }
 }
