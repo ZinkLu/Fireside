@@ -254,8 +254,10 @@
   max-width: calc(var(--measure) + var(--cue-w) + var(--cue-gap));
   margin: 0 auto;
   padding-left: calc(var(--cue-w) + var(--cue-gap));
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
 }
-.fs-read__col { display: flex; flex-direction: column; gap: var(--space-4); }
 .fs-read__col > *, .fs-read__col .fs-feed-item > * { max-width: none; }
 .fs-read:focus, .fs-feed:focus, .fs-phone__feed:focus { outline: none; }
 .fs-read__col .fs-line__who, .fs-read__col .fs-ooc__label {

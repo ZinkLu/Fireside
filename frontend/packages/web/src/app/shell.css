@@ -73,8 +73,7 @@
 .panel > .section-heading:first-child { margin-top: 0; }
 section.panel[data-open] { padding: var(--space-2) var(--space-6); }
 .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap: var(--space-4) var(--space-6); }
-.toolbar { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
-.toolbar { margin-bottom: var(--space-5); }
+.toolbar { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; margin-bottom: var(--space-5); }
 .stack { display: flex; flex-direction: column; gap: var(--space-4); }
 .muted { color: var(--text-2); }
 

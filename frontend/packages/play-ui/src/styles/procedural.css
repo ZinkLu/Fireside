@@ -8,6 +8,13 @@
 }
 
 .fs-procedural-cover {
+  --cover-fire-x: 50%;
+  --cover-fire: var(--fire);
+  --cover-angle: 135deg;
+  --cover-accent: var(--accent);
+  --cover-weight: 18%;
+  --cover-panel: var(--bg-panel);
+  --cover-ground: var(--bg-sunken);
   position: relative;
   isolation: isolate;
   overflow: hidden;
@@ -47,6 +54,8 @@
 }
 
 .fs-procedural-seal {
+  --seal-color: var(--accent);
+  --seal-ink: var(--on-accent);
   position: relative;
   display: inline-grid;
   place-items: center;

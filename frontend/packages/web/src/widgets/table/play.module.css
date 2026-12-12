@@ -6,8 +6,7 @@
 
 /* GM scene transition form & book panel */
 .gm-scene-members { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
-.gm-scene-form { display: grid; gap: var(--space-3); padding-top: var(--space-2); }
-.gm-scene-form { --field-margin-bottom: 0; }
+.gm-scene-form { display: grid; gap: var(--space-3); padding-top: var(--space-2); --field-margin-bottom: 0; }
 
 .book-panel { display: grid; gap: var(--space-4); color: var(--text); font: var(--type-body); }
 .book-panel section > p { margin: 0; color: var(--text-2); overflow-wrap: anywhere; white-space: pre-wrap; }

@@ -12,9 +12,7 @@
 /* Module cards share typography with the play library. */
 
 .module-empty { padding: var(--space-8); border: 1px dashed var(--line); text-align: center; }
-.module-paper { min-width: 0; padding: var(--space-6) var(--space-7); background: var(--bg-panel); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-tray); }
-/* Translucent sticky formatting toolbar */
-.module-paper { --editor-format-background: color-mix(in srgb, var(--bg-raised) 90%, transparent); }
+.module-paper { min-width: 0; padding: var(--space-6) var(--space-7); background: var(--bg-panel); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-tray); --editor-format-background: color-mix(in srgb, var(--bg-raised) 90%, transparent); }
 .module-paper > h2 { margin-bottom: 0; font-size: 16px; }
 .module-paper > h2.module-section-heading { margin-top: var(--space-6); }
 .module-paper > p { margin-block: 0; }
@@ -23,7 +21,7 @@
 .module-cast { border: 1px solid var(--line); border-radius: var(--radius-md); padding: var(--space-4); display: flex; flex-wrap: wrap; gap: var(--space-4); }
 
 /* The editor and preview share a text measure. */
-.module-document { border-radius: var(--radius-lg); padding: var(--space-6) var(--space-7); }
+.module-document { border-radius: var(--radius-lg); padding: var(--space-6) var(--space-7); --document-text-min-height: 140px; }
 input.module-document-title[type="text"] { display: block; width: 100%; padding: var(--space-2) 0; margin: 0 0 var(--space-5); border: none; border-radius: 0; background: transparent; box-shadow: none; color: var(--text); font-family: var(--font-story); font-size: 2rem; font-weight: 650; line-height: 1.4; }
 input.module-document-title[type="text"]:focus { outline: none; box-shadow: 0 2px 0 var(--focus); }
 input.module-document-title[type="text"][readonly]:focus { box-shadow: none; }
@@ -33,8 +31,6 @@ input.module-document-title[type="text"][readonly]:focus { box-shadow: none; }
 
 .module-heading-details { margin-top: var(--space-2); color: var(--text-2); font-size: 12px; }
 .module-heading-details .module-scope { margin-top: var(--space-3); }
-
-.module-document { --document-text-min-height: 140px; }
 
 /* Module and character pages */
 .module-section-heading { margin-top: 28px; }

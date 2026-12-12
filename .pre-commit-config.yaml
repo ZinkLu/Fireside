@@ -39,6 +39,12 @@ repos:
         language: system
         files: ^frontend/packages/.*\.(ts|tsx|js|jsx)$
 
+      - id: frontend-stylelint
+        name: frontend · stylelint
+        entry: bash -c 'cd frontend && exec pnpm exec stylelint "${@/#frontend\//}"' --
+        language: system
+        files: ^frontend/packages/.*/src/.*\.css$
+
       - id: frontend-oxlint
         name: frontend · oxlint (anti-slop)
         entry: bash -c 'cd frontend && exec pnpm exec oxlint "${@/#frontend\//}"' --
