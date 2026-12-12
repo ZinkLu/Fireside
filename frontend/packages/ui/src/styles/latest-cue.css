@@ -35,7 +35,7 @@
   color: var(--brass);
   box-shadow: var(--shadow-pop);
   backdrop-filter: blur(14px);
-  font: 600 12.5px/18px var(--font-sans);
+  font: var(--type-caption);
   letter-spacing: 0.02em;
   white-space: nowrap;
   cursor: pointer;
@@ -90,7 +90,7 @@
   width: 6px;
   height: 6px;
   flex: none;
-  border-radius: 50%;
+  border-radius: var(--radius-full);
   background: var(--accent-ink);
 }
 

@@ -15,10 +15,9 @@
   transform: rotate(90deg);
   color: var(--text);
 }
-.fs-menu-trigger.fs-btn--ghost.fs-menu-trigger--quiet:is(:hover, :active, [aria-expanded="true"]) {
+.fs-menu-trigger--quiet.fs-btn--ghost:is(:hover, :active, [aria-expanded="true"]) {
   background: transparent;
-  border-color: transparent;
-  box-shadow: none;
+  border: 1px solid transparent;
   color: var(--text-2);
   transform: none;
 }

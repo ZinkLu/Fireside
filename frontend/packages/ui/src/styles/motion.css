@@ -72,12 +72,10 @@
 /* Brief pulse when entries or state changes arrive. */
 @keyframes fs-motion-bloom {
   0% {
-    box-shadow:
-      var(--shadow-card),
-      0 0 0 1px var(--accent-line);
+    outline: 1px solid var(--accent-line);
   }
   100% {
-    box-shadow: var(--shadow-card);
+    outline: 1px solid transparent;
   }
 }
 
@@ -138,14 +136,14 @@
   will-change: transform;
 }
 
-/* Outer radius follows the card radius and tray padding. */
+/* Trays share the theme radius across density settings. */
 .fs-surface-tray {
   --tray-inset: var(--space-2);
   display: flex;
   flex-direction: column;
   gap: var(--tray-inset);
   padding: var(--tray-inset);
-  border-radius: calc(var(--radius-md) + var(--tray-inset));
+  border-radius: var(--radius-tray);
   border: 1px solid var(--line-subtle);
   background: var(--bg-panel);
   transition:

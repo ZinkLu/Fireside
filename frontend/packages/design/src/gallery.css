@@ -39,7 +39,8 @@
   gap: var(--space-2);
   padding-right: var(--space-2);
   color: var(--text);
-  font: 700 15px/1 var(--font-display);
+  font: var(--type-heading);
+  line-height: 1;
 }
 
 .wb-gallery-home svg {
@@ -78,7 +79,7 @@
   background: color-mix(in srgb, var(--bg-raised) 88%, transparent);
   backdrop-filter: blur(12px);
   color: var(--text-3);
-  font: 500 12px/18px var(--font-sans);
+  font: var(--type-caption);
   box-shadow: var(--shadow-pop);
   cursor: pointer;
   transition:
@@ -113,7 +114,7 @@
   margin: 6px 0 0;
   max-width: 64ch;
   color: var(--text-2);
-  font: 400 14px/22px var(--font-sans);
+  font: var(--type-body);
 }
 
 .wb-spec-stack {
@@ -147,7 +148,8 @@
 
 .wb-spec-head h2 {
   margin: 0;
-  font: 700 20px/26px var(--font-display);
+  font: var(--type-title);
+  line-height: 26px;
 }
 
 .wb-spec-head small {
@@ -159,7 +161,8 @@
 .wb-spec-note {
   margin: 0;
   color: var(--text-3);
-  font: 400 13px/20px var(--font-sans);
+  font: var(--type-label);
+  font-weight: 400;
 }
 
 .wb-comp-grid {
@@ -178,7 +181,8 @@
 
 .wb-comp-card h3 {
   margin: 0;
-  font: 700 18px/26px var(--font-display);
+  font: var(--type-title);
+  line-height: 26px;
 }
 
 .wb-row {
@@ -225,7 +229,9 @@
 }
 
 .fs2-tray-row-head strong {
-  font: 600 14.5px/20px var(--font-sans);
+  font: var(--type-body);
+  font-weight: 500;
+  line-height: 20px;
   color: var(--text);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -235,7 +241,9 @@
 .fs2-tray-row-sub {
   margin: 0;
   color: var(--text-3);
-  font: 400 13px/19px var(--font-sans);
+  font: var(--type-label);
+  font-weight: 400;
+  line-height: 19px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -246,7 +254,9 @@
   align-self: flex-start;
   margin-top: 2px;
   color: var(--text-3);
-  font: 400 12px/16px var(--font-sans);
+  font: var(--type-caption);
+  font-weight: 400;
+  line-height: 16px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -297,19 +307,22 @@
   gap: var(--space-2);
   margin-bottom: 6px;
   color: var(--private);
-  font: 700 12.5px/18px var(--font-sans);
+  font: var(--type-caption);
+  font-weight: 700;
 }
 
 .wb-reveal-card p {
   margin: 0;
-  font: 400 15px/26px var(--font-story);
+  font: var(--type-body);
+  line-height: 26px;
   color: var(--text);
 }
 
 .wb-reveal-card footer {
   margin-top: 8px;
   color: var(--text-3);
-  font: 400 12px/18px var(--font-kai);
+  font: var(--type-caption);
+  font-weight: 400;
 }
 
 .wb-diff-card {
@@ -324,18 +337,20 @@
 .wb-diff-card h4 {
   margin: 0 0 8px;
   color: var(--text);
-  font: 700 15px/22px var(--font-display);
+  font: var(--type-heading);
+  line-height: 22px;
 }
 
 .wb-diff-card p {
   margin: 0 0 8px;
   color: var(--text);
-  font: 400 14px/24px var(--font-story);
+  font: var(--type-body);
+  line-height: 24px;
 }
 
 .wb-diff-card del {
   padding: 0 3px;
-  border-radius: 2px;
+  border-radius: var(--radius-xs);
   background: color-mix(in srgb, var(--danger) 18%, var(--bg-panel));
   color: var(--text-2);
   text-decoration: line-through;
@@ -344,7 +359,7 @@
 
 .wb-diff-card ins {
   padding: 0 3px;
-  border-radius: 2px;
+  border-radius: var(--radius-xs);
   background: color-mix(in srgb, var(--success) 18%, var(--bg-panel));
   color: var(--text);
   text-decoration: underline;
@@ -405,7 +420,8 @@
 }
 
 .wb-icon-compare-card strong {
-  font-size: 13.5px;
+  font: var(--type-body);
+  font-weight: 700;
   color: var(--text);
 }
 
@@ -458,7 +474,9 @@
 }
 
 .wb-icon-tile code {
-  font-size: 11px;
+  font: var(--type-caption);
+  font-family: var(--font-mono);
+  font-weight: 400;
   color: var(--text-3);
 }
 
@@ -469,7 +487,8 @@
 
 .wb-token-group h2 {
   margin: 0 0 6px;
-  font: 700 22px/30px var(--font-display);
+  font: var(--type-title);
+  line-height: 30px;
 }
 
 .wb-everyday-head {
@@ -488,7 +507,8 @@
   border-radius: var(--radius-full);
   border: 1px solid var(--line);
   background: var(--bg-panel);
-  font-size: 12.5px;
+  font: var(--type-caption);
+  font-weight: 700;
 }
 
 .wb-everyday-active strong {
@@ -538,12 +558,12 @@
 }
 
 .wb-surface-scale > :first-child i {
-  border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+  border-top-left-radius: var(--radius-sm); border-bottom-left-radius: var(--radius-sm);
   border-left: 1px solid var(--line);
 }
 
 .wb-surface-scale > :last-child i {
-  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  border-top-right-radius: var(--radius-sm); border-bottom-right-radius: var(--radius-sm);
   border-right: 1px solid var(--line);
 }
 
@@ -560,8 +580,9 @@
 .wb-surface-scale code,
 .wb-token-info > span {
   color: var(--text-3);
+  font: var(--type-caption);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-weight: 400;
 }
 
 .wb-preset-switcher {
@@ -603,7 +624,7 @@
 
 .fs-btn.wb-preset-card[aria-pressed="true"] {
   border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent-line);
+  outline: 1px solid var(--accent-line);
 }
 
 .wb-preset-card-top {
@@ -614,14 +635,17 @@
 }
 
 .wb-preset-card-top strong {
-  font: 700 14px/20px var(--font-display);
+  font: var(--type-body);
+  font-weight: 700;
+  line-height: 20px;
 }
 
 .wb-preset-tagline {
   display: block;
   flex: 1;
   color: var(--text-2);
-  font-size: 11.5px;
+  font: var(--type-caption);
+  font-weight: 400;
   line-height: 17px;
 }
 
@@ -676,8 +700,9 @@
 
 .wb-preset-compare-meta {
   color: var(--brass);
+  font: var(--type-caption);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-weight: 400;
   letter-spacing: 0.02em;
   white-space: nowrap;
 }
@@ -685,9 +710,10 @@
 .wb-preset-compare-tagline {
   margin: 0;
   flex: 1;
-  font-size: 12.5px;
-  color: var(--text-2);
+  font: var(--type-caption);
+  font-weight: 400;
   line-height: 20px;
+  color: var(--text-2);
 }
 
 .wb-preset-compare-actions {
@@ -705,7 +731,8 @@
   border: 1px solid var(--line);
   backdrop-filter: blur(8px);
   color: var(--text-2);
-  font: 500 11.5px/16px var(--font-sans);
+  font: var(--type-caption);
+  line-height: 16px;
 }
 
 .fs2-theme-dot-chip i {
@@ -797,7 +824,8 @@
 .wb-token-info code {
   display: block;
   color: var(--text);
-  font: 600 12.5px/18px var(--font-mono);
+  font: var(--type-caption);
+  font-family: var(--font-mono);
 }
 
 .wb-token-info small {
@@ -876,13 +904,18 @@
 
 .wb-motion-item-title code {
   display: block;
-  font: 600 12.5px/16px var(--font-mono);
+  font: var(--type-caption);
+  font-family: var(--font-mono);
+  line-height: 16px;
   color: var(--text);
 }
 
 .wb-motion-formula {
   display: block;
-  font: 400 11px/15px var(--font-mono);
+  font: var(--type-caption);
+  font-family: var(--font-mono);
+  font-weight: 400;
+  line-height: 15px;
   color: var(--text-3);
 }
 
@@ -1014,7 +1047,7 @@
   height: 26px;
   border-radius: var(--radius-full);
   background: var(--accent);
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--text) 25%, transparent);
+  box-shadow: var(--shadow-card);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1031,7 +1064,7 @@
     animation: fs-motion-rise var(--motion-rise) var(--ease-enter) both !important;
   }
 
-  .wb-motion-lab.is-force-motion .fs-motion-card.is-bloom {
+  :where(.wb-motion-lab).is-force-motion .fs-motion-card.is-bloom {
     animation: fs-motion-bloom var(--motion-bloom) var(--ease-enter) both !important;
   }
 }
@@ -1045,7 +1078,7 @@
   padding: var(--space-6) var(--script-pad-x) 144px;
 }
 
-@media (max-width: 960px) {
+@media (max-width: 900px) {
   .wb-everyday-palette {
     grid-template-columns: 1fr;
   }
@@ -1055,7 +1088,7 @@
   }
 }
 
-@media (max-width: 680px) {
+@media (max-width: 720px) {
   .wb-type-row {
     grid-template-columns: 1fr;
     gap: var(--space-2);

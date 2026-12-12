@@ -12,7 +12,7 @@ test(".fs-switch uses muted text-3 thumb when off and accent track with on-accen
   assert.match(css, /\.fs-switch__track::before\s*\{[^}]*background:\s*var\(--text-3\)/);
   assert.doesNotMatch(css, /\.fs-switch__track::before\s*\{[^}]*background:\s*var\(--bg-inverse\)/);
   assert.match(css, /\.fs-switch\[aria-checked="true"\]\s+\.fs-switch__track\s*\{[^}]*background:\s*var\(--accent\)/);
-  assert.match(css, /\.fs-switch\[aria-checked="true"\]\s+\.fs-switch__track::before\s*\{[^}]*background:\s*var\(--on-accent\)/);
+  assert.match(css, /:where\(\.fs-switch\)\[aria-checked="true"\]\s+\.fs-switch__track::before\s*\{[^}]*background:\s*var\(--on-accent\)/);
 });
 
 test(".fs-switch off and on states maintain accessible contrast and clear visual separation across every theme preset", () => {

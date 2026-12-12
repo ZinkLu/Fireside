@@ -428,17 +428,17 @@ export function ComponentsView() {
                 { key: "clues", label: "我所知" },
               ]}
             >
-              <p style={{ margin: "var(--space-3) 0 0", color: "var(--text-2)", fontSize: 13.5 }}>
+              <p style={{ margin: "var(--space-3) 0 0", color: "var(--text-2)", font: "var(--type-body)" }}>
                 当前激活分页：<code>{tab}</code>（支持键盘左右方向键切换）。
               </p>
             </Tabs>
             <Collapsible summary="Collapsible 折叠面板" defaultOpen>
-              <p style={{ margin: 0, color: "var(--text-2)", fontSize: 13.5 }}>
+              <p style={{ margin: 0, color: "var(--text-2)", font: "var(--type-body)" }}>
                 用于收纳次要配置项、高级参数与长段规则附录。
               </p>
             </Collapsible>
             <Disclosure label="Disclosure 轻量展开项">
-              <p style={{ margin: "var(--space-2) 0 0", color: "var(--text-3)", fontSize: 13 }}>
+              <p style={{ margin: "var(--space-2) 0 0", color: "var(--text-3)", font: "var(--type-label)", fontWeight: 400 }}>
                 原生 details/summary 语义，保留无障碍展开行为。
               </p>
             </Disclosure>
@@ -511,7 +511,7 @@ export function ComponentsView() {
               render={(item) => (
                 <div className="wb-row" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
                   <div>
-                    <strong style={{ display: "block", fontSize: 14 }}>{item.title}</strong>
+                    <strong style={{ display: "block", font: "var(--type-body)", fontWeight: 700 }}>{item.title}</strong>
                     <small>{item.note}</small>
                   </div>
                   <Tag>线索</Tag>
@@ -564,7 +564,7 @@ export function ComponentsView() {
                   <span className="fs2-row-icon-circle" style={{ width: 30, height: 30 }}>
                     <Icon name="flame" size={14} />
                   </span>
-                  <strong style={{ fontSize: 13.5 }}>专注折叠示范</strong>
+                  <strong style={{ font: "var(--type-body)", fontWeight: 700 }}>专注折叠示范</strong>
                 </div>
                 <Toggle checked={focusDemo} onChange={setFocusDemo} />
               </MotionCard>
@@ -641,13 +641,13 @@ export function ComponentsView() {
               }}
             >
               <div className="fs-drawer__head" style={{ padding: "var(--space-3) var(--space-3) var(--space-2) var(--space-4)", borderBottom: "1px solid var(--line-subtle)" }}>
-                <h2 style={{ fontSize: 16 }}>抽屉标本 · 随身人物文档</h2>
+                <h2 style={{ font: "var(--type-heading)" }}>抽屉标本 · 随身人物文档</h2>
                 <Button icon size="sm" variant="ghost" aria-label="关闭抽屉示例">
                   <Icon name="close" size={16} />
                 </Button>
               </div>
               <div style={{ padding: "var(--space-4) var(--space-4)", display: "grid", gap: "var(--space-2)" }}>
-                <p style={{ margin: 0, fontSize: 13.5, color: "var(--text-2)" }}>
+                <p style={{ margin: 0, font: "var(--type-body)", color: "var(--text-2)" }}>
                   用于窄屏牌桌、侧边人物文档、私信和创作助手，右侧滑入并支持键盘 Esc 关闭。
                 </p>
                 <div className="wb-row">

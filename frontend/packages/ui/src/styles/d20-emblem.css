@@ -143,7 +143,6 @@
   height: var(--d20-socket-size);
   border-radius: var(--radius-full);
   background: var(--bg-sunken);
-  box-shadow: inset 0 1px 3px #000000cc;
 }
 
 .fs-d20-emblem__ring {
@@ -214,37 +213,31 @@
 }
 
 .fs-d20-emblem__core {
-  fill: color-mix(in srgb, var(--accent-hover) 48%, #fff8ea);
-  stroke: #fff9ed;
+  fill: color-mix(in srgb, var(--accent-hover) 48%, var(--on-art));
+  stroke: var(--on-art);
   stroke-width: 1.05;
   stroke-linejoin: round;
 }
 
 .fs-d20-emblem__glint {
-  fill: #fffdf8;
+  fill: var(--ink-white);
 }
 
 /* Tremor triggers: explicit `is-breathing`, standalone `is-hoverable:hover`, or parent `.fs-d20-trigger:hover` */
-.fs-d20-trigger:hover:not(:disabled) .fs-d20-emblem.is-framed:not(.is-disabled),
-.fs-d20-emblem.is-hoverable.is-framed:hover:not(.is-disabled) {
+:where(.fs-d20-trigger:hover:not(:disabled)) .fs-d20-emblem.is-framed:not(.is-disabled),
+.fs-d20-emblem:where(.is-hoverable.is-framed):hover:not(.is-disabled) {
   transform: scale(1.04);
 }
 
-.fs-d20-emblem.is-breathing:not(.is-busy):not(.is-disabled) .fs-d20-emblem__cube,
-.fs-d20-emblem.is-hoverable:hover:not(.is-busy):not(.is-disabled) .fs-d20-emblem__cube,
-.fs-d20-trigger:hover:not(:disabled) .fs-d20-emblem:not(.is-busy):not(.is-disabled) .fs-d20-emblem__cube {
+.fs-d20-emblem:where(.is-breathing, .is-hoverable:hover, .fs-d20-trigger:hover:not(:disabled) *):not(.is-busy, .is-disabled) .fs-d20-emblem__cube {
   animation: fs-d20-tremor-3d var(--d20-breath-duration) linear infinite;
 }
 
-.fs-d20-emblem.is-breathing:not(.is-busy):not(.is-disabled) .fs-d20-emblem__core,
-.fs-d20-emblem.is-hoverable:hover:not(.is-busy):not(.is-disabled) .fs-d20-emblem__core,
-.fs-d20-trigger:hover:not(:disabled) .fs-d20-emblem:not(.is-busy):not(.is-disabled) .fs-d20-emblem__core {
+.fs-d20-emblem:where(.is-breathing, .is-hoverable:hover, .fs-d20-trigger:hover:not(:disabled) *):not(.is-busy, .is-disabled) .fs-d20-emblem__core {
   animation: fs-d20-core-glint var(--d20-breath-duration) ease-in-out infinite;
 }
 
-.fs-d20-emblem.is-breathing:not(.is-busy):not(.is-disabled) .fs-d20-emblem__ring,
-.fs-d20-emblem.is-hoverable:hover:not(.is-busy):not(.is-disabled) .fs-d20-emblem__ring,
-.fs-d20-trigger:hover:not(:disabled) .fs-d20-emblem:not(.is-busy):not(.is-disabled) .fs-d20-emblem__ring {
+.fs-d20-emblem:where(.is-breathing, .is-hoverable:hover, .fs-d20-trigger:hover:not(:disabled) *):not(.is-busy, .is-disabled) .fs-d20-emblem__ring {
   animation: fs-d20-resonate var(--d20-breath-duration) ease-out infinite;
 }
 
@@ -256,7 +249,7 @@
 /* Disabled monochrome state */
 .fs-d20-emblem.is-disabled.is-framed {
   background: var(--bg-panel);
-  box-shadow: inset 0 1px 2px #00000066, 0 0 0 1px var(--line);
+  outline: 1px solid var(--line);
 }
 
 .fs-d20-emblem.is-disabled .fs-d20-emblem__cube {
@@ -307,7 +300,7 @@
   min-width: 204px;
   height: 46px;
   padding: 0 18px 0 9px;
-  font-size: 15px;
+  font: var(--type-heading);
   line-height: 20px;
   letter-spacing: 0.05em;
 }
@@ -317,7 +310,8 @@
   --d20-socket-size: 28px;
   height: 40px;
   padding: 0 14px 0 6px;
-  font-size: 14px;
+  font: var(--type-body);
+  font-weight: 700;
   line-height: 20px;
 }
 
@@ -325,26 +319,24 @@
   background: var(--accent);
   border-color: var(--accent);
   color: var(--on-accent);
-  box-shadow: inset 0 1px 0 #ffffff24;
 }
 
 .fs-d20-btn--primary:hover:not(:disabled) {
   background: var(--accent-hover);
   border-color: var(--accent-hover);
-  box-shadow: inset 0 1px 0 #ffffff33;
 }
 
 .fs-d20-btn--secondary {
   background: var(--bg-raised);
   border-color: var(--accent-line);
   color: var(--text);
-  box-shadow: var(--shadow-card);
 }
+
+.fs-d20-btn--secondary:not(:disabled) { box-shadow: var(--shadow-card); }
 
 .fs-d20-btn--secondary:hover:not(:disabled) {
   background: var(--bg-raised-hover);
   border-color: var(--accent);
-  box-shadow: var(--shadow-card);
 }
 
 .fs-d20-btn:active:not(:disabled) {
@@ -361,7 +353,6 @@
   background: var(--bg-chip);
   border-color: var(--line);
   color: var(--text-3);
-  box-shadow: none;
   cursor: not-allowed;
 }
 
@@ -393,7 +384,7 @@
     opacity var(--duration-fast) var(--ease-standard);
 }
 
-.fs-d20-btn:hover:not(:disabled) .fs-d20-btn__arrow {
+.fs-d20-btn:hover:where(:not(:disabled)) .fs-d20-btn__arrow {
   opacity: 1;
   transform: translateX(3px);
 }
@@ -408,8 +399,8 @@
   .fs-d20-emblem__ring {
     animation: none !important;
   }
-  .fs-d20-trigger:hover:not(:disabled) .fs-d20-emblem.is-framed,
-  .fs-d20-emblem.is-hoverable.is-framed:hover,
+  :where(.fs-d20-trigger:hover:not(:disabled)) .fs-d20-emblem.is-framed,
+  .fs-d20-emblem:where(.is-hoverable.is-framed):hover,
   .fs-d20-btn:hover,
   .fs-d20-btn:hover .fs-d20-btn__arrow {
     transform: none !important;

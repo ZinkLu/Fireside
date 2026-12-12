@@ -48,7 +48,8 @@
 
 .fs-nav__brand b {
   color: var(--text);
-  font: 700 22px/1 var(--font-display);
+  font: var(--type-title);
+  line-height: 1;
   letter-spacing: -0.02em;
 }
 
@@ -66,7 +67,9 @@
   height: 36px;
   padding: 0 var(--space-3);
   gap: var(--space-2);
-  font: 500 14px/20px var(--font-sans);
+  font: var(--type-body);
+  font-weight: 500;
+  line-height: 20px;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   transition:
@@ -149,7 +152,9 @@
   align-items: center;
   padding: var(--space-2) var(--space-3);
   color: var(--text-2);
-  font: 500 13.5px/20px var(--font-sans);
+  font: var(--type-body);
+  font-weight: 500;
+  line-height: 20px;
   text-decoration: none;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
@@ -181,18 +186,15 @@
   .fs-nav__brand {
     margin: 0 var(--space-2) 0 0;
   }
-  .fs-nav__brand b {
-    font-size: 19px;
-  }
   .fs-nav__item,
   .fs-nav__assistant {
     gap: var(--space-1);
     padding: 0 var(--space-2);
-    font-size: 13px;
+    font: var(--type-label);
   }
 }
 
-@media (max-width: 420px) {
+@media (max-width: 480px) {
   .fs-nav__assistant span {
     display: none;
   }

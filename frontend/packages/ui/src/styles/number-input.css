@@ -11,43 +11,40 @@
   bottom: 1px;
   width: 30px;
   border-left: 1px solid var(--line);
-  border-radius: 0 calc(var(--radius-sm) - 1px) calc(var(--radius-sm) - 1px) 0;
+  border-top-right-radius: var(--radius-sm); border-bottom-right-radius: var(--radius-sm);
   overflow: hidden;
   transition: border-color var(--duration-fast) var(--ease-standard);
 }
 .fs-number-input:hover .fs-number-actions { border-left-color: var(--line-strong); }
-.fs-number-actions > button.fs-btn {
+.fs-number-actions > .fs-btn {
   display: grid;
   place-items: center;
   border: 0;
-  border-radius: 0;
+  border-radius: var(--radius-xs);
   padding: 0;
   width: 100%;
   height: auto;
   min-height: 0;
   flex: 1;
+  font: var(--type-caption);
   line-height: 1;
-  font-size: 12px;
   color: var(--text-3);
   background: transparent;
-  box-shadow: none;
 }
-.fs-number-actions > button.fs-btn:hover:not(:disabled) {
+.fs-number-actions > .fs-btn:hover:where(:not(:disabled)) {
   background: var(--bg-hover);
   color: var(--text);
-  border-color: transparent;
-  box-shadow: none;
 }
-.fs-number-actions > button.fs-btn:active:not(:disabled) {
+.fs-number-actions > .fs-btn:active:where(:not(:disabled)) {
   background: var(--bg-active);
   transform: none;
 }
-.fs-number-actions > button.fs-btn:active:not(:disabled) svg {
+.fs-number-actions > .fs-btn:active:where(:not(:disabled)) :where(svg) {
   transform: scale(0.86);
 }
-.fs-number-actions > button.fs-btn svg {
+.fs-number-actions > .fs-btn svg {
   transition: transform var(--duration-instant) var(--ease-spring);
 }
-.fs-number-actions > button.fs-btn + button.fs-btn { border-top: 1px solid var(--line); }
+.fs-number-actions > .fs-btn + .fs-btn { border-top: 1px solid var(--line); }
 .fs-field .fs-number-input { width: 100%; }
 }

@@ -35,7 +35,7 @@
   }
 }
 
-@media (min-width: 901px) {
+@media (width > 900px) {
   .hearth-workspace > .route-motion-host:has(.lobby-recent) {
     width: 100%;
   }
@@ -78,7 +78,7 @@
   margin-top: 0;
 }
 
-.lobby-page:not(:has(.lobby-current)) .lobby-content > .hearth-setup-hint:first-child {
+:where(.lobby-page:not(:has(.lobby-current))) .lobby-content > .hearth-setup-hint:first-child {
   margin-top: 0;
 }
 

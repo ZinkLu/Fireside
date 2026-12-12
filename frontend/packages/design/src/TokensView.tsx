@@ -498,7 +498,7 @@ export function TokensView({
               {["模糊聚焦浮现 · blur + bloom", "同心内卡升起 · rise + step 1", "克制黑曜石内卡 · rise + step 2"].map((label, idx) => (
                 <MotionReveal key={label} variant={idx === 0 ? "blur" : "rise"} delayIndex={idx}>
                   <MotionCard bloom={idx === 0} style={{ padding: "var(--space-3) var(--space-4)" }}>
-                    <strong style={{ fontSize: 13.5 }}>{label}</strong>
+                    <strong style={{ font: "var(--type-body)", fontWeight: 700 }}>{label}</strong>
                     <small style={{ display: "block", marginTop: 2 }}>
                       外圆角随内卡圆角和托盘边距计算。
                     </small>

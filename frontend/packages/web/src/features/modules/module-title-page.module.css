@@ -39,12 +39,14 @@
 }
 .module-intro-copy h1 {
   margin: 0 0 var(--space-5);
-  font: 650 clamp(1.75rem, 4.8cqw, 3.5rem)/1.16 var(--font-display);
+  font: var(--type-scene-title);
+  line-height: 1.16;
   color: var(--text);
 }
 .module-intro-copy > :first-child { min-width: 0; }
 .module-intro-action { margin-top: var(--space-5); }
 @container (min-width: 44rem) {
+  .module-intro-copy h1 { font: var(--type-display); line-height: 1.16; }
   .module-intro:global(.is-portrait) {
     display: grid;
     grid-template-columns: minmax(12rem, 34%) minmax(0, 1fr);

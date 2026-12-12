@@ -13,7 +13,7 @@ test("EmptyState supports quiet/invite tones, hint, and single action props", as
   assert.match(source, /data-tone=\{tone\}/);
   assert.match(source, /size=\{24\}/);
 
-  assert.match(css, /\.empty-state--invite\s+\.empty-state-title\s*\{[^}]*18px[^}]*var\(--font-story\)/);
-  assert.match(css, /\.empty-state--invite\s+\.empty-state-hint\s*\{[^}]*color:\s*var\(--text-2\)[^}]*14px/);
+  assert.match(css, /\.empty-state--invite\s+\.empty-state-title\s*\{[^}]*font:\s*var\(--type-title\)/);
+  assert.match(css, /\.empty-state--invite\s+\.empty-state-hint\s*\{[^}]*color:\s*var\(--text-2\)[^}]*font:\s*var\(--type-body\)/);
   assert.match(css, /\.empty-state--quiet\s*\{/);
 });
