@@ -82,21 +82,21 @@ test("Public, threshold and secret GM rolls render in two live windows without r
   }
 });
 
-test("The theme palette receives pointer events above the story mask @smoke", async ({ page, request }) => {
+test("The reading size control receives pointer events above the story mask @smoke", async ({ page, request }) => {
   const versionId = await sampleVersion(request);
   await openGame(page, versionId, { GM: "me" });
   await page.getByRole("button", { name: "牌桌选项" }).click();
-  const palette = page.getByRole("region", { name: "切换全局主题色" });
-  await expect(palette).toBeVisible();
-  const swatch = palette.getByTestId("swatch-dot").nth(1);
-  expect(await swatch.evaluate(element => {
+  const sizes = page.getByRole("radiogroup", { name: "阅读字号" });
+  await expect(sizes).toBeVisible();
+  const option = sizes.getByRole("radio", { name: "宽松" });
+  expect(await option.evaluate(element => {
     const bounds = element.getBoundingClientRect();
     const hit = document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
 
     return hit === element || Boolean(hit && element.contains(hit));
   })).toBe(true);
-  await swatch.click();
-  await expect(swatch).toHaveAttribute("aria-pressed", "true");
+  await option.click();
+  await expect(option).toHaveAttribute("aria-checked", "true");
 });
 
 test("The latest cue counts discrete records, returns to the bottom and resets @smoke", async ({ page, request }) => {

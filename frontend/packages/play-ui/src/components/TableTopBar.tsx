@@ -1,6 +1,6 @@
 /** Shared Story Table top bar, wing toggle glyph, unread dot, and options menu popover. */
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Button, Icon, type IconName, Segmented, TextInput } from "@fireside/ui";
+import { Button, Icon, type IconName, Segmented } from "@fireside/ui";
 import { TABLE_READ_SIZE_OPTIONS, type TableReadSize } from "./readingSize";
 import { preventOrphanMiddleDot } from "./scriptText";
 
@@ -44,19 +44,7 @@ export function UnreadDot({ privateTone = false, pulseKey, srLabel = "，有新�
   );
 }
 
-export interface TableThemePresetOption {
-  readonly id: string;
-  readonly name: string;
-  readonly accentColor: string;
-}
-
 export interface TableOptionsMenuProps {
-  themeId: string;
-  themeName: string;
-  themeAccentColor: string;
-  themePresets: readonly TableThemePresetOption[];
-  onSelectThemePreset: (presetId: string) => void;
-  onSelectCustomColor?: (hex: string) => void;
   readSize: TableReadSize;
   onChangeReadSize: (size: TableReadSize) => void;
   footerAction?: {
@@ -66,14 +54,8 @@ export interface TableOptionsMenuProps {
   };
 }
 
-/** Consolidated options menu housing theme palette, reading size, and optional GM traces action. */
+/** Consolidated options menu housing reading size, and optional GM traces action. */
 export function TableOptionsMenu({
-  themeId,
-  themeName,
-  themeAccentColor,
-  themePresets,
-  onSelectThemePreset,
-  onSelectCustomColor,
   readSize,
   onChangeReadSize,
   footerAction,
@@ -127,37 +109,6 @@ export function TableOptionsMenu({
       </Button>
       {open ? (
         <div ref={menuRef} className="fs-table-menu" role="dialog" aria-label="牌桌选项" tabIndex={-1}>
-          <div className="fs-table-menu__section" role="region" aria-label="切换全局主题色">
-            <div className="fs-table-menu__head">
-              <span>全局主题色</span>
-              <small>{themeName}</small>
-            </div>
-            <div className="fs-theme-swatches">
-              {themePresets.map((preset) => (
-                <Button
-                  key={preset.id}
-                  variant="ghost"
-                  data-testid="swatch-dot" className="fs-swatch-dot"
-                  style={{ backgroundColor: preset.accentColor }}
-                  title={preset.name}
-                  aria-label={preset.name}
-                  aria-pressed={themeId === preset.id}
-                  onClick={() => { onSelectThemePreset(preset.id); }}
-                />
-              ))}
-              {onSelectCustomColor ? (
-                <TextInput
-                  type="color"
-                  className="fs-popover-color"
-                  value={themeAccentColor}
-                  title="自定义主题色"
-                  aria-label="自定义主题色"
-                  onChange={onSelectCustomColor}
-                />
-              ) : null}
-            </div>
-          </div>
-
           <div className="fs-table-menu__section">
             <div className="fs-table-menu__head">
               <span>阅读字号</span>

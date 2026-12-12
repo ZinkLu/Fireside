@@ -2,7 +2,6 @@ import type { JsonValue } from "@fireside/api-client/json";
 
 /** Physical keys for durable browser state. User and document IDs are scoped by the caller. */
 export const storageKeys = {
-  theme: "fireside.theme.v1",
   reading: "fireside.reading-prefs",
   layout: (game: string) => `fireside.table-layout:${game}`,
   invite: (game: string, seat: string) => `fireside.seat-invite:${game}:${seat}`,

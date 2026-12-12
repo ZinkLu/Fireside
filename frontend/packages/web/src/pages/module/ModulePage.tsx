@@ -1,7 +1,7 @@
 import { deleteModule, exportModule, listVersions, saveVersion, updateModule, moduleError, useModule, formatModuleVersionTitle } from "@/entities/modules";
 import type { ModulePatch, ModuleVersion, ModuleWorkspace } from "@fireside/api-client";
 import { formatWhen } from "@fireside/domain";
-import { Banner, Button, Dialog, Field, Icon, Select, TextArea, TextInput, ThemeScope, type MenuItem } from "@fireside/ui";
+import { Banner, Button, Dialog, Field, Icon, Select, TextArea, TextInput, type MenuItem } from "@fireside/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
@@ -11,7 +11,6 @@ import { qk } from "@/shared/api/qk";
 import { useAction } from "@/entities/mutations";
 import { useUnsavedIds } from "@/features/documentDrafts";
 import { APP_MODULES } from "@/entities/navigation";
-import { useAppTheme } from "@/entities/preferences";
 import { QueryState } from "@/entities/queries";
 import { WorldBindings } from "@/features/modules";
 import { useWorlds } from "@/entities/worlds";
@@ -159,7 +158,6 @@ function ModuleEditorContent({ workspace }: { workspace: ModuleWorkspace }) {
 
   const worlds = useWorlds();
   const [libraries, setLibraries] = useState<string[]>([]);
-  const moduleTheme = useAppTheme();
 
   // Serialize module edits and conversions to use the latest revision.
   const queue = useRef<Promise<unknown>>(Promise.resolve());
@@ -295,32 +293,6 @@ function ModuleEditorContent({ workspace }: { workspace: ModuleWorkspace }) {
           <WorldBindings base={module.source_world_id ?? ""} selected={libraries} pins={module.sources} onChange={setLibraries} />
           <Field label="GM 开场构思">
             <TextArea rows={3} value={infoSeed} onChange={setInfoSeed} />
-          </Field>
-          <Field label="全局主题色">
-            <div className="ed-swatches">
-              {moduleTheme.presets.map((preset) => (
-                <ThemeScope key={preset.id} theme={preset}>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="ed-swatch"
-                    aria-pressed={moduleTheme.theme.id === preset.id}
-                    onClick={() => { moduleTheme.setPreset(preset.id); }}
-                  >
-                    <i aria-hidden="true" />{preset.name}
-                  </Button>
-                </ThemeScope>
-              ))}
-              <label className="ed-color-custom">
-                <TextInput
-                  type="color"
-                  aria-label="自定义主题色"
-                  value={moduleTheme.theme.colors.accent}
-                  onChange={moduleTheme.setCustomColor}
-                />
-                <span>自定义</span>
-              </label>
-            </div>
           </Field>
           {module.source_world_id ? (
             <p className="muted" style={{ margin: 0 }}>

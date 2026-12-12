@@ -25,7 +25,7 @@ import { qk } from "@/shared/api/qk";
 import { useAction } from "@/entities/mutations";
 import { errorText } from "@/shared/i18n/errors";
 import { modulePath } from "@/entities/navigation";
-import { useAppTheme } from "@/entities/preferences";
+import { FIRESIDE_THEME } from "@fireside/theme";
 
 /** Overflow action menu for a game card or row. */
 export function GameActionMenu({ game, onDelete }: { game: GameSummary; onDelete: (game: GameSummary) => void }) {
@@ -79,7 +79,7 @@ function GamePreview({ summary }: { summary: GameSummary }) {
   const detail = useGame(summary.id);
   const game = detail.data;
   const cast = game?.seats.filter(seat => seat.on_scene && seat.role !== "gm") ?? [];
-  const { theme } = useAppTheme();
+  const theme = FIRESIDE_THEME;
 
   return (
     <ThemeScope theme={theme}>
@@ -172,7 +172,7 @@ export function RecentGamesMenu({ firstPage, updatedAt, currentId, onDelete }: {
 export function AdventureCard({ module, index = 0 }: { module: ApiModuleCard; index?: number }) {
   const version = module.latest_version;
   const startTo = version ? `/play/new/${version.id}` : undefined;
-  const { theme } = useAppTheme();
+  const theme = FIRESIDE_THEME;
 
   return (
     <MotionReveal variant="rise" delayIndex={index}>
@@ -202,7 +202,7 @@ export function AdventureCard({ module, index = 0 }: { module: ApiModuleCard; in
 
 /** Sample module card using the unified ModuleCard component. */
 export function SampleCard({ sample, primary = false, index = 0 }: { sample: Sample; primary?: boolean; index?: number }) {
-  const { theme } = useAppTheme();
+  const theme = FIRESIDE_THEME;
 
   return (
     <MotionReveal variant="rise" delayIndex={index}>
