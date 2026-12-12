@@ -233,11 +233,11 @@ test("Spring Pavilion renders bundled portraits, location scenes, GM book art, f
       (await request.post(`${API}/games/${gameId}/gm-rolls`, { data: { actor: "马长顺", formula: "1d20", reason: "察觉", target: 12 } })).ok(),
     ).toBe(true);
 
-    // 3. Desktop Story Table checks as GM.
+    // 3. Desktop Story Table checks as GM (reading mode stays unobstructed without backdrop or standing portrait).
     await page.goto(`/play/${gameId}`);
 
-    const backdrop = page.locator("[data-testid='table-backdrop-img']:not([data-leaving])");
-    await expectImageLoaded(backdrop);
+    await expect(page.getByTestId("table-backdrop")).toHaveCount(0);
+    await expect(page.getByTestId("table-portrait")).toHaveCount(0);
 
     // Cast list shows 马长顺's tuned face crop.
     const maCastImg = page.getByTestId("cast-row").filter({ hasText: "马长顺" }).locator("[data-testid='avatar'] > img");
@@ -260,17 +260,13 @@ test("Spring Pavilion renders bundled portraits, location scenes, GM book art, f
     // The GM opens with an unread roll: collapse its dice stage into the feed card first.
     await collectRollStage(page);
 
-    // RollCard shows 马长顺's face avatar and standing portrait shows 马长顺.
+    // RollCard shows 马长顺's face avatar.
     const rollAvatar = page.getByTestId("roll-result").filter({ hasText: "察觉" }).locator("[role='img'] > img");
     await expectImageLoaded(rollAvatar);
     await expect(rollAvatar).toHaveAttribute(
       "src",
       new RegExp(`/api/v1/media/img/${maLobby.avatar.key}/${maLobby.avatar.face}\\.webp$`),
     );
-
-    const standing = page.getByTestId("table-portrait-img");
-    await expectImageLoaded(standing);
-    await expect(standing).toHaveAttribute("src", new RegExp(`/api/v1/media/img/${maLobby.avatar.key}/stage-`));
 
     // Character card modal in GM desk renders full portrait and face avatar.
     await openPanel(page, "GM");
@@ -296,7 +292,14 @@ test("Spring Pavilion renders bundled portraits, location scenes, GM book art, f
       await expect(bodyImg).toHaveAttribute("src", new RegExp(`/api/v1/media/img/${key}/medium\\.webp$`));
     }
 
-    // 4. Switch scenes through all 3 alternate body images using the GM scene controls.
+    // 4. Enter immersive view and switch scenes through all 3 alternate body images using the GM scene controls.
+    await page.getByRole("button", { name: "进入沉浸视图" }).click();
+    const backdrop = page.locator("[data-testid='table-backdrop-img']:not([data-leaving])");
+    await expectImageLoaded(backdrop);
+    const stagePortrait = page.getByTestId("immersive-stage-portrait");
+    await expectImageLoaded(stagePortrait);
+    await expect(stagePortrait).toHaveAttribute("src", new RegExp(`/api/v1/media/img/${maLobby.avatar.key}/stage-`));
+
     await openPanel(page, "GM");
     await page.getByRole("button", { name: /^切换场景/ }).click();
 

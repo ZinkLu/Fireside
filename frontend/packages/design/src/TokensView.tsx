@@ -97,8 +97,8 @@ const COLOR_SECTIONS: readonly { readonly title: string; readonly match: (name: 
     match: (n) => n.startsWith("success") || n.startsWith("danger") || n.startsWith("warning") || n.startsWith("crit-") || n.startsWith("private"),
   },
   {
-    title: "座位色、牌桌幕布与纸面审阅（Seats, Stage & Paper Review）",
-    match: (n) => n.startsWith("seat-") || n === "on-seat" || n.startsWith("stage-") || n.startsWith("paper") || n.startsWith("review-"),
+    title: "座位色（Seats）",
+    match: (n) => n.startsWith("seat-") || n === "on-seat",
   },
 ];
 
@@ -118,8 +118,6 @@ const CONTRAST_BACKGROUNDS = new Map(Object.entries({
   "on-accent": "accent", "on-inverse": "bg-inverse", "line-control": "bg-raised",
   success: "success-soft", warning: "warning-soft", danger: "danger-soft",
   "crit-success": "crit-success-soft", "crit-fail": "crit-fail-soft", private: "private-soft",
-  "paper-ink": "paper", "paper-dim": "paper", "paper-muted": "paper",
-  "review-vermilion": "paper", "review-conflict-green": "paper", "review-edit": "paper",
 } satisfies Record<string, string>));
 
 // Role labels for the spacing and corner tokens shown in the scales below.

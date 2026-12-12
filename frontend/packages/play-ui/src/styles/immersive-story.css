@@ -1,6 +1,6 @@
 @layer features {
 .fs-story-surface {
-  --story-glass: color-mix(in srgb, var(--bg-base) 78%, transparent);
+  --story-glass: color-mix(in srgb, var(--bg-panel) 88%, transparent);
   --story-dialog-width: min(48rem, calc(100% - 2rem));
   position: relative;
   isolation: isolate;
@@ -9,20 +9,14 @@
 .fs-story-surface > :is(.fs-read, .fs-phone__feed) {
   overscroll-behavior-y: contain;
   overflow-wrap: anywhere;
-  mask-image: none;
-  background: linear-gradient(to bottom, var(--story-glass) calc(100% - var(--script-dock-h)), transparent calc(100% - var(--script-dock-h)));
-}
-.fs-story-surface:has(> .is-away) > :is(.fs-read, .fs-phone__feed) { background: var(--story-glass); }
-.fs-story-surface > :is(.fs-dock, .fs-phone__dock) {
-  background: var(--story-glass);
-  border-top: 1px solid var(--line);
 }
 .fs-story-surface .fs-story-enter {
   align-self: center;
   gap: var(--space-1);
   margin-block: var(--space-2);
-  color: var(--text);
+  color: var(--text-2);
 }
+.fs-story-surface .fs-story-enter:hover { color: var(--text); }
 .fs-story-surface :is(.fs-read, .fs-phone__feed):focus-visible { outline: 2px solid var(--focus); outline-offset: -3px; }
 
 .fs-immersive-stage {
@@ -45,7 +39,7 @@
 }
 .fs-immersive-stage__heading h2 { margin: 0; font: 600 clamp(20px, 2.4vw, 34px)/1.35 var(--font-display); text-wrap: balance; }
 .fs-immersive-stage__eyebrow { font: 500 12px/1.5 var(--font-sans); letter-spacing: .12em; }
-.fs-story-back { color: var(--text); background: var(--story-glass); border: 1px solid var(--line); text-shadow: none; }
+.fs-story-back { color: var(--text); background: var(--story-glass); backdrop-filter: blur(16px); border: 1px solid var(--line-strong); text-shadow: none; }
 .fs-immersive-stage__portrait {
   position: absolute;
   right: 4%;
@@ -70,10 +64,15 @@
   overscroll-behavior-y: contain;
   pointer-events: auto;
   background: var(--story-glass);
-  border: 1px solid var(--line);
+  backdrop-filter: blur(20px);
+  border: 1px solid var(--line-strong);
+  box-shadow: var(--shadow-pop);
+  -webkit-mask-image: none;
+  mask-image: none;
 }
 .fs-story--immersive > :is(.fs-read, .fs-phone__feed) {
   height: clamp(3.5rem, 15%, 8rem);
+  border-bottom-color: var(--line);
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
 }
 .fs-story--immersive > :is(.fs-dock, .fs-phone__dock) {

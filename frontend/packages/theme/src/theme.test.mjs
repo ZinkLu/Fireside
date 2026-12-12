@@ -31,11 +31,6 @@ test("every text level stays readable on every dark surface", () => {
 
     assert.ok(contrastRatio(color["on-accent"][id], color.accent[id]) >= 4.5, `${id}: on-accent`);
     assert.ok(contrastRatio(color["on-inverse"][id], color["bg-inverse"][id]) >= 4.5, `${id}: on-inverse`);
-    assert.ok(contrastRatio(color["paper-ink"][id], color.paper[id]) >= 7, `${id}: paper-ink on paper`);
-    assert.ok(contrastRatio(color["paper-muted"][id], color.paper[id]) >= 4.5, `${id}: paper-muted on paper`);
-    assert.ok(contrastRatio(color["paper-dim"][id], color.paper[id]) >= 4.5, `${id}: paper-dim on paper`);
-    assert.ok(contrastRatio(color["review-vermilion"][id], color.paper[id]) >= 4.5, `${id}: review-vermilion on paper`);
-    assert.ok(contrastRatio(color["review-conflict-green"][id], color.paper[id]) >= 4.5, `${id}: review-conflict-green on paper`);
   }
 });
 
@@ -90,11 +85,11 @@ test("every module theme preset meets WCAG AA contrast across its tinted surface
 test("deriveAccentPalette produces accessible tinted palettes from arbitrary creator hues", () => {
   for (const hex of ["#ff3b5c", "#2d6cdf", "#19b37d", "#8d5cf6", "#3d2211", "#f4d35e"]) {
     const derived = deriveAccentPalette(hex);
-    const overlay = derived.bgOverlay ?? "#221d19";
+    const overlay = derived.bgOverlay ?? "#24262e";
     assert.ok(contrastRatio(derived.onAccent, derived.accent) >= 4.5, `${hex}: onAccent`);
     assert.ok(contrastRatio(derived.accentInk, overlay) >= 4.5, `${hex}: accentInk on ${overlay}`);
     assert.ok(contrastRatio(derived.brass, overlay) >= 4.5, `${hex}: brass on ${overlay}`);
-    assert.ok(contrastRatio(derived.lineControl ?? "#736c63", derived.bgRaisedHover ?? overlay) >= 3, `${hex}: lineControl`);
+    assert.ok(contrastRatio(derived.lineControl ?? "#797f8d", derived.bgRaisedHover ?? overlay) >= 3, `${hex}: lineControl`);
   }
 });
 
@@ -117,8 +112,12 @@ test("presets use distinct tinted obsidian ramps with monotonic elevation and re
     }
 
     assert.ok(
-      relativeLuminance(vars["--bg-overlay"] ?? color["bg-overlay"]) < 0.02,
+      relativeLuminance(vars["--bg-overlay"] ?? color["bg-overlay"]) < 0.022,
       `${theme.name}: overlay stays deep obsidian`,
+    );
+    assert.ok(
+      relativeLuminance(vars["--bg-raised"] ?? color["bg-raised"]) >= relativeLuminance(vars["--bg-base"] ?? color["bg-base"]) * 2.2,
+      `${theme.name}: raised cards stay clearly separated from canvas`,
     );
     const controlLine = vars["--line-control"] ?? color["line-control"];
 
@@ -128,7 +127,6 @@ test("presets use distinct tinted obsidian ramps with monotonic elevation and re
     }
 
     assert.equal(vars["--selection"], vars["--accent-line"]);
-    assert.match(vars["--shadow-ember"], /var\(--accent\)/);
     assert.match(vars["--focus-ring"], /var\(--bg-base\)/);
     assert.match(vars["--focus-ring"], /var\(--focus\)/);
   }

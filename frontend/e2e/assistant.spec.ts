@@ -439,7 +439,7 @@ test("Reloading mid-reply preserves localized status with document name across r
   }
 });
 
-test("Proposal review renders paper surface, vermilion numerals, word-level diffs, collapsed unchanged passages, wide side-by-side conflicts, and narrow 420px resolution", async ({ page, request }, testInfo) => {
+test("Proposal review renders dark elevated cards, numbered operations, word-level diffs, collapsed unchanged passages, wide side-by-side conflicts, and narrow 420px resolution", async ({ page, request }, testInfo) => {
   const errors = watchErrors(page);
 
   try {
@@ -447,7 +447,7 @@ test("Proposal review renders paper surface, vermilion numerals, word-level diff
     const stamp = Date.now().toString(36);
     const world: WorldRef = await (await request.post("/api/v1/worlds", { data: { name: `ReviewUX ${stamp}` } })).json();
 
-    // 1. Create-entity proposal: paper surface, vermilion ①, single deduplicated "新增内容" badge, no --danger-soft.
+    // 1. Create-entity proposal: dark elevated surface (--bg-raised), ① numeral, single deduplicated "新增内容" badge.
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`/worlds/${world.id}`);
     await expect(page.getByRole("heading", { name: "第一页还空着。" })).toBeVisible();
@@ -461,7 +461,7 @@ test("Proposal review renders paper surface, vermilion numerals, word-level diff
     await expect(createCard.getByTestId("authoring-op-num")).toHaveText("①");
     await expect(createCard.getByText("新增内容", { exact: true })).toHaveCount(1);
     const createBg = await createCard.evaluate((el) => getComputedStyle(el).backgroundColor);
-    expect(createBg).toBe("rgb(236, 227, 207)");
+    expect(createBg).toBe("rgb(29, 31, 37)");
     await panel.getByRole("button", { name: "拒绝提案" }).click();
     await expect(panel.getByText("已拒绝").first()).toBeVisible();
 

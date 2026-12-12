@@ -158,13 +158,10 @@
   display: grid;
   grid-template-columns: clamp(300px, 41%, 460px) minmax(0, 1fr);
   height: clamp(440px, 54dvh, 540px);
-  border: 1px solid color-mix(in srgb, var(--spotlight-color) 34%, var(--line));
+  border: 1px solid var(--line);
   border-radius: var(--radius-lg);
-  background:
-    radial-gradient(ellipse 58% 86% at 22% 50%, color-mix(in srgb, var(--spotlight-color) 18%, transparent), transparent 72%),
-    radial-gradient(ellipse 46% 62% at 96% 106%, color-mix(in srgb, var(--fire) 10%, transparent), transparent 64%),
-    linear-gradient(135deg, color-mix(in srgb, var(--bg-panel) 84%, var(--stage-ground)) 0%, var(--stage-ground) 54%, color-mix(in srgb, var(--bg-panel) 94%, var(--stage-ground)) 100%);
-  box-shadow: var(--shadow-dialog);
+  background: var(--bg-panel);
+  box-shadow: var(--shadow-card);
   transition:
     border-color var(--duration-base) var(--ease-standard),
     box-shadow var(--duration-base) var(--ease-standard);
@@ -178,11 +175,8 @@
 }
 
 .fs-spotlight.is-picked {
-  border-color: color-mix(in srgb, var(--accent-line) 78%, var(--spotlight-color));
-  box-shadow:
-    var(--shadow-dialog),
-    inset 0 1px 0 color-mix(in srgb, var(--accent) 22%, transparent),
-    0 18px 44px -22px color-mix(in srgb, var(--fire) 34%, transparent);
+  border-color: var(--accent-line);
+  box-shadow: var(--shadow-card);
 }
 
 /* Left visual portrait / architectural crest canvas — blends seamlessly into the stage without a vertical seam */
@@ -217,7 +211,7 @@
 .fs-spotlight.has-portrait .fs-spotlight__scrim {
   opacity: 1;
   background:
-    linear-gradient(180deg, color-mix(in srgb, var(--stage-ground) 24%, transparent) 0%, transparent 24%, transparent 74%, color-mix(in srgb, var(--stage-ground) 56%, transparent) 100%);
+    linear-gradient(180deg, color-mix(in srgb, var(--bg-sunken) 24%, transparent) 0%, transparent 24%, transparent 74%, color-mix(in srgb, var(--bg-sunken) 56%, transparent) 100%);
 }
 
 /* Restrained architectural emblem showcase when no portrait artwork is uploaded yet */
@@ -348,11 +342,8 @@
   height: clamp(96px, 12.5dvh, 124px);
   border-radius: var(--radius-full);
   border: 1.5px solid color-mix(in srgb, var(--spotlight-color) 62%, var(--line-strong));
-  background:
-    radial-gradient(circle at 32% 24%, color-mix(in srgb, var(--spotlight-color) 28%, var(--bg-raised-hover)), color-mix(in srgb, var(--stage-ground) 88%, var(--spotlight-color)));
-  box-shadow:
-    inset 0 1px 0 #ffffff24,
-    0 18px 46px -10px color-mix(in srgb, var(--spotlight-color) 54%, var(--ink-black));
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-card);
   animation: fs-crest-medallion-in 380ms var(--ease-enter) both;
 }
 
@@ -368,12 +359,10 @@
   color: var(--text);
   font: 700 clamp(40px, 5dvh, 48px)/1 var(--font-display);
   letter-spacing: -0.02em;
-  text-shadow: 0 2px 16px color-mix(in srgb, var(--spotlight-color) 46%, transparent);
 }
 
 .fs-spotlight__medallion-icon {
   color: var(--text);
-  filter: drop-shadow(0 2px 14px color-mix(in srgb, var(--spotlight-color) 52%, transparent));
 }
 
 /* Right details: top utility row + optically centered editorial dossier */
@@ -510,7 +499,6 @@
   height: 32px;
   border-radius: var(--radius-full);
   background: var(--spotlight-color);
-  box-shadow: 0 0 14px color-mix(in srgb, var(--spotlight-color) 62%, transparent);
 }
 
 .fs-spotlight__name {
@@ -580,13 +568,10 @@
   display: grid;
   gap: var(--space-3);
   padding: var(--space-3) var(--space-5);
-  border: 1px solid color-mix(in srgb, var(--accent-line) 38%, var(--line-strong));
+  border: 1px solid var(--line-strong);
   border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--bg-overlay) 90%, var(--stage-ground));
-  backdrop-filter: blur(18px);
-  box-shadow:
-    var(--shadow-dialog),
-    0 0 0 1px color-mix(in srgb, var(--line) 55%, transparent);
+  background: var(--bg-panel);
+  box-shadow: var(--shadow-card);
 }
 
 .fs-launch-bar__inner {
@@ -699,12 +684,10 @@
 
 .fs-launch-bar__pip.is-active .fs-launch-bar__pip-ring {
   border-color: color-mix(in srgb, var(--pip-color) 85%, var(--text));
-  box-shadow: 0 0 14px -2px color-mix(in srgb, var(--pip-color) 56%, transparent);
 }
 
 .fs-launch-bar__pip.is-active.is-picked .fs-launch-bar__pip-ring {
   border-color: var(--accent);
-  box-shadow: 0 0 16px -2px color-mix(in srgb, var(--fire) 62%, transparent);
 }
 
 .fs-launch-bar__pip-badge {
@@ -829,12 +812,10 @@
     justify-content: flex-end;
     gap: 0;
     height: 580px;
-    border: 1px solid color-mix(in srgb, var(--spotlight-color) 40%, var(--line));
+    border: 1px solid var(--line);
     border-radius: var(--radius-lg);
-    background:
-      radial-gradient(ellipse 84% 58% at 50% 24%, color-mix(in srgb, var(--spotlight-color) 18%, transparent), transparent 72%),
-      var(--stage-ground);
-    box-shadow: var(--shadow-dialog);
+    background: var(--bg-panel);
+    box-shadow: var(--shadow-card);
     touch-action: pan-y;
     transition:
       border-color var(--duration-base) var(--ease-standard),
@@ -847,11 +828,8 @@
     height: auto;
   }
   .fs-pick-stage.is-picked {
-    border-color: color-mix(in srgb, var(--accent-line) 80%, var(--spotlight-color));
-    box-shadow:
-      var(--shadow-dialog),
-      inset 0 1px 0 color-mix(in srgb, var(--accent) 22%, transparent),
-      0 18px 44px -22px color-mix(in srgb, var(--fire) 34%, transparent);
+    border-color: var(--accent-line);
+    box-shadow: var(--shadow-card);
   }
   .fs-pick-stage > .fs-spotlight {
     display: contents;
@@ -899,11 +877,11 @@
     background:
       linear-gradient(
         180deg,
-        color-mix(in srgb, var(--stage-ground) 28%, transparent) 0%,
+        color-mix(in srgb, var(--bg-sunken) 28%, transparent) 0%,
         transparent 22%,
-        color-mix(in srgb, var(--stage-ground) 44%, transparent) 44%,
-        color-mix(in srgb, var(--stage-ground) 88%, transparent) 72%,
-        color-mix(in srgb, var(--stage-ground) 96%, transparent) 100%
+        color-mix(in srgb, var(--bg-sunken) 44%, transparent) 44%,
+        color-mix(in srgb, var(--bg-sunken) 88%, transparent) 72%,
+        color-mix(in srgb, var(--bg-sunken) 96%, transparent) 100%
       );
   }
   .fs-pick-stage .fs-spotlight__body {

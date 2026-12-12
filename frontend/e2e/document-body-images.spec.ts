@@ -181,9 +181,14 @@ test("Body images render in editor, GM book, and character cards and dispatch cl
     await page.getByRole("option", { name: /雪夜酒馆/ }).click();
     await page.getByRole("button", { name: "更新场景" }).click();
 
+    // Reading mode stays unobstructed without a scene backdrop; immersive view shows the selected body image.
+    await expect(page.getByTestId("table-backdrop")).toHaveCount(0);
+    await page.getByRole("button", { name: "进入沉浸视图" }).click();
     const backdrop = page.getByTestId("table-backdrop-img");
     await expect(backdrop).toBeVisible();
     await expect(backdrop).toHaveAttribute("src", new RegExp(`/api/v1/media/img/${insertedKey}/medium\\.webp$`));
+    await page.getByRole("button", { name: "返回事件流" }).click();
+    await expect(page.getByTestId("table-backdrop")).toHaveCount(0);
 
     await page.getByRole("button", { name: "展示资料图" }).click();
     const showDialog = page.getByRole("dialog", { name: "展示资料图" });

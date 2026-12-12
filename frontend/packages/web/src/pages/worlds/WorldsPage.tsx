@@ -1,49 +1,37 @@
 import type { WorldDetail } from "@fireside/api-client";
 import { markdownPreview } from "@fireside/domain";
-import { Button, MotionReveal, ThemeScope, EmptyState, Icon, SearchField } from "@fireside/ui";
+import { Button, MotionReveal, Tag, EmptyState, Icon, SearchField } from "@fireside/ui";
 import { ProceduralCover } from "@fireside/play-ui";
 import { useState } from "react";
 import { Link } from "react-router";
 import { useWorlds } from "@/entities/worlds";
 import { NewWorldDialog } from "@/features/authoring";
 import { APP_MODULES } from "@/entities/navigation";
-import { useAppTheme } from "@/entities/preferences";
 import { QueryState } from "@/entities/queries";
 import "@/features/modules";
 import "@/widgets/editor";
 
 function WorldStudioCard({ world, index }: { world: WorldDetail; index: number }) {
   const description = markdownPreview(world.description);
-  const { theme } = useAppTheme();
 
   return (
-    <MotionReveal variant="rise" delayIndex={index}>
-      <ThemeScope theme={theme} className="studio-module-scope">
-        <Link className="studio-module-card fs-motion-card is-interactive" to={`/worlds/${world.id}`}>
-          <ProceduralCover className="studio-module-cover" title={world.name} seed={world.id} variant="studio">
-            <div className="studio-cover-chips">
-              <span className="studio-chip-glass">
-                <i className="studio-theme-dot" aria-hidden="true" />
-                {theme.name}
-              </span>
-              <span className="studio-chip-glass is-subtle">
-                <Icon name="world" size={12} />
-                世界
-              </span>
-            </div>
-          </ProceduralCover>
-          <div className="studio-module-body">
-            <h2 className="studio-module-title">{world.name}</h2>
-            {description ? <p className="studio-module-seed">{description}</p> : null}
+    <MotionReveal variant="rise" delayIndex={index} className="studio-module-scope">
+      <Link className="studio-module-card fs-motion-card is-interactive" to={`/worlds/${world.id}`}>
+        <ProceduralCover className="studio-module-cover" title={world.name} seed={world.id} variant="studio" />
+        <div className="studio-module-body">
+          <div className="studio-module-meta">
+            <Tag><Icon name="world" size={12} />世界</Tag>
           </div>
-          <div className="studio-module-foot">
-            <span>
-              {world.stats.characters} 个人物 · {world.stats.entities} 个词条
-            </span>
-            <span className="studio-module-foot-action">进入编辑 →</span>
-          </div>
-        </Link>
-      </ThemeScope>
+          <h2 className="studio-module-title">{world.name}</h2>
+          {description ? <p className="studio-module-seed">{description}</p> : null}
+        </div>
+        <div className="studio-module-foot">
+          <span>
+            {world.stats.characters} 个人物 · {world.stats.entities} 个词条
+          </span>
+          <span className="studio-module-foot-action">进入编辑 →</span>
+        </div>
+      </Link>
     </MotionReveal>
   );
 }

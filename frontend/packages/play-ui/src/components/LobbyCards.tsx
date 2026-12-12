@@ -156,15 +156,12 @@ export function ModuleCard({
             decoding="async"
             onError={() => { setFailedSrc(coverImage.src); }}
           />
-          <span className="fs-module-card__cover-scrim" aria-hidden="true" />
         </div>
       ) : (
         <ProceduralCover
           className="fs-module-card__cover"
           title={coverTitle}
           seed={coverSeed}
-          showSeal={false}
-          showSpine={false}
         />
       )}
       <div className="fs-module-card__body">

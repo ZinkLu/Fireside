@@ -1,11 +1,14 @@
 import { isApiError } from "@fireside/api-client";
-import { lazy, Suspense } from "react";
+import { applyModuleTheme } from "@fireside/theme";
+import { ThemeScope } from "@fireside/ui";
+import { lazy, Suspense, useEffect, type ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createBrowserRouter, Navigate, Outlet, RouterProvider, ScrollRestoration } from "react-router";
 import { HomePage } from "@/pages/home";
 import { NotFoundPage } from "@/pages/notFound";
 import { ClientProvider } from "@/shared/api/ClientProvider";
 import { DOCUMENT_WORKSPACE_ROUTE_ID, VIEWPORT_FIT_HANDLE, WIDE_WINDOW_HANDLE } from "@/entities/navigation";
+import { useAppTheme } from "@/entities/preferences";
 import { NoticeProvider } from "@/shared/ui/NoticeProvider";
 import { LaunchTransitionProvider } from "@/features/launch";
 import { AppShell } from "./AppShell";
@@ -58,14 +61,24 @@ const router = createBrowserRouter([{ element: <><ScrollRestoration /><Outlet />
   { path: "/join/:token", errorElement: <RouteError />, element: <JoinPage /> },
 ]}]);
 
+function AppThemeRoot({ children }: { children: ReactNode }) {
+  const { theme } = useAppTheme();
+
+  useEffect(() => applyModuleTheme(document.documentElement, theme), [theme]);
+
+  return <ThemeScope theme={theme}>{children}</ThemeScope>;
+}
+
 export function App() {
   return (
-    <QueryClientProvider client={queryClient}>
-      <ClientProvider>
-        <NoticeProvider><LaunchTransitionProvider>
-          <Suspense fallback={<div className="app-loading" role="status">正在打开 Fireside…</div>}><RouterProvider router={router} /></Suspense>
-        </LaunchTransitionProvider></NoticeProvider>
-      </ClientProvider>
-    </QueryClientProvider>
+    <AppThemeRoot>
+      <QueryClientProvider client={queryClient}>
+        <ClientProvider>
+          <NoticeProvider><LaunchTransitionProvider>
+            <Suspense fallback={<div className="app-loading" role="status">正在打开 Fireside…</div>}><RouterProvider router={router} /></Suspense>
+          </LaunchTransitionProvider></NoticeProvider>
+        </ClientProvider>
+      </QueryClientProvider>
+    </AppThemeRoot>
   );
 }

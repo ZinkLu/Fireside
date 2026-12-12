@@ -142,7 +142,7 @@
   width: var(--d20-socket-size);
   height: var(--d20-socket-size);
   border-radius: var(--radius-full);
-  background: var(--stage-ground);
+  background: var(--bg-sunken);
   box-shadow: inset 0 1px 3px #000000cc;
 }
 
@@ -325,14 +325,13 @@
   background: var(--accent);
   border-color: var(--accent);
   color: var(--on-accent);
-  box-shadow: var(--shadow-ember);
+  box-shadow: inset 0 1px 0 #ffffff24;
 }
 
 .fs-d20-btn--primary:hover:not(:disabled) {
   background: var(--accent-hover);
   border-color: var(--accent-hover);
-  transform: translateY(-1px);
-  box-shadow: 0 8px 24px -8px color-mix(in srgb, var(--accent) 56%, transparent);
+  box-shadow: inset 0 1px 0 #ffffff33;
 }
 
 .fs-d20-btn--secondary {
@@ -345,8 +344,7 @@
 .fs-d20-btn--secondary:hover:not(:disabled) {
   background: var(--bg-raised-hover);
   border-color: var(--accent);
-  transform: translateY(-1px);
-  box-shadow: var(--shadow-card), 0 6px 18px -10px color-mix(in srgb, var(--accent) 44%, transparent);
+  box-shadow: var(--shadow-card);
 }
 
 .fs-d20-btn:active:not(:disabled) {

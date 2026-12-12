@@ -6,9 +6,9 @@ import {
   Field,
   MotionReveal,
   Select,
+  Tag,
   TextArea,
   TextInput,
-  ThemeScope,
   EmptyState,
   Icon,
   SearchField,
@@ -24,7 +24,6 @@ import { useClient } from "@/shared/api/client";
 import { qk } from "@/shared/api/qk";
 import { useAction } from "@/entities/mutations";
 import { APP_MODULES } from "@/entities/navigation";
-import { useAppTheme } from "@/entities/preferences";
 import { QueryState } from "@/entities/queries";
 import "@/widgets/editor";
 
@@ -40,42 +39,26 @@ interface ModuleCreateBody {
 function ModuleStudioCard({ module, worldName, index }: { module: ModuleListItem; worldName?: string; index: number }) {
   const rulesQuery = useRules();
   const ruleName = ruleLabel(rulesQuery.data, module.rules);
-  const { theme } = useAppTheme();
 
   return (
-    <MotionReveal variant="rise" delayIndex={index}>
-      <ThemeScope theme={theme} className="studio-module-scope">
-        <Link className="studio-module-card fs-motion-card is-interactive" to={`/modules/${module.id}`}>
-          <ProceduralCover className="studio-module-cover" title={module.title} seed={module.id} variant="studio">
-            <div className="studio-cover-chips">
-              <span className="studio-chip-glass">
-                <i className="studio-theme-dot" aria-hidden="true" />
-                {theme.name}
-              </span>
-              <span className="studio-chip-glass is-subtle">
-                <Icon name="dice" size={12} />
-                {ruleName}
-              </span>
-              {worldName ? (
-                <span className="studio-chip-glass is-subtle">
-                  <Icon name="world" size={12} />
-                  {worldName}
-                </span>
-              ) : null}
-            </div>
-          </ProceduralCover>
-          <div className="studio-module-body">
-            <h2 className="studio-module-title">{module.title}</h2>
-            {module.seed ? <p className="studio-module-seed">{module.seed}</p> : null}
+    <MotionReveal variant="rise" delayIndex={index} className="studio-module-scope">
+      <Link className="studio-module-card fs-motion-card is-interactive" to={`/modules/${module.id}`}>
+        <ProceduralCover className="studio-module-cover" title={module.title} seed={module.id} variant="studio" />
+        <div className="studio-module-body">
+          <div className="studio-module-meta">
+            <Tag><Icon name="dice" size={12} />{ruleName}</Tag>
+            {worldName ? <Tag><Icon name="world" size={12} />{worldName}</Tag> : null}
           </div>
-          <div className="studio-module-foot">
-            <span>
-              {module.seated ? `${String(module.seated)} 个人物入座` : "还没选入座的人物"}
-            </span>
-            <span className="studio-module-foot-action">进入编辑 →</span>
-          </div>
-        </Link>
-      </ThemeScope>
+          <h2 className="studio-module-title">{module.title}</h2>
+          {module.seed ? <p className="studio-module-seed">{module.seed}</p> : null}
+        </div>
+        <div className="studio-module-foot">
+          <span>
+            {module.seated ? `${String(module.seated)} 个人物入座` : "还没选入座的人物"}
+          </span>
+          <span className="studio-module-foot-action">进入编辑 →</span>
+        </div>
+      </Link>
     </MotionReveal>
   );
 }

@@ -648,9 +648,7 @@
   padding: clamp(22px, 3.6vw, 36px);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
-  background:
-    radial-gradient(ellipse 90% 60% at 92% 0%, color-mix(in srgb, var(--accent) 11%, transparent), transparent 65%),
-    var(--bg-panel);
+  background: var(--bg-panel);
   box-shadow: var(--shadow-card);
   animation: fs-enter var(--duration-base) var(--ease-enter);
 }

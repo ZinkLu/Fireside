@@ -6,9 +6,6 @@
   display: flex;
   flex-direction: column;
   background-color: var(--bg-base);
-  background-image:
-    radial-gradient(ellipse 72% 34% at 50% -6%, color-mix(in srgb, var(--fire) 9%, transparent), transparent 68%),
-    var(--fs-grain);
 }
 
 .fs2-spacer {
@@ -315,30 +312,48 @@
   font: 400 12px/18px var(--font-kai);
 }
 
-.wb-paper-card {
+.wb-diff-card {
   padding: var(--space-4);
-  border-radius: var(--radius-sm);
-  background: linear-gradient(160deg, var(--paper), var(--paper-2));
-  border: 1px solid var(--paper-line);
-  color: var(--paper-ink);
-  box-shadow: var(--shadow-paper);
+  border-radius: var(--radius-md);
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
+  color: var(--text);
+  box-shadow: var(--shadow-card);
 }
 
-.wb-paper-card h4 {
-  margin: 0 0 6px;
-  color: var(--paper-ink);
-  font: 700 16px/22px var(--font-display);
-}
-
-.wb-paper-card p {
+.wb-diff-card h4 {
   margin: 0 0 8px;
-  color: var(--paper-ink);
-  font: 400 13.5px/22px var(--font-story);
+  color: var(--text);
+  font: 700 15px/22px var(--font-display);
 }
 
-.wb-paper-card small {
-  color: var(--paper-dim);
-  font-family: var(--font-kai);
+.wb-diff-card p {
+  margin: 0 0 8px;
+  color: var(--text);
+  font: 400 14px/24px var(--font-story);
+}
+
+.wb-diff-card del {
+  padding: 0 3px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--danger) 18%, var(--bg-panel));
+  color: var(--text-2);
+  text-decoration: line-through;
+  text-decoration-color: var(--danger);
+}
+
+.wb-diff-card ins {
+  padding: 0 3px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--success) 18%, var(--bg-panel));
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--success);
+  text-underline-offset: 3px;
+}
+
+.wb-diff-card small {
+  color: var(--text-3);
 }
 
 /* Dice & editor kit specimens */
@@ -568,9 +583,7 @@
   padding: var(--space-3);
   border-radius: var(--radius-md);
   border: 1px solid var(--line);
-  background:
-    radial-gradient(ellipse 90% 55% at 88% 0%, color-mix(in srgb, var(--fire) 16%, transparent), transparent 70%),
-    var(--bg-raised);
+  background: var(--bg-raised);
   color: var(--text);
   text-align: left;
   white-space: normal;
@@ -578,20 +591,19 @@
   transition:
     transform var(--duration-base) var(--ease-spring),
     border-color var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard),
     box-shadow var(--duration-base) var(--ease-enter);
 }
 
 .fs-btn.wb-preset-card:hover {
-  background:
-    radial-gradient(ellipse 90% 55% at 88% 0%, color-mix(in srgb, var(--fire) 20%, transparent), transparent 70%),
-    var(--bg-raised);
+  background: var(--bg-raised-hover);
   transform: translateY(-1px);
   border-color: var(--line-strong);
 }
 
 .fs-btn.wb-preset-card[aria-pressed="true"] {
   border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent-line), var(--shadow-ember);
+  box-shadow: 0 0 0 1px var(--accent-line);
 }
 
 .wb-preset-card-top {
@@ -651,9 +663,7 @@
   padding: var(--space-2);
   border-radius: var(--radius-tray);
   border: 1px solid var(--line);
-  background:
-    radial-gradient(ellipse 85% 50% at 85% 0%, color-mix(in srgb, var(--fire) 15%, transparent), transparent 68%),
-    var(--bg-base);
+  background: var(--bg-base);
 }
 
 .wb-preset-compare-card {
@@ -1003,10 +1013,8 @@
   width: 26px;
   height: 26px;
   border-radius: var(--radius-full);
-  background: linear-gradient(135deg, var(--accent-hover), var(--accent));
-  box-shadow:
-    inset 0 1px 0 color-mix(in srgb, var(--text) 25%, transparent),
-    var(--shadow-ember);
+  background: var(--accent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--text) 25%, transparent);
 }
 
 @media (prefers-reduced-motion: reduce) {

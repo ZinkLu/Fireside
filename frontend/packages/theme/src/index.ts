@@ -27,12 +27,6 @@ export interface ModuleThemeColors {
   readonly lineControl?: string;
   readonly line?: string;
   readonly lineStrong?: string;
-  readonly stageGround?: string;
-  readonly stagePanel?: string;
-  readonly stageLine?: string;
-  readonly stageAccent?: string;
-  readonly stageInk?: string;
-  readonly stageMuted?: string;
 }
 
 /** One JSON value inside a creator's theme extension payload. */
@@ -121,53 +115,47 @@ interface CuratedSurfaceRamp {
   readonly bgOverlay: string;
   readonly bgRaisedHover: string;
   readonly bgChip: string;
-  readonly stageGround: string;
-  readonly stagePanel: string;
   readonly text: string;
   readonly text2: string;
   readonly text3: string;
   readonly lineControl: string;
-  readonly stageInk: string;
-  readonly stageMuted: string;
 }
 
 function deriveTintedSurfaces(tintHex: string): CuratedSurfaceRamp {
   const neutral = {
-    sunken: "#080808",
-    base: "#0c0c0c",
-    field: "#0f0f0f",
-    panel: "#121212",
-    raised: "#191919",
-    overlay: "#1f1f1f",
-    raisedHover: "#222222",
-    chip: "#262626",
-    stageGround: "#090909",
+    sunken: "#09090b",
+    base: "#0e0f12",
+    field: "#121317",
+    panel: "#16171c",
+    raised: "#1c1e24",
+    overlay: "#22242c",
+    raisedHover: "#262932",
+    chip: "#2b2e38",
   };
 
   const bgSunken = mixHex(neutral.sunken, tintHex, 0.015);
-  const bgBase = mixHex(neutral.base, tintHex, 0.024);
-  const bgField = mixHex(neutral.field, tintHex, 0.03);
-  const bgPanel = mixHex(neutral.panel, tintHex, 0.035);
-  const bgRaised = mixHex(neutral.raised, tintHex, 0.045);
-  const bgOverlay = mixHex(neutral.overlay, tintHex, 0.052);
-  const bgRaisedHover = mixHex(neutral.raisedHover, tintHex, 0.056);
-  const bgChip = mixHex(neutral.chip, tintHex, 0.06);
-  const stageGround = mixHex(neutral.stageGround, tintHex, 0.02);
+  const bgBase = mixHex(neutral.base, tintHex, 0.022);
+  const bgField = mixHex(neutral.field, tintHex, 0.028);
+  const bgPanel = mixHex(neutral.panel, tintHex, 0.032);
+  const bgRaised = mixHex(neutral.raised, tintHex, 0.04);
+  const bgOverlay = mixHex(neutral.overlay, tintHex, 0.045);
+  const bgRaisedHover = mixHex(neutral.raisedHover, tintHex, 0.05);
+  const bgChip = mixHex(neutral.chip, tintHex, 0.054);
 
-  let text3 = mixHex("#929292", tintHex, 0.06);
+  let text3 = mixHex("#949aa6", tintHex, 0.05);
 
   for (let step = 0; step < 8 && contrastRatio(text3, bgOverlay) < 4.8; step++) {
     text3 = mixHex(text3, "#ffffff", 0.08);
   }
 
-  let lineControl = mixHex("#727272", tintHex, 0.06);
+  let lineControl = mixHex("#797f8d", tintHex, 0.05);
 
   for (let step = 0; step < 8 && contrastRatio(lineControl, bgRaisedHover) < 3.2; step++) {
     lineControl = mixHex(lineControl, "#ffffff", 0.08);
   }
 
-  const text = mixHex("#f2f2f2", tintHex, 0.03);
-  const text2 = mixHex("#b7b7b7", tintHex, 0.05);
+  const text = mixHex("#f3f1ed", tintHex, 0.025);
+  const text2 = mixHex("#b9bec7", tintHex, 0.045);
 
   return {
     bgSunken,
@@ -178,14 +166,10 @@ function deriveTintedSurfaces(tintHex: string): CuratedSurfaceRamp {
     bgOverlay,
     bgRaisedHover,
     bgChip,
-    stageGround,
-    stagePanel: `${bgPanel}eb`,
     text,
     text2,
     text3,
     lineControl,
-    stageInk: text,
-    stageMuted: mixHex("#a8a8a8", tintHex, 0.05),
   };
 }
 
@@ -232,16 +216,15 @@ export function deriveAccentPalette(rawHex: string, baseDark?: string): ModuleTh
     focus: accentHover,
     fire,
     brass,
-    stageAccent: accentInk,
   };
 }
 
-/** Default charcoal and ember theme. */
+/** Default obsidian-slate and ember theme. */
 export const FIRESIDE_THEME: ModuleThemeSpec = {
   version: 1,
   id: "fireside",
   name: "暗夜炉火",
-  tagline: "暖炭黑曜石 · 琥珀主色 + 余烬微光",
+  tagline: "冷岩黑曜石 · 琥珀主色 + 余烬微光",
   colors: {
     bgSunken: night["bg-sunken"],
     bgBase: night["bg-base"],
@@ -251,10 +234,6 @@ export const FIRESIDE_THEME: ModuleThemeSpec = {
     bgOverlay: night["bg-overlay"],
     bgRaisedHover: night["bg-raised-hover"],
     bgChip: night["bg-chip"],
-    stageGround: night["stage-ground"],
-    stagePanel: night["stage-panel"],
-    stageInk: night["stage-ink"],
-    stageMuted: night["stage-muted"],
     text: night.text,
     text2: night["text-2"],
     text3: night["text-3"],
@@ -268,7 +247,6 @@ export const FIRESIDE_THEME: ModuleThemeSpec = {
     focus: night.focus,
     fire: night.fire,
     brass: night.brass,
-    stageAccent: night["stage-accent"],
   },
 };
 
@@ -280,32 +258,27 @@ export const MODULE_THEME_PRESETS: readonly ModuleThemeSpec[] = [
     name: "赤红夜城",
     tagline: "冷钢夜底 · 霓虹赤红 + 冷青电光",
     colors: {
-      bgSunken: "#070809",
-      bgBase: "#0b0c0f",
-      bgField: "#0e1013",
-      bgPanel: "#111317",
-      bgRaised: "#181b20",
-      bgOverlay: "#1d2027",
-      bgRaisedHover: "#20242c",
-      bgChip: "#242932",
-      stageGround: "#080a0d",
-      stagePanel: "#111317eb",
-      stageInk: "#eff2f6",
-      stageMuted: "#a4acb8",
+      bgSunken: "#08090c",
+      bgBase: "#0c0e13",
+      bgField: "#101218",
+      bgPanel: "#14171f",
+      bgRaised: "#1a1f29",
+      bgOverlay: "#212632",
+      bgRaisedHover: "#252b38",
+      bgChip: "#2a3140",
       text: "#eff2f6",
-      text2: "#b1b8c2",
-      text3: "#8d95a2",
-      lineControl: "#6c7482",
+      text2: "#b4bcc8",
+      text3: "#9099a8",
+      lineControl: "#757f90",
       accent: "#ee6b6e",
       accentHover: "#f68789",
-      accentInk: "#f59294",
+      accentInk: "#f79799",
       accentSoft: "#2b1418",
       accentLine: "#ee6b6e45",
       onAccent: "#180a0b",
       focus: "#f68789",
       fire: "#49b6d6",
-      brass: "#78cbe2",
-      stageAccent: "#f59294",
+      brass: "#7ccde4",
     },
   },
   {
@@ -314,32 +287,27 @@ export const MODULE_THEME_PRESETS: readonly ModuleThemeSpec[] = [
     name: "零时雨夜",
     tagline: "深藏青夜 · 冷青主色 + 幽靛星光",
     colors: {
-      bgSunken: "#06080b",
-      bgBase: "#090d11",
-      bgField: "#0c1117",
-      bgPanel: "#0f151d",
-      bgRaised: "#141c26",
-      bgOverlay: "#19232f",
-      bgRaisedHover: "#1c2734",
-      bgChip: "#202c3b",
-      stageGround: "#070a0f",
-      stagePanel: "#0f151deb",
-      stageInk: "#edf3f8",
-      stageMuted: "#9eb1c4",
+      bgSunken: "#07090d",
+      bgBase: "#0b0e14",
+      bgField: "#0e121a",
+      bgPanel: "#121821",
+      bgRaised: "#18202c",
+      bgOverlay: "#1e2736",
+      bgRaisedHover: "#222d3e",
+      bgChip: "#273346",
       text: "#edf3f8",
-      text2: "#a8bacb",
-      text3: "#889cb0",
-      lineControl: "#687d92",
+      text2: "#aebfd0",
+      text3: "#8ea2b6",
+      lineControl: "#72869b",
       accent: "#6ec2e4",
       accentHover: "#8fd2ec",
-      accentInk: "#8fd2ec",
+      accentInk: "#94d5ef",
       accentSoft: "#11222e",
       accentLine: "#6ec2e445",
       onAccent: "#08141a",
       focus: "#8fd2ec",
       fire: "#708ee8",
-      brass: "#9ab3f2",
-      stageAccent: "#8fd2ec",
+      brass: "#a0b8f4",
     },
   },
   {
@@ -348,32 +316,27 @@ export const MODULE_THEME_PRESETS: readonly ModuleThemeSpec[] = [
     name: "雪夜春风亭",
     tagline: "墨青松烟 · 青瓷主色 + 烛火暖金",
     colors: {
-      bgSunken: "#060908",
-      bgBase: "#080d0c",
-      bgField: "#0b1110",
-      bgPanel: "#0e1514",
-      bgRaised: "#141d1b",
-      bgOverlay: "#182421",
-      bgRaisedHover: "#1b2825",
-      bgChip: "#1f2d2a",
-      stageGround: "#070b0a",
-      stagePanel: "#0e1514eb",
-      stageInk: "#eef2ee",
-      stageMuted: "#a0b0a9",
+      bgSunken: "#070a0a",
+      bgBase: "#0b0f0f",
+      bgField: "#0e1313",
+      bgPanel: "#121918",
+      bgRaised: "#182120",
+      bgOverlay: "#1d2826",
+      bgRaisedHover: "#222f2d",
+      bgChip: "#273533",
       text: "#eef2ee",
-      text2: "#adbbb5",
-      text3: "#8a9b94",
-      lineControl: "#687a73",
+      text2: "#b0beb9",
+      text3: "#8fa09a",
+      lineControl: "#73857f",
       accent: "#72ccb9",
       accentHover: "#92dacb",
-      accentInk: "#92dacb",
+      accentInk: "#96ddce",
       accentSoft: "#102420",
       accentLine: "#72ccb945",
       onAccent: "#081714",
       focus: "#92dacb",
       fire: "#dfb469",
-      brass: "#e2c287",
-      stageAccent: "#92dacb",
+      brass: "#e6c78c",
     },
   },
   {
@@ -382,32 +345,27 @@ export const MODULE_THEME_PRESETS: readonly ModuleThemeSpec[] = [
     name: "丝绒歌剧院",
     tagline: "深绛丝绒 · 香槟金 + 暗酒红幕光",
     colors: {
-      bgSunken: "#0a0709",
-      bgBase: "#0f0a0d",
-      bgField: "#130d11",
-      bgPanel: "#171015",
-      bgRaised: "#20161d",
-      bgOverlay: "#271b23",
-      bgRaisedHover: "#2b1e27",
-      bgChip: "#30222c",
-      stageGround: "#0b080a",
-      stagePanel: "#171015eb",
-      stageInk: "#f5eff1",
-      stageMuted: "#b6a6ae",
-      text: "#f5eff1",
-      text2: "#c2b4bb",
-      text3: "#9f8f97",
-      lineControl: "#7e6e77",
+      bgSunken: "#0a080b",
+      bgBase: "#0f0c10",
+      bgField: "#141016",
+      bgPanel: "#18131b",
+      bgRaised: "#201a24",
+      bgOverlay: "#27202c",
+      bgRaisedHover: "#2c2432",
+      bgChip: "#322938",
+      text: "#f5eff2",
+      text2: "#c2b6be",
+      text3: "#9f929b",
+      lineControl: "#82747e",
       accent: "#e5bc73",
       accentHover: "#f0ce90",
-      accentInk: "#efcd8f",
+      accentInk: "#f2d194",
       accentSoft: "#291e14",
       accentLine: "#e5bc7345",
       onAccent: "#1a1207",
       focus: "#f0ce90",
       fire: "#c95472",
-      brass: "#e391a6",
-      stageAccent: "#efcd8f",
+      brass: "#e698ac",
     },
   },
 ];
@@ -442,12 +400,6 @@ const COLOR_VAR_MAP: readonly [keyof ModuleThemeColors, `--${string}`][] = [
   ["lineControl", "--line-control"],
   ["line", "--line"],
   ["lineStrong", "--line-strong"],
-  ["stageGround", "--stage-ground"],
-  ["stagePanel", "--stage-panel"],
-  ["stageLine", "--stage-line"],
-  ["stageAccent", "--stage-accent"],
-  ["stageInk", "--stage-ink"],
-  ["stageMuted", "--stage-muted"],
 ];
 
 // Recalculate shadows that reference other variables within the local scope.

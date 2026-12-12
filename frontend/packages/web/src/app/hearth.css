@@ -5,10 +5,7 @@
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: 60px minmax(0, 1fr);
   height: 100dvh;
-  background:
-    var(--fs-grain),
-    radial-gradient(ellipse 68% 34% at 50% 0%, color-mix(in srgb, var(--fire) 9%, transparent), transparent 64%),
-    var(--bg-base);
+  background: var(--bg-base);
 }
 
 .hearth-shell.has-world {
@@ -88,7 +85,7 @@
   background: var(--bg-raised);
   border-color: var(--line);
   color: var(--text);
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .fs-nav__item[aria-current]::before {
@@ -169,7 +166,7 @@
   color: var(--text);
   background: var(--bg-raised);
   border-color: var(--line-strong);
-  font-weight: 600;
+  font-weight: 700;
 }
 
 @media (max-width: 720px) {

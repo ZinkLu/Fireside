@@ -84,17 +84,12 @@ for (const touch of [false, true]) {
         expect((await request.put(`${endpoint}/reading-cursor`, { data: { last_read_seq: last } })).ok()).toBe(true);
         await page.goto(`/play/${game.id}`);
         await expect(history).toContainText(anchor);
-        await expect(art).toBeVisible();
+        await expect(page.getByTestId("table-backdrop")).toHaveCount(0);
         await gm.fill(draft);
-        const endArt = await art.getAttribute("src");
         await history.evaluate((el) => { el.scrollTop = 0; });
-        await expect(art).not.toHaveAttribute("src", endArt!);
-        await settleScene();
         await page.screenshot({ path: info.outputPath("01-history-first-location.png") });
-        await visibleThrough(page, history, info, "history-first");
 
         await history.evaluate((el) => { el.scrollTop = el.scrollHeight - el.clientHeight - 76; });
-        await expect(art).toHaveAttribute("src", endArt!);
         await scroll(page, history, 170, touch);
         await expect.poll(() => history.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThanOrEqual(2);
 
@@ -102,14 +97,15 @@ for (const touch of [false, true]) {
         // Pause between separate wheel/trackpad gestures. A tail from the first one must keep history open.
         await page.waitForTimeout(300);
         await expect(history).toBeVisible();
-        await settleScene();
         await page.screenshot({ path: info.outputPath("02-history-at-end.png") });
         const mark = history.getByText(anchor, { exact: true });
         const lineY = (await mark.boundingBox())!.y;
-        await visibleThrough(page, gm, info, "stream-input");
         await scroll(page, history, 120, touch);
         await expect(dialogue).toBeVisible();
         await settle();
+        await expect(art).toBeVisible();
+        await settleScene();
+        const endArt = await art.getAttribute("src");
         await expect(dialogue).toContainText(anchor);
         await expect(gm).toHaveValue(draft);
         expect((await read()).last_read_seq).toBe(last);
@@ -164,8 +160,7 @@ for (const touch of [false, true]) {
         await scroll(page, dialogue, -70, touch);
         await expect(history).toBeVisible();
         await settle();
-        await expect(art).toHaveAttribute("src", endArt!);
-        await settleScene();
+        await expect(page.getByTestId("table-backdrop")).toHaveCount(0);
         await expect.poll(async () => Math.abs((await mark.boundingBox())!.y - lineY)).toBeLessThanOrEqual(2);
         await writeFile(info.outputPath("reading-position.json"), JSON.stringify({
           viewport, input: touch ? "touch" : "wheel", anchor, beforeY: lineY, restoredY: (await mark.boundingBox())!.y,

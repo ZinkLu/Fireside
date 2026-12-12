@@ -13,10 +13,9 @@
 .book-entry { padding-block: var(--space-2); border-bottom: 1px solid var(--line); }
 
 /* Guest join landing page */
-:global(.join-page) { position: relative; isolation: isolate; display: grid; min-height: 100dvh; place-items: center; padding: var(--space-4); background: var(--fs-grain), var(--bg-base); }
-:global(.join-page)::after { content: ""; position: absolute; inset: 0; z-index: var(--z-behind); pointer-events: none; background: radial-gradient(70% 55% at 50% 105%, color-mix(in srgb, var(--fire) var(--fire-glow), transparent), transparent 72%); }
+:global(.join-page) { position: relative; isolation: isolate; display: grid; min-height: 100dvh; place-items: center; padding: var(--space-4); background: var(--bg-base); }
 :global(.join-shell) { width: min(28rem, 100%); }
-:global(.join-card-surface) { padding: var(--space-8) var(--space-6) var(--space-7); border-radius: var(--radius-lg); box-shadow: var(--shadow-dialog); }
+:global(.join-card-surface) { padding: var(--space-8) var(--space-6) var(--space-7); border-radius: var(--radius-lg); box-shadow: var(--shadow-card); }
 :global(.join-card) { display: grid; justify-items: stretch; gap: var(--space-4); }
 :global(.join-card) :global(.brand-mark) { justify-self: center; color: var(--accent-ink); }
 :global(.join-card) h1 { margin: 0; font: 700 24px/32px var(--font-display); letter-spacing: .01em; text-align: center; }
