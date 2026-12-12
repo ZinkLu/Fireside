@@ -4,13 +4,16 @@ import io
 import json
 import sqlite3
 import zipfile
+from datetime import UTC, datetime
 
 import pytest
+from fireside_authoring.validation import validate_operations
 from fireside_docs.table_ui import validate_xml
 from fireside_kernel.errors import ValidationError
+from fireside_models.authoring import Operation, Snapshot
 from fireside_models.module import ModuleContent
 from fireside_models.rule import RuleDocument, RuleSnapshot
-from fireside_models.world import Entity, LibraryEntry, TableUiMeta
+from fireside_models.world import Entity, LibraryEntry, TableUiMeta, World
 from fireside_play.live import module_doc_refs
 from fireside_play.overlay import library
 from fireside_store.document_fts import module_documents, rule_documents
@@ -125,6 +128,36 @@ def test_frozen_layout_isolation_does_not_relax_writes(malformed):
         Entity.model_validate(value)
     frozen = Entity.model_validate(value, context={"stored": True})
     assert frozen.id == "ent_card" and frozen.meta is None and frozen.body_markdown == ""
+
+
+def test_layout_proposal_replaces_xml_and_assets_in_place_but_cannot_create_a_second_layout():
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+    world = World(id="wld_ui", name="Cards", created_at=now, updated_at=now)
+    layout = Entity(
+        id="ent_layout",
+        container_id=world.id,
+        name="Layout",
+        doc_type="table_ui",
+        meta=TableUiMeta(),
+        body_markdown='<character_card version="1"><text>Original</text></character_card>',
+    )
+    snapshot = Snapshot(world=world, entities=(layout,), revision="rev_1")
+    meta = TableUiMeta(assets={"paper": "med_paper"})
+    update = Operation(action="update_entity", entity_id=layout.id, body_markdown=xml("Replacement"), meta=meta)
+    validate_operations(snapshot, (update,))
+
+    with pytest.raises(ValidationError, match="unknown asset paper"):
+        validate_operations(
+            snapshot, (Operation(action="update_entity", entity_id=layout.id, body_markdown=xml("New")),)
+        )
+
+    duplicate = Operation(
+        action="create_entity", name="Duplicate", doc_type="table_ui", body_markdown=xml("Copy"), meta=meta
+    )
+    with pytest.raises(ValidationError, match="Only one table_ui document"):
+        validate_operations(snapshot, (duplicate,))
+    with pytest.raises(ValidationError, match="Only one table_ui document"):
+        validate_operations(snapshot, (update, duplicate))
 
 
 def test_layout_is_not_material():
