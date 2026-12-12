@@ -1,6 +1,8 @@
-# Spring Pavilion character cards
+# Spring Pavilion · An ink-wash calling card on xuan paper
 
-These are Chromium screenshots of the installed sample running in the story table. The width labels refer to the desktop wing including its gutters. The phone viewport is 390 × 844. The bottom of the drawer scrolls. Click each picture for the original PNG.
+Edition 17 pairs the original portraits with snow-covered tavern eaves and a single vermilion lantern. The double ink rule surrounds the entire sheet. A printed seal, ruled ability grid and dry brush dividers share the warm paper surface.
+
+These are unedited Chromium screenshots of the installed sample running in the story table. The width labels refer to the desktop wing including its gutters. The phone viewport is 390 × 844. The bottom of the drawer scrolls. Click each picture for the original PNG. The 220 and 320 px wings switch to two ability columns. The 460 px wing, phone drawer and GM dialog fit three.
 
 | Wing | Ma Changshun | Fang Xiaoman |
 |---|---|---|
