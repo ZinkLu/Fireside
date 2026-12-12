@@ -8,8 +8,9 @@ import {
   type CSSProperties,
   type ReactNode,
 } from "react";
-import { isNumber, isString, isJsonValue, seatRoleLabels, type JsonValue } from "@fireside/domain";
-import { CharacterSheet, SheetFields, SheetValue, type SheetProps, type SheetSeat } from "./CharacterSheet";
+import { isNumber, isString } from "@fireside/domain";
+import { bindings } from "./bindings";
+import { CharacterSheet, SheetFields, SheetValue, type SheetProps } from "./CharacterSheet";
 import { documentLabel } from "./documentLabels";
 import { parseCard, type CardNode } from "./parse";
 import { resolveAssets } from "./style";
@@ -19,53 +20,6 @@ interface CardProps extends SheetProps {
   assets?: Readonly<Record<string, string>>;
   faceUrl?: string;
   fullUrl?: string;
-}
-
-function bindings(seat: SheetSeat, root: CardNode) {
-  const values = new Map<string, JsonValue>();
-  const names = new Map<string, string>();
-
-  for (const { key, value } of seat.state) {
-    if (isJsonValue(value)) values.set(key, value);
-    names.set(key.trim().toLowerCase(), key);
-  }
-
-  for (const [alias, key] of Object.entries(seat.state_aliases ?? {})) {
-    if (!names.has(alias.toLowerCase())) names.set(alias.toLowerCase(), key);
-  }
-
-  const resolve = (key: string) => (values.has(key) ? key : (names.get(key.trim().toLowerCase()) ?? key));
-
-  const builtins = new Map([
-    ["$name", seat.name],
-    ["$role", seatRoleLabels[seat.role]],
-    ["$summary", seat.summary],
-    ["$body", seat.body_markdown],
-  ]);
-
-  const consumed = new Set<string>();
-
-  function collect({ attrs, tag, children }: CardNode) {
-    if (tag === "field") {
-      if (attrs.key && !builtins.has(attrs.key)) consumed.add(resolve(attrs.key));
-
-      if (attrs.max) consumed.add(resolve(attrs.max));
-    }
-
-    if (tag === "group")
-      for (const field of seat.state_fields ?? []) {
-        if (field.group === attrs.name) consumed.add(field.key);
-      }
-
-    children.forEach(collect);
-  }
-
-  collect(root);
-
-  return {
-    remaining: seat.state.filter((item) => !consumed.has(item.key)),
-    get: (key: string) => builtins.get(key) ?? values.get(resolve(key)),
-  };
 }
 
 const Context = createContext<(CardProps & ReturnType<typeof bindings>) | null>(null);
@@ -243,13 +197,11 @@ function Field({ node: { attrs: a }, style }: NodeProps) {
 }
 
 function Fields({ node, style }: NodeProps) {
-  const { seat, remaining } = useCard();
+  const { seat, itemsFor } = useCard();
   const a = node.attrs;
   const group = node.tag === "group";
 
-  const items = group
-    ? seat.state.filter((item) => seat.state_fields?.some((field) => field.key === item.key && field.group === a.name))
-    : remaining;
+  const items = itemsFor(node);
 
   if (!items.length) return null;
   const title = a.title ?? (group ? documentLabel(a.name ?? "") : "其他状态");
