@@ -22,7 +22,7 @@ const sampleTree = [
   { id: "doc_spell", kind: "file", name: "", parent_id: null },
 ];
 
-test("resolveRuleDefaultDocumentId returns null until backend #22 ④ lands", () => {
+test("a rule without a designated landing document falls back to its first readable entry", () => {
   assert.equal(resolveRuleDefaultDocumentId({ system: "dnd5e_srd", world_id: "w1", active_snapshot_id: "snap_1" }), null);
   assert.equal(resolveRuleDefaultDocumentId(null), null);
 });

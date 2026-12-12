@@ -45,8 +45,8 @@ export interface Suggestion { kind: "command" | "mention"; from: number; to: num
 
 export interface SuggestionChoice { id: string; label: string; detail: string; icon: string; target?: string; local?: boolean; avatarUrl?: string | null }
 
-/** Node attrs of an inserted wiki reference; `entityId` is omitted for external targets. */
-interface WikiReferenceAttrs {
+/** Node attrs of an inserted document reference; `entityId` is omitted for external targets. */
+interface DocumentReferenceAttrs {
   target: string;
   entityId?: string;
 }
@@ -101,7 +101,7 @@ export function applySuggestion(editor: Editor, suggestion: Suggestion, choice: 
 
   const target = choice.target ?? choice.label;
   const entityId = choice.local ? choice.id : null;
-  const attrs: WikiReferenceAttrs = { target };
+  const attrs: DocumentReferenceAttrs = { target };
 
   if (entityId) attrs.entityId = entityId;
   editor.chain().focus().insertContentAt({ from: suggestion.from, to: suggestion.to }, [

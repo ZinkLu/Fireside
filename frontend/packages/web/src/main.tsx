@@ -1,13 +1,14 @@
+import "@fireside/ui/layers.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
-import "@fireside/ui/src/styles/system.css";
+import "@fireside/ui/styles.css";
+import "@fireside/play-ui/styles.css";
 import "./app/shell.css";
 import "./app/hearth.css";
-import "./app/gap-t.css";
 
 import { App } from "./app/App";
-import { initReadingPrefs } from "./shared/readingPrefs";
+import { initReadingPrefs } from "@/entities/preferences";
 
 initReadingPrefs();
 

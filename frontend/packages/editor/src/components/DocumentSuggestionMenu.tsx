@@ -28,7 +28,7 @@ export function DocumentSuggestionMenu({ id, suggestion, choices, active, onActi
         onMouseEnter={() => { onActive(index); }}
         onClick={() => { onChoose(choice); }}
       >{choice.avatarUrl
-        ? <img className="fs-document-menu-avatar" src={choice.avatarUrl} alt="" />
+        ? <img data-testid="document-menu-avatar" className="fs-document-menu-avatar" src={choice.avatarUrl} alt="" />
         : <span className="fs-document-menu-icon">{choice.icon}</span>}<span><strong>{choice.label}</strong><small>{choice.detail}</small></span></button>)
         : <p className="fs-document-menu-empty">{suggestion.kind === "mention" ? "没有匹配的词条" : "没有匹配的命令"}</p>}
     </div>,

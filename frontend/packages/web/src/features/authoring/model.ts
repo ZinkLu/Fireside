@@ -1,3 +1,4 @@
+import { isJsonObject } from "@fireside/domain/json";
 import type { TreeNode } from "@fireside/api-client";
 import type { JsonObject, JsonValue } from "@fireside/domain";
 import type { AuthoringConflict, AuthoringOperation, AuthoringProposal, AuthoringResolution, ConflictChoice } from "./types";
@@ -7,7 +8,6 @@ import type { AuthoringConflict, AuthoringOperation, AuthoringProposal, Authorin
 const isStringValue = (value: JsonValue): value is string => typeof value === "string";
 const isNumberValue = (value: JsonValue): value is number => typeof value === "number";
 const isBooleanValue = (value: JsonValue): value is boolean => typeof value === "boolean";
-const isJsonObjectValue = (value: JsonValue): value is JsonObject => typeof value === "object" && value !== null && !Array.isArray(value);
 
 export const authoringStarters = {
   ask: [
@@ -76,7 +76,7 @@ function printable(value: JsonValue, translated = true): string {
 
   if (Array.isArray(value)) return value.map(item => printable(item, translated)).join("\n");
 
-  if (isJsonObjectValue(value)) return Object.entries(value).filter(([, entry]) => entry !== null && entry !== undefined).map(([key, entry]) => `${translated ? lookupLabel(FIELD_LABELS, key) ?? key : key}: ${printable(entry, translated)}`).join("\n");
+  if (isJsonObject(value)) return Object.entries(value).filter(([, entry]) => entry !== null && entry !== undefined).map(([key, entry]) => `${translated ? lookupLabel(FIELD_LABELS, key) ?? key : key}: ${printable(entry, translated)}`).join("\n");
 
   return isNumberValue(value) || isBooleanValue(value) ? String(value) : "";
 }

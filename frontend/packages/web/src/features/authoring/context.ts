@@ -38,13 +38,15 @@ const NOOP_HOST: AuthoringHostBridge = {
 export const AuthoringHostContext = createContext<AuthoringHostBridge>(NOOP_HOST);
 export const useAuthoringHost = () => useContext(AuthoringHostContext);
 
+export type AuthoringQuery<T> = Pick<UseQueryResult<T>, "data" | "error" | "isPending" | "isError" | "isSuccess" | "isFetching" | "refetch">;
+
 export interface AuthoringWorkspace {
   enabled: boolean;
   open: boolean;
   context: AuthoringEditorContext | null;
   target: ConversationTarget;
-  sessions: UseQueryResult<AuthoringSession[]>;
-  detail: UseQueryResult<AuthoringDetail>;
+  sessions: AuthoringQuery<AuthoringSession[]>;
+  detail: AuthoringQuery<AuthoringDetail>;
   draft: ConversationDraft;
   updateDraft: (patch: Partial<ConversationDraft>) => void;
   busy: boolean;

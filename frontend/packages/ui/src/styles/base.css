@@ -1,3 +1,4 @@
+@layer base {
 /* Base resets, fonts, focus indicators, paper texture, and shared elements. */
 :root {
   /* Transitional procedural grain texture (<= 2.5% opacity) until bespoke surface textures land. */
@@ -156,7 +157,8 @@ tbody tr:hover { background: color-mix(in srgb, var(--text) 3.5%, transparent); 
   *, *::before, *::after { animation-duration: 0s !important; animation-iteration-count: 1 !important; transition-duration: 0s !important; scroll-behavior: auto !important; }
 }
 @media print {
-  .fs-nav, .notice-stack, button { display: none !important; }
+  button { display: none !important; }
   :root { color-scheme: light; }
   body { color: CanvasText; background: Canvas !important; }
+}
 }

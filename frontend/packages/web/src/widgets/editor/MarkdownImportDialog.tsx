@@ -1,11 +1,12 @@
+import { importMarkdown, previewMarkdownImport } from "@/entities/documents";
 import type { MarkdownFile, MarkdownImportPreview, MarkdownImportResult } from "@fireside/api-client";
 import { Banner, Button, Dialog, FilePicker, Select } from "@fireside/ui";
 import { useState } from "react";
-import { useClient } from "../../shared/api/client";
-import { qk } from "../../shared/api/qk";
-import { useAction } from "../../shared/api/useAction";
-import { errorText } from "../../shared/i18n/errors";
-import "./markdown-import.css";
+import { useClient } from "@/shared/api/client";
+import { qk } from "@/shared/api/qk";
+import { useAction } from "@/entities/mutations";
+import { errorText } from "@/shared/i18n/errors";
+import markdownImportStyles from "./markdown-import.module.css";
 
 type EntryAction = "create" | "replace" | "skip";
 
@@ -23,7 +24,7 @@ export function MarkdownImportDialog({ worldId, onClose }: { worldId: string; on
       text: await file.text(),
     })));
 
-    const preview = await client.POST<MarkdownImportPreview>(`/worlds/${worldId}/entries/markdown/preview`, { body: { files: texts } });
+    const preview = await previewMarkdownImport(client, worldId, { files: texts });
 
     return { texts, preview };
   }, { onSuccess: ({ texts, preview }) => {
@@ -31,8 +32,8 @@ export function MarkdownImportDialog({ worldId, onClose }: { worldId: string; on
     setActions(Object.fromEntries(preview.entries.map(entry => [entry.filename, entry.existing_id ? "skip" : "create"])));
   }, onError: () => true });
 
-  const commit = useAction(() => client.POST<MarkdownImportResult>(`/worlds/${worldId}/entries/markdown`, { body: { files, actions } }), {
-    invalidate: [["entities", worldId], ["entity"], ["module"], qk.worlds(), qk.world(worldId)], onSuccess: setResult, onError: () => true,
+  const commit = useAction(() => importMarkdown(client, worldId, { files, actions }), {
+    invalidate: [qk.entityDirectory(worldId), qk.allEntities(), qk.allModuleDetails(), qk.worlds(), qk.world(worldId)], onSuccess: setResult, onError: () => true,
   });
 
   const nothing = plan ? plan.entries.every(entry => actions[entry.filename] === "skip") : true;
@@ -43,7 +44,7 @@ export function MarkdownImportDialog({ worldId, onClose }: { worldId: string; on
       onClick={() => { commit.mutate(); }}>导入</Button>;
 
   return <Dialog open title="导入 Markdown" onClose={() => { if (!commit.isPending) onClose(); }} footer={footer}>
-    <div className="markdown-import">
+    <div data-testid="markdown-import" className={markdownImportStyles["markdown-import"]}>
       {result ? <p role="status">已新建 {result.created.length} 个词条{result.replaced.length ? `，替换 ${String(result.replaced.length)} 个` : ""}{result.skipped.length ? `，跳过 ${String(result.skipped.length)} 个` : ""}。</p> : <>
         <FilePicker label="选择 Markdown 文件" accept=".md,.markdown,text/markdown" multiple disabled={read.isPending || commit.isPending}
           onChange={() => undefined} onFiles={picked => { read.mutate(picked); }} />
@@ -51,9 +52,9 @@ export function MarkdownImportDialog({ worldId, onClose }: { worldId: string; on
         {plan ? <>
           <section aria-label="将导入的词条">
             <h3>词条</h3>
-            <ul className="markdown-import-list">{plan.entries.map(entry => <li key={entry.filename}>
+            <ul className={markdownImportStyles["markdown-import-list"]}>{plan.entries.map(entry => <li key={entry.filename}>
               <span><strong>{entry.name}</strong><small>{entry.filename}{entry.existing_id ? " · 已有同名词条" : ""}</small></span>
-              <Select aria-label={`「${entry.name}」的处理`} value={actions[entry.filename] ?? "skip"} onChange={action => { setActions({ ...actions, [entry.filename]: action }); }}
+              <Select className={markdownImportStyles["markdown-import-kind"]} aria-label={`「${entry.name}」的处理`} value={actions[entry.filename] ?? "skip"} onChange={action => { setActions({ ...actions, [entry.filename]: action }); }}
                 options={entry.existing_id ? [{ value: "skip", label: "跳过" }, { value: "replace", label: "替换同名词条" }] : [{ value: "create", label: "新建" }, { value: "skip", label: "跳过" }]} />
             </li>)}</ul>
           </section>

@@ -1,6 +1,8 @@
 /* Generated from packages/theme/tokens.json. Run pnpm --filter @fireside/theme tokens. */
 :root {
   color-scheme: dark;
+  --ink-black: #000000;
+  --ink-white: #ffffff;
   --bg-sunken: #090807;
   --bg-base: #0d0b0a;
   --bg-panel: #14110f;
@@ -141,6 +143,13 @@
   --read-line-height: 32px;
   --fire-glow: 12%;
   --fire-turn: 22%;
+  --z-behind: -1;
+  --z-base: 0;
+  --z-content: 1;
+  --z-foreground: 2;
+  --z-control: 3;
+  --z-marker: 4;
+  --z-cue: 6;
   --z-sticky: 10;
   --z-drawer: 30;
   --z-floating: 35;

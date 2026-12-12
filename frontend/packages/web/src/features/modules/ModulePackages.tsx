@@ -1,11 +1,10 @@
-import type { ModuleWorkspace } from "@fireside/api-client";
+import { importModule, moduleError } from "@/entities/modules";
 import { Banner, Button, Dialog, FilePicker } from "@fireside/ui";
 import { useState } from "react";
 import { useNavigate } from "react-router";
-import { useClient } from "../../shared/api/client";
-import { qk } from "../../shared/api/qk";
-import { useAction } from "../../shared/api/useAction";
-import { moduleError } from "../../entities/modules/api";
+import { useClient } from "@/shared/api/client";
+import { qk } from "@/shared/api/qk";
+import { useAction } from "@/entities/mutations";
 
 export function ModulePackageImport() {
   const client = useClient();
@@ -13,7 +12,7 @@ export function ModulePackageImport() {
   const [open, setOpen] = useState(false);
   const [file, setFile] = useState<File | null>(null);
 
-  const upload = useAction((chosen: File) => client.upload<ModuleWorkspace>("/modules/import", chosen), {
+  const upload = useAction((chosen: File) => importModule(client, chosen), {
     invalidate: [qk.modules(), qk.playLibrary()], onSuccess: (workspace) => { void navigate(`/modules/${workspace.module.id}`); }, onError: () => true,
   });
 

@@ -1,4 +1,4 @@
-import type { LoroDoc } from "loro-crdt";
+import type { LoroDoc } from "#loro";
 import { createDocumentMarkdown } from "./documentMarkdown";
 import { loroToDocumentNode } from "./loroExtension";
 

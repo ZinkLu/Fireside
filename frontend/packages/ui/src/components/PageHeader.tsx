@@ -14,11 +14,11 @@ export interface PageHeaderProps {
 /** Consistent top-of-page heading with optional metadata and right-aligned actions. */
 export function PageHeader({ title, meta, subtitle, actions, className }: PageHeaderProps) {
   return (
-    <header className={className ? `fs-page-head ${className}` : "fs-page-head"}>
+    <header data-testid="page-header" className={className ? `fs-page-head ${className}` : "fs-page-head"}>
       <div className="fs-page-head__copy">
         <div className="fs-page-head__row">
           <h1>{title}</h1>
-          {meta ? <span className="fs-page-head__meta">{meta}</span> : null}
+          {meta ? <span data-testid="page-head-meta" className="fs-page-head__meta">{meta}</span> : null}
         </div>
         {subtitle ? <p className="fs-page-head__sub">{subtitle}</p> : null}
       </div>

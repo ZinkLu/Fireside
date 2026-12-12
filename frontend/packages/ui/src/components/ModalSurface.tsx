@@ -14,6 +14,7 @@ export interface ModalSurfaceProps {
   footer?: ReactNode;
   closeLabel?: string;
   drawer?: boolean;
+  drawerFill?: boolean;
   /** Drawer edge. The mobile reference panel opens from the bottom by default. */
   drawerSide?: "right" | "bottom";
   /** Use the wider dialog for tasks such as import and editing. */
@@ -24,7 +25,7 @@ export function ModalSurface({ open, ...props }: ModalSurfaceProps) {
   return open ? <MountedModalSurface {...props} /> : null;
 }
 
-function MountedModalSurface({ title, onClose, children, footer, closeLabel = "关闭", drawer = false, drawerSide = "bottom", wide = false }: Omit<ModalSurfaceProps, "open">) {
+function MountedModalSurface({ title, onClose, children, footer, closeLabel = "关闭", drawer = false, drawerFill, drawerSide = "bottom", wide = false }: Omit<ModalSurfaceProps, "open">) {
   // Capture the opener before child inputs receive React autoFocus during commit.
   const [previous] = useState(() => document.activeElement instanceof HTMLElement ? document.activeElement : null);
   const themeStyle = useContext(ThemeStyleContext);
@@ -91,7 +92,7 @@ function MountedModalSurface({ title, onClose, children, footer, closeLabel = "�
         <div ref={ref} className={`fs-drawer fs-drawer--${drawerSide}`} role="dialog" aria-modal="true" aria-labelledby={title ? titleId : undefined} aria-label={title ? undefined : "详情"} tabIndex={-1}>
           {drawerSide === "bottom" ? <span className="fs-drawer__grip" aria-hidden="true" /> : null}
           <div className="fs-drawer__head"><h2 id={title ? titleId : undefined}>{title}</h2>{closeButton}</div>
-          <div className="fs-drawer__body">{children}</div>
+          <div className={drawerFill ? "fs-drawer__body fs-drawer__body--fill" : "fs-drawer__body"}>{children}</div>
         </div>
       </div>, document.body);
   }

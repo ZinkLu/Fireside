@@ -1,3 +1,4 @@
+@layer features {
 /* Component gallery layout and specimen styles using @fireside/theme tokens. */
 
 .fs2-shell {
@@ -134,7 +135,7 @@
   gap: var(--space-4);
 }
 
-#icons {
+.wb-spec-section[id="icons"] {
   scroll-margin-block-start: calc(var(--space-16) + var(--space-3));
 }
 
@@ -1051,4 +1052,5 @@
     grid-template-columns: 1fr;
     gap: var(--space-2);
   }
+}
 }

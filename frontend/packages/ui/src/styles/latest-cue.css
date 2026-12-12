@@ -1,3 +1,4 @@
+@layer ui-primitives {
 @keyframes fs-latest-cue-in {
   from {
     opacity: 0;
@@ -96,36 +97,17 @@
   box-shadow: 0 0 8px color-mix(in srgb, var(--fire) 80%, transparent);
 }
 
-.fs-latest-cue--dock {
-  --cue-tx: -50%;
-  position: absolute;
-  left: calc(50% + (var(--script-cue-w, 0px) + var(--script-cue-gap, 0px)) / 2 - var(--script-scrollbar-w, 0px) / 2);
-  bottom: var(--space-5);
-  z-index: 6;
-}
 
-.fs-latest-cue--dock:active {
-  transform: translateX(var(--cue-tx)) scale(0.97);
-}
 
-.authoring-latest-row > .fs-latest-cue {
-  position: absolute;
-  right: 24px;
-  bottom: 12px;
-  z-index: 1;
-}
 
-@media (max-width: 760px) {
+
+@media (max-width: 720px) {
   .fs-latest-cue {
     min-height: 38px;
     padding: 0 var(--space-4);
   }
-  .fs-latest-cue--dock {
-    bottom: var(--space-3);
-  }
-  .authoring-latest-row > .fs-latest-cue {
-    right: 16px;
-  }
+
+
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -133,4 +115,5 @@
   .fs-latest-cue.is-leaving {
     animation: none;
   }
+}
 }

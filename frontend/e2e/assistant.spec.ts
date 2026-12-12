@@ -420,7 +420,7 @@ test("Reloading mid-reply preserves localized status with document name across r
     await panel.getByRole("button", { name: "发送" }).click();
 
     // Wait until a document-scoped status with 《星盘阁》 is active on the server.
-    const status = panel.locator(".authoring-stream-status");
+    const status = panel.getByTestId("authoring-stream-status");
     await expect(status).toContainText(/正在(?:阅读|修改)《星盘阁》…/, { timeout: 15_000 });
 
     // Reload the page mid-reply and reopen the assistant once workspace host is mounted.
@@ -428,7 +428,7 @@ test("Reloading mid-reply preserves localized status with document name across r
     await expect(page.getByRole("textbox", { name: "标题" })).toHaveValue("星盘阁");
     await page.getByRole("button", { name: "打开创作助手" }).click();
     const reconnectedPanel = page.getByRole("complementary", { name: "创作助手" });
-    await expect(reconnectedPanel.locator(".authoring-stream-status")).toContainText(/正在(?:阅读|修改)《星盘阁》…/, { timeout: 10_000 });
+    await expect(reconnectedPanel.getByTestId("authoring-stream-status")).toContainText(/正在(?:阅读|修改)《星盘阁》…/, { timeout: 10_000 });
 
     // Reply completes cleanly after reattaching.
     const applyBtn = reconnectedPanel.getByRole("button", { name: /^采纳所选/ });
@@ -457,8 +457,8 @@ test("Proposal review renders paper surface, vermilion numerals, word-level diff
     await panel.getByRole("button", { name: "发送" }).click();
     await expect(panel.getByRole("button", { name: /^采纳所选/ })).toBeVisible({ timeout: 20_000 });
 
-    const createCard = panel.locator(".authoring-operation").first();
-    await expect(createCard.locator(".authoring-op-num")).toHaveText("①");
+    const createCard = panel.getByTestId("authoring-operation").first();
+    await expect(createCard.getByTestId("authoring-op-num")).toHaveText("①");
     await expect(createCard.getByText("新增内容", { exact: true })).toHaveCount(1);
     const createBg = await createCard.evaluate((el) => getComputedStyle(el).backgroundColor);
     expect(createBg).toBe("rgb(236, 227, 207)");
@@ -509,18 +509,18 @@ test("Proposal review renders paper surface, vermilion numerals, word-level diff
     await expect(dialog).toHaveCount(0);
 
     // Normal proposal review: unchanged paragraphs collapsed by default; word-level marks highlight changed words; no --danger-soft blocks.
-    const opCard = panel.locator(".authoring-operation").first();
+    const opCard = panel.getByTestId("authoring-operation").first();
     const foldTwo = opCard.getByRole("button", { name: "展开 2 段未改动内容" });
     await expect(foldTwo).toBeVisible();
     await expect(opCard.getByText("Opening harbor paragraph stays untouched.")).toHaveCount(0);
     await foldTwo.click();
     await expect(opCard.getByText("Opening harbor paragraph stays untouched.")).toBeVisible();
     await opCard.getByRole("button", { name: "收起 2 段未改动内容" }).click();
-    await expect(opCard.locator("del.authoring-del").first()).toContainText("Old bronze");
-    await expect(opCard.locator("ins.authoring-ins").first()).toContainText("Silver enchanted");
+    await expect(opCard.locator("del[data-testid='authoring-del']").first()).toContainText("Old bronze");
+    await expect(opCard.locator("ins[data-testid='authoring-ins']").first()).toContainText("Silver enchanted");
     await page.screenshot({ path: testInfo.outputPath("normal-paper-1440.png") });
 
-    const hasDangerSoftBlock = await panel.locator(".authoring-operation *").evaluateAll((els) =>
+    const hasDangerSoftBlock = await panel.locator("[data-testid='authoring-operation'] *").evaluateAll((els) =>
       els.some((el) => getComputedStyle(el).backgroundColor === "rgb(43, 21, 20)"),
     );
 
@@ -546,13 +546,13 @@ test("Proposal review renders paper surface, vermilion numerals, word-level diff
     await expect.poll(async () => (await panel.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(900);
     await expect(conflictRegion.getByRole("button", { name: "展开 2 段未改动内容" })).toBeVisible();
     await expect(conflictRegion.getByRole("button", { name: "展开 1 段未改动内容" })).toBeVisible();
-    await expect(conflictRegion.locator(".authoring-conflict-pane.is-base del.authoring-del")).toContainText("Old bronze");
-    await expect(conflictRegion.locator(".authoring-conflict-pane.is-ours ins.authoring-ins")).toContainText("Silver enchanted");
-    await expect(conflictRegion.locator(".authoring-conflict-pane.is-theirs ins.authoring-ins")).toContainText("Cracked iron");
+    await expect(conflictRegion.locator("[data-testid='authoring-conflict-pane'][data-version='base'] del[data-testid='authoring-del']")).toContainText("Old bronze");
+    await expect(conflictRegion.locator("[data-testid='authoring-conflict-pane'][data-version='ours'] ins[data-testid='authoring-ins']")).toContainText("Silver enchanted");
+    await expect(conflictRegion.locator("[data-testid='authoring-conflict-pane'][data-version='theirs'] ins[data-testid='authoring-ins']")).toContainText("Cracked iron");
 
-    const baseBox = (await conflictRegion.locator(".authoring-conflict-pane.is-base").first().boundingBox())!;
-    const oursBox = (await conflictRegion.locator(".authoring-conflict-pane.is-ours").first().boundingBox())!;
-    const theirsBox = (await conflictRegion.locator(".authoring-conflict-pane.is-theirs").first().boundingBox())!;
+    const baseBox = (await conflictRegion.locator("[data-testid='authoring-conflict-pane'][data-version='base']").first().boundingBox())!;
+    const oursBox = (await conflictRegion.locator("[data-testid='authoring-conflict-pane'][data-version='ours']").first().boundingBox())!;
+    const theirsBox = (await conflictRegion.locator("[data-testid='authoring-conflict-pane'][data-version='theirs']").first().boundingBox())!;
     expect(Math.abs(baseBox.y - oursBox.y)).toBeLessThanOrEqual(4);
     expect(Math.abs(oursBox.y - theirsBox.y)).toBeLessThanOrEqual(4);
     expect(baseBox.x).toBeLessThan(oursBox.x);

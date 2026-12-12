@@ -1,7 +1,8 @@
+import workspaceEditorStyles from "./workspace-editor.module.css";
 import type { DocumentMention } from "@fireside/editor";
 import { Button, Dialog, SearchField } from "@fireside/ui";
 import { useState } from "react";
-import { documentLabel } from "../../shared/i18n/documentLabels";
+import { documentLabel } from "@/shared/i18n/documentLabels";
 
 export function DocumentPropertyPicker({property, mentions, resolve, onChoose, onClose}: {
   property: string; mentions: readonly DocumentMention[]; resolve: (id: string) => Promise<string | null>;
@@ -20,7 +21,7 @@ export function DocumentPropertyPicker({property, mentions, resolve, onChoose, o
     <div className="world-resource-list">{matches.slice(0, visible).map(m => <Button key={m.id} disabled={pending} onClick={() => {
       setPending(true);
       void resolve(m.id).then(name => { if (name) onChoose(name); }).finally(() => { setPending(false); });
-    }}>{m.avatarUrl ? <img className="ed-picker-avatar" src={m.avatarUrl} alt="" /> : null}{m.label} {m.aliases?.join(" / ")} <small>{m.detail ?? "本模组"}</small></Button>)}
+    }}>{m.avatarUrl ? <img className={workspaceEditorStyles["ed-picker-avatar"]} src={m.avatarUrl} alt="" /> : null}{m.label} {m.aliases?.join(" / ")} <small>{m.detail ?? "本模组"}</small></Button>)}
     {matches.length > visible && <Button onClick={() => { setVisible(n => n + 40); }}>显示更多</Button>}
     {!matches.length && <p>没有匹配的文档。</p>}</div>
   </Dialog>;

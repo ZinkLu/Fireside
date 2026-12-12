@@ -36,17 +36,10 @@ export interface RuleDefaultDocumentSource {
   system: string;
   world_id: string;
   active_snapshot_id?: string | null;
-  /** Reserved for #22 ④ once backend Rule responses expose `default_document_id`. */
   default_document_id?: string | null;
 }
 
-/**
- * Reserved adapter for backend `default_document_id` (#22 ④).
- * TODO(#22 ④): Once GET /api/v1/rules/{system} exposes `default_document_id` in generated
- * API types, drop `RuleDefaultDocumentSource` and read `rule.default_document_id` directly.
- * Until backend lands it, this returns `null` and `resolveRuleInitialDocument` degrades cleanly
- * to the first readable document.
- */
+/** Normalize an optional rule landing page before resolving the first readable document. */
 export function resolveRuleDefaultDocumentId(rule: RuleDefaultDocumentSource | null | undefined): string | null {
   const id = rule?.default_document_id?.trim() ?? "";
 

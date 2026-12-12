@@ -1,0 +1,451 @@
+@layer components {
+/* Full-viewport ceremonial dice tray stage: curtain mask, wall impacts, hero reveal, and FLIP card contraction. */
+
+.fs-roll-stage {
+  --stage-tone: var(--accent-ink);
+  --stage-glow: color-mix(in srgb, var(--fire) 26%, transparent);
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-stage);
+  overflow: hidden;
+  user-select: none;
+  touch-action: none;
+  cursor: pointer;
+}
+
+.fs-roll-stage.is-grabbed {
+  cursor: none;
+}
+
+.fs-roll-stage.is-success {
+  --stage-tone: var(--success);
+  --stage-glow: color-mix(in srgb, var(--success) 26%, transparent);
+}
+
+.fs-roll-stage.is-fail {
+  --stage-tone: var(--danger);
+  --stage-glow: color-mix(in srgb, var(--danger) 24%, transparent);
+}
+
+.fs-roll-stage.is-crit-success {
+  --stage-tone: var(--crit-success);
+  --stage-glow: color-mix(in srgb, var(--crit-success) 38%, transparent);
+}
+
+.fs-roll-stage.is-crit-fail {
+  --stage-tone: var(--crit-fail);
+  --stage-glow: color-mix(in srgb, var(--crit-fail) 36%, transparent);
+}
+
+.fs-roll-stage.is-hidden {
+  --stage-tone: var(--private);
+  --stage-glow: color-mix(in srgb, var(--private) 28%, transparent);
+}
+
+.fs-roll-stage__backdrop {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(62% 56% at 50% 46%, color-mix(in srgb, var(--bg-base) 74%, transparent), color-mix(in srgb, var(--bg-sunken) 90%, transparent) 100%);
+  backdrop-filter: blur(8px);
+  animation: fs-roll-stage-in var(--duration-base) var(--ease-enter) both;
+  transition: opacity var(--duration-slow) var(--ease-exit);
+}
+
+.fs-roll-stage.is-settling .fs-roll-stage__backdrop {
+  opacity: 0;
+}
+
+/* Subtle perimeter frame defining the entire viewport as the tabletop dice tray */
+.fs-roll-stage__frame {
+  position: absolute;
+  inset: var(--space-4);
+  border: 1px solid color-mix(in srgb, var(--line-strong) 54%, transparent);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-stage-frame);
+  pointer-events: none;
+}
+
+.fs-roll-stage__aura {
+  position: absolute;
+  left: var(--aura-x, 50%);
+  top: var(--aura-y, 50%);
+  width: min(520px, 82vw);
+  height: min(520px, 82vw);
+  border-radius: var(--radius-full);
+  background: radial-gradient(circle, var(--stage-glow) 0%, transparent 66%);
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(0.72);
+  pointer-events: none;
+  transition: opacity var(--duration-slow) var(--ease-enter), transform var(--motion-roll-settle) var(--ease-enter);
+}
+
+.fs-roll-stage.is-revealed .fs-roll-stage__aura {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1);
+}
+
+.fs-roll-stage.is-settling .fs-roll-stage__aura {
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(0.56);
+  transition-duration: var(--motion-exit);
+}
+
+/* Top quiet check header */
+.fs-roll-stage__header {
+  position: absolute;
+  top: clamp(28px, 6vh, 62px);
+  left: 50%;
+  display: grid;
+  justify-items: center;
+  gap: var(--space-1);
+  max-width: min(560px, calc(100vw - 48px));
+  transform: translateX(-50%);
+  text-align: center;
+  pointer-events: none;
+  animation: fs-roll-header-in var(--motion-overlay) var(--ease-enter) both;
+  transition: opacity var(--motion-exit) var(--ease-exit), transform var(--motion-exit) var(--ease-exit);
+}
+
+.fs-roll-stage.is-settling .fs-roll-stage__header {
+  opacity: 0;
+  transform: translate(-50%, -8px);
+}
+
+.fs-roll-stage__title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 4px 8px;
+  color: var(--text);
+  font: 500 15px/22px var(--font-sans);
+}
+
+.fs-roll-stage__actor {
+  color: var(--text-2);
+}
+
+.fs-roll-stage__sep {
+  color: var(--text-disabled);
+}
+
+.fs-roll-stage__reason {
+  color: var(--text);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.fs-roll-stage__secret {
+  padding: 1px 7px;
+  border: 1px solid color-mix(in srgb, var(--private-line) 72%, transparent);
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--private-soft) 50%, transparent);
+  color: var(--private);
+  font: 500 11px/16px var(--font-sans);
+}
+
+.fs-roll-stage__sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 10px;
+  color: var(--text-3);
+  font: 400 12.5px/18px var(--font-sans);
+}
+
+.fs-roll-stage__formula {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.fs-roll-stage__need::before {
+  content: "·";
+  margin-right: 10px;
+  color: var(--text-disabled);
+}
+
+/* Full-viewport 3D WebGL dice canvas host */
+.fs-roll-stage__canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease-standard), transform var(--duration-base) var(--ease-exit);
+}
+
+.fs-roll-stage__webgl {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.fs-roll-stage__canvas.is-ready {
+  opacity: 1;
+}
+
+.fs-roll-stage.is-settling .fs-roll-stage__canvas {
+  opacity: 0;
+  transform: scale(0.86);
+}
+
+/* Faceted DOM 3D fallback used only when WebGL2 is unavailable */
+.fs-roll-stage__dom-layer {
+  position: absolute;
+  inset: 0;
+  perspective: 920px;
+  pointer-events: none;
+  transition: opacity var(--duration-fast) var(--ease-exit), transform var(--duration-base) var(--ease-exit);
+}
+
+.fs-roll-stage.is-settling .fs-roll-stage__dom-layer {
+  opacity: 0;
+  transform: scale(0.86);
+}
+
+.fs-roll-stage__dom-anchor {
+  position: absolute;
+  transform-style: preserve-3d;
+}
+
+.fs-roll-stage__dom-shadow {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border-radius: var(--radius-full);
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--bg-sunken) 82%, transparent) 0%,
+    color-mix(in srgb, var(--bg-sunken) 34%, transparent) 54%,
+    transparent 74%
+  );
+  pointer-events: none;
+}
+
+.fs-roll-stage__dom-die {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border: 1.5px solid color-mix(in srgb, var(--accent-hover) 72%, var(--line-strong));
+  border-radius: var(--radius-lg);
+  background:
+    radial-gradient(120% 100% at 30% 20%, color-mix(in srgb, var(--accent) 28%, var(--bg-raised)), var(--bg-sunken) 78%);
+  box-shadow: var(--shadow-stage-die);
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.fs-roll-stage__dom-sides {
+  color: color-mix(in srgb, var(--accent-ink) 72%, var(--text-3));
+  font: 600 11px/12px var(--font-mono);
+  letter-spacing: 0.08em;
+}
+
+.fs-roll-stage__dom-val {
+  color: var(--text);
+  font: 800 34px/1 var(--font-display);
+  text-shadow: var(--shadow-text);
+}
+
+/* Hero score & verdict panel anchored at an unobstructed spot away from the settled dice */
+.fs-roll-stage__reveal {
+  position: absolute;
+  left: var(--reveal-x, 50%);
+  top: var(--reveal-y, 50%);
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+  padding: 18px 28px;
+  border-radius: var(--radius-lg);
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--bg-base) 76%, transparent) 55%, transparent 100%);
+  transform: translate(-50%, -44%) scale(0.88);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity var(--motion-overlay) var(--ease-enter),
+    transform var(--duration-slow) var(--ease-dramatic);
+}
+
+.fs-roll-stage__reveal.is-shown {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1);
+}
+
+.fs-roll-stage.is-settling .fs-roll-stage__reveal {
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(0.82);
+  transition-duration: var(--duration-fast);
+}
+
+.fs-roll-stage__breakdown {
+  padding: 2px 10px;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--bg-panel) 74%, transparent);
+  border: 1px solid var(--line);
+  color: var(--text-2);
+  font: 500 13px/20px var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.fs-roll-stage__total {
+  color: var(--stage-tone);
+  font: 800 clamp(52px, 8vw, 72px)/1 var(--font-display);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  text-shadow:
+    0 4px 28px var(--stage-glow),
+    var(--shadow-text);
+}
+
+.fs-roll-stage__verdict {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 5px 14px;
+  border: 1px solid color-mix(in srgb, var(--stage-tone) 56%, var(--line));
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--stage-tone) 14%, var(--bg-raised));
+  box-shadow: 0 8px 24px -10px var(--stage-glow);
+}
+
+.fs-roll-stage__verdict-label {
+  color: var(--stage-tone);
+  font: 700 14px/20px var(--font-display);
+  letter-spacing: 0.08em;
+}
+
+.fs-roll-stage__verdict-need {
+  color: var(--text-2);
+  font: 400 12px/18px var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+
+.fs-roll-stage__verdict-need::before {
+  content: "·";
+  margin-right: 8px;
+  color: var(--text-disabled);
+}
+
+/* Phase 3: FLIP morphing card contracting straight into the feed RollCard slot (synced to ROLL_STAGE_SETTLE_MS / --motion-roll-settle). */
+.fs-roll-stage__flight {
+  position: fixed;
+  z-index: var(--z-marker);
+  pointer-events: none;
+  transform-origin: center center;
+  will-change: transform, opacity;
+}
+
+.fs-roll-stage__flight.has-target {
+  transform: translate3d(var(--flight-from-x, 0px), var(--flight-from-y, 0px), 0) scale(var(--flight-from-scale, 1.18));
+  opacity: 0.96;
+  filter: drop-shadow(var(--shadow-stage-flight));
+  transition:
+    transform var(--motion-roll-settle) var(--ease-dramatic),
+    filter var(--motion-roll-settle) var(--ease-dramatic),
+    opacity var(--duration-fast) var(--ease-standard);
+}
+
+.fs-roll-stage__flight.has-target.is-flying {
+  transform: translate3d(0, 0, 0) scale(1);
+  opacity: 1;
+  filter: drop-shadow(var(--shadow-stage-land));
+}
+
+.fs-roll-stage__flight.is-fallback {
+  left: 50%;
+  top: 50%;
+  width: min(560px, calc(100vw - 40px));
+  transform: translate(-50%, -50%) scale(var(--flight-from-scale, 1.12));
+  opacity: 1;
+  transition:
+    transform var(--motion-roll-settle) var(--ease-dramatic),
+    opacity var(--duration-slow) var(--ease-exit);
+}
+
+.fs-roll-stage__flight.is-fallback.is-flying {
+  transform: translate(-50%, 64px) scale(0.76);
+  opacity: 0;
+}
+
+.fs-roll-stage__card-inner {
+  width: 100%;
+  max-width: none;
+}
+
+.fs-roll-stage__hint {
+  position: absolute;
+  left: 50%;
+  bottom: clamp(22px, 4.8vh, 44px);
+  margin: 0;
+  padding: 5px 14px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-full);
+  transform: translateX(-50%);
+  color: var(--text-3);
+  font: 500 12.5px/18px var(--font-sans);
+  letter-spacing: 0.06em;
+  opacity: 0.72;
+  pointer-events: none;
+  transition:
+    opacity var(--duration-base) var(--ease-standard),
+    color var(--duration-base) var(--ease-standard),
+    border-color var(--duration-base) var(--ease-standard),
+    background-color var(--duration-base) var(--ease-standard);
+}
+
+.fs-roll-stage__hint.is-ready {
+  border-color: color-mix(in srgb, var(--line-strong) 80%, transparent);
+  background: color-mix(in srgb, var(--bg-panel) 78%, transparent);
+  color: var(--text-2);
+  opacity: 1;
+  animation: fs-roll-hint-pulse 2.2s ease-in-out infinite;
+}
+
+.fs-roll-stage.is-settling .fs-roll-stage__hint {
+  opacity: 0;
+  animation: none;
+}
+
+@keyframes fs-roll-stage-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes fs-roll-header-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -10px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+@keyframes fs-roll-hint-pulse {
+  0%, 100% { opacity: 0.78; }
+  50% { opacity: 1; }
+}
+
+@media (max-width: 720px) {
+  .fs-roll-stage__frame {
+    inset: 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fs-roll-stage__backdrop,
+  .fs-roll-stage__header,
+  .fs-roll-stage__hint.is-ready {
+    animation: none !important;
+  }
+}
+}

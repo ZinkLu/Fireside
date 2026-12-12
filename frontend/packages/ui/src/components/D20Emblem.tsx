@@ -11,6 +11,7 @@ export interface D20EmblemProps {
   ref?: Ref<HTMLSpanElement>;
   /** Render inside a recessed obsidian circular socket with a subtle resonance halo. */
   framed?: boolean;
+  outline?: boolean;
   /** Play the continuous ordered 3D tremor without requiring hover. */
   breathing?: boolean;
   /** Enable direct hover triggering when rendered standalone (outside a `.fs-d20-trigger` parent). */
@@ -29,6 +30,7 @@ export interface D20EmblemProps {
 export function D20Emblem({
   ref,
   framed = false,
+  outline = false,
   breathing = false,
   hoverable = false,
   busy = false,
@@ -39,6 +41,7 @@ export function D20Emblem({
 }: D20EmblemProps) {
   const classes = [
     "fs-d20-emblem",
+    outline && "fs-d20-emblem--outline",
     framed ? "is-framed" : undefined,
     breathing ? "is-breathing" : undefined,
     hoverable ? "is-hoverable" : undefined,
@@ -56,9 +59,9 @@ export function D20Emblem({
     : style;
 
   return (
-    <span ref={ref} className={classes} style={mergedStyle} aria-hidden="true">
-      {framed ? <span className="fs-d20-emblem__ring" /> : null}
-      <span className="fs-d20-emblem__cube">
+    <span ref={ref} data-testid="dice-emblem" data-framed={framed || undefined} data-breathing={breathing || undefined} data-busy={busy || undefined} className={classes} style={mergedStyle} aria-hidden="true">
+      {framed ? <span data-testid="d20-emblem-ring" className="fs-d20-emblem__ring" /> : null}
+      <span data-testid="d20-emblem-cube" className="fs-d20-emblem__cube">
         <svg className="fs-d20-emblem__layer fs-d20-emblem__back" viewBox="0 0 24 24" fill="none">
           <polygon
             className="fs-d20-emblem__back-shell"
@@ -71,7 +74,7 @@ export function D20Emblem({
         </svg>
         <svg className="fs-d20-emblem__layer fs-d20-emblem__mid" viewBox="0 0 24 24" fill="none">
           <polygon
-            className="fs-d20-emblem__body"
+            data-testid="d20-emblem-body" className="fs-d20-emblem__body"
             points="12,2.2 20.5,7.1 20.5,16.9 12,21.8 3.5,16.9 3.5,7.1"
           />
           <path
@@ -81,7 +84,7 @@ export function D20Emblem({
         </svg>
         <svg className="fs-d20-emblem__layer fs-d20-emblem__front" viewBox="0 0 24 24" fill="none">
           <polygon
-            className="fs-d20-emblem__core"
+            data-testid="d20-emblem-core" className="fs-d20-emblem__core"
             points="12,6.4 17.2,15.3 6.8,15.3"
           />
           <polygon

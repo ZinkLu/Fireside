@@ -23,7 +23,7 @@ export function Button({ variant, size, icon, cost, loading, disabledReason, dis
   const label = <>{children}{cost ? <span className="fs-btn__cost">{cost}</span> : null}</>;
 
   return (
-    <><button type={type} disabled={isDisabled} title={disabledReason ?? title} aria-busy={loading ? true : undefined} className={classes} {...rest} aria-describedby={[rest["aria-describedby"], disabledReason ? reasonId : undefined].filter(Boolean).join(" ") || undefined}>
+    <><button type={type} disabled={isDisabled} title={disabledReason ?? title} aria-busy={loading ? true : undefined} data-variant={variant} className={classes} {...rest} aria-describedby={[rest["aria-describedby"], disabledReason ? reasonId : undefined].filter(Boolean).join(" ") || undefined}>
       {loading ? <><span className="fs-btn__pending-label">{label}</span><span className="fs-spinner" aria-hidden="true" /></> : label}
     </button>{disabledReason ? <span id={reasonId} className="fs-disabled-reason">{disabledReason}</span> : null}</>
   );

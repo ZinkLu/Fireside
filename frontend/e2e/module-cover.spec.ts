@@ -103,7 +103,11 @@ test("An author publishes one illustrated title page, and readers can open, skip
     const insert = page.getByRole("dialog", { name: "插入图片" });
     await insert.locator("input[type=file]").setInputFiles(illustration);
     await expect(insert).toBeHidden();
-    await editor.getByRole("textbox", { name: "图片说明" }).fill("通往渡口的山亭");
+    const caption = editor.getByRole("textbox", { name: "图片说明" });
+    await caption.click();
+    await expect(caption).toBeFocused();
+    await caption.fill("通往渡口的山亭");
+    await expect(caption).toHaveValue("通往渡口的山亭");
     await expect.poll(async () => {
       const doc: Entity = await (await request.get(`${API}/entities/${ws.module.front_page_id}`)).json();
 
@@ -113,7 +117,7 @@ test("An author publishes one illustrated title page, and readers can open, skip
     await page.screenshot({ animations: "disabled", path: info.outputPath("workshop-body.png") });
     await page.getByRole("button", { name: "预览发布效果" }).click();
     const preview = page.getByRole("dialog", { name: "发布预览" });
-    await expect(preview.locator(".fs-procedural-cover")).toBeVisible();
+    await expect(preview.getByTestId("procedural-cover")).toBeVisible();
     await preview.getByRole("button", { name: "关闭", exact: true }).click();
     await page.getByRole("button", { name: "设置封面" }).click();
     const picker = page.getByRole("dialog", { name: "选择封面" });
@@ -133,9 +137,9 @@ test("An author publishes one illustrated title page, and readers can open, skip
       await expect(preview.getByRole("heading", { name: heading })).toBeVisible();
       await page.screenshot({ animations: "disabled", path: info.outputPath(`workshop-${orientation}-page.png`) });
       await preview.getByRole("radio", { name: "大厅卡片" }).click();
-      await expect(preview.locator(".fs-module-card")).toContainText(lead);
-      await expect(preview.locator(".fs-module-card")).not.toContainText(invitation);
-      await expect(preview.locator(".fs-module-card img")).toHaveAttribute("src", new RegExp(variant));
+      await expect(preview.getByTestId("module-card")).toContainText(lead);
+      await expect(preview.getByTestId("module-card")).not.toContainText(invitation);
+      await expect(preview.locator("[data-testid='module-card'] img")).toHaveAttribute("src", new RegExp(variant));
       await page.screenshot({ animations: "disabled", path: info.outputPath(`workshop-${orientation}-card.png`) });
       await preview.getByRole("button", { name: "关闭", exact: true }).click();
 
@@ -144,7 +148,7 @@ test("An author publishes one illustrated title page, and readers can open, skip
       const reader = orientation === "wide" ? page : await phone.newPage();
       const readerErrors = reader === page ? errors : watchErrors(reader);
       await reader.goto("/");
-      const card = reader.locator(".fs-module-card").filter({ hasText: title }).first();
+      const card = reader.getByTestId("module-card").filter({ hasText: title }).first();
       await expect(card).toContainText(lead);
       await expect(card.locator("img")).toHaveAttribute("src", new RegExp(variant));
       await loaded(card.locator("img"));
@@ -187,7 +191,7 @@ test("An author publishes one illustrated title page, and readers can open, skip
       await reader.getByRole("button", { name: "开始这一局" }).click();
       await reader.waitForURL(/\/play\/gam_/);
       games.push(new URL(reader.url()).pathname.split("/").at(-1)!);
-      await expect(reader.locator(".fs-narration p").first()).toHaveText(/\S+/);
+      await expect(reader.locator("[data-testid='narration'] p").first()).toHaveText(/\S+/);
       await reader.screenshot({ animations: "disabled", path: info.outputPath(`table-${orientation}.png`) });
       expect(readerErrors).toEqual([]);
     }
@@ -252,9 +256,9 @@ test("A pre-title-page package opens its historical invitation and keeps the GM 
   try {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/");
-    const card = page.locator(".fs-module-card").filter({ hasText: "钟楼渡口" });
+    const card = page.getByTestId("module-card").filter({ hasText: "钟楼渡口" });
     await expect(card).toContainText(oldText);
-    await expect(card.locator(".fs-procedural-cover")).toBeVisible();
+    await expect(card.getByTestId("procedural-cover")).toBeVisible();
     await card.getByRole("link", { name: "直接选角" }).click();
     await expect(page.getByRole("button", { name: "查看 瞭望员" })).toBeVisible();
     await page.getByRole("link", { name: "模组扉页" }).click();

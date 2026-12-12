@@ -16,7 +16,8 @@
     "@fireside/theme": "workspace:*",
     "@fireside/ui": "workspace:*",
     "react": "^19.2.0",
-    "react-dom": "^19.2.0"
+    "react-dom": "^19.2.0",
+    "@fireside/play-ui": "workspace:*"
   },
   "devDependencies": {
     "@types/react": "^19.2.0",

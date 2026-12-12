@@ -1,3 +1,4 @@
+import { parseDocumentReference } from "@fireside/domain/markdown";
 import { Node, type AnyExtension, type JSONContent } from "@tiptap/core";
 import { Markdown, MarkdownManager } from "@tiptap/markdown";
 import { TableKit } from "@tiptap/extension-table";
@@ -16,16 +17,16 @@ function isJsonString(value: JsonValue): value is string {
   return typeof value === "string";
 }
 
-/** Anchor attributes rendered for a wiki reference, in DOM output order. */
-interface WikiLinkAttrs {
+/** Anchor attributes rendered for a document reference, in DOM output order. */
+interface DocumentLinkAttrs {
   href: string;
-  "data-wiki-target": string;
-  "data-wiki-entity-id"?: string;
+  "data-document-target": string;
+  "data-document-entity-id"?: string;
   class?: string;
   title?: string;
 }
 
-function defaultWikiLabel(target: string): string {
+function defaultDocumentLabel(target: string): string {
   const slash = target.lastIndexOf("/");
 
   if (slash < 0) return target;
@@ -33,8 +34,8 @@ function defaultWikiLabel(target: string): string {
   return target.slice(slash + 1).trim() || target;
 }
 
-/** Keep the existing wiki syntax intact when an unrelated part of a document changes. */
-const WikiReference = Node.create({
+/** Keep the existing reference syntax intact when an unrelated part of a document changes. */
+const DocumentReference = Node.create({
   name: "wikiReference",
   priority: 1001,
   inline: true,
@@ -43,24 +44,24 @@ const WikiReference = Node.create({
   marks: "",
   addAttributes() {
     return {
-      target: { default: "", parseHTML: (element) => element.getAttribute("data-wiki-target") ?? "" },
-      entityId: { default: null, parseHTML: (element) => element.getAttribute("data-wiki-entity-id") ?? null },
+      target: { default: "", parseHTML: (element) => element.getAttribute("data-document-target") ?? "" },
+      entityId: { default: null, parseHTML: (element) => element.getAttribute("data-document-entity-id") ?? null },
     };
   },
-  parseHTML() { return [{ tag: "a[data-wiki-target]" }, { tag: "span[data-wiki-target]" }]; },
+  parseHTML() { return [{ tag: "a[data-document-target]" }, { tag: "span[data-document-target]" }]; },
   renderHTML({ node }) {
     const target: unknown = node.attrs.target;
     const entityId: unknown = node.attrs.entityId;
     const name = isStringValue(target) ? target : "";
     const boundId = isStringValue(entityId) && entityId ? entityId : null;
 
-    const attrs: WikiLinkAttrs = {
+    const attrs: DocumentLinkAttrs = {
       href: `wiki:${encodeURIComponent(boundId ?? name)}`,
-      "data-wiki-target": name,
+      "data-document-target": name,
     };
 
-    if (boundId) attrs["data-wiki-entity-id"] = boundId;
-    attrs.class = "fs-document-wiki-reference";
+    if (boundId) attrs["data-document-entity-id"] = boundId;
+    attrs.class = "fs-document-reference";
     attrs.title = "编辑时按住 Ctrl 或 ⌘ 点击打开词条";
 
     return ["a", attrs, 0];
@@ -70,15 +71,11 @@ const WikiReference = Node.create({
     level: "inline",
     start: "[[",
     tokenize(source) {
-      const match = /^\[\[([^\]\n]+)\]\]/.exec(source);
+      const reference = parseDocumentReference(source);
 
-      if (!match) return undefined;
-      const [rawTarget, ...label] = match[1].split("|");
-      const target = rawTarget.trim();
+      if (!reference) return undefined;
 
-      if (!target) return undefined;
-
-      return { type: "wikiReference", raw: match[0], target, text: label.join("|").trim() || defaultWikiLabel(target) };
+      return { type: "wikiReference", raw: reference.raw, target: reference.target, text: reference.label || defaultDocumentLabel(reference.target) };
     },
   },
   parseMarkdown(token) {
@@ -92,11 +89,11 @@ const WikiReference = Node.create({
   },
   renderMarkdown(node: JSONContent) {
     const rawTarget: unknown = node.attrs?.target;
-    // Wiki labels are literal text in the shared backend/frontend grammar.
+    // Document labels are literal text in the shared backend/frontend grammar.
     // Running them through Markdown's inline encoder changes both names and labels.
     const text = (node.content ?? []).map((child) => child.text ?? "").join("");
     const target = isStringValue(rawTarget) && rawTarget ? rawTarget : text;
-    let markdown = !text || target === text || defaultWikiLabel(target) === text ? `[[${target}]]` : `[[${target}|${text}]]`;
+    let markdown = !text || target === text || defaultDocumentLabel(target) === text ? `[[${target}]]` : `[[${target}|${text}]]`;
 
     for (const mark of [...(node.marks ?? [])].reverse()) {
       if (mark.type === "bold") markdown = `**${markdown}**`;
@@ -147,7 +144,7 @@ export function documentExtensions(options: { history?: boolean; sourceBlock?: A
   return [
     StarterKit.configure(starter),
     TableKit.configure({ table: { resizable: false } }),
-    WikiReference,
+    DocumentReference,
     options.sourceBlock ?? SourceBlock,
   ];
 }
@@ -167,14 +164,14 @@ function mapAttributes(attributes: JsonObject | undefined, replace: (text: strin
 }
 
 /** Tiptap parses enclosing marks onto the label; ProseMirror stores them on the inline node. */
-function normalizeWikiMarks(node: JSONContent): JSONContent {
+function normalizeDocumentMarks(node: JSONContent): JSONContent {
   if (node.type === "wikiReference" && node.content?.length === 1 && node.content[0].marks?.length) {
     const {marks, ...label} = node.content[0];
 
     return {...node, marks, content: [label]};
   }
 
-  return node.content ? {...node, content: node.content.map(normalizeWikiMarks)} : node;
+  return node.content ? {...node, content: node.content.map(normalizeDocumentMarks)} : node;
 }
 
 function mapDocumentText(
@@ -232,7 +229,7 @@ class DocumentMarkdownManager extends MarkdownManager {
     const codec = literalCodec(markdown);
     const encoded = markdown.replace(/^.*$/gm, (line) => codec.encode(line, /^ {0,3}~{3,}/.test(line) ? /[&]/g : /[&~]/g));
 
-    return normalizeWikiMarks(mapDocumentText(super.parse(encoded), codec.decode));
+    return normalizeDocumentMarks(mapDocumentText(super.parse(encoded), codec.decode));
   }
 
   override serialize(document: JSONContent): string {

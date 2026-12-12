@@ -242,11 +242,11 @@ test("Workspace cover renders accurate stats without bulk reads, rule selection 
   // 2. Module workspace places version pill beside the Play button.
   const lobby: LobbyRef = await (await request.get(`${API}/module-versions/${versionId}/lobby`)).json();
   await page.goto(`/modules/${lobby.version.module_id}`);
-  const playCluster = page.locator(".ed-play-cluster");
+  const playCluster = page.getByTestId("editor-play-cluster");
   await expect(playCluster).toBeVisible();
-  await expect(playCluster.locator(".ed-version-pill")).toHaveText(/^v\d+$/);
+  await expect(playCluster.getByTestId("editor-version-pill")).toHaveText(/^v\d+$/);
   await expect(playCluster.getByRole("link", { name: "试玩" })).toBeVisible();
-  const versionBox = (await playCluster.locator(".ed-version-pill").boundingBox())!;
+  const versionBox = (await playCluster.getByTestId("editor-version-pill").boundingBox())!;
   const playBox = (await playCluster.getByRole("link", { name: "试玩" }).boundingBox())!;
   expect(Math.abs(versionBox.y - playBox.y)).toBeLessThanOrEqual(4);
   expect(playBox.x - (versionBox.x + versionBox.width)).toBeLessThanOrEqual(16);
@@ -293,7 +293,7 @@ test("Workspace cover renders accurate stats without bulk reads, rule selection 
   ]) {
     await page.setViewportSize(viewport);
     await expect(cover).toBeVisible();
-    await expect(cover.locator(".ed-cover-card")).toHaveCSS("animation-duration", "0s");
+    await expect(cover.getByTestId("editor-cover-card")).toHaveCSS("animation-duration", "0s");
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow, `Rule cover at ${String(viewport.width)}px overflowed horizontally`).toBeLessThanOrEqual(1);
   }

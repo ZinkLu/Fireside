@@ -1,6 +1,6 @@
 import type { ImageView } from "@fireside/api-client";
-import { ModuleCard, type ModuleCardProps } from "@fireside/ui";
-import { toModuleCardCoverImage } from "../../shared/api/mediaImage";
+import { ModuleCard, type ModuleCardProps } from "@fireside/play-ui";
+import { toModuleCardCoverImage } from "@/entities/media";
 
 type Props = Pick<ModuleCardProps, "kicker" | "badge" | "actions" | "note"> & {
   title: string;

@@ -1,3 +1,4 @@
+@layer components {
 /* Indent within the highlighted row. Selection matches the menu and quick-open background. */
 .fs-file-tree {
   --fs-tree-indent: var(--space-4);
@@ -49,7 +50,7 @@
 .fs-file-tree__item.is-drop-after::after {
   content: "";
   position: absolute;
-  z-index: 1;
+  z-index: var(--z-content);
   right: var(--space-2);
   left: calc(var(--space-3) + var(--fs-tree-depth, 0) * var(--fs-tree-indent));
   height: 2px;
@@ -74,3 +75,4 @@
   outline: none;
 }
 .fs-file-tree__empty { margin: 0; padding: var(--space-3) var(--space-4); color: var(--text-3); font: var(--type-caption); }
+}

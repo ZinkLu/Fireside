@@ -1,3 +1,4 @@
+@layer ui-primitives {
 .fs-number-input { display: inline-flex; align-items: stretch; position: relative; min-width: 0; max-width: 100%; }
 .fs-number-input > input[type="number"] { appearance: textfield; width: 100%; min-width: 0; padding-right: 38px; }
 .fs-number-input > input::-webkit-inner-spin-button, .fs-number-input > input::-webkit-outer-spin-button { appearance: none; margin: 0; }
@@ -48,4 +49,5 @@
   transition: transform var(--duration-instant) var(--ease-spring);
 }
 .fs-number-actions > button.fs-btn + button.fs-btn { border-top: 1px solid var(--line); }
-.fs-field .fs-number-input, .form-grid .fs-number-input { width: 100%; }
+.fs-field .fs-number-input { width: 100%; }
+}

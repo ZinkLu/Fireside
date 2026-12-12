@@ -1,0 +1,35 @@
+import { Button, Icon } from "@fireside/ui";
+import { useState } from "react";
+
+/** Artwork is decorative; the scene and speaker labels remain readable without it. */
+export function ImmersiveStage({ speaker, title, time, onBack }: {
+  speaker: { name: string; src: string } | null;
+  title: string;
+  time: string;
+  onBack: () => void;
+}) {
+  const [failedKey, setFailedKey] = useState<string | null>(null);
+  const src = speaker?.src;
+
+  return (
+    <section className="fs-immersive-stage" aria-label="此刻的场景">
+      <div className="fs-immersive-stage__heading">
+        <Button className="fs-story-back" variant="ghost" size="sm" onClick={onBack} title="向上滚动，或按 Page Up">
+          <Icon name="up" size={16} /> 返回事件流
+        </Button>
+        {time && <span className="fs-immersive-stage__eyebrow">{time}</span>}
+        <h2>{title || "故事正在展开"}</h2>
+      </div>
+      {speaker && src && src !== failedKey ? (
+        <img
+          key={src}
+          data-testid="immersive-stage-portrait" className="fs-immersive-stage__portrait"
+          src={src}
+          alt={speaker.name}
+          decoding="async"
+          onError={() => { setFailedKey(src); }}
+        />
+      ) : null}
+    </section>
+  );
+}

@@ -68,11 +68,12 @@ async function unreadOf(page: Page, gameId: string): Promise<number> {
 
 /** Read every story beat this page has not read yet, so the composer returns to the dock. */
 export async function readToLatest(page: Page, gameId: string) {
-  const advance = page.locator(".fs-dock-notice, .fs-dock-advance");
+  const advance = page.locator("[data-testid='dock-notice'], [data-testid='story-advance']");
 
   // Beats can still be arriving when this starts; the durable reading cursor says when the page caught up.
   await expect(async () => {
-    for (let step = 0; step < 20 && (await advance.count()) > 0; step += 1) await advance.first().click();
+    // Auto-advance can dismiss a beat between locating it and clicking. Let the outer assertion recheck the cursor.
+    for (let step = 0; step < 20 && (await advance.count()) > 0; step += 1) await advance.first().click({ timeout: 750 });
 
     expect(await unreadOf(page, gameId)).toBe(0);
     await expect(advance).toHaveCount(0, { timeout: 500 });
@@ -176,7 +177,7 @@ export function watchErrors(page: Page, allowed: RegExp[] = []) {
 
 /** Wait for the full-screen dice tray stage to reveal its result, then click the screen to collapse it into the feed card. */
 export async function collectRollStage(page: Page) {
-  const stage = page.locator(".fs-roll-stage");
+  const stage = page.getByTestId("roll-stage");
   await expect(stage).toBeVisible();
   await expect(stage).toHaveAttribute("data-phase", "revealed");
   await stage.click();

@@ -1,10 +1,10 @@
-import type { World } from "@fireside/api-client";
+import { createWorld } from "@/entities/worlds";
 import { Banner, Button, Dialog, Field, TextArea, TextInput } from "@fireside/ui";
 import { useState } from "react";
 import { useNavigate } from "react-router";
-import { useClient } from "../../shared/api/client";
-import { useAction } from "../../shared/api/useAction";
-import { errorText } from "../../shared/i18n/errors";
+import { useClient } from "@/shared/api/client";
+import { useAction } from "@/entities/mutations";
+import { errorText } from "@/shared/i18n/errors";
 
 export function NewWorldDialog({ onClose }: { onClose: () => void }) {
   const client = useClient();
@@ -12,7 +12,7 @@ export function NewWorldDialog({ onClose }: { onClose: () => void }) {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
 
-  const create = useAction(() => client.POST<World>("/worlds", { body: { name: name.trim(), description: description.trim() } }), {
+  const create = useAction(() => createWorld(client, { name: name.trim(), rules: "", description: description.trim() }), {
     invalidate: [["worlds"]], onSuccess: (world) => { onClose(); void navigate(`/worlds/${world.id}`); }, onError: () => true,
   });
 

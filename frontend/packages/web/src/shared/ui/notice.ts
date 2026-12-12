@@ -17,8 +17,8 @@ export interface Notice {
 export type Notify = (text: string, tone?: Notice["tone"], options?: NoticeOptions) => void;
 
 export const NoticeContext = createContext<{ notify: Notify; dismiss: (key: string) => void }>({
-  notify: () => { /* 没有 Provider 时静默丢弃。 */ },
-  dismiss: () => { /* 没有 Provider 时静默丢弃。 */ },
+  notify: () => { /* Outside the notice provider. */ },
+  dismiss: () => { /* Outside the notice provider. */ },
 });
 
 export const useNotices = () => useContext(NoticeContext);

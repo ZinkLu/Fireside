@@ -17,13 +17,13 @@ async function switchView(page: Page, immersive: boolean) {
 
 async function drainPlayback(page: Page) {
   for (let i = 0; i < 20; i++) {
-    const advance = page.locator(".fs-dock-notice, .fs-dock-advance");
+    const advance = page.locator("[data-testid='dock-notice'], [data-testid='story-advance']");
 
     if (await advance.count() === 0) return;
     await advance.first().click();
   }
 
-  await expect(page.locator(".fs-dock-notice, .fs-dock-advance")).toHaveCount(0);
+  await expect(page.locator("[data-testid='dock-notice'], [data-testid='story-advance']")).toHaveCount(0);
 }
 
 for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
@@ -50,7 +50,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       await expect(input).toHaveAttribute("data-draft-node", "preserved");
       const stage = page.getByRole("region", { name: "此刻的场景" });
       const story = page.getByRole("region", { name: "此刻的故事" });
-      const art = page.locator(".fs-table-backdrop__img:not(.is-leaving)");
+      const art = page.locator("[data-testid='table-backdrop-img']:not([data-leaving])");
       await loaded(art);
       await loaded(stage.getByRole("img", { name: "杜知礼", exact: true }));
       await expect(story).toContainText("风雪封路，先喝一盏热茶。");
@@ -98,7 +98,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       await switchView(page, true);
       await expect(story).toContainText("他指了指门外。");
       await expect.poll(() => failed).toBe(true);
-      await expect(stage.locator("img,.fs-immersive-stage__seal")).toHaveCount(0);
+      await expect(stage.locator("img")).toHaveCount(0);
       await loaded(art);
       await page.screenshot({ path: testInfo.outputPath(`failed-portrait-${viewport.width}.png`) });
       await page.unroute("**/stage-*.webp");
@@ -149,13 +149,13 @@ test("Guest playback and player speech/action drafts survive switching without d
     await action.fill("握紧刀鞘。");
     await switchView(page, true);
     const stage = page.getByRole("region", { name: "此刻的场景" });
-    const art = page.locator(".fs-table-backdrop__img:not(.is-leaving)");
+    const art = page.locator("[data-testid='table-backdrop-img']:not([data-leaving])");
     await loaded(art);
-    const dock = page.locator(".fs-story--immersive > .fs-dock");
+    const dock = page.locator("[data-testid='story-surface'][data-view='immersive'] > [data-testid='story-dock']");
     const composing = await dock.boundingBox();
     const before = await art.getAttribute("src");
     await request.post(`${endpoint}/npc-lines`, { data: { name: "杜知礼", speech: "先听我把事情说清楚。".repeat(100) } });
-    await expect(page.locator(".fs-dock-notice, .fs-dock-advance").first()).toBeVisible();
+    await expect(page.locator("[data-testid='dock-notice'], [data-testid='story-advance']").first()).toBeVisible();
     expect(await dock.boundingBox()).toEqual(composing);
     await request.post(`${endpoint}/scene`, { data: { title: "沈宅", place: "沈宅", members: [seat.id] } });
     await request.post(`${endpoint}/npc-lines`, { data: { name: "沈平", speech: "请进，屋里暖和。" } });

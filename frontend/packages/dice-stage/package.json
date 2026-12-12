@@ -1,0 +1,24 @@
+{
+  "name": "@fireside/dice-stage",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    "./die": "./src/components/diceMesh.ts",
+    "./types": "./src/types.ts",
+    "./physics": "./src/components/rollStagePhysics.ts",
+    "./tray": "./src/components/diceTrayScene.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@fireside/theme": "workspace:*",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.187.0",
+    "typescript": "~5.9.2"
+  }
+}

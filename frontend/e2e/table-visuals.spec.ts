@@ -138,58 +138,58 @@ test("Story Table renders scene backdrop, speaker faces, standing portrait, roll
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`/play/${gameId}`);
 
-    const backdrop = page.locator(".fs-table-backdrop__img");
+    const backdrop = page.getByTestId("table-backdrop-img");
     await expect(backdrop).toBeVisible();
     await expect(backdrop).toHaveAttribute("src", new RegExp(`/api/v1/media/img/${sceneArt.key}/medium\\.webp$`));
 
-    const castImg = page.locator(".fs-cast__row").filter({ hasText: "林青" }).locator(".fs-avatar > img");
+    const castImg = page.getByTestId("cast-row").filter({ hasText: "林青" }).locator("[data-testid='avatar'] > img");
     await expect(castImg).toBeVisible();
     await expect(castImg).toHaveAttribute("src", new RegExp(`/api/v1/media/img/${portrait.key}/${portrait.image.face}\\.webp$`));
 
     // Character without an image falls back cleanly to initial-letter avatar.
-    const fallbackRow = page.locator(".fs-cast__row").filter({ hasText: "周白" });
-    await expect(fallbackRow.locator(".fs-avatar__char")).toHaveText("周");
-    await expect(fallbackRow.locator(".fs-avatar > img")).toHaveCount(0);
+    const fallbackRow = page.getByTestId("cast-row").filter({ hasText: "周白" });
+    await expect(fallbackRow.getByTestId("avatar-char")).toHaveText("周");
+    await expect(fallbackRow.locator("[data-testid='avatar'] > img")).toHaveCount(0);
 
     // Consecutive run: speech line shows 28px speaker face, immediate continuation action does not repeat it.
-    const npcSpeech = page.locator(".fs-line--speech").filter({ hasText: "客官请进。" });
-    const npcAction = page.locator(".fs-line--action").filter({ hasText: "提灯引路" });
-    await expect(npcSpeech.locator(".fs-speaker-cue__face > img")).toHaveAttribute("src", new RegExp(`/api/v1/media/img/${npcPortrait.key}/${npcPortrait.image.face}\\.webp$`));
-    await expect(npcAction.locator(".fs-speaker-cue")).toHaveCount(0);
+    const npcSpeech = page.locator("[data-kind='speech']").filter({ hasText: "客官请进。" });
+    const npcAction = page.locator("[data-kind='action']").filter({ hasText: "提灯引路" });
+    await expect(npcSpeech.locator("[data-testid='speaker-cue'] [role='img'] > img")).toHaveAttribute("src", new RegExp(`/api/v1/media/img/${npcPortrait.key}/${npcPortrait.image.face}\\.webp$`));
+    await expect(npcAction.getByTestId("speaker-cue")).toHaveCount(0);
 
     // The GM opens with an unread roll: collapse its dice stage into the feed card first.
     await collectRollStage(page);
 
     // RollCard renders 48px face avatar.
-    const rollImg = page.locator(".fs-roll--card").filter({ hasText: "听声辨位" }).locator(".fs-roll__avatar > img");
+    const rollImg = page.getByTestId("roll-result").filter({ hasText: "听声辨位" }).locator("[role='img'] > img");
     await expect(rollImg).toBeVisible();
     await expect(rollImg).toHaveAttribute("src", new RegExp(`/api/v1/media/img/${portrait.key}/${portrait.image.face}\\.webp$`));
 
     // The public clue joins the story as a clue cue.
-    await expect(page.locator(".fs-clue-cue").filter({ hasText: "告示" })).toContainText("城门今夜不闭。");
+    await expect(page.getByTestId("clue-cue").filter({ hasText: "告示" })).toContainText("城门今夜不闭。");
 
     // Standing portrait appears on >1360px for active illustrated speaker.
-    const standing = page.locator(".fs-table-portrait__img");
+    const standing = page.getByTestId("table-portrait-img");
     await expect(standing).toBeVisible();
     await expect(standing).toHaveAttribute("src", new RegExp(`/api/v1/media/img/${portrait.key}/medium\\.webp$`));
 
     // GM private whisper panel displays the clue attachment lazily via medium rendition.
     await openPanel(page, "私信");
-    const clueImg = page.locator(".fs-clue-attachment > img");
+    const clueImg = page.locator("[data-testid='clue-attachment'] > img");
     await expect(clueImg).toBeVisible();
     await expect(clueImg).toHaveAttribute("loading", "lazy");
     await expect(clueImg).toHaveAttribute("src", new RegExp(`/api/v1/media/img/${clueArt.key}/medium\\.webp$`));
 
     // Mobile (390px): shares the scene backdrop and does not mount standing portrait.
     await page.setViewportSize({ width: 390, height: 844 });
-    const mobileBackdrop = page.locator(".fs-phone__stage .fs-table-backdrop__img:not(.is-leaving)");
+    const mobileBackdrop = page.locator("[data-testid='story-surface'][data-layout='phone'] [data-testid='table-backdrop-img']:not([data-leaving])");
     await expect(mobileBackdrop).toBeVisible();
     await expect(mobileBackdrop).toHaveAttribute("src", new RegExp(`/api/v1/media/img/${sceneArt.key}/medium\\.webp$`));
-    await expect(page.locator(".fs-table-portrait")).toHaveCount(0);
+    await expect(page.getByTestId("table-portrait")).toHaveCount(0);
 
     // Clearing scene place falls back cleanly to paper with no empty placeholders.
     expect((await request.post(`${API}/games/${gameId}/scene`, { data: { place: null } })).ok()).toBe(true);
-    await expect(page.locator(".fs-phone__stage .fs-table-backdrop")).toHaveCount(0);
+    await expect(page.locator("[data-testid='story-surface'][data-layout='phone'] [data-testid='table-backdrop']")).toHaveCount(0);
 
     expect(errors).toEqual([]);
   } finally {

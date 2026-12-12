@@ -1,3 +1,4 @@
+@layer ui-primitives {
 /* The overflow trigger uses a ghost button and the panel uses .fs-menu from overlays.css. */
 .fs-menu-trigger-wrap { display: inline-flex; }
 .fs-menu-trigger { height: var(--size-control-md); }
@@ -20,4 +21,5 @@
   box-shadow: none;
   color: var(--text-2);
   transform: none;
+}
 }

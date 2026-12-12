@@ -35,7 +35,7 @@ async function visibleThrough(page: Page, area: Locator, info: TestInfo, label: 
   const clip = { x: Math.floor(box.x + box.width - 36), y: Math.floor(box.y + box.height / 2), width: 20, height: 9 };
   const shot = { clip, animations: "disabled" as const };
   const withScene = await page.screenshot({ ...shot, path: info.outputPath(`${label}-with-scene.png`) });
-  const plate = page.locator(".fs-table-backdrop");
+  const plate = page.getByTestId("table-backdrop");
   await plate.evaluate((el) => { el.style.visibility = "hidden"; });
   const withoutScene = await page.screenshot({ ...shot, path: info.outputPath(`${label}-without-scene.png`) });
   await plate.evaluate((el) => { el.style.removeProperty("visibility"); });
@@ -57,7 +57,7 @@ for (const touch of [false, true]) {
       const read = async (): Promise<GameDetail> => (await request.get(endpoint)).json();
       const history = page.getByRole("region", { name: "这一局的记录" });
       const dialogue = page.getByRole("region", { name: "此刻的故事" });
-      const art = page.locator(".fs-table-backdrop__img:not(.is-leaving)");
+      const art = page.locator("[data-testid='table-backdrop-img']:not([data-leaving])");
       const draft = "等叩门声停下，我再开口。";
       const anchor = "他把茶杯放在窗边。";
       const gm = page.getByRole("textbox", { name: "GM 说" });
@@ -65,11 +65,11 @@ for (const touch of [false, true]) {
 
       const settleScene = async () => {
         await expect(art).toHaveCSS("opacity", "1");
-        await expect(page.locator(".fs-table-backdrop__img.is-leaving")).toHaveCount(0);
+        await expect(page.locator("[data-testid='table-backdrop-img'][data-leaving]")).toHaveCount(0);
       };
 
       try {
-        if (touch) await page.addInitScript(() => { localStorage.setItem("fireside:reading-prefs", JSON.stringify({ readSize: "lg" })); });
+        if (touch) await page.addInitScript(() => { localStorage.setItem("fireside.reading-prefs", JSON.stringify({ readSize: "lg" })); });
 
         for (const [place, speaker] of [["春风亭", "杜知礼"], ["沈宅", "沈平"]]) {
           expect((await request.post(`${endpoint}/scene`, { data: { title: place, place } })).ok()).toBe(true);
@@ -130,10 +130,14 @@ for (const touch of [false, true]) {
           await expect(gm).toHaveValue(draft);
           await page.screenshot({ path: info.outputPath("phone-large-text-keyboard-height.png") });
           await page.setViewportSize(viewport);
+          // Mobile Chrome publishes visualViewport.resize after the layout viewport changes.
+          await expect.poll(() => page.evaluate(() => window.visualViewport?.height)).toBe(viewport.height);
+          await expect(gm).toBeInViewport();
+          await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => { done(); }))));
         }
 
         const shortBox = await dialogue.boundingBox();
-        const dock = page.locator(".fs-story--immersive > :is(.fs-phone__dock,.fs-dock)");
+        const dock = page.locator("[data-testid='story-surface'][data-view='immersive'] > :is([data-testid='story-dock'])");
         const dockBox = await dock.boundingBox();
 
         // An arrival changes location while the same mounted input still holds the draft.
@@ -143,10 +147,10 @@ for (const touch of [false, true]) {
         await readToLatest(page, game.id);
         await expect(art).not.toHaveAttribute("src", endArt!);
         await expect(dialogue).toContainText(longText);
-        await expect(page.locator(".fs-immersive-stage__portrait,.fs-immersive-stage__seal")).toHaveCount(0);
+        await expect(page.getByTestId("immersive-stage-portrait")).toHaveCount(0);
         await expect(gm).toHaveValue(draft);
-        expect(await dialogue.boundingBox()).toEqual(shortBox);
-        expect(await dock.boundingBox()).toEqual(dockBox);
+        await expect.poll(() => dialogue.boundingBox()).toEqual(shortBox);
+        await expect.poll(() => dock.boundingBox()).toEqual(dockBox);
         await settleScene();
         await page.screenshot({ path: info.outputPath("04-new-scene-long-dialogue-no-portrait.png") });
         await visibleThrough(page, gm, info, "new-scene-input");

@@ -1,8 +1,8 @@
+import { isJsonObject } from "@fireside/api-client/json";
 import type { JsonObject, JsonValue } from "./json";
 
 // JSON discriminators stay local: node --test imports this module directly (see keyValues.ts).
 const isString = (value: JsonValue): value is string => typeof value === "string";
-const isJsonObject = (value: JsonValue): value is JsonObject => typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** Editor document JSON. Node attributes are extension-owned, open JSON objects. */
 export interface DocumentNode {

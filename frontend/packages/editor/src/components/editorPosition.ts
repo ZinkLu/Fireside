@@ -7,14 +7,6 @@ interface Position {
   scrollTop: number;
 }
 
-function readStorage(key: string): string | null {
-  try { return localStorage.getItem(key); } catch { return null; }
-}
-
-function writeStorage(key: string, value: string): void {
-  try { localStorage.setItem(key, value); } catch { /* Editing still works without storage. */ }
-}
-
 function isStoredPosition(value: unknown): value is Position {
   if (!(value instanceof Object)) return false;
 
@@ -23,21 +15,21 @@ function isStoredPosition(value: unknown): value is Position {
   return Number.isSafeInteger(value.anchor) && Number.isSafeInteger(value.head) && Number.isFinite(value.scrollTop);
 }
 
-function readPosition(key: string): Position | null {
+function readPosition(raw: string | null): Position | null {
   try {
-    const parsed: unknown = JSON.parse(readStorage(key) ?? "null");
+    const parsed: unknown = JSON.parse(raw ?? "null");
 
     return isStoredPosition(parsed) ? parsed : null;
   } catch { return null; }
 }
 
 /** Persist and restore a DocumentEditor's selection and scroll position in localStorage. */
-export function createEditorPositionTracker(storageKey: string, viewportSelector: string): NonNullable<DocumentEditorProps["onMount"]> {
+export function createEditorPositionTracker(storageKey: string, viewportSelector: string, storage: Pick<Storage, "getItem" | "setItem">): NonNullable<DocumentEditorProps["onMount"]> {
   return editor => {
     const viewport = editor.view.dom.closest<HTMLElement>(viewportSelector);
 
     if (!viewport) return;
-    const saved = readPosition(storageKey);
+    const saved = readPosition(storage.getItem(storageKey));
     let focusFrame: number | undefined;
 
     if (saved) {
@@ -63,7 +55,7 @@ export function createEditorPositionTracker(storageKey: string, viewportSelector
       clearTimeout(timer);
       timer = undefined;
 
-      if (pending) writeStorage(storageKey, JSON.stringify(pending));
+      if (pending) storage.setItem(storageKey, JSON.stringify(pending));
       pending = undefined;
     };
 

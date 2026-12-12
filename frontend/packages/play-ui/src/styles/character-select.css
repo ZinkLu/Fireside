@@ -1,0 +1,1091 @@
+@layer components {
+/* Champion-select room: minimal header, seamless hero spotlight, circular selector, and ceremonial launch dock. */
+
+@keyframes fs-spotlight-art-in {
+  from {
+    opacity: 0;
+    transform: scale(1.03) translateX(-6px);
+    filter: blur(3px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateX(0);
+    filter: blur(0);
+  }
+}
+
+@keyframes fs-spotlight-copy-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes fs-crest-orbit-in {
+  from {
+    opacity: 0;
+    transform: rotate(-22deg) scale(0.9);
+  }
+  to {
+    opacity: 1;
+    transform: rotate(0deg) scale(1);
+  }
+}
+
+@keyframes fs-crest-watermark-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+  to {
+    opacity: 0.065;
+    transform: none;
+  }
+}
+
+@keyframes fs-crest-medallion-in {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes fs-medallion-pulse {
+  0%, 100% {
+    opacity: 0.34;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.68;
+    transform: scale(1.055);
+  }
+}
+
+/* Full-viewport non-scrolling room container (viewport host clips overflow while keeping room for outer glows) */
+.fs-pick-page {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.fs-pick-page__head {
+  flex: none;
+}
+
+.fs-pick-page__stage {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.fs-pick-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-5);
+  min-height: var(--size-control-sm);
+}
+
+.fs-pick-head__lead {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  min-width: 0;
+}
+
+.fs-pick-head__back-slot {
+  display: inline-flex;
+  align-items: center;
+}
+
+.fs-pick-head__sep {
+  width: 1px;
+  height: 16px;
+  background: var(--line-strong);
+  flex: none;
+}
+
+.fs-pick-head__lead h1 {
+  margin: 0;
+  color: var(--text);
+  font: 700 clamp(20px, 2vw, 25px)/1.25 var(--font-display);
+  letter-spacing: -0.015em;
+}
+
+.fs-pick-head__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+
+/* Stage pairing the hero spotlight with the bottom selector dock */
+.fs-pick-stage {
+  --spotlight-color: var(--accent);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.fs-pick-page .fs-pick-stage {
+  flex: 1 1 0;
+  min-height: 0;
+  max-height: 690px;
+}
+
+/* Seamless Champion Hero: unified obsidian-ember stage with feathered portrait or architectural seal */
+.fs-spotlight {
+  --spotlight-color: var(--accent);
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: clamp(300px, 41%, 460px) minmax(0, 1fr);
+  height: clamp(440px, 54dvh, 540px);
+  border: 1px solid color-mix(in srgb, var(--spotlight-color) 34%, var(--line));
+  border-radius: var(--radius-lg);
+  background:
+    radial-gradient(ellipse 58% 86% at 22% 50%, color-mix(in srgb, var(--spotlight-color) 18%, transparent), transparent 72%),
+    radial-gradient(ellipse 46% 62% at 96% 106%, color-mix(in srgb, var(--fire) 10%, transparent), transparent 64%),
+    linear-gradient(135deg, color-mix(in srgb, var(--bg-panel) 84%, var(--stage-ground)) 0%, var(--stage-ground) 54%, color-mix(in srgb, var(--bg-panel) 94%, var(--stage-ground)) 100%);
+  box-shadow: var(--shadow-dialog);
+  transition:
+    border-color var(--duration-base) var(--ease-standard),
+    box-shadow var(--duration-base) var(--ease-standard);
+}
+
+.fs-pick-page .fs-spotlight {
+  flex: 1 1 0;
+  min-height: 0;
+  max-height: 580px;
+  height: auto;
+}
+
+.fs-spotlight.is-picked {
+  border-color: color-mix(in srgb, var(--accent-line) 78%, var(--spotlight-color));
+  box-shadow:
+    var(--shadow-dialog),
+    inset 0 1px 0 color-mix(in srgb, var(--accent) 22%, transparent),
+    0 18px 44px -22px color-mix(in srgb, var(--fire) 34%, transparent);
+}
+
+/* Left visual portrait / architectural crest canvas — blends seamlessly into the stage without a vertical seam */
+.fs-spotlight__visual {
+  position: relative;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  background: transparent;
+  animation: fs-spotlight-art-in 360ms var(--ease-dramatic) both;
+}
+
+.fs-spotlight__portrait {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: center top;
+  -webkit-mask-image: linear-gradient(90deg, var(--ink-black) 0%, var(--ink-black) 72%, transparent 100%);
+  mask-image: linear-gradient(90deg, var(--ink-black) 0%, var(--ink-black) 72%, transparent 100%);
+}
+
+.fs-spotlight__scrim {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.fs-spotlight.has-portrait .fs-spotlight__scrim {
+  opacity: 1;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--stage-ground) 24%, transparent) 0%, transparent 24%, transparent 74%, color-mix(in srgb, var(--stage-ground) 56%, transparent) 100%);
+}
+
+/* Restrained architectural emblem showcase when no portrait artwork is uploaded yet */
+.fs-spotlight__crest {
+  position: relative;
+  z-index: var(--z-content);
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+}
+
+.fs-spotlight__orbit {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: clamp(216px, 27dvh, 276px);
+  height: clamp(216px, 27dvh, 276px);
+  pointer-events: none;
+  animation: fs-crest-orbit-in 520ms var(--ease-dramatic) both;
+}
+
+.fs-spotlight__orbit--ring {
+  border-radius: var(--radius-full);
+  border: 1px solid color-mix(in srgb, var(--spotlight-color) 18%, transparent);
+}
+
+.fs-spotlight__orbit--ring::before {
+  content: "";
+  position: absolute;
+  inset: -32px;
+  border-radius: var(--radius-full);
+  border: 1px dashed color-mix(in srgb, var(--spotlight-color) 12%, transparent);
+}
+
+.fs-spotlight__orbit--ring::after {
+  content: "";
+  position: absolute;
+  inset: 28px;
+  border-radius: var(--radius-full);
+  border: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
+}
+
+.fs-spotlight__orbit--diamond {
+  display: grid;
+  place-items: center;
+}
+
+.fs-spotlight__orbit--diamond::before {
+  content: "";
+  position: absolute;
+  inset: 24px;
+  border: 1px solid color-mix(in srgb, var(--spotlight-color) 20%, transparent);
+  transform: rotate(45deg);
+}
+
+.fs-spotlight__orbit--diamond::after {
+  content: "";
+  position: absolute;
+  inset: -14px;
+  border-radius: var(--radius-full);
+  border: 1px dashed color-mix(in srgb, var(--spotlight-color) 12%, transparent);
+}
+
+.fs-spotlight__orbit-frame {
+  position: absolute;
+  inset: 44px;
+  border: 1px solid color-mix(in srgb, var(--line) 90%, transparent);
+  transform: rotate(45deg);
+}
+
+.fs-spotlight__orbit-svg {
+  position: absolute;
+  inset: -6%;
+  display: block;
+  width: 112%;
+  height: 112%;
+  margin: auto;
+  overflow: visible;
+}
+
+.fs-spotlight__orbit-outer {
+  stroke: color-mix(in srgb, var(--spotlight-color) 22%, transparent);
+  stroke-width: 1;
+}
+
+.fs-spotlight__orbit-inner {
+  stroke: color-mix(in srgb, var(--line) 90%, transparent);
+  stroke-width: 1;
+}
+
+.fs-spotlight__orbit-dash {
+  stroke: color-mix(in srgb, var(--spotlight-color) 16%, transparent);
+  stroke-width: 1;
+  stroke-dasharray: 4 6;
+}
+
+.fs-spotlight__orbit-ticks {
+  stroke: color-mix(in srgb, var(--spotlight-color) 40%, transparent);
+  stroke-width: 1.25;
+  stroke-linecap: round;
+}
+
+.fs-spotlight__orbit-cardinal {
+  fill: color-mix(in srgb, var(--spotlight-color) 52%, transparent);
+}
+
+.fs-spotlight__watermark {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: color-mix(in srgb, var(--spotlight-color) 52%, var(--text));
+  opacity: 0.065;
+  font: 700 clamp(188px, 19vw, 258px)/1 var(--font-display);
+  letter-spacing: -0.04em;
+  user-select: none;
+  pointer-events: none;
+  animation: fs-crest-watermark-in 480ms var(--ease-dramatic) both;
+}
+
+.fs-spotlight__medallion {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: clamp(96px, 12.5dvh, 124px);
+  height: clamp(96px, 12.5dvh, 124px);
+  border-radius: var(--radius-full);
+  border: 1.5px solid color-mix(in srgb, var(--spotlight-color) 62%, var(--line-strong));
+  background:
+    radial-gradient(circle at 32% 24%, color-mix(in srgb, var(--spotlight-color) 28%, var(--bg-raised-hover)), color-mix(in srgb, var(--stage-ground) 88%, var(--spotlight-color)));
+  box-shadow:
+    inset 0 1px 0 #ffffff24,
+    0 18px 46px -10px color-mix(in srgb, var(--spotlight-color) 54%, var(--ink-black));
+  animation: fs-crest-medallion-in 380ms var(--ease-enter) both;
+}
+
+.fs-spotlight__medallion-ring {
+  position: absolute;
+  inset: -11px;
+  border-radius: var(--radius-full);
+  border: 1px solid color-mix(in srgb, var(--spotlight-color) 38%, transparent);
+  animation: fs-medallion-pulse 4.4s ease-in-out infinite;
+}
+
+.fs-spotlight__medallion-char {
+  color: var(--text);
+  font: 700 clamp(40px, 5dvh, 48px)/1 var(--font-display);
+  letter-spacing: -0.02em;
+  text-shadow: 0 2px 16px color-mix(in srgb, var(--spotlight-color) 46%, transparent);
+}
+
+.fs-spotlight__medallion-icon {
+  color: var(--text);
+  filter: drop-shadow(0 2px 14px color-mix(in srgb, var(--spotlight-color) 52%, transparent));
+}
+
+/* Right details: top utility row + optically centered editorial dossier */
+.fs-spotlight__body {
+  display: flex;
+  flex-direction: column;
+  padding: clamp(20px, 2.8dvh, 28px) clamp(24px, 3vw, 44px) clamp(22px, 3dvh, 32px) clamp(12px, 1.4vw, 24px);
+  min-width: 0;
+  min-height: 0;
+}
+
+.fs-spotlight__bar-top {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: 28px;
+}
+
+.fs-spotlight__eyebrow {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.fs-spotlight__eyebrow-role {
+  color: var(--text-3);
+  font: 600 12px/18px var(--font-sans);
+  letter-spacing: 0.06em;
+}
+
+.fs-spotlight__pager {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line-subtle);
+  background: color-mix(in srgb, var(--bg-panel) 54%, transparent);
+}
+
+.fs-spotlight__nav {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-instant) var(--ease-standard);
+}
+
+.fs-spotlight__nav:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.fs-spotlight__nav:active {
+  transform: scale(0.92);
+}
+
+.fs-spotlight__nav:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.fs-spotlight__counter {
+  padding: 0 var(--space-2);
+  color: var(--text-2);
+  font: 500 12px/18px var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.fs-spotlight__dossier {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: clamp(16px, 2.4dvh, 24px);
+  max-width: 520px;
+  padding-block: var(--space-3);
+}
+
+.fs-spotlight__copy {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  min-height: 0;
+  animation: fs-spotlight-copy-in 260ms var(--ease-enter) both;
+}
+
+.fs-spotlight__title-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.fs-spotlight__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.fs-spotlight__subtitle {
+  margin: 0;
+  padding-left: calc(4px + var(--space-3));
+  color: color-mix(in srgb, var(--spotlight-color) 36%, var(--text-2));
+  font: 500 13.5px/20px var(--font-sans);
+  letter-spacing: 0.03em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fs-spotlight__bar {
+  flex: none;
+  width: 4px;
+  height: 32px;
+  border-radius: var(--radius-full);
+  background: var(--spotlight-color);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--spotlight-color) 62%, transparent);
+}
+
+.fs-spotlight__name {
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+  color: var(--text);
+  font: 700 clamp(28px, 3vw, 38px)/1.18 var(--font-display);
+  letter-spacing: -0.02em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Reserved min-height keeps the assignment control rock-steady across 1-2 line bios */
+.fs-spotlight__desc {
+  margin: 0;
+  max-width: 30em;
+  min-height: 56px;
+  max-height: clamp(96px, 22dvh, 176px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  color: color-mix(in srgb, var(--text) 92%, var(--text-2));
+  font: 400 16px/28px var(--font-story);
+  overflow-wrap: anywhere;
+}
+
+.fs-spotlight__desc.is-empty {
+  color: transparent;
+  user-select: none;
+}
+
+.fs-spotlight__foot {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--line-subtle);
+}
+
+.fs-spotlight__foot > .fs-seg {
+  max-width: 392px;
+}
+
+.fs-spotlight__note {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 20px;
+  margin-top: 2px;
+  color: var(--text-3);
+  font: 400 13px/20px var(--font-sans);
+}
+
+.fs-spotlight__note.is-empty {
+  visibility: hidden;
+}
+
+.fs-spotlight__note .fs-icon {
+  flex: none;
+  color: var(--spotlight-color);
+}
+
+/* Bottom Circular Selector & Ceremonial Game Start Dock */
+.fs-launch-bar {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-5);
+  border: 1px solid color-mix(in srgb, var(--accent-line) 38%, var(--line-strong));
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--bg-overlay) 90%, var(--stage-ground));
+  backdrop-filter: blur(18px);
+  box-shadow:
+    var(--shadow-dialog),
+    0 0 0 1px color-mix(in srgb, var(--line) 55%, transparent);
+}
+
+.fs-launch-bar__inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-5);
+}
+
+.fs-launch-bar__lineup {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.fs-launch-bar__divider {
+  width: 1px;
+  height: 36px;
+  margin: 0 var(--space-2);
+  background: var(--line-strong);
+  flex: none;
+}
+
+/* Fixed-width pip prevents any horizontal jitter when bolding active names */
+.fs-launch-bar__pip {
+  --pip-color: var(--brass);
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  width: 70px;
+  padding: 5px 3px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+  transition:
+    transform var(--duration-fast) var(--ease-spring),
+    color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard);
+}
+
+.fs-launch-bar__pip::after {
+  content: "";
+  position: absolute;
+  bottom: 2px;
+  left: 50%;
+  width: 16px;
+  height: 2px;
+  border-radius: var(--radius-full);
+  background: var(--pip-color);
+  opacity: 0;
+  transform: translateX(-50%) scaleX(0.4);
+  transition:
+    opacity var(--duration-fast) var(--ease-standard),
+    transform var(--duration-base) var(--ease-spring);
+}
+
+.fs-launch-bar__pip:hover {
+  transform: translateY(-1px);
+  color: var(--text);
+  background: color-mix(in srgb, var(--bg-hover) 85%, transparent);
+}
+
+.fs-launch-bar__pip.is-active {
+  transform: translateY(-2px);
+  color: var(--text);
+  background: color-mix(in srgb, var(--bg-raised-hover) 78%, transparent);
+  border-color: color-mix(in srgb, var(--pip-color) 42%, var(--line-strong));
+}
+
+.fs-launch-bar__pip.is-active::after {
+  opacity: 1;
+  transform: translateX(-50%) scaleX(1);
+}
+
+.fs-launch-bar__pip:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.fs-launch-bar__pip-ring {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+  border-radius: var(--radius-full);
+  border: 1.5px solid transparent;
+  transition:
+    border-color var(--duration-fast) var(--ease-standard),
+    box-shadow var(--duration-base) var(--ease-enter);
+}
+
+.fs-launch-bar__pip.is-open .fs-launch-bar__pip-ring {
+  border-style: dashed;
+  border-color: var(--line-strong);
+}
+
+/* Claimed seat keeps a subtle warm ring so it stays distinct from the currently inspected seat */
+.fs-launch-bar__pip.is-picked .fs-launch-bar__pip-ring {
+  border-color: color-mix(in srgb, var(--accent) 76%, transparent);
+}
+
+.fs-launch-bar__pip.is-active .fs-launch-bar__pip-ring {
+  border-color: color-mix(in srgb, var(--pip-color) 85%, var(--text));
+  box-shadow: 0 0 14px -2px color-mix(in srgb, var(--pip-color) 56%, transparent);
+}
+
+.fs-launch-bar__pip.is-active.is-picked .fs-launch-bar__pip-ring {
+  border-color: var(--accent);
+  box-shadow: 0 0 16px -2px color-mix(in srgb, var(--fire) 62%, transparent);
+}
+
+.fs-launch-bar__pip-badge {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  display: grid;
+  place-items: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 3px;
+  border-radius: var(--radius-full);
+  border: 1.5px solid var(--bg-overlay);
+  background: var(--accent);
+  color: var(--on-accent);
+  font: 700 10px/1 var(--font-sans);
+}
+
+.fs-launch-bar__pip-badge.is-open {
+  background: var(--bg-raised);
+  color: var(--text-2);
+  border-color: var(--line-strong);
+}
+
+.fs-launch-bar__pip-name {
+  max-width: 62px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 500 11.5px/15px var(--font-sans);
+}
+
+.fs-launch-bar__pip.is-active .fs-launch-bar__pip-name,
+.fs-launch-bar__pip.is-picked .fs-launch-bar__pip-name {
+  font-weight: 700;
+  color: var(--text);
+}
+
+.fs-launch-bar__launch {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.fs-launch-bar__copy {
+  display: grid;
+  gap: 2px;
+  text-align: right;
+  min-width: 0;
+}
+
+.fs-launch-bar__headline {
+  color: var(--text);
+  font: 700 14px/20px var(--font-display);
+  white-space: nowrap;
+}
+
+.fs-launch-bar.is-warn .fs-launch-bar__headline {
+  color: var(--warning);
+}
+
+.fs-launch-bar.is-block .fs-launch-bar__headline {
+  color: var(--danger);
+}
+
+.fs-launch-bar__meta {
+  color: var(--text-3);
+  font: 400 12px/18px var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Ceremonial Game Start Button inherits `.fs-d20-btn` from d20-emblem.css; responsive sizing below. */
+
+/* Tablet / medium desktop: keep horizontal 2-column stage while tightening proportions */
+@media (max-width: 960px) {
+  .fs-spotlight {
+    grid-template-columns: clamp(230px, 37%, 320px) minmax(0, 1fr);
+  }
+  .fs-spotlight__body {
+    padding: var(--space-5) var(--space-5) var(--space-5) var(--space-3);
+  }
+  .fs-spotlight__orbit {
+    width: 196px;
+    height: 196px;
+  }
+  .fs-spotlight__orbit--ring::before {
+    inset: -24px;
+  }
+  .fs-spotlight__orbit--diamond::before {
+    inset: 18px;
+  }
+  .fs-spotlight__orbit--diamond .fs-spotlight__orbit-frame {
+    inset: 34px;
+  }
+  .fs-launch-bar {
+    padding: var(--space-3) var(--space-4);
+  }
+  .fs-launch-bar__inner {
+    gap: var(--space-2) var(--space-3);
+  }
+  .fs-launch-bar__pip {
+    width: 62px;
+  }
+  .fs-launch-btn {
+    min-width: 176px;
+    padding: 0 14px 0 8px;
+  }
+}
+
+/* Phone (aligned with Fireside 720px mobile breakpoint): full-bleed portrait stage with docked bottom bar */
+@media (max-width: 720px) {
+  .fs-pick-page__stage {
+    justify-content: stretch;
+  }
+  .fs-pick-stage {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    justify-content: flex-end;
+    gap: 0;
+    height: 580px;
+    border: 1px solid color-mix(in srgb, var(--spotlight-color) 40%, var(--line));
+    border-radius: var(--radius-lg);
+    background:
+      radial-gradient(ellipse 84% 58% at 50% 24%, color-mix(in srgb, var(--spotlight-color) 18%, transparent), transparent 72%),
+      var(--stage-ground);
+    box-shadow: var(--shadow-dialog);
+    touch-action: pan-y;
+    transition:
+      border-color var(--duration-base) var(--ease-standard),
+      box-shadow var(--duration-base) var(--ease-standard);
+  }
+  .fs-pick-page .fs-pick-stage {
+    flex: 1 1 0;
+    min-height: 0;
+    max-height: none;
+    height: auto;
+  }
+  .fs-pick-stage.is-picked {
+    border-color: color-mix(in srgb, var(--accent-line) 80%, var(--spotlight-color));
+    box-shadow:
+      var(--shadow-dialog),
+      inset 0 1px 0 color-mix(in srgb, var(--accent) 22%, transparent),
+      0 18px 44px -22px color-mix(in srgb, var(--fire) 34%, transparent);
+  }
+  .fs-pick-stage > .fs-spotlight {
+    display: contents;
+  }
+  .fs-pick-stage .fs-spotlight__visual {
+    position: absolute;
+    inset: 0;
+    z-index: var(--z-base);
+  }
+  .fs-pick-stage .fs-spotlight__portrait {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  .fs-pick-stage .fs-spotlight__crest {
+    height: 46%;
+    align-self: start;
+    margin-top: var(--space-2);
+    padding: 0 var(--space-4);
+  }
+  .fs-pick-stage .fs-spotlight__orbit {
+    width: 176px;
+    height: 176px;
+  }
+  .fs-pick-stage .fs-spotlight__orbit--ring::before {
+    inset: -20px;
+  }
+  .fs-pick-stage .fs-spotlight__orbit--diamond::before {
+    inset: 16px;
+  }
+  .fs-pick-stage .fs-spotlight__orbit--diamond .fs-spotlight__orbit-frame {
+    inset: 30px;
+  }
+  .fs-pick-stage .fs-spotlight__watermark {
+    font-size: clamp(128px, 34vw, 184px);
+  }
+  .fs-pick-stage .fs-spotlight__medallion {
+    width: 88px;
+    height: 88px;
+  }
+  .fs-pick-stage .fs-spotlight__medallion-char {
+    font-size: 36px;
+  }
+  .fs-pick-stage .fs-spotlight__scrim {
+    opacity: 1;
+    background:
+      linear-gradient(
+        180deg,
+        color-mix(in srgb, var(--stage-ground) 28%, transparent) 0%,
+        transparent 22%,
+        color-mix(in srgb, var(--stage-ground) 44%, transparent) 44%,
+        color-mix(in srgb, var(--stage-ground) 88%, transparent) 72%,
+        color-mix(in srgb, var(--stage-ground) 96%, transparent) 100%
+      );
+  }
+  .fs-pick-stage .fs-spotlight__body {
+    position: relative;
+    z-index: var(--z-content);
+    flex: 0 1 auto;
+    min-height: 0;
+    margin-top: auto;
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-4) var(--space-3);
+  }
+  .fs-pick-stage .fs-spotlight__eyebrow-role {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px var(--space-2);
+    border-radius: var(--radius-full);
+    border: 1px solid color-mix(in srgb, var(--spotlight-color) 36%, var(--line-strong));
+    background: color-mix(in srgb, var(--bg-panel) 78%, transparent);
+    backdrop-filter: blur(8px);
+    color: var(--text-2);
+    font-size: 11.5px;
+    line-height: 16px;
+  }
+  .fs-pick-stage .fs-spotlight__dossier {
+    flex: 0 1 auto;
+    justify-content: flex-end;
+    gap: var(--space-3);
+    max-width: none;
+    padding-block: 0;
+  }
+  .fs-pick-stage .fs-spotlight__copy {
+    gap: var(--space-2);
+  }
+  .fs-pick-stage .fs-spotlight__bar {
+    height: 24px;
+  }
+  .fs-pick-stage .fs-spotlight__name {
+    font-size: clamp(22px, 6vw, 28px);
+  }
+  .fs-pick-stage .fs-spotlight__subtitle {
+    font-size: 12.5px;
+    line-height: 18px;
+  }
+  .fs-pick-stage .fs-spotlight__desc {
+    min-height: 0;
+    max-height: 66px;
+    font-size: 13.5px;
+    line-height: 22px;
+  }
+  .fs-pick-stage .fs-spotlight__foot {
+    gap: 6px;
+    padding-top: var(--space-2);
+    border-top-color: color-mix(in srgb, var(--line) 65%, transparent);
+  }
+  .fs-pick-stage .fs-spotlight__foot > .fs-seg {
+    max-width: none;
+    background: color-mix(in srgb, var(--bg-panel) 78%, transparent);
+    backdrop-filter: blur(12px);
+  }
+  .fs-pick-stage .fs-spotlight__foot > .fs-seg--lg .fs-seg__opt {
+    height: 34px;
+    font-size: 13px;
+  }
+  .fs-pick-stage .fs-spotlight__note {
+    font-size: 12px;
+    line-height: 18px;
+    min-height: 18px;
+  }
+  /* Dock LaunchBar flush to the bottom edge of the stage to avoid double-nested box borders */
+  .fs-pick-stage .fs-launch-bar {
+    position: relative;
+    z-index: var(--z-foreground);
+    flex: none;
+    margin: 0;
+    padding: var(--space-2) var(--space-3) var(--space-3);
+    border: 0;
+    border-top: 1px solid color-mix(in srgb, var(--accent-line) 36%, var(--line-strong));
+    border-radius: 0;
+    background: color-mix(in srgb, var(--bg-overlay) 78%, transparent);
+    backdrop-filter: blur(20px);
+    box-shadow: none;
+  }
+  .fs-pick-stage .fs-launch-bar__inner {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-2);
+  }
+  .fs-pick-stage .fs-launch-bar__lineup {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .fs-pick-stage .fs-launch-bar__lineup::-webkit-scrollbar {
+    display: none;
+  }
+  .fs-pick-stage .fs-launch-bar__pip {
+    flex: none;
+    width: 60px;
+    gap: 3px;
+    padding: 4px 2px 7px;
+  }
+  .fs-pick-stage .fs-launch-bar__pip-name {
+    max-width: 54px;
+    font-size: 11px;
+  }
+  .fs-pick-stage .fs-launch-bar__launch {
+    width: 100%;
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    gap: var(--space-3);
+    margin-left: 0;
+  }
+  .fs-pick-stage .fs-launch-bar__copy {
+    text-align: left;
+    overflow: hidden;
+  }
+  .fs-pick-stage .fs-launch-bar__headline,
+  .fs-pick-stage .fs-launch-bar__meta {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .fs-pick-stage .fs-launch-btn {
+    --d20-socket-size: 26px;
+    --d20-size: 17px;
+    min-width: 156px;
+    height: 42px;
+    padding: 0 12px 0 7px;
+    font-size: 14px;
+    flex: none;
+  }
+  .fs-pick-stage .fs-launch-btn .fs-d20-btn__content {
+    gap: 8px;
+  }
+}
+
+@media (max-width: 480px) {
+  .fs-pick-head__lead h1 {
+    font-size: 18px;
+  }
+  /* Visually hide button text while preserving accessible names for screen readers and tests */
+  .fs-pick-head__actions .fs-btn span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .fs-pick-head__actions .fs-btn {
+    width: var(--size-control-sm);
+    padding: 0;
+    gap: 0;
+  }
+  .fs-pick-stage .fs-launch-bar__meta {
+    display: none;
+  }
+  .fs-pick-stage .fs-launch-btn {
+    min-width: 142px;
+    padding: 0 14px 0 7px;
+  }
+  .fs-pick-stage .fs-launch-btn .fs-d20-btn__arrow {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fs-spotlight__visual,
+  .fs-spotlight__copy,
+  .fs-spotlight__orbit,
+  .fs-spotlight__watermark,
+  .fs-spotlight__medallion,
+  .fs-spotlight__medallion-ring {
+    animation: none !important;
+  }
+  .fs-spotlight__visual {
+    filter: none !important;
+  }
+  .fs-launch-bar__pip:hover,
+  .fs-launch-bar__pip.is-active {
+    transform: none !important;
+  }
+}
+}

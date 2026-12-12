@@ -5,10 +5,10 @@ import {
   moduleThemeVariables,
   type ModuleThemeSpec,
 } from "@fireside/theme";
+import { DieCanvas, type DieSides } from "@fireside/play-ui";
 import {
   Banner,
   Button,
-  DieCanvas,
   Disclosure,
   Icon,
   MotionCard,
@@ -18,7 +18,6 @@ import {
   Tag,
   ThemeScope,
   useReducedMotion,
-  type DieSides,
 } from "@fireside/ui";
 import { useEffect, useState, type CSSProperties } from "react";
 

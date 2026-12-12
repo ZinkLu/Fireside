@@ -22,7 +22,8 @@ This is the main technical document for Fireside; [backend/AGENTS.md](backend/AG
 ### Frontend
 
 - `frontend/` is a pnpm workspace layered `app → pages → widgets → features → entities → shared`.
-- Packages: `web` (the product), `design` (the component gallery), `ui` (base components), `editor` (the document editing kit).
+- `web` and the offline `design` workbench consume the same table, lobby and character views from `play-ui`. `ui` owns business-free primitives, `theme` owns tokens, and `dice-stage` loads its Three.js renderer on demand.
+- `editor` owns document editing and Loro collaboration. `api-client` owns the generated API contract and transport, and `domain` owns shared product types and derivations. Web slices publish their cross-layer API through `index.ts`.
 
 ## UI terminology
 

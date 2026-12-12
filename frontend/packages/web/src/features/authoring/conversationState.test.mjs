@@ -13,7 +13,6 @@ import {
   moveConversationDraft,
   recoverConversationReply,
   sameConversation,
-  targetBasePath,
   targetForEditorContext,
 } from "./conversationState.ts";
 
@@ -43,7 +42,6 @@ test("draft identity separates worlds, sessions and new conversations even for d
 test("module targets never reuse a world session with the same ID", () => {
   const target = { worldId: "", moduleId: "module & A", sessionId: "session+1" };
   assert.notEqual(conversationKey(target), conversationKey({ worldId: target.moduleId, sessionId: target.sessionId }));
-  assert.equal(targetBasePath(target), "/modules/module & A");
   assert.equal(belongsToTarget({ id: "session+1", world_id: "module & A", module_id: null }, target), false);
   assert.equal(belongsToTarget({ id: "session+1", world_id: "module-world", module_id: "other-module" }, target), false);
   assert.equal(belongsToTarget({ id: "session+1", world_id: "module-world", module_id: target.moduleId }, target), true);

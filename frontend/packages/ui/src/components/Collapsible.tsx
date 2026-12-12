@@ -3,8 +3,9 @@ import { Button } from "./Button";
 import { Icon } from "./Icon";
 import "../styles/collapsible.css";
 
-export interface CollapsibleProps {
+export interface CollapsibleProps extends React.ComponentPropsWithoutRef<"section"> {
   summary: ReactNode;
+  triggerClassName?: string;
   children?: ReactNode;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -13,14 +14,14 @@ export interface CollapsibleProps {
   unmountWhenClosed?: boolean;
 }
 
-export function Collapsible({ summary, children, open: controlledOpen, onOpenChange, defaultOpen = false, className = "", unmountWhenClosed = false }: CollapsibleProps) {
+export function Collapsible({ summary, children, triggerClassName, open: controlledOpen, onOpenChange, defaultOpen = false, className = "", unmountWhenClosed = false, ...attributes }: CollapsibleProps) {
   const [internalOpen, setInternalOpen] = useState(defaultOpen);
   const open = controlledOpen ?? internalOpen;
   const id = useId();
 
   return (
-    <section className={`fs-collapsible ${className}`} data-open={open ? "true" : "false"}>
-      <Button className="fs-collapsible-trigger" aria-expanded={open} aria-controls={id} onClick={() => {
+    <section {...attributes} className={`fs-collapsible ${className}`} data-open={open ? "true" : "false"}>
+      <Button className={`fs-collapsible-trigger ${triggerClassName ?? ""}`} aria-expanded={open} aria-controls={id} onClick={() => {
         if (controlledOpen === undefined) setInternalOpen(!open);
         onOpenChange?.(!open);
       }}>

@@ -1,7 +1,7 @@
 import { attributeKind, attributeKindLabels, attributeText, isBoolean, isNumber, isString, parseAttributeNumber, type EditableAttributeKind, type JsonObject, type JsonValue } from "@fireside/domain";
 import { Checkbox, Select, TextInput } from "@fireside/ui";
 import { useId, useState } from "react";
-import { KeyValueTable, type KeyValueCell } from "../../shared/ui/KeyValueTable";
+import { KeyValueTable, type KeyValueCell } from "@/entities/attributes";
 
 const NEW_KINDS = (["text", "number", "boolean"] as const).map((value) => ({ value, label: attributeKindLabels[value] }));
 const NUMBER_HINT = "填写数字，例如 12 或 -3.5";
@@ -32,7 +32,7 @@ function AttributeValue({ value, label, disabled, onChange }: KeyValueCell<JsonV
 
   if (isNumber(value)) return <NumberValue value={value} label={label} disabled={disabled} onChange={onChange} />;
 
-  if (isBoolean(value)) return <Checkbox checked={value} aria-label={label} label={value ? "是" : "否"} disabled={disabled} onChange={onChange} />;
+  if (isBoolean(value)) return <Checkbox className="key-value-check" checked={value} aria-label={label} label={value ? "是" : "否"} disabled={disabled} onChange={onChange} />;
 
   return <code className="key-value-fixed" title="这个值在这里保持原样，可以改名或移除">{attributeText(value)}</code>;
 }
@@ -58,9 +58,9 @@ export function EntryAttributes({ attributes, onChange, disabled }: {
     displayValue={attributeText}
     namePlaceholder="名称，如 阵营"
     addition={{
-      kind: <Select<EditableAttributeKind> aria-label="新属性的类型" value={kind} options={NEW_KINDS} disabled={disabled} onChange={setKind} />,
+      kind: <Select<EditableAttributeKind> className="key-value-select" triggerClassName="key-value-control" aria-label="新属性的类型" value={kind} options={NEW_KINDS} disabled={disabled} onChange={setKind} />,
       render: (control) => kind === "boolean"
-        ? <Checkbox checked={checked} aria-label={control.label} label={checked ? "是" : "否"} disabled={control.disabled} onChange={setChecked} />
+        ? <Checkbox className="key-value-check" checked={checked} aria-label={control.label} label={checked ? "是" : "否"} disabled={control.disabled} onChange={setChecked} />
         : <TextInput value={text} aria-label={control.label} disabled={control.disabled} placeholder={kind === "number" ? "数字" : "值"}
           inputMode={kind === "number" ? "decimal" : undefined} aria-invalid={!value.ready && value.problem ? true : undefined}
           onChange={setText} onKeyDown={control.onKeyDown} />,

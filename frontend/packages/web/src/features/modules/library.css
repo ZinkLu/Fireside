@@ -1,0 +1,97 @@
+@layer features {
+/* Shared page spacing for the lobby view. Cards and grids live in @fireside/play-ui. */
+.lobby-page,
+.lobby-current,
+.lobby-content {
+  min-width: 0;
+}
+
+.lobby-recent {
+  margin-bottom: var(--space-4);
+}
+
+.lobby-recent summary {
+  margin: 0;
+  min-height: var(--size-control-md);
+}
+
+.lobby-recent__list {
+  align-content: start;
+  padding: var(--space-1);
+}
+
+.lobby-recent__more {
+  display: grid;
+  gap: var(--space-1);
+  justify-items: start;
+  padding: var(--space-1);
+}
+
+@media (max-width: 900px) {
+  .lobby-recent__list {
+    max-height: min(50dvh, 18rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
+@media (min-width: 901px) {
+  .hearth-workspace > .route-motion-host:has(.lobby-recent) {
+    width: 100%;
+  }
+
+  /* Use the left margin first so the main column stays centered when there is room. */
+  .lobby-page:has(.lobby-recent) {
+    --menu-width: clamp(11rem, 15vw, 13rem);
+    display: grid;
+    grid-template-columns: minmax(calc(var(--menu-width) + var(--desk-gap)), 1fr) minmax(0, var(--page-max)) minmax(0, 1fr);
+    grid-template-areas: ". heading ." "recent content .";
+    align-items: start;
+  }
+
+  .lobby-page > header { grid-area: heading; }
+  .lobby-page:has(.lobby-current) {
+    grid-template-areas: ". heading ." "recent current ." ". content .";
+  }
+  .lobby-current { grid-area: current; }
+  .lobby-content { grid-area: content; }
+  .lobby-recent {
+    grid-area: recent;
+    justify-self: end;
+    width: var(--menu-width);
+    height: min(50dvh, 18rem);
+    min-height: 0;
+    margin: 0 var(--desk-gap) 0 0;
+  }
+  .lobby-page:has(.lobby-current) .lobby-recent {
+    contain: size;
+    align-self: stretch;
+    height: auto;
+  }
+}
+
+.home-section {
+  margin-top: var(--space-10);
+}
+
+.home-section--lead {
+  margin-top: 0;
+}
+
+.lobby-page:not(:has(.lobby-current)) .lobby-content > .hearth-setup-hint:first-child {
+  margin-top: 0;
+}
+
+.hearth-setup-hint + .home-section--lead {
+  margin-top: var(--space-6);
+}
+
+.module-card-scope {
+  display: flex;
+  height: 100%;
+}
+
+.module-card-scope > :first-child {
+  width: 100%;
+}
+}

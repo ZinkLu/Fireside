@@ -16,7 +16,6 @@ export interface ConversationDraft {
 export const emptyConversationDraft: ConversationDraft = { content: "", mode: "edit", webSearch: false, searchQuery: "" };
 export const conversationKey = (target: ConversationTarget) => JSON.stringify(target.moduleId ? ["module", target.moduleId, target.sessionId ?? ""] : [target.worldId, target.sessionId ?? ""]);
 export const scopeKey = (target: ConversationTarget) => target.moduleId ? `module:${target.moduleId}` : `world:${target.worldId}`;
-export const targetBasePath = (target: ConversationTarget) => target.moduleId ? `/modules/${target.moduleId}` : `/worlds/${target.worldId}`;
 export const sessionTarget = (session: Pick<AuthoringSession, "id" | "world_id" | "module_id">): ConversationTarget => session.module_id ? { worldId: "", moduleId: session.module_id, sessionId: session.id } : { worldId: session.world_id, sessionId: session.id };
 export const belongsToTarget = (session: Pick<AuthoringSession, "id" | "world_id" | "module_id"> | undefined, target: ConversationTarget) => Boolean(session && scopeKey(sessionTarget(session)) === scopeKey(target));
 export const sameConversation = (left: ConversationTarget, right: ConversationTarget) => conversationKey(left) === conversationKey(right);

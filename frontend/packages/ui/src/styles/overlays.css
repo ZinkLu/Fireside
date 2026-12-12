@@ -1,3 +1,4 @@
+@layer ui-primitives {
 /* Menus, dropdowns, scrims, dialogs, and drawers. */
 
 @keyframes fs-popover-below {
@@ -111,5 +112,6 @@
 .fs-drawer__body { flex: 1; min-height: 0; overflow: auto; padding: var(--space-3) var(--space-4) var(--space-4); }
 /* Pin drawer tabs to the edge and scroll their content independently. */
 .fs-drawer__body:has(> .fs-tabset) { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
-.fs-drawer__body:has(> .fs-phone__sheet > .fs-col__fill) { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+.fs-drawer__body--fill { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
 .fs-drawer__body > .fs-tabset { flex: 1; }
+}
