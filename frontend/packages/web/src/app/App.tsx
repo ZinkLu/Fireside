@@ -8,7 +8,7 @@ import { HomePage } from "@/pages/home";
 import { NotFoundPage } from "@/pages/notFound";
 import { ClientProvider } from "@/shared/api/ClientProvider";
 import { DOCUMENT_WORKSPACE_ROUTE_ID, VIEWPORT_FIT_HANDLE, WIDE_WINDOW_HANDLE } from "@/entities/navigation";
-import { useAppTheme } from "@/entities/preferences";
+import { FIRESIDE_THEME } from "@fireside/theme";
 import { NoticeProvider } from "@/shared/ui/NoticeProvider";
 import { LaunchTransitionProvider } from "@/features/launch";
 import { AppShell } from "./AppShell";
@@ -62,7 +62,7 @@ const router = createBrowserRouter([{ element: <><ScrollRestoration /><Outlet />
 ]}]);
 
 function AppThemeRoot({ children }: { children: ReactNode }) {
-  const { theme } = useAppTheme();
+  const theme = FIRESIDE_THEME;
 
   useEffect(() => applyModuleTheme(document.documentElement, theme), [theme]);
 

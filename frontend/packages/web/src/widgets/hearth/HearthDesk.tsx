@@ -7,7 +7,7 @@ import { Link } from "react-router";
 import { useGame, useGameEvents } from "@/entities/play";
 import { SeatAvatar, seatColorOf } from "@/features/cast";
 import { gameViewKey } from "@/shared/api/qk";
-import { useAppTheme } from "@/entities/preferences";
+import { FIRESIDE_THEME } from "@fireside/theme";
 import { readingSpans } from "@fireside/domain/reading";
 
 function titleParts(title: string) {
@@ -33,7 +33,7 @@ export function CurrentGame({ summary, module, menu }: { summary: GameSummary; m
   const events = useGameEvents(summary.id, gameViewKey(detail.data));
   const game = detail.data;
   const parts = titleParts(module?.title ?? summary.title);
-  const { theme } = useAppTheme();
+  const theme = FIRESIDE_THEME;
   const latest = events.data?.filter((e) => ["speech", "action", "narration"].includes(e.kind)).at(-1);
   const who = latest ? (latest.kind === "narration" ? "GM" : speakerOf(game?.seats ?? [], latest)) : undefined;
   const href = `/play/${encodeURIComponent(summary.id)}`;

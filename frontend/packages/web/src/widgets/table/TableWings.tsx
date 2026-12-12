@@ -187,10 +187,6 @@ export function TopBar() {
   const leftHasUnread = layout.leftPanels.some((key) => Boolean(layout.unread[key]));
   const rightHasUnread = layout.rightPanels.some((key) => Boolean(layout.unread[key]));
 
-  const themePresets = useMemo(
-    () => layout.themePresets.map((preset) => ({ id: preset.id, name: preset.name, accentColor: preset.colors.accent })),
-    [layout.themePresets],
-  );
 
   return (
     <TableTopBar
@@ -212,12 +208,6 @@ export function TopBar() {
       } : undefined}
       optionsMenu={(
         <TableOptionsMenu
-          themeId={layout.theme.id}
-          themeName={layout.theme.name}
-          themeAccentColor={layout.theme.colors.accent}
-          themePresets={themePresets}
-          onSelectThemePreset={layout.onSelectThemePreset}
-          onSelectCustomColor={layout.onSelectCustomColor}
           readSize={prefs.readSize}
           onChangeReadSize={(readSize) => { update({ readSize }); }}
           footerAction={!data.isGuest && data.game.gm ? { label: "调用记录", icon: "archive", onClick: actions.onTraces } : undefined}

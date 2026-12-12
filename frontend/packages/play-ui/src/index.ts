@@ -126,7 +126,6 @@ export {
   TableTopBar,
   UnreadDot,
   type TableOptionsMenuProps,
-  type TableThemePresetOption,
   type TableTopBarProps,
   type TableTopBarWings,
   type UnreadDotProps,

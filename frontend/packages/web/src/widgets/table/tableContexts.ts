@@ -80,9 +80,7 @@ export interface TableLayout {
   onChangeMessageTab: (next: MessageSubTab) => void;
   seen: ReadonlySet<string>;
   theme: ModuleThemeSpec;
-  themePresets: readonly ModuleThemeSpec[];
-  onSelectThemePreset: (presetId: string) => void;
-  onSelectCustomColor: (hex: string) => void;
+
 }
 
 export const TableLayoutContext = createContext<TableLayout | null>(null);

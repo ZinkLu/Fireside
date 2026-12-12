@@ -1,5 +1,4 @@
 import { paceLabels } from "@fireside/domain";
-import { MODULE_THEME_PRESETS } from "@fireside/theme";
 import {
   MOCK_DEMO_ROUNDS,
   PREVIEW_ROLL_PRESETS,
@@ -51,12 +50,6 @@ export const PACE_OPTIONS: { value: PreviewPace; label: string }[] = [
   { value: "active", label: paceLabels.active },
   { value: "paused", label: paceLabels.paused },
 ];
-
-export const THEME_PRESET_OPTIONS = MODULE_THEME_PRESETS.map((preset) => ({
-  id: preset.id,
-  name: preset.name,
-  accentColor: preset.colors.accent,
-}));
 
 export function leftKeysFor(role: PreviewRole, scenario: PreviewScenario): LeftKey[] {
   if (scenario === "ended") {

@@ -23,7 +23,7 @@ import {
   type TableLayoutState,
   useIsPhone,
 } from "@/widgets/table";
-import { useAppTheme } from "@/entities/preferences";
+import { FIRESIDE_THEME } from "@fireside/theme";
 
 export function useTablePanels(game: GameDetail) {
   const isPhone = useIsPhone();
@@ -32,7 +32,6 @@ export function useTablePanels(game: GameDetail) {
   const roleMode = roleModeOf(game);
   const leftPanels = leftPanelsFor(game);
   const rightPanels = rightPanelsFor(game);
-  const tableTheme = useAppTheme();
   const [savedLayout] = useState(() => readTableLayoutPrefs(game.id));
   const [chosenLeft, setChosenLeft] = useState<LeftPanelKey | null>(null);
   const [chosenRight, setChosenRight] = useState<RightPanelKey | null>(null);
@@ -227,10 +226,7 @@ export function useTablePanels(game: GameDetail) {
     messageTab,
     onChangeMessageTab: handleChangeMessageTab,
     seen,
-    theme: tableTheme.theme,
-    themePresets: tableTheme.presets,
-    onSelectThemePreset: tableTheme.setPreset,
-    onSelectCustomColor: tableTheme.setCustomColor,
+    theme: FIRESIDE_THEME,
   };
 
   const observeEvent = (event: GameEvent) => {

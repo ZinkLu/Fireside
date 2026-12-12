@@ -1,4 +1,3 @@
-import { type ModuleThemeSpec } from "@fireside/theme";
 import {
   Button,
   Icon,
@@ -18,7 +17,7 @@ import {
   type PreviewRollFormula,
   type PreviewScenario,
 } from "./tablePreviewData";
-import { ROLE_OPTIONS, SCENARIO_OPTIONS, PREVIEW_ROLL_OPTIONS, THEME_PRESET_OPTIONS, labelFor } from "./tablePreviewModel";
+import { ROLE_OPTIONS, SCENARIO_OPTIONS, PREVIEW_ROLL_OPTIONS, labelFor } from "./tablePreviewModel";
 import { PreviewReference } from "./PreviewReference";
 import { PreviewInteraction } from "./PreviewInteraction";
 import { PreviewSeats } from "./PreviewSeats";
@@ -26,13 +25,7 @@ import { PreviewStory } from "./PreviewStory";
 import { useTablePreview } from "./useTablePreview";
 import "./table-preview.css";
 
-export function TablePreviewView({
-  theme,
-  onSelectTheme,
-}: {
-  theme: ModuleThemeSpec;
-  onSelectTheme: (themeId: string) => void;
-}) {
+export function TablePreviewView() {
   const preview = useTablePreview();
 
   const {
@@ -105,11 +98,6 @@ export function TablePreviewView({
             }}
             optionsMenu={(
               <TableOptionsMenu
-                themeId={theme.id}
-                themeName={theme.name}
-                themeAccentColor={theme.colors.accent}
-                themePresets={THEME_PRESET_OPTIONS}
-                onSelectThemePreset={onSelectTheme}
                 readSize={sizeChoice}
                 onChangeReadSize={setSizeChoice}
                 footerAction={role !== "player" ? { label: "调用记录", icon: "archive", onClick: () => { flashToast("预览：打开调用记录弹窗"); } } : undefined}

@@ -23,7 +23,7 @@ import { useAction } from "@/entities/mutations";
 import { stageImageUrl } from "@/entities/media";
 import { errorText } from "@/shared/i18n/errors";
 import { APP_MODULES } from "@/entities/navigation";
-import { useAppTheme } from "@/entities/preferences";
+import { FIRESIDE_THEME } from "@fireside/theme";
 import { useLaunchTransition } from "@/features/launch";
 import { QueryState } from "@/entities/queries";
 
@@ -204,7 +204,7 @@ function Lobby({ versionId, lobby }: { versionId: string; lobby: LobbyData }) {
   const aiPlayerCount = playerEntries.filter((entry) => occupantOf(entry.entityId) === "ai").length;
   const openPlayerCount = playerEntries.filter((entry) => occupantOf(entry.entityId) === "open").length;
 
-  const { theme } = useAppTheme();
+  const theme = FIRESIDE_THEME;
 
   const mineHeadline = mineEntry
     ? (mineEntry.role === "gm" ? "你担任 GM" : `你扮演 ${mineEntry.name}`)

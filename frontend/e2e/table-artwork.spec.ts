@@ -98,6 +98,6 @@ test("Normal motion expands one themed fire ring before entering the table", asy
   await expect(page.getByTestId("launch-curtain")).toHaveCount(0);
 
   await page.getByRole("button", { name: "牌桌选项" }).click();
-  await page.getByRole("region", { name: "切换全局主题色" }).getByRole("button", { name: "赤红夜城", exact: true }).click();
-  await expect(page.getByTestId("table-layout")).toHaveAttribute("data-module-theme", "cyberpunk-red");
+  await expect(page.getByRole("radiogroup", { name: "阅读字号" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "切换全局主题色" })).toHaveCount(0);
 });
