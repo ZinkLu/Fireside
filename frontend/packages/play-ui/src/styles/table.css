@@ -1814,8 +1814,7 @@
   display: block;
   width: 100%;
   max-height: 300px;
-  object-fit: cover;
-  object-position: 50% 18%;
+  object-fit: contain;
 }
 
 /* Clue picture in private threads, clue lists and notebooks (thumb/medium srcset, lazy). Handouts stay whole. */

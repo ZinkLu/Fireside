@@ -8,7 +8,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useClient } from "@/shared/api/client";
 import { scopedImageResolver } from "@/entities/media";
-import { documentLabel } from "@/shared/i18n/documentLabels";
+import { documentLabel } from "@fireside/play-ui";
 import { QueryState } from "@/entities/queries";
 
 interface ResourceScope { kind: "module" | "game"; id: string }

@@ -5,12 +5,13 @@ import pytest
 
 
 def test_platform_types_and_author_defined_schema():
-    assert [t.key for t in base_world_schema().doc_types] == ["text", "character", "item"]
+    assert [t.key for t in base_world_schema().doc_types] == ["text", "character", "item", "table_ui"]
     type_def = DocumentTypeSchema(key="ship", label="Ship")
     assert [t.key for t in resolve_rule_schema("ships", extra_doc_types=[type_def]).doc_types] == [
         "text",
         "character",
         "ship",
+        "table_ui",
     ]
 
 

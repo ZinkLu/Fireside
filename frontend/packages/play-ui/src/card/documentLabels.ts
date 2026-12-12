@@ -1,5 +1,6 @@
 // Localized document field labels keyed by attribute or property name.
 const labels = new Map(Object.entries({
+  Basics: "基本信息", Combat: "战斗", abilities: "六项属性", Proficiencies: "熟练项", Equipment: "装备", Spellcasting: "施法", "Table UI": "角色卡外观",
   Creature: "生物", Feat: "专长", Species: "种族", Class: "职业", inventory: "随身装备", prepared_spells: "已准备法术",
   Text: "正文", Character: "人物", Item: "物件", Weapon: "武器", Armor: "护甲", Spell: "法术",
   skill_modifiers: "技能调整值", expertise: "专精", tool_proficiencies: "工具熟练项", skill_conditions: "技能适用条件",
@@ -17,6 +18,9 @@ const labels = new Map(Object.entries({
   senses: "感官", languages: "语言", resistances: "抗性", immunities: "免疫", vulnerabilities: "易伤", gear: "装备",
   movement_speeds: "其他移动速度", movement_options: "条件移动速度", hover: "悬浮", passive_perception: "被动察觉",
   school: "法术学派", classes: "职业列表", components: "施法成分", material: "材料成分", ritual: "仪式",
+  athletics: "运动", acrobatics: "体操", sleight_of_hand: "巧手", stealth: "隐匿", arcana: "奥秘", history: "历史",
+  investigation: "调查", nature: "自然", religion: "宗教", animal_handling: "驯兽", insight: "洞悉", medicine: "医药",
+  perception: "察觉", survival: "求生", deception: "欺瞒", intimidation: "威吓", performance: "表演", persuasion: "游说",
   attack: "攻击方式", projectiles: "基础投射物数量", target_kind: "目标类型", effect_modifier: "效果调整值",
   spell_save_dc: "法术豁免 DC", spell_attack_bonus: "法术攻击加值", spell_slots: "法术位", heroic_inspiration: "英雄激励",
   attacks: "攻击", features: "特性", armor_class: "护甲等级公式", ac_bonus: "护甲等级加值",

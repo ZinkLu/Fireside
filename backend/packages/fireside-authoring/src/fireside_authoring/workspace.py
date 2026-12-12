@@ -16,7 +16,7 @@ from fireside_kernel.text import normalize_name
 
 from fireside_models.authoring import Citation, Proposal, Snapshot
 from fireside_models.ids import AuthoringProposalId
-from fireside_models.world import Entity, TreeNode, document_paths
+from fireside_models.world import Entity, TableUiMeta, TreeNode, document_paths
 
 UNFILED = "__unfiled__"
 EXCERPT_CHARS = 200
@@ -194,6 +194,7 @@ class WorkspaceView:
             "id": entity.id,
             "name": clip(entity.name, 120),
             "type": clip(entity.doc_type, 64),
+            **({"meta": entity.meta.model_dump()} if isinstance(entity.meta, TableUiMeta) else {}),
             "path": clip(self.path(entity), 240),
             "summary": clip(entity.summary, 80),
             "body_lines": body_lines(entity),

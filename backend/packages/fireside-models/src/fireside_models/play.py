@@ -21,6 +21,7 @@ from fireside_models.ids import (
     SeatId,
 )
 from fireside_models.media import ImageView
+from fireside_models.rule import PropertyKind
 
 SeatRole = Literal["gm", "player", "npc"]
 OccupantKind = Literal["ai", "human"]
@@ -382,6 +383,18 @@ class SeatPublic(FrozenModel):
     model_id: str | None
 
 
+class CardField(FrozenModel):
+    key: str
+    group: str
+    kind: PropertyKind
+
+
+class TableUiView(FrozenModel):
+    version: Literal[1] = 1
+    xml: str
+    assets: dict[str, ImageView]
+
+
 class SeatDetail(FrozenModel):
     """Character details available to the controller and GM."""
 
@@ -394,6 +407,8 @@ class SeatDetail(FrozenModel):
     note: str
     #: Live attributes of the character document: frozen values overlaid by runtime state.
     state: tuple[StateItem, ...]
+    state_fields: tuple[CardField, ...] = ()
+    state_aliases: dict[str, str] = Field(default_factory=dict)
     images: dict[MediaAssetId, ImageView] = Field(default_factory=dict)
 
 
@@ -424,6 +439,7 @@ class GmDesk(FrozenModel):
 
 
 class GameView(FrozenModel):
+    table_ui: TableUiView | None = None
     id: GameId
     module_id: ModuleId
     module_version_id: ModuleVersionId

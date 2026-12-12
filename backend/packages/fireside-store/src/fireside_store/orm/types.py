@@ -83,7 +83,7 @@ class JsonOf(TypeDecorator[T], Generic[T]):
     def process_result_value(self, value: Any, dialect: Dialect) -> T | None:
         if value is None:
             return None
-        return _adapter(self.tp).validate_json(value)
+        return _adapter(self.tp).validate_json(value, context={"stored": True})
 
     @override
     def __repr__(self) -> str:

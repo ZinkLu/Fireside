@@ -28,7 +28,7 @@ def live_attributes(entity: Entity, overlay: Mapping[str, Mapping[str, JsonValue
     return {**entity.attributes, **overlay.get(entity.id, {})}
 
 
-def _property(snapshot: RuleSnapshot | None, doc: Entity, key: str) -> PropertySchema | None:
+def state_property(snapshot: RuleSnapshot | None, doc: Entity, key: str) -> PropertySchema | None:
     if snapshot is None:
         return None
     wanted_type = normalize_name(doc.doc_type)
@@ -47,7 +47,7 @@ def checked_attribute(snapshot: RuleSnapshot | None, doc: Entity, key: str, valu
     The key the frozen document already uses wins, so the overlay replaces that value instead of shadowing it.
     Keys without a declared property are free-form runtime attributes. A null value clears the runtime override.
     """
-    prop = _property(snapshot, doc, key)
+    prop = state_property(snapshot, doc, key)
     names = {normalize_name(key)} | ({normalize_name(n) for n in (prop.key, *prop.aliases)} if prop else set())
     stored = next((k for k in doc.attributes if k == key), None) or next(
         (k for k in doc.attributes if normalize_name(k) in names), None
@@ -63,9 +63,9 @@ def checked_attribute(snapshot: RuleSnapshot | None, doc: Entity, key: str, valu
 def module_doc_refs(content: ModuleContent) -> dict[str, Entity]:
     """Every unambiguous reference to a module document: its path, then unique names and aliases."""
     dirs = document_paths(content.file_tree)
-    refs = {"/".join((*dirs.get(e.id, ()), e.name)): e for e in content.entities}
-    counts = Counter(normalize_name(n) for e in content.entities for n in {e.name, *e.aliases})
-    for entity in content.entities:
+    refs = {"/".join((*dirs.get(e.id, ()), e.name)): e for e in content.play_entities}
+    counts = Counter(normalize_name(n) for e in content.play_entities for n in {e.name, *e.aliases})
+    for entity in content.play_entities:
         for ref in (entity.name, *entity.aliases):
             if counts[normalize_name(ref)] == 1:
                 refs.setdefault(ref, entity)

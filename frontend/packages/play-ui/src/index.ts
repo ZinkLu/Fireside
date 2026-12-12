@@ -266,3 +266,9 @@ export { TableColumns, TableWing } from "./components/TableColumns";
 export { TableStoryFrame } from "./components/TableStoryFrame";
 
 export { ImmersiveStage } from "./components/ImmersiveStage";
+
+export { CharacterSheet, SheetFields, type SheetSeat } from "./card/CharacterSheet";
+
+export { CharacterCard } from "./card/CharacterCard";
+
+export { documentLabel } from "./card/documentLabels";

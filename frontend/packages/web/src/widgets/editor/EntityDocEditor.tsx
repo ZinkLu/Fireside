@@ -4,7 +4,7 @@ import { parseAttributeValue } from "@fireside/domain/json";
 import workspaceEditorStyles from "./workspace-editor.module.css";
 import { createDocument, formatAttrValue, seatOptionOf, type SeatOption } from "@/entities/documents";
 import { restoreDocument } from "@/entities/modules";
-import { documentLabel } from "@/shared/i18n/documentLabels";
+import { documentLabel } from "@fireside/play-ui";
 import type { ApiError, Entity, RuleDocumentSchema, DocProperty } from "@fireside/api-client";
 import { type JsonValue } from "@fireside/domain";
 import { DocumentEditor, type DocumentMention, type ResolvedDocumentMention } from "@fireside/editor";

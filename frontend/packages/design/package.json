@@ -13,11 +13,12 @@
   "dependencies": {
     "@fireside/domain": "workspace:*",
     "@fireside/editor": "workspace:*",
+    "@fireside/play-ui": "workspace:*",
     "@fireside/theme": "workspace:*",
     "@fireside/ui": "workspace:*",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
-    "@fireside/play-ui": "workspace:*"
+    "yaml": "^2.9.1"
   },
   "devDependencies": {
     "@types/react": "^19.2.0",

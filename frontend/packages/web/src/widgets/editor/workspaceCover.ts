@@ -162,7 +162,7 @@ export function computeWorkspaceCoverStats(
     folderCount,
     referenceCount,
     schemaTypeCount: schema.doc_types.length,
-    castCount: docs.reduce((sum, doc) => sum + (doc.meta?.seat ? 1 : 0), 0),
+    castCount: docs.reduce((sum, doc) => sum + (doc.meta && "seat" in doc.meta && doc.meta.seat ? 1 : 0), 0),
     typeBreakdown,
   };
 }

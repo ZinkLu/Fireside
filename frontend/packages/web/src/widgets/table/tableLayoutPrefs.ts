@@ -12,6 +12,7 @@ import {
 export { clampWingWidth, resolveTableWidths, TABLE_WING_LIMITS, type TableWingWidths, type WingSide };
 
 export interface TableLayoutPrefs extends TableWingWidths {
+  cardView?: "module" | "native";
   leftCollapsed?: boolean;
   rightCollapsed?: boolean;
 }
@@ -51,6 +52,8 @@ export function parseTableLayoutPrefs(raw: string | null): TableLayoutPrefs {
 
     const result: TableLayoutPrefs = { leftWidth, rightWidth };
 
+    if (parsed.cardView === "module" || parsed.cardView === "native") result.cardView = parsed.cardView;
+
     if (isBoolean(parsed.leftCollapsed)) result.leftCollapsed = parsed.leftCollapsed;
 
     if (isBoolean(parsed.rightCollapsed)) result.rightCollapsed = parsed.rightCollapsed;
@@ -78,6 +81,10 @@ export function writeTableLayoutPrefs(gameId: string, prefs: TableLayoutPrefs): 
     leftWidth: clampWingWidth("left", prefs.leftWidth),
     rightWidth: clampWingWidth("right", prefs.rightWidth),
   };
+
+  const view = prefs.cardView ?? readTableLayoutPrefs(gameId).cardView;
+
+  if (view) normalized.cardView = view;
 
   if (prefs.leftCollapsed !== undefined) normalized.leftCollapsed = prefs.leftCollapsed;
 

@@ -123,6 +123,8 @@ class RuleService(BaseService):
         if not title.strip():
             raise ValidationError("Rule title is required")
         keys = [dt.key for dt in doc_types]
+        if "table_ui" in keys:
+            raise ValidationError("table_ui is a reserved document type")
         if len(keys) != len(set(keys)) or "text" in keys or any(not k.strip() for k in keys):
             raise ValidationError("Rule document types must be unique and text is reserved")
         for definition in doc_types:
@@ -147,6 +149,7 @@ class RuleService(BaseService):
         return await self.get(system)
 
     async def install_snapshot(self, snapshot: RuleSnapshot) -> None:
+        await self.world_service.validate_layouts(snapshot.documents)
         if await self.rule_snapshots.rule(snapshot.system) is None:
             rule = await self._metadata(snapshot.system, snapshot.title, snapshot.doc_types)
             copied = copy_world_content(snapshot.documents, rule.world_id)
@@ -159,6 +162,8 @@ class RuleService(BaseService):
 
     async def install(self, folder: RuleFolder) -> Rule:
         rule = await self._metadata(folder.system, folder.title, folder.doc_types)
+        docs, _ = folder_documents(folder.entries, rule.world_id)
+        await self.world_service.validate_layouts(docs)
         existing = {e.name: e for e in await self.entities.list(rule.world_id)}
         tree: list[TreeNode] = []
         folders: dict[tuple[str, ...], str] = {}
@@ -173,6 +178,7 @@ class RuleService(BaseService):
                 summary=entry.summary,
                 attributes=entry.attributes,
                 avatar_ref=entry.avatar_ref,
+                meta=entry.meta,
             )
             if previous:
                 await self.entities.save(entity)

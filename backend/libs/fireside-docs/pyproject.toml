@@ -6,6 +6,7 @@ license = "Apache-2.0"
 requires-python = ">=3.12,<3.15"
 dependencies = [
     "fireside-kernel",
+    "tinycss2>=1.4",
     "pydantic>=2.9.0",
     "loro>=1.18.0,<2",
     "markdown-it-py>=3.0.0",

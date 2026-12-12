@@ -15,7 +15,7 @@ from fireside_authoring.validation import validate_operations
 from fireside_authoring.workspace import ReadLedger, clip, compact, limited_items
 from fireside_models.authoring import AuthoringTarget, BeforeState, Citation, Operation, Proposal, Snapshot
 from fireside_models.ids import AuthoringSessionId, EntityId, new_authoring_proposal_id
-from fireside_models.world import Entity, TreeNode
+from fireside_models.world import Entity, TableUiMeta, TreeNode
 
 if TYPE_CHECKING:
     from fireside_authoring.staging.area import StagedBody, StagedCreation, StagedDocument, StagedFields
@@ -67,6 +67,7 @@ def compile_creation_ops(
                 doc_type=created.doc_type,
                 summary=created.summary or None,
                 aliases=created.aliases or None,
+                meta=created.meta,
                 attributes=created.attributes or None,
                 body_markdown=created.current_markdown,
                 temp_id=temp_id,
@@ -108,6 +109,7 @@ def compile_update_ops(
             name=entity.name,
             doc_type=entity.doc_type,
             summary=entity.summary,
+            meta=entity.meta if isinstance(entity.meta, TableUiMeta) else None,
             attributes=entity.attributes,
             aliases=entity.aliases,
             body_markdown=body.base_markdown if body is not None else entity.body_markdown,
@@ -120,6 +122,7 @@ def compile_update_ops(
                 doc_type=fld.doc_type if fld else None,
                 summary=fld.summary if fld else None,
                 aliases=fld.aliases if fld else None,
+                meta=fld.meta if fld else None,
                 attributes=fld.attributes if fld else None,
                 body_markdown=body_markdown,
                 before=before,

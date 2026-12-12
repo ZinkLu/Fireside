@@ -21,7 +21,7 @@ from fireside_authoring.service.references import build_link_catalog
 from fireside_authoring.service.worlds import validate_tree
 from fireside_models.authoring import BeforeState, Operation, OperationConflict, OperationResolution, Proposal, Snapshot
 from fireside_models.ids import EntityId
-from fireside_models.world import Entity, StoredBody, TreeNode
+from fireside_models.world import Entity, StoredBody, TableUiMeta, TreeNode
 
 BodyLoader = Callable[[EntityId], Awaitable[StoredBody | None]]
 
@@ -39,6 +39,7 @@ class PlannedOperation:
     aliases: tuple[str, ...] | None = None
     attributes: dict[str, JsonValue] | None = None
     description: str | None = None
+    meta: TableUiMeta | None = None
     body_mode: Literal["none", "delta", "replace"] = "none"
     body_delta: bytes | None = None
     body_markdown: str | None = None
@@ -59,6 +60,7 @@ class _BodyPlanOutcome:
     detail: str | None = None
     live_frontiers: bytes | None = None
     resolved_ours_md: str | None = None
+    merged_md: str | None = None
 
 
 def _hash_payload(payload: object) -> str:
@@ -77,6 +79,7 @@ def _workspace_fingerprint(name: str, description: str) -> str:
 def _ours_snapshot(op: Operation) -> BeforeState:
     return BeforeState(
         name=op.name,
+        meta=op.meta,
         body_markdown=op.body_markdown,
         doc_type=op.doc_type,
         summary=op.summary,
@@ -142,7 +145,7 @@ def _merge_entity_fields(
     conflicting: list[str] = []
     details: list[str] = []
 
-    for field_name in ("name", "doc_type", "summary", "aliases"):
+    for field_name in ("name", "doc_type", "summary", "aliases", "meta"):
         proposed = getattr(op, field_name)
         if proposed is None:
             continue
@@ -263,8 +266,10 @@ async def _merge_entity_body(
         )
         if body_result.status == "clean":
             return _BodyPlanOutcome(
-                clean_mode="delta",
-                delta=delta_bytes,
+                # A changed asset map must be validated against the merged XML atomically.
+                clean_mode="replace" if op.meta is not None else "delta",
+                merged_md=body_result.merged_markdown,
+                delta=delta_bytes if op.meta is None else None,
                 base_md=body_result.base_markdown,
                 ours_md=body_result.ours_markdown,
                 theirs_md=body_result.theirs_markdown,
@@ -330,12 +335,28 @@ def _resolve_update_body(
         if "body_markdown" in conflict_set:
             resolved_md = body.resolved_ours_md if body.resolved_ours_md is not None else op.body_markdown
             return ("replace" if resolved_md is not None else "none"), None, resolved_md
-        return body.clean_mode, body.delta, (op.body_markdown if body.clean_mode == "replace" else None)
+        return (
+            body.clean_mode,
+            body.delta,
+            (
+                (body.merged_md if body.merged_md is not None else op.body_markdown)
+                if body.clean_mode == "replace"
+                else None
+            ),
+        )
     if res.body_markdown is not None:
         return "replace", None, res.body_markdown
     if "body_markdown" in conflict_set:
         return "none", None, None
-    return body.clean_mode, body.delta, (op.body_markdown if body.clean_mode == "replace" else None)
+    return (
+        body.clean_mode,
+        body.delta,
+        (
+            (body.merged_md if body.merged_md is not None else op.body_markdown)
+            if body.clean_mode == "replace"
+            else None
+        ),
+    )
 
 
 def _apply_update_resolution(
@@ -361,6 +382,7 @@ def _apply_update_resolution(
             doc_type=_pick_str(op.doc_type if "doc_type" in conflict_set else clean_fields.get("doc_type")),
             summary=_pick_str(op.summary if "summary" in conflict_set else clean_fields.get("summary")),
             aliases=_pick_aliases(op.aliases if "aliases" in conflict_set else clean_fields.get("aliases")),
+            meta=op.meta if "meta" in conflict_set or "meta" in clean_fields else None,
             attributes=_pick_attrs(op.attributes if "attributes" in conflict_set else clean_fields.get("attributes")),
             body_mode=body_mode,
             body_delta=body_delta,
@@ -385,6 +407,7 @@ def _apply_update_resolution(
         summary=_pick_str(manual_val("summary")),
         aliases=_pick_aliases(manual_val("aliases")),
         attributes=_pick_attrs(manual_val("attributes")),
+        meta=op.meta if "meta" in clean_fields else None,
         body_mode=body_mode,
         body_delta=body_delta,
         body_markdown=body_md,
@@ -431,6 +454,7 @@ def _build_update_conflict(
             summary=before.summary if before and include("summary") else None,
             aliases=before.aliases if before and include("aliases") else None,
             attributes=before.attributes if before and include("attributes") else None,
+            meta=before.meta if before and include("meta") else None,
             body_markdown=body.base_md if has_body else None,
         ),
         ours=BeforeState(
@@ -439,6 +463,7 @@ def _build_update_conflict(
             summary=op.summary if include("summary") else None,
             aliases=op.aliases if include("aliases") else None,
             attributes=op.attributes if include("attributes") else None,
+            meta=op.meta if include("meta") else None,
             body_markdown=body.ours_md if has_body else None,
         ),
         theirs=BeforeState(
@@ -447,6 +472,7 @@ def _build_update_conflict(
             summary=live.summary if include("summary") else None,
             aliases=live.aliases if include("aliases") else None,
             attributes=live.attributes if include("attributes") else None,
+            meta=live.meta if include("meta") and isinstance(live.meta, TableUiMeta) else None,
             body_markdown=body.theirs_md if has_body else None,
         ),
         current_fingerprint=fp,
@@ -510,9 +536,12 @@ async def _plan_update_entity(
             summary=_pick_str(clean_fields.get("summary")),
             aliases=_pick_aliases(clean_fields.get("aliases")),
             attributes=_pick_attrs(clean_fields.get("attributes")),
+            meta=op.meta if "meta" in clean_fields else None,
             body_mode=body.clean_mode,
             body_delta=body.delta,
-            body_markdown=op.body_markdown if body.clean_mode == "replace" else None,
+            body_markdown=(body.merged_md if body.merged_md is not None else op.body_markdown)
+            if body.clean_mode == "replace"
+            else None,
             expected_body_frontiers=body.live_frontiers if body.clean_mode == "delta" else None,
             expected_fingerprint=fp if body.clean_mode != "delta" else None,
         )

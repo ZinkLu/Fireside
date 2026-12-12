@@ -65,3 +65,11 @@ test("parseTableLayoutPrefs validates JSON payloads and falls back safely on cor
     { leftWidth: TABLE_WING_LIMITS.left.min, rightWidth: TABLE_WING_LIMITS.right.max },
   );
 });
+
+test("card mode is scoped to layout and ignores unknown modes", () => {
+  for (const cardView of ["native", "module"]) {
+    assert.equal(parseTableLayoutPrefs(JSON.stringify({ cardView })).cardView, cardView);
+  }
+
+  assert.equal(parseTableLayoutPrefs('{"cardView":"custom"}').cardView, undefined);
+});

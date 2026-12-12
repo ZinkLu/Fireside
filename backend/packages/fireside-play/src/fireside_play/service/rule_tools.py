@@ -95,7 +95,7 @@ class RuleToolService(BaseService):
         labels = {source.snapshot_id: source.name for source in content.sources}
         rewrites = {
             (e.source.snapshot_id, e.source.document_id): e
-            for e in content.entities
+            for e in content.play_entities
             if e.source and e.source.snapshot_id in labels
         }
 
@@ -121,7 +121,7 @@ class RuleToolService(BaseService):
             query,
             exclude=set(rewrites),
             # Module documents that stand for no world document are found too, and dropped below.
-            limit=_LIBRARY_LIMIT + len(content.entities),
+            limit=_LIBRARY_LIMIT + len(content.play_entities),
         )
         entries = []
         for hit in found.hits:
@@ -135,14 +135,14 @@ class RuleToolService(BaseService):
     async def read_world(self, game_id: GameId, snapshot_id: str, document_id: EntityId) -> Entity:
         _, content = await self._game(game_id)
         if snapshot_id in {s.snapshot_id for s in content.sources}:
-            for entity in content.entities:
+            for entity in content.play_entities:
                 if entity.source and (entity.source.snapshot_id, entity.source.document_id) == (
                     snapshot_id,
                     document_id,
                 ):
                     return entity
             doc = await self.worlds.source_document(snapshot_id, document_id)
-            if doc:
+            if doc and doc.doc_type != "table_ui":
                 return doc
         raise NotFound("world document", document_id)
 
@@ -256,7 +256,7 @@ class RuleToolService(BaseService):
         does not bind is left out rather than shown empty.
         """
         counts: dict[SnapshotKind, object] = {
-            "module": {"doc_types": type_counts(entity.doc_type for entity in content.entities)}
+            "module": {"doc_types": type_counts(entity.doc_type for entity in content.play_entities)}
         }
         if content.sources:
             world = world_docs(content, await self._world(content))
@@ -265,5 +265,5 @@ class RuleToolService(BaseService):
                 "doc_types": type_counts(doc.doc_type for doc in world),
             }
         if rule is not None:
-            counts["rule"] = {"title": rule.title, "doc_types": type_counts(RULE_DOC_TYPE for _ in rule.documents)}
+            counts["rule"] = {"title": rule.title, "doc_types": type_counts(RULE_DOC_TYPE for _ in rule.play_documents)}
         return counts

@@ -1,3 +1,4 @@
+import { CardPreview } from "./CardPreview";
 import {
   Button,
   Icon,
@@ -62,6 +63,7 @@ export function TablePreviewView() {
           </div>
         ) : null}
         <div className="wb-table-bar__meta">
+          <CardPreview />
           {canReplayScenario ? (
             <Button size="sm" variant="ghost" onClick={() => { applyPreviewState(role, scenario); }}>
               重放本态

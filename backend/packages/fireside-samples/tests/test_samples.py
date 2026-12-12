@@ -120,7 +120,10 @@ def test_spring_pavilion_binds_every_character_scene_and_title_page_image():
     }
 
     cover = "assets/P01-snowbound-baiyang.webp"
-    assert set(manifest) == expected_portraits | expected_default_locations | expected_alt_locations | {cover}
+    assert set(manifest) == expected_portraits | expected_default_locations | expected_alt_locations | {
+        cover,
+        "assets/U01-character-card-bg.webp",
+    }
     assert set(sample.asset_files) == set(manifest)
     portraits = {path: item for path, item in manifest.items() if item.role == "portrait"}
     scenes = {path: item for path, item in manifest.items() if item.role == "scene"}

@@ -19,7 +19,7 @@ from fireside_docs.collaboration import initial_body_state
 from fireside_docs.fork import import_update_and_project
 from fireside_models.world import StoredBody
 from fireside_models.llm import CallContext
-from fireside_models.rule import DocumentTypeSchema, PropertySchema, RuleDocumentSchema
+from fireside_models.rule import base_world_schema, DocumentTypeSchema, PropertySchema, RuleDocumentSchema
 from fireside_models.world import Entity, TreeNode, World
 
 NOW = datetime.now(UTC)
@@ -600,3 +600,28 @@ async def test_immediate_validation_caps_operations_at_30_and_completion_check_c
     )
     feedback = await staging.completion_check(ledger)()
     assert feedback is not None and "Staged proposal validation failed" in feedback
+
+
+async def test_table_ui_rejects_bad_styles_and_updates_xml_and_assets_together():
+    host, staging, _, _, snapshot = build_harness([])
+    staging.schema = base_world_schema()
+    fields = {"name": "Layout", "doc_type": "table_ui"}
+    xml = '<character_card version="1" style="background:url(asset:paper)"><field key="hp"/></character_card>'
+    meta = json.dumps({"version": 1, "assets": {"paper": "med_demo"}})
+    feedback = await err(
+        host, "create_document", **fields, body_markdown=xml.replace("background", "position"), meta=meta
+    )
+    assert "position" in feedback and "character_card" in feedback and "style" in feedback
+    await ok(host, "create_document", **fields, body_markdown=xml, meta=meta)
+    assert "paper" in await err(host, "set_document_fields", doc="new:1", meta='{"assets":{}}')
+    assert "paper" in await ok(host, "read_document", doc="new:1")
+    await ok(
+        host,
+        "set_document_fields",
+        doc="new:1",
+        meta=meta.replace("paper", "ink"),
+        body_markdown=xml.replace("paper", "ink"),
+    )
+    [op] = staging.compile_operations(snapshot)
+    assert op.meta.assets == {"ink": "med_demo"}
+    assert "asset:ink" in op.body_markdown

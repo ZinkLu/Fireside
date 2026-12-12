@@ -752,7 +752,8 @@ class AuthoringService(BaseService):
     ) -> str | None:
         if op.action == "update_entity" and op.entity_id is not None:
             has_fields = any(
-                v is not None for v in (plan.name, plan.doc_type, plan.summary, plan.aliases, plan.attributes)
+                v is not None
+                for v in (plan.name, plan.doc_type, plan.summary, plan.aliases, plan.attributes, plan.meta)
             )
             track_rename = rename_affected if plan.name is not None else None
             if plan.body_mode == "delta" and plan.body_delta is not None:
@@ -782,6 +783,7 @@ class AuthoringService(BaseService):
                         name=plan.name,
                         doc_type=plan.doc_type,
                         summary=plan.summary,
+                        meta=plan.meta,
                         attributes=plan.attributes,
                         body_markdown=None,
                         aliases=list(plan.aliases) if plan.aliases is not None else None,
@@ -794,6 +796,7 @@ class AuthoringService(BaseService):
                     name=plan.name,
                     doc_type=plan.doc_type,
                     summary=plan.summary,
+                    meta=plan.meta,
                     attributes=plan.attributes,
                     body_markdown=plan.body_markdown if plan.body_mode == "replace" else None,
                     aliases=list(plan.aliases) if plan.aliases is not None else None,
@@ -876,6 +879,7 @@ class AuthoringService(BaseService):
                 aliases=plan.aliases if plan.aliases is not None else (op.aliases or ()),
                 doc_type=plan.doc_type if plan.doc_type is not None else (op.doc_type or "text"),
                 summary=plan.summary if plan.summary is not None else (op.summary or ""),
+                meta=op.meta,
                 attributes=plan.attributes if plan.attributes is not None else (op.attributes or {}),
                 body_markdown=plan.body_markdown if plan.body_markdown is not None else (op.body_markdown or ""),
                 parent_id=op.parent_id,
@@ -968,6 +972,7 @@ class AuthoringService(BaseService):
                 name=op.name,
                 doc_type=op.doc_type,
                 summary=op.summary,
+                meta=op.meta,
                 attributes=op.attributes,
                 body_markdown=op.body_markdown,
                 aliases=list(op.aliases) if op.aliases is not None else None,
@@ -1016,6 +1021,7 @@ class AuthoringService(BaseService):
                 aliases=op.aliases or (),
                 doc_type=op.doc_type or "text",
                 summary=op.summary or "",
+                meta=op.meta,
                 attributes=op.attributes or {},
                 body_markdown=op.body_markdown or "",
                 parent_id=op.parent_id,

@@ -1,7 +1,7 @@
 import playStyles from "./play.module.css";
 import { qk } from "@/shared/api/qk";
 import { readGameRules, searchGameRules, useGameBook } from "@/entities/play";
-import { documentLabel } from "@/shared/i18n/documentLabels";
+import { documentLabel } from "@fireside/play-ui";
 import type { GameDetail, ImageView, ModuleBook, ModuleBookEntry } from "@fireside/api-client";
 import type { JsonObject } from "@fireside/domain";
 import { DocumentEditor } from "@fireside/editor";

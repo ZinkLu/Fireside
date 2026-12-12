@@ -260,7 +260,7 @@ class TableService(BaseService):
         target_id = EntityId((doc_ref or "").strip())
         if not target_id:
             raise ValidationError("Supply a document ID for this world source.")
-        for entity in content.entities:
+        for entity in content.play_entities:
             if entity.source and (entity.source.snapshot_id, entity.source.document_id) == (
                 source_snapshot_id,
                 target_id,
@@ -311,7 +311,7 @@ class TableService(BaseService):
         if doc_ref is None or not doc_ref.strip():
             if default_doc_id is None:
                 raise ValidationError("Specify a frozen document when selecting an image.")
-            current = (await self.game_service.version(game)).content.entity(default_doc_id)
+            current = (await self.game_service.version(game)).content.play_entity(default_doc_id)
             if current is None:
                 raise ValidationError("Unknown scene document.")
             return current, current.id
@@ -348,7 +348,7 @@ class TableService(BaseService):
         if not query:
             return None
         content = (await self.game_service.version(game)).content
-        characters = [entity for entity in content.entities if entity.doc_type == "character"]
+        characters = [entity for entity in content.play_entities if entity.doc_type == "character"]
         exact = [entity.id for entity in characters if entity.name.casefold() == query]
         if len(exact) == 1:
             return exact[0]

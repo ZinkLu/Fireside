@@ -125,7 +125,7 @@ class Handoff:
 def documents_by_path(content: ModuleContent) -> dict[str, Entity]:
     """Module documents by directory path."""
     dirs = document_paths(content.file_tree)
-    return {"/".join((*dirs.get(e.id, ()), e.name)): e for e in content.entities}
+    return {"/".join((*dirs.get(e.id, ()), e.name)): e for e in content.play_entities}
 
 
 def _search_note(found: Search, doc_type: str | None) -> str:
@@ -550,7 +550,7 @@ class TurnTools:
         if left:
             parts.append(f"left: {', '.join(left)}")
         presence = f" ({'; '.join(parts)})" if parts else ""
-        doc = self.content.entity(game.scene.place) if game.scene.place is not None else None
+        doc = self.content.play_entity(game.scene.place) if game.scene.place is not None else None
         if doc is None:
             image = "selected" if game.scene.image is not None else "none"
             return f"Scene updated{presence} (place: none, image: {image})."

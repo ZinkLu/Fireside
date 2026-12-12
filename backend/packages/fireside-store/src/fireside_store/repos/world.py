@@ -125,7 +125,19 @@ class WorldRepository(BaseEntityRepository[WorldEntity]):
 
     async def source_document(self, snapshot_id: str, document_id: EntityId) -> Entity | None:
         row = await self._session.get(SourceDocumentEntity, (snapshot_id, document_id))
-        return row.document if row else None
+        # Layouts may only be read through the projection cascade or a complete archive.
+        return row.document if row and row.document.doc_type != "table_ui" else None
+
+    async def table_uis(self, ids: Sequence[str]) -> dict[str, Entity]:
+        if not ids:
+            return {}
+        source = SourceDocumentEntity
+        rows = await self._execute(
+            select(source.snapshot_id, source.document).where(
+                source.snapshot_id.in_(ids), func.json_extract(source.document, "$.doc_type") == "table_ui"
+            )
+        )
+        return dict(rows.all())
 
     async def source_doc_types(self, ids: Sequence[str]) -> builtins.list[str]:
         """The document types that occur in these world snapshots, in alphabetical order."""
@@ -133,7 +145,10 @@ class WorldRepository(BaseEntityRepository[WorldEntity]):
             return []
         doc_type = func.json_extract(SourceDocumentEntity.document, "$.doc_type")
         rows = await self._execute(
-            select(doc_type).where(SourceDocumentEntity.snapshot_id.in_(ids)).distinct().order_by(doc_type)
+            select(doc_type)
+            .where(SourceDocumentEntity.snapshot_id.in_(ids), doc_type != "table_ui")
+            .distinct()
+            .order_by(doc_type)
         )
         return list(rows.scalars())
 
@@ -155,7 +170,7 @@ class WorldRepository(BaseEntityRepository[WorldEntity]):
                 func.json_extract(WorldSnapshotEntity.edition, "$.name"),
             )
             .join(WorldSnapshotEntity, WorldSnapshotEntity.id == SourceDocumentEntity.snapshot_id)
-            .where(SourceDocumentEntity.snapshot_id.in_(ids))
+            .where(SourceDocumentEntity.snapshot_id.in_(ids), func.json_extract(doc, "$.doc_type") != "table_ui")
         )
         if query.strip():
             found = await self._index.search(

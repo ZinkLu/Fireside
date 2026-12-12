@@ -19,7 +19,7 @@ import { useAction } from "@/entities/mutations";
 import { errorText } from "@/shared/i18n/errors";
 import { ConfirmButton } from "@/shared/ui/ConfirmButton";
 import { useGameAction } from "./api";
-import { SeatCardView } from "./CardPanel";
+import { CardToggle, SeatCardView } from "./CardPanel";
 import { seatColorOf } from "@/features/cast";
 import { GmTools } from "./GmTools";
 import { KnowledgePanel } from "./KnowledgePanel";
@@ -45,6 +45,7 @@ export function GmPanel({ game, seats }: { game: GameDetail; seats: readonly Sea
   const pace = useGameAction<GamePace>(game.id, (client, value) => setPace(client, game.id, { pace: value }));
   const end = useGameAction<undefined>(game.id, (client) => endGame(client, game.id), { successText: "这一局结束了" });
   const others = seats.filter((seat) => seat.role !== "gm");
+  const inspected = dialog?.kind === "view" ? seats.find((seat) => seat.seat_id === dialog.seat.seat_id) : null;
   const close = () => { setDialog(null); };
 
   // SAFETY: Object.keys enumerates exactly the keys of the exhaustive `paceLabels: Readonly<Record<GamePace, string>>` contract from @fireside/domain.
@@ -109,14 +110,15 @@ export function GmPanel({ game, seats }: { game: GameDetail; seats: readonly Sea
       {dialog?.kind === "reveal" ? <RevealDialog game={game} seat={dialog.seat} onClose={close} /> : null}
       {dialog?.kind === "roll" ? <RollDialog game={game} seat={dialog.seat} onClose={close} /> : null}
       {dialog?.kind === "state" ? <StateDialog game={game} seat={dialog.seat} onClose={close} /> : null}
-      {dialog?.kind === "view" ? (
-        <Dialog open onClose={close} title={dialog.seat.name}>
+      {inspected ? (
+        <Dialog open onClose={close} title={inspected.name}>
           <div className="fs-panel-stack">
-            <SeatCardView seat={dialog.seat} seatColor={seatColorOf(game.seats, dialog.seat.seat_id)} image={tableImageOf(game.images, dialog.seat.entity_id)} />
+            <CardToggle />
+            <SeatCardView seat={inspected} seatColor={seatColorOf(game.seats, inspected.seat_id)} image={tableImageOf(game.images, inspected.entity_id)} />
             <PanelSection title="GM 透露">
-              <KnowledgePanel game={game} seatId={dialog.seat.seat_id} />
+              <KnowledgePanel game={game} seatId={inspected.seat_id} />
             </PanelSection>
-            <NotePanel game={game} seat={dialog.seat} />
+            <NotePanel game={game} seat={inspected} />
           </div>
         </Dialog>
       ) : null}

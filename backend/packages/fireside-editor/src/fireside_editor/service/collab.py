@@ -31,6 +31,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from fireside_docs.live import LiveBody
+from fireside_docs.table_ui import validate_xml
 from fireside_docs.wiki_grammar import targets
 from fireside_ioc import BaseService
 from fireside_kernel.context import write_transaction
@@ -43,6 +44,7 @@ from fireside_editor.config import CollabConfig
 from fireside_models.collab import DocumentAck, DocumentChange, DocumentSync
 from fireside_models.events import BodyChanged, BodyReset, ContainerRemoved, DocumentRemoved
 from fireside_models.ids import EntityId, WorldId
+from fireside_models.world import TableUiMeta
 from fireside_store.repos.docs import DocumentBodyRepository
 from fireside_store.repos.world import EntityRepository
 
@@ -76,6 +78,7 @@ class _Room:
     #: A module reference that has no body of its own yet: its first change of text turns it into a rewrite. Until
     #: then edits that leave the text as it was are acknowledged without being stored.
     pristine: bool = False
+    layout: bool = False
     members: dict[str, DocumentListener] = field(default_factory=dict)
     #: Pushes waiting for the commit of the next store.
     waiters: list[asyncio.Future[DocumentAck]] = field(default_factory=list)
@@ -215,6 +218,16 @@ class DocumentRooms(BaseService):
         if room is None or room.closed or member not in room.members or room.body is None:
             # The room closed under the member (reset, shutdown) or it never joined: it must subscribe again.
             raise DocumentOutOfSync
+        if room.layout:
+            # Never broadcast or persist a partially valid XML edit. Import into a disposable
+            # copy first, keeping the acknowledged body intact if validation fails.
+            document = await self._db(lambda: self.entities.get(entity_id))
+            if room.closed or document is None or not isinstance(document.meta, TableUiMeta):
+                raise DocumentOutOfSync
+            candidate = LiveBody.hydrate(room.loaded().snapshot()[0])
+            if candidate.receive(update).pending:
+                raise DocumentOutOfSync
+            validate_xml(candidate.markdown(), document.meta.assets)
         received = room.body.receive(update)
         if received.pending:
             logger.warning("document update out of sync entity=%s member=%s", entity_id, member)
@@ -281,6 +294,7 @@ class DocumentRooms(BaseService):
             raise NotFound("document", room.entity_id)
         room.container_id = entity.container_id
         room.markdown = entity.body_markdown
+        room.layout = entity.doc_type == "table_ui"
         room.pristine = bool(entity.source and not entity.source.overridden)
         if not stored.snapshot and not stored.updates:
             # A document that never stored a body gets its deterministic seed stored now, in this transaction, so the

@@ -34,6 +34,7 @@ from fireside_authoring.markdown.module import (
     parse_module_sources,
 )
 from fireside_authoring.service.worlds import validate_tree
+from fireside_authoring.table_ui import validate_cards
 from fireside_models.ids import EntityId, MediaAssetId, ModuleVersionId, RuleSnapshotId, stable_id
 from fireside_models.limits import MODULE_PACKAGE_BYTES
 from fireside_models.media import MEDIA_ROLES, AvatarFile, FaceFocus, MediaRole, StageFrame
@@ -268,6 +269,7 @@ def validate_module_assets(
     content: ModuleContent, files: Mapping[str, AvatarFile], *, extra_refs: set[str] | None = None
 ) -> None:
     """Enforce exact equality between declared media files and every asset reference in the module."""
+    validate_cards(content.entities, packed=True)
     refs = module_archive_refs(content)
     if extra_refs:
         refs |= extra_refs
@@ -292,10 +294,42 @@ def _pack(
     rule: RuleSnapshot | None = None,
 ) -> bytes:
     refs = {ref: _ASSET_DIR + ref for ref in files}
+    # Embedded snapshots are content-addressed. Re-pin both the manifest and references
+    # whenever portable layout paths change the bytes used for their fingerprints.
+    packed_worlds = tuple(
+        world.model_copy(
+            update={
+                "documents": tuple(_packed(doc, refs) if doc.doc_type == "table_ui" else doc for doc in world.documents)
+            }
+        )
+        for world in worlds
+    )
+    pins = {old.binding.snapshot_id: new.binding.snapshot_id for old, new in zip(worlds, packed_worlds, strict=True)}
+    worlds = packed_worlds
+    if rule:
+        docs = tuple(
+            doc.model_copy(update={"meta": _meta_assets(doc.meta, refs)}) if doc.doc_type == "table_ui" else doc
+            for doc in rule.documents
+        )
+        fingerprint = rule_fingerprint(rule.system, rule.title, rule.doc_types, rule.file_tree, docs)
+        rule = rule.model_copy(
+            update={"documents": docs, "fingerprint": fingerprint, "id": RuleSnapshotId(stable_id("rsn", fingerprint))}
+        )
+
+    def portable(doc: Entity) -> Entity:
+        packed = _packed(doc, refs)
+        if doc.source:
+            return packed.model_copy(
+                update={"source": doc.source.model_copy(update={"snapshot_id": pins[doc.source.snapshot_id]})}
+            )
+        return packed
+
     export = content.model_copy(
         update={
             "cover_ref": MediaAssetId(refs[content.cover_ref]) if content.cover_ref else None,
-            "entities": tuple(_packed(doc, refs) for doc in content.entities),
+            "entities": tuple(portable(doc) for doc in content.entities),
+            "rule_snapshot_id": rule.id if rule else content.rule_snapshot_id,
+            "sources": tuple(world.binding for world in worlds) if worlds else content.sources,
         }
     )
     entries = module_files(export)
@@ -391,6 +425,10 @@ def _world_dependencies(
     originals: dict[tuple[str, EntityId], Entity] = {}
     avatars: set[str] = set()
     for world in worlds:
+        validate_cards(world.documents, packed=True)
+        for doc in world.documents:
+            if doc.meta:
+                avatars.update(_archive_paths(doc.meta.model_dump()))
         key = world.binding.snapshot_id
         ids: set[str] = {d.id for d in world.documents}
         validate_tree(world.edition.file_tree, ids)
@@ -398,7 +436,7 @@ def _world_dependencies(
             d.source or d.container_id != world.edition.world_id for d in world.documents
         ):
             raise ValidationError("Invalid world edition documents")
-        originals.update({(key, d.id): d for d in world.documents})
+        originals.update({(key, d.id): d for d in world.documents if d.doc_type != "table_ui"})
         avatars.update(_ASSET_DIR + d.avatar_ref for d in world.documents if d.avatar_ref)
         avatars.update(_ASSET_DIR + ref for d in world.documents if d.meta for ref in _asset_ids(d.meta.model_dump()))
         avatars.update(_ASSET_DIR + ref for d in world.documents for ref in extract_body_asset_ids(d.body_markdown))
@@ -460,6 +498,7 @@ class ModulePackageService(BaseService):
         source, files, worlds, rule = await asyncio.to_thread(_unpack, data)
         if rule:
             _validate_rule(source, rule)
+            validate_cards(rule.documents, packed=True)
         if pin := source.front.get("rule_snapshot_id"):
             snapshot = rule or await self.rule_snapshots.get(RuleSnapshotId(str(pin)))
             if snapshot is None or snapshot.system != source.rules:
@@ -470,6 +509,9 @@ class ModulePackageService(BaseService):
         folder = await asyncio.to_thread(parse_module_sources, source, schema)
         extra_refs = _world_dependencies(folder.content, worlds, schema)
         if rule:
+            for doc in rule.documents:
+                if doc.meta:
+                    extra_refs.update(_archive_paths(doc.meta.model_dump()))
             extra_refs.update(_ASSET_DIR + d.avatar_ref for d in rule.documents if d.avatar_ref)
             extra_refs.update(
                 _ASSET_DIR + ref for d in rule.documents if d.meta for ref in _asset_ids(d.meta.model_dump())
@@ -489,7 +531,7 @@ class ModulePackageService(BaseService):
             raise ValidationError("The rule schema changed during import")
         refs = {ref: await self.avatars.save(file, provenance="imported") for ref, file in package.files.items()}
         #: Asset IDs behind the archive paths, for the worlds and rules that keep raw IDs in their JSON.
-        raw = {path.removeprefix(_ASSET_DIR): asset_id for path, asset_id in refs.items()}
+        raw = {path.removeprefix(_ASSET_DIR): asset_id for path, asset_id in refs.items()} | refs
 
         rule_id = package.content.rule_snapshot_id
         if rule := package.rule:
@@ -504,6 +546,7 @@ class ModulePackageService(BaseService):
         for world, previous in zip(package.worlds, package.content.sources, strict=True):
             documents = tuple(_with_assets(e, raw) for e in world.documents)
             imported = world.model_copy(update={"documents": documents})
+            await self.module_service.world_service.validate_layouts(documents)
             await self.worlds.save_snapshot(imported)
             binding = imported.binding
             bindings.append(binding)
