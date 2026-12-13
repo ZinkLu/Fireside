@@ -20,6 +20,7 @@ from pydantic_ai.messages import (
     ModelMessagesTypeAdapter,
     ModelRequest,
     ModelResponse,
+    ModelResponsePart,
     TextPart,
     ThinkingPart,
     ToolCallPart,
@@ -156,9 +157,43 @@ def _user_prompt(request: LoopRequest[Any]) -> str | list[UserContent]:
     return [request.prompt, CachePoint(), request.ephemeral_prompt]
 
 
+def _cap_empty_thinking(messages: list[ModelMessage], *, max_empty: int = 2) -> list[ModelMessage]:
+    """Normalize degenerate empty encrypted reasoning turns (e.g. OpenAI Responses post-handoff turns).
+
+    - A response with ONLY empty ThinkingParts (no TextPart, no ToolCallPart) is replaced by a minimal
+      non-published closing text (`TextPart("Done.")`) so the model never enters a cascading empty-thinking
+      or phantom-tool loop on subsequent turns.
+    - Normal responses with <= max_empty empty thinking parts stay byte-identical so prompt caching is unaffected.
+    """
+    changed = False
+    out: list[ModelMessage] = []
+    for message in messages:
+        if isinstance(message, ModelResponse):
+            empty_count = sum(1 for p in message.parts if isinstance(p, ThinkingPart) and not p.content)
+            has_visible = any(isinstance(p, (TextPart, ToolCallPart)) for p in message.parts)
+            if not has_visible and empty_count > 0:
+                changed = True
+                message = replace(message, parts=[TextPart(content="Done.")])
+            elif empty_count > max_empty:
+                changed = True
+                kept_parts: list[ModelResponsePart] = []
+                seen_empty = 0
+                for p in message.parts:
+                    if isinstance(p, ThinkingPart) and not p.content:
+                        if seen_empty < max_empty:
+                            kept_parts.append(p)
+                            seen_empty += 1
+                    else:
+                        kept_parts.append(p)
+                message = replace(message, parts=kept_parts)
+        out.append(message)
+    return out if changed else messages
+
+
 def _durable(messages: list[ModelMessage], request: LoopRequest[Any]) -> list[ModelMessage]:
     """The run's messages as its session keeps them: the user prompt it sent goes back to the bare prompt, without
     the cache point and the ephemeral prompt after it, so the next run repeats this prompt exactly as it was cached."""
+    messages = _cap_empty_thinking(messages)
     sent = _user_prompt(request)
     if isinstance(sent, str):
         return messages
@@ -304,7 +339,11 @@ class PydanticAiAgent:
                     async def observe(_: RunContext[TurnDeps], events: AsyncIterable[AgentStreamEvent]) -> None:
                         await _stream_output(request, events, next(streams))
 
-                    history = ModelMessagesTypeAdapter.validate_json(previous.messages_json) if previous else []
+                    history = (
+                        _cap_empty_thinking(ModelMessagesTypeAdapter.validate_json(previous.messages_json))
+                        if previous
+                        else []
+                    )
                     history.extend(native_history(request.history))
                     if previous and previous.model_id != m.spec.id:
                         history = _portable(history)
