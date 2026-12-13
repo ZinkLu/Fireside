@@ -905,6 +905,9 @@ def test_private_roll_outcomes_are_absent_even_from_owner_diagnostics_and_replay
             check = {"formula": "1d6", "private_outcome": secret, "basis": "No modifier applies."}
             replies = iter(
                 [
+                    # Invalid arguments and their validation errors are also stored in diagnostics.
+                    _tool("handoff", kind="roll", rolls=check),
+                    _tool("roll_dice", actor="Tide", formula="1d6", private_outcome=[secret]),
                     _tool("roll_dice", actor="Tide", **check),
                     _tool("handoff", kind="roll", rolls=[{**check, "seat": name, "reason": reason}]),
                     "Water laps at the steps.",

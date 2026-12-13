@@ -47,6 +47,7 @@ from fireside_play.prompts import (
     VOICE_TASK,
 )
 from fireside_play.reading import reading_beats
+from fireside_play.roll_privacy import trace_messages
 from fireside_play.service.agent_tools import RollSpec, TurnTools, documents_by_path, private_records
 from fireside_play.service.director import DirectorService, DirectorTrigger
 from tests.support.background_jobs import BackgroundJobs
@@ -1117,6 +1118,21 @@ async def test_rolls_record_their_basis(bench):
         plain = await bench.table.request_roll(game.id, seats["Mara"].id, "Search", formula="1d6")
     assert rolled.detail.roll.basis == "WIS 10 (+0)"
     assert "basis" not in plain.detail.mechanics["requested_roll"]
+
+
+def test_rejected_roll_json_is_private_in_both_the_call_and_the_structured_retry():
+    broken = '{"private_outcome":"Hidden finding"'
+    call = {"part_kind": "tool-call", "tool_name": "roll_dice", "args": broken}
+    retry = {
+        "part_kind": "tool-return",
+        "tool_name": "roll_dice",
+        "outcome": "retried",
+        "content": [{"type": "json_invalid", "input": broken}],
+    }
+    raw = json.dumps([{"parts": [call]}, {"parts": [retry]}])
+    public = json.dumps(trace_messages(raw))
+    assert "private_outcome" not in public and "Hidden finding" not in public
+    assert "roll_dice" in public and "retried" in public
 
 
 async def test_roll_outcomes_stay_in_the_gm_conversation_across_adjudication(bench):
