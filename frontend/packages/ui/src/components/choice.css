@@ -1,3 +1,4 @@
+@layer ui-primitives {
 /* The trigger lives in controls.css and .fs-menu in overlays.css. These rules style options and empty states. */
 .fs-menu[popover] { scrollbar-color: var(--line) transparent; color-scheme: dark; }
 .fs-menu__item { text-align: left; overflow-wrap: anywhere; user-select: none; white-space: normal; }
@@ -6,14 +7,14 @@
 .fs-menu__item-label small {
   margin: 0;
   color: var(--text-3);
-  font: 400 12px/17px var(--font-sans);
+  font: var(--type-caption);
+  font-weight: 400;
+  line-height: 17px;
   transition: color var(--duration-fast) var(--ease-standard);
 }
-.fs-menu__item:hover .fs-menu__item-label small,
-.fs-menu__item.is-active .fs-menu__item-label small,
-.fs-menu__item[data-active] .fs-menu__item-label small,
-.fs-menu__item[aria-selected="true"] .fs-menu__item-label small {
+.fs-menu__item:is(:hover, .is-active, [data-active], [aria-selected="true"]) .fs-menu__item-label :where(small) {
   color: var(--text-2);
 }
-.fs-menu__empty { color: var(--text-3); font: 400 13px/20px var(--font-sans); max-width: 300px; padding: var(--space-3); margin: 0; }
+.fs-menu__empty { color: var(--text-3); font: var(--type-label); font-weight: 400; max-width: 300px; padding: var(--space-3); margin: 0; }
 @media (prefers-reduced-motion: reduce) { .fs-menu[popover] { animation: none; } }
+}

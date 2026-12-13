@@ -5,10 +5,10 @@ import {
   moduleThemeVariables,
   type ModuleThemeSpec,
 } from "@fireside/theme";
+import { DieCanvas, type DieSides } from "@fireside/play-ui";
 import {
   Banner,
   Button,
-  DieCanvas,
   Disclosure,
   Icon,
   MotionCard,
@@ -18,7 +18,6 @@ import {
   Tag,
   ThemeScope,
   useReducedMotion,
-  type DieSides,
 } from "@fireside/ui";
 import { useEffect, useState, type CSSProperties } from "react";
 
@@ -98,8 +97,8 @@ const COLOR_SECTIONS: readonly { readonly title: string; readonly match: (name: 
     match: (n) => n.startsWith("success") || n.startsWith("danger") || n.startsWith("warning") || n.startsWith("crit-") || n.startsWith("private"),
   },
   {
-    title: "座位色、牌桌幕布与纸面审阅（Seats, Stage & Paper Review）",
-    match: (n) => n.startsWith("seat-") || n === "on-seat" || n.startsWith("stage-") || n.startsWith("paper") || n.startsWith("review-"),
+    title: "座位色（Seats）",
+    match: (n) => n.startsWith("seat-") || n === "on-seat",
   },
 ];
 
@@ -119,8 +118,6 @@ const CONTRAST_BACKGROUNDS = new Map(Object.entries({
   "on-accent": "accent", "on-inverse": "bg-inverse", "line-control": "bg-raised",
   success: "success-soft", warning: "warning-soft", danger: "danger-soft",
   "crit-success": "crit-success-soft", "crit-fail": "crit-fail-soft", private: "private-soft",
-  "paper-ink": "paper", "paper-dim": "paper", "paper-muted": "paper",
-  "review-vermilion": "paper", "review-conflict-green": "paper", "review-edit": "paper",
 } satisfies Record<string, string>));
 
 // Role labels for the spacing and corner tokens shown in the scales below.
@@ -501,7 +498,7 @@ export function TokensView({
               {["模糊聚焦浮现 · blur + bloom", "同心内卡升起 · rise + step 1", "克制黑曜石内卡 · rise + step 2"].map((label, idx) => (
                 <MotionReveal key={label} variant={idx === 0 ? "blur" : "rise"} delayIndex={idx}>
                   <MotionCard bloom={idx === 0} style={{ padding: "var(--space-3) var(--space-4)" }}>
-                    <strong style={{ fontSize: 13.5 }}>{label}</strong>
+                    <strong style={{ font: "var(--type-body)", fontWeight: 700 }}>{label}</strong>
                     <small style={{ display: "block", marginTop: 2 }}>
                       外圆角随内卡圆角和托盘边距计算。
                     </small>

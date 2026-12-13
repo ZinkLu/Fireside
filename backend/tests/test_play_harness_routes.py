@@ -13,21 +13,23 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from fireside_ioc import BaseService
-from fireside.agents.config import AgentRoleConfig
-from fireside.bootstrap.bindings import SERVICE_PACKAGES, register_services
-from fireside.bootstrap.config import load_settings
-from fireside.llm.testing import TestProviderControl
-from fireside.models.ids import GameId, SeatId
-from fireside.models.llm import Purpose
-from fireside.models.play import Occupant, OccupantKind, Seat, SeatRole, StepKind
-from fireside.play import offline
-from fireside.play.service.director import DirectorService, DirectorTrigger
-from fireside.samples.play import load_play_sample
-from fireside.server.app import create_app
-from fireside.server.game_room import MaxAiSteps, MaxGmBeats, StepGuards, step_guards
-from fireside.server.table_status import public_audience
-from fireside.store.orm.transaction import transaction_scope
-from fireside.world.markdown.module import parse_module_files
+from fireside_agents.config import AgentRoleConfig
+from fireside_bootstrap.bindings import SERVICE_PACKAGES, register_services
+from fireside_bootstrap.config import load_settings
+from fireside_llm.testing import TestProviderControl
+from fireside_models.ids import GameId, SeatId
+from fireside_models.llm import Purpose
+from fireside_models.play import Occupant, OccupantKind, Seat, SeatRole, StepKind
+from fireside_play import offline
+from fireside_play.service.director import DirectorService, DirectorTrigger
+from fireside_play.service.replays import ReplayService
+from fireside_samples.play import load_play_sample
+from fireside_server.app import create_app
+from fireside_server.game_room import MaxAiSteps, MaxGmBeats, StepGuards, step_guards
+from fireside_server.table_status import public_audience
+from fireside_store.orm.session import close_current_session
+from fireside_store.orm.transaction import transaction_scope
+from fireside_authoring.markdown.module import parse_module_files
 
 from tests.conftest import open_realtime, settle
 from tests.support import public_output
@@ -891,6 +893,52 @@ def test_an_ai_seats_check_is_rolled_and_adjudicated_in_the_same_kick(tmp_path, 
         assert [e["author_seat_id"] for e in _events(client, gid, "speech")] == [roller]
 
 
+def test_private_roll_outcomes_are_absent_even_from_owner_diagnostics_and_replay(client):
+    secret = "The tide exposes a second door."
+    reason = "Search the steps"
+    replies = None
+
+    def respond(messages, seed):
+        nonlocal replies
+        if replies is None:
+            name = json.loads(messages[-1].content)["scene"]["on_scene"][0]["name"]
+            check = {"formula": "1d6", "private_outcome": secret, "basis": "No modifier applies."}
+            replies = iter(
+                [
+                    # Invalid arguments and their validation errors are also stored in diagnostics.
+                    _tool("handoff", kind="roll", rolls=check),
+                    _tool("roll_dice", actor="Tide", formula="1d6", private_outcome=[secret]),
+                    _tool("roll_dice", actor="Tide", **check),
+                    _tool("handoff", kind="roll", rolls=[{**check, "seat": name, "reason": reason}]),
+                    "Water laps at the steps.",
+                    _tool("handoff", kind="speak", speakers=[name]),
+                    "The tide turns.",
+                ]
+            )
+        reply = next(replies)
+        return public_output.narration(reply) if isinstance(reply, str) else json.dumps(reply)
+
+    TestProviderControl.register_responder(Purpose.gm_turn, respond)
+    gid = _open(client)["id"]
+    assert settle(client, gid)["error"] is None
+    base = f"{API}/games/{gid}"
+    listed = client.get(base + "/agent-traces").json()
+    traces = [client.get(f"{API}/agent-traces/{t['id']}").json() for t in listed if t["purpose"] == "gm_turn"]
+    assert len(traces) == 2
+
+    async def export():
+        try:
+            replay = await client.container.load(ReplayService)
+            return await replay.export(GameId(gid))
+        finally:
+            await close_current_session()
+
+    for payload in (listed, traces, client.portal.call(export), client.get(base + "/events").json()):
+        text = json.dumps(payload)
+        assert reason in text
+        assert "private_outcome" not in text and secret not in text
+
+
 def test_two_players_roll_in_turn_before_the_gm_adjudicates_both(client):
     beats: list[dict[str, Any]] = []
 
@@ -898,7 +946,12 @@ def test_two_players_roll_in_turn_before_the_gm_adjudicates_both(client):
         humans = [s["name"] for s in beat["scene"]["on_scene"] if s["controller"] == "human"]
         if any(event["kind"] == "roll" for event in beat["events"]):
             return {"kind": "speak", "speakers": humans[:1]}
-        check = {"formula": "1d20", "reason": "Brace against the swell", "target": 10, "basis": "No modifier applies."}
+        check = {
+            "formula": "1d20",
+            "private_outcome": "The lantern goes out.",
+            "target": 10,
+            "basis": "No modifier applies.",
+        }
         return {"kind": "roll", "rolls": [check | {"seat": name} for name in humans]}
 
     TestProviderControl.register_responder(Purpose.gm_turn, _scripted_gm(handoff, beats))
@@ -912,11 +965,18 @@ def test_two_players_roll_in_turn_before_the_gm_adjudicates_both(client):
     assert {first, second} == set(headers)
     # One beat asked both players. Every seat sees the roll at the head of the queue, and only its owner rolls.
     for viewer in headers.values():
-        assert client.get(base, headers=viewer).json()["pending_roll"]["seat_id"] == first
+        pending = client.get(base, headers=viewer).json()["pending_roll"]
+        assert pending["seat_id"] == first and pending["reason"] == ""
+        assert "private_outcome" not in pending
+        assert "The lantern goes out." not in client.get(base + "/events", headers=viewer).text
     early = client.post(base + "/rolls", json={}, headers=headers[second])
     assert early.status_code == 400 and "Another action comes before" in early.text
     assert client.post(base + "/pass", headers=headers[first]).status_code == 400
-    rolled = client.post(base + "/rolls", json={"client_key": "one"}, headers=headers[first])
+    with open_realtime(client) as rt:
+        assert rt.subscribe("game", gid)["type"] == "subscribed"
+        rolled = client.post(base + "/rolls", json={"client_key": "one"}, headers=headers[first])
+        frame = rt.until(lambda m: m.get("event") == "game.event" and m["data"]["payload"]["kind"] == "roll")
+        assert "private_outcome" not in json.dumps(frame) and "The lantern goes out." not in json.dumps(frame)
     # The floor moves straight to the second roller: the GM is not woken between the two rolls.
     assert rolled.is_success and rolled.json()["pending_roll"]["seat_id"] == second
     retried = client.post(base + "/rolls", json={"client_key": "one"}, headers=headers[first])
@@ -1142,7 +1202,8 @@ def test_a_human_gm_runs_calls_and_rolls_on_the_same_queue(client):
     ai = next(s["id"] for s in game["seats"] if s["role"] == "player" and s["id"] != mine["id"])
     assert client.post(base + "/call", json={"seat_ids": [mine["id"]]}).is_success
     check = {"formula": "1d20", "reason": "Hold the line"}
-    assert client.post(base + "/roll-requests", json=check | {"seat_id": mine["id"]}).is_success
+    first = client.post(base + "/roll-requests", json={"seat_id": mine["id"], "formula": "1d20"})
+    assert first.is_success and first.json()["pending_roll"]["reason"] == ""
     queued = client.post(base + "/roll-requests", json=check | {"seat_id": ai, "client_key": "ai"})
     assert queued.is_success
     # Rolls are owed in request order ahead of the queued speaker, whoever controls the rolling seat.
@@ -1302,7 +1363,7 @@ def test_director_failure_stays_hidden_from_gm_and_retries_in_background(client)
 
 
 def test_calculate_route_ignores_ooc_whisper_and_director_note_between_prepare_and_record(client, monkeypatch):
-    from fireside.play.service.table import TableService
+    from fireside_play.service.table import TableService
 
     TestProviderControl.register_responder(Purpose.gm_prep, _echo_instruction)
     game = _open(client, gm=True)
@@ -1332,7 +1393,7 @@ def test_calculate_route_ignores_ooc_whisper_and_director_note_between_prepare_a
 
 
 def test_human_http_routes_share_unified_table_field_limits(client):
-    from fireside.play.limits import (
+    from fireside_play.limits import (
         MAX_ACTOR_NAME_CHARS,
         MAX_CLUE_TITLE_CHARS,
         MAX_DIRECTOR_INSTRUCTION_CHARS,
@@ -1424,7 +1485,7 @@ def test_human_http_routes_share_unified_table_field_limits(client):
 
 def test_interrupted_turn_reruns_cleanly_without_surfacing_error(client, monkeypatch):
     from fireside_kernel.errors import DomainError, ErrorCode
-    from fireside.play.service.turns import TurnService
+    from fireside_play.service.turns import TurnService
 
     original_run = TurnService.run
     interrupted_once = False

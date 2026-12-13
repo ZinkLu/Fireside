@@ -15,7 +15,6 @@ export {
 
 export { insertBodyImageBlock } from "./components/documentImages";
 
-export { configureLoroDoc, loroToDocumentNode } from "./components/loroExtension";
 
 export { loroToMarkdown } from "./components/loroMarkdown";
 
@@ -27,6 +26,10 @@ export { PropertyList, PropertyRow, type PropertyListProps, type PropertyRowProp
 
 export { QuickOpen, type QuickOpenItem, type QuickOpenProps } from "./components/QuickOpen";
 
-export { splitHighlight, type HighlightSpan } from "./components/quickOpenHighlight";
+export { type HighlightSpan } from "./components/quickOpenHighlight";
 
-export { detectProseMeasure, isDuplicateLeadingH1, normalizeHeadingTitle, type ProseMeasure } from "./components/readingMode";
+export { type ProseMeasure } from "./components/readingMode";
+
+export { createEditorDocument } from "./components/loroExtension";
+
+export { DocumentSession } from "./collaboration/documentSession";

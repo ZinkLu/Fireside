@@ -18,7 +18,7 @@ const build = spawnSync(process.execPath, ["node_modules/vite/bin/vite.js", "bui
 
 if (build.status !== 0) process.exit(build.status ?? 1);
 
-const server = spawn(join(repository, "backend/.venv/bin/python"), [join(frontend, "e2e/backend.py"),
+const server = spawn("uv", ["run", "--locked", "python", join(frontend, "e2e/backend.py"),
   "--home", join(root, "home"), "serve", "--port", process.env.FIRESIDE_TEST_PORT ?? "18765",
 ], {
   cwd: join(repository, "backend"), stdio: "inherit",

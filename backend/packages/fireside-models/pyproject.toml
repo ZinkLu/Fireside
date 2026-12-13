@@ -1,0 +1,19 @@
+[project]
+name = "fireside-models"
+version = "0.2.0"
+description = "Shared tabletop data models, identifiers and business events"
+license = "Apache-2.0"
+requires-python = ">=3.12,<3.15"
+dependencies = [
+    "fireside-docs",
+    "fireside-kernel",
+    "pydantic>=2.9.0",
+    "pydantic-core",
+]
+
+[build-system]
+requires = ["uv_build>=0.8.17,<0.13.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+wheel-exclude = ["tests"]

@@ -58,7 +58,7 @@ export default defineConfig([
         },
         {
           selector: 'CallExpression[callee.object.name="window"][callee.property.name=/^(alert|confirm|prompt)$/]',
-          message: 'Use Dialog or useConfirmation to preserve themed and keyboard-accessible interactions.',
+          message: 'Use Dialog to preserve themed and keyboard-accessible interactions.',
         },
       ],
     },

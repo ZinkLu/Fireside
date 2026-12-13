@@ -3,9 +3,9 @@
 import sqlite3
 
 from fastapi.testclient import TestClient
-from fireside.access.tokens import hash_token
-from fireside.bootstrap.config import load_settings
-from fireside.server.app import create_app
+from fireside_access.tokens import hash_token
+from fireside_bootstrap.config import load_settings
+from fireside_server.app import create_app
 from fireside_kernel.clock import Clock, FrozenClock
 
 API = "/api/v1"

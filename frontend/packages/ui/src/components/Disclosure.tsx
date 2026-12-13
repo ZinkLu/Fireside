@@ -7,7 +7,8 @@ export function Disclosure({
   className,
   lazy = false,
   defaultOpen = false,
-}: {
+  ...attributes
+}: React.ComponentPropsWithoutRef<"details"> & {
   label: ReactNode;
   children: ReactNode;
   className?: string;
@@ -17,7 +18,7 @@ export function Disclosure({
   const [open, setOpen] = useState(defaultOpen);
 
   return (
-    <details
+    <details {...attributes}
       open={defaultOpen || undefined}
       onToggle={lazy ? event => { setOpen(event.currentTarget.open); } : undefined}
       className={className ? `fs-disclosure ${className}` : "fs-disclosure"}

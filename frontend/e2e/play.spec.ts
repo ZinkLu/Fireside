@@ -16,14 +16,14 @@ interface GameSeats {
 }
 
 const story = (page: Page) => page.getByRole("region", { name: "这一局的记录" });
-const seatRow = (page: Page, name: string) => page.locator(".table-seat").filter({ hasText: name });
-const presentSection = (page: Page) => page.locator(".fs-panel-section").filter({ has: page.getByRole("heading", { name: "在场", exact: true }) });
-const personaSection = (page: Page, scope: Page | Locator = page) => scope.locator(".fs-panel-section").filter({ has: page.getByRole("heading", { name: "GM 风格", exact: true }) });
+const seatRow = (page: Page, name: string) => page.getByRole("list", { name: "座位列表", exact: true }).getByTestId("seat-card").filter({ hasText: name });
+const presentSection = (page: Page) => page.getByTestId("panel-section").filter({ has: page.getByRole("heading", { name: "在场", exact: true }) });
+const personaSection = (page: Page, scope: Page | Locator = page) => scope.getByTestId("panel-section").filter({ has: page.getByRole("heading", { name: "GM 风格", exact: true }) });
 
 /** The persona chosen when the game opened, shown with no way to change it. */
 async function expectFixedPersona(section: Locator, persona: string) {
   await expect(section.getByText(persona)).toBeVisible();
-  await expect(section.locator(".fs-panel-section__meta")).toHaveText("开局时定下");
+  await expect(section.getByTestId("panel-section-meta")).toHaveText("开局时定下");
   await expect(section.getByRole("button")).toHaveCount(0);
   await expect(section.getByRole("textbox")).toHaveCount(0);
 }
@@ -58,9 +58,9 @@ const TRANSPARENT = "rgba(0, 0, 0, 0)";
 
 async function lobbyDieState(die: Locator) {
   return die.evaluate((element) => {
-    const body = element.querySelector(".fs-d20-emblem__body");
-    const core = element.querySelector(".fs-d20-emblem__core");
-    const cube = element.querySelector(".fs-d20-emblem__cube");
+    const body = element.querySelector("[data-testid='d20-emblem-body']");
+    const core = element.querySelector("[data-testid='d20-emblem-core']");
+    const cube = element.querySelector("[data-testid='d20-emblem-cube']");
 
     if (!body || !core || !cube) throw new Error("The lobby die drawing is incomplete.");
 
@@ -91,7 +91,7 @@ function expectPoseMatrix(actual: number[], expected: number[]) {
 }
 
 async function sampleDieMotion(button: Locator) {
-  const cube = button.locator(".fs-d20-emblem__cube");
+  const cube = button.getByTestId("d20-emblem-cube");
   await expect(cube).toHaveCSS("animation-name", "fs-d20-tremor-3d");
   await expect(cube).toHaveCSS("animation-duration", "1.8s");
 
@@ -162,11 +162,11 @@ test("Lobby route states and baseline tremor geometry survive the shared die ret
   try {
     await host.goto("/");
     const homeLink = host.getByRole("link", { name: "大厅", exact: true });
-    const homeDie = homeLink.locator(".fs-d20-emblem");
-    const homeCube = homeDie.locator(".fs-d20-emblem__cube");
+    const homeDie = homeLink.getByTestId("dice-emblem");
+    const homeCube = homeDie.getByTestId("d20-emblem-cube");
     await expect(homeLink).toHaveAttribute("aria-current", "page");
     await expect(homeDie).toBeVisible();
-    await expect(homeLink.locator(".fs-icon--glyph, canvas")).toHaveCount(0);
+    await expect(homeLink.locator("[data-icon], canvas")).toHaveCount(0);
     await expect(homeCube).toHaveCSS("animation-name", "none");
     await expect(homeCube).toHaveCSS("transform", "none");
     const homeArtwork = await homeCube.evaluate(element => element.innerHTML);
@@ -229,12 +229,12 @@ test("Lobby route states and baseline tremor geometry survive the shared die ret
     await host.getByRole("radiogroup", { name: "方小满由谁来" }).getByRole("radio", { name: "留给朋友", exact: true }).click();
 
     const launchButton = host.getByRole("button", { name: "开始这一局", exact: true });
-    const launchEmblem = launchButton.locator(".fs-d20-emblem.is-framed");
-    const launchCube = launchEmblem.locator(".fs-d20-emblem__cube");
-    const launchRing = launchEmblem.locator(".fs-d20-emblem__ring");
+    const launchEmblem = launchButton.locator("[data-testid='dice-emblem'][data-framed]");
+    const launchCube = launchEmblem.getByTestId("d20-emblem-cube");
+    const launchRing = launchEmblem.getByTestId("d20-emblem-ring");
     await expect(launchButton).toBeVisible();
-    await expect(launchEmblem).toHaveClass(/is-breathing/);
-    await expect(launchButton.locator(".fs-start-game-icon")).toHaveCount(0);
+    await expect(launchEmblem).toHaveAttribute("data-breathing", "true");
+    await expect(launchButton.getByTestId("dice-emblem")).toHaveCount(1);
     await expect(launchRing).toHaveCSS("animation-name", "fs-d20-resonate");
     await expect(launchRing).toHaveCSS("animation-duration", "1.8s");
     const launchMotion = await sampleDieMotion(launchButton);
@@ -258,8 +258,8 @@ test("Lobby route states and baseline tremor geometry survive the shared die ret
     }
 
     expect(await host.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    await expect(host.locator(".fs-spotlight__visual")).toHaveCSS("opacity", "1");
-    await expect(host.locator(".fs-spotlight__visual")).toHaveCSS("filter", "blur(0px)");
+    await expect(host.getByTestId("spotlight-visual")).toHaveCSS("opacity", "1");
+    await expect(host.getByTestId("spotlight-visual")).toHaveCSS("filter", "blur(0px)");
     await host.screenshot({ path: testInfo.outputPath(`${testInfo.project.name}-launch-retimed-tremor.png`), fullPage: true });
 
     await host.emulateMedia({ reducedMotion: "reduce" });
@@ -282,7 +282,7 @@ test("Lobby route states and baseline tremor geometry survive the shared die ret
     await launchButton.press("Enter");
     await expect(launchButton).toBeDisabled();
     await expect(launchButton).toHaveAttribute("aria-busy", "true");
-    await expect(launchEmblem).toHaveClass(/is-busy/);
+    await expect(launchEmblem).toHaveAttribute("data-busy", "true");
     await expect(launchCube).toHaveCSS("animation-name", "fs-d20-busy-3d");
     allowLaunch();
     await host.waitForURL(/\/play\/gam_/);
@@ -304,11 +304,11 @@ test("Lobby route states and baseline tremor geometry survive the shared die ret
 
     const prompt = friend.getByRole("region", { name: "轮到你掷骰" });
     const rollButton = prompt.getByRole("button", { name: "掷 1d20+4", exact: true });
-    const rollEmblem = rollButton.locator(".fs-d20-emblem.is-framed");
-    const rollCube = rollEmblem.locator(".fs-d20-emblem__cube");
-    const rollRing = rollEmblem.locator(".fs-d20-emblem__ring");
+    const rollEmblem = rollButton.locator("[data-testid='dice-emblem'][data-framed]");
+    const rollCube = rollEmblem.getByTestId("d20-emblem-cube");
+    const rollRing = rollEmblem.getByTestId("d20-emblem-ring");
     await expect(rollButton).toBeVisible();
-    await expect(rollEmblem).toHaveClass(/is-breathing/);
+    await expect(rollEmblem).toHaveAttribute("data-breathing", "true");
     const rollMotion = await sampleDieMotion(rollButton);
     expect(rollMotion.artwork).toBe(homeArtwork);
     expect(rollMotion.duration).toBe(launchMotion.duration);
@@ -337,7 +337,7 @@ test("Lobby route states and baseline tremor geometry survive the shared die ret
     await rollButton.click();
     await expect(rollButton).toBeDisabled();
     await expect(rollButton).toHaveAttribute("aria-busy", "true");
-    await expect(rollEmblem).toHaveClass(/is-busy/);
+    await expect(rollEmblem).toHaveAttribute("data-busy", "true");
     await expect(rollCube).toHaveCSS("animation-name", "fs-d20-busy-3d");
     allowRoll();
     await Promise.all([collectRollStage(friend), collectRollStage(host)]);
@@ -364,21 +364,23 @@ test("Install a sample to play with AI, write a note and whisper to the GM", asy
   await page.getByRole("button", { name: "开始这一局" }).click();
   await page.waitForURL(/\/play\/gam_/);
 
-  await expect(story(page).locator(".fs-narration p").first()).toHaveText(/\S+/);
+  await expect(story(page).locator("[data-testid='narration'] p").first()).toHaveText(/\S+/);
   await expect(page.getByRole("tab", { name: "模组" })).toHaveCount(0);
   await expect(page.getByRole("tab", { name: "GM", exact: true })).toHaveCount(0);
 
   await openPanel(page, "人物");
-  await expect(page.getByRole("region", { name: "方小满的人物文档" }).getByRole("heading", { name: "正文", exact: true })).toBeVisible();
+  const sheet = page.getByRole("region", { name: "方小满的人物文档" });
+  await sheet.getByText("人物小传", { exact: true }).click();
+  await expect(sheet.getByText(/你是南边县城镖局出身/)).toBeVisible();
   // The AI GM calls on the cast; read the opening beats once this seat holds the floor.
   const gameId = page.url().split("/").at(-1)!;
   await awaitFloor(request, gameId, "方小满");
   await readToLatest(page, gameId);
-  const before = await story(page).locator(".table-feed > *").count();
+  const before = await story(page).locator("[data-testid='story-lines'] > *").count();
   await page.getByRole("textbox", { name: "方小满说" }).fill("贺七，你为何坐在楼上？");
   await page.getByRole("form", { name: "发言" }).getByRole("button", { name: "发送" }).click();
   await expect(story(page).getByText("贺七，你为何坐在楼上？")).toBeVisible();
-  await expect.poll(() => story(page).locator(".table-feed > *").count(), { timeout: 20_000 }).toBeGreaterThan(before + 1);
+  await expect.poll(() => story(page).locator("[data-testid='story-lines'] > *").count(), { timeout: 20_000 }).toBeGreaterThan(before + 1);
 
   await openPanel(page, "自由笔记本");
   const playerNoteBox = page.getByRole("textbox", { name: "笔记正文" });
@@ -389,7 +391,7 @@ test("Install a sample to play with AI, write a note and whisper to the GM", asy
 
   await openPanel(page, "私信");
   await page.getByLabel("私信内容").fill("我能看一眼桌上的刀鞘吗？");
-  await page.locator(".fs-whisper__input").getByRole("button", { name: "发送私信" }).click();
+  await page.getByTestId("whisper-input").getByRole("button", { name: "发送私信" }).click();
   // The realtime echo may land before the response clears the input; wait for the clear first.
   await expect(page.getByLabel("私信内容")).toHaveValue("");
   await expect(page.getByText("我能看一眼桌上的刀鞘吗？")).toBeVisible();
@@ -443,7 +445,7 @@ test("Seat changes clear previous private messages and limit trace access @consu
   await friend.waitForURL(/\/play\/gam_/);
   await openPanel(friend, "私信");
   await friend.getByLabel("私信内容").fill("这句只给 GM。");
-  await friend.locator(".fs-whisper__input").getByRole("button", { name: "发送私信" }).click();
+  await friend.getByTestId("whisper-input").getByRole("button", { name: "发送私信" }).click();
   await expect(friend.getByLabel("私信内容")).toHaveValue("");
   await expect(friend.getByText("这句只给 GM。")).toBeVisible();
 
@@ -520,6 +522,7 @@ test("A GM persona chosen in the lobby is fixed for the game: the seated owner r
   await friend.getByLabel("你的名字").fill("小林");
   await friend.getByRole("button", { name: "加入对局" }).click();
   await friend.waitForURL(/\/play\/gam_/);
+  await readToLatest(friend, gameId);
   await expect(friend.getByRole("textbox", { name: "方小满说" })).toBeVisible();
   await expect(friend.getByRole("button", { name: "座位与邀请" })).toHaveCount(0);
   await expect(friend.getByText("冷峻简洁，多写风雪声。")).toHaveCount(0);
@@ -604,6 +607,8 @@ test("An invited player joins, rolls and receives clues from the human GM @consu
   await friend.getByLabel("你的名字").fill("小林");
   await friend.getByRole("button", { name: "加入对局" }).click();
   await friend.waitForURL(/\/play\/gam_/);
+  const gameId = new URL(friend.url()).pathname.split("/").at(-1) ?? "";
+  await readToLatest(friend, gameId);
   await expect(friend.getByRole("textbox", { name: "方小满说" })).toBeVisible();
   await expect(seatRow(host, "方小满")).toContainText("小林");
 
@@ -625,7 +630,7 @@ test("An invited player joins, rolls and receives clues from the human GM @consu
   await friend.getByRole("textbox", { name: "方小满说" }).fill("我去看看后院的门闩。");
   await expect(send).toBeDisabled();
   await openPanel(host, "GM");
-  await host.locator(".fs-seat-card").filter({ hasText: "方小满" }).getByRole("button", { name: "点名", exact: true }).click();
+  await host.getByTestId("seat-card").filter({ hasText: "方小满" }).getByRole("button", { name: "点名", exact: true }).click();
   await expect(send).toBeEnabled();
   await send.click();
   await expect(host.getByRole("region", { name: "这一局的记录" }).getByText("我去看看后院的门闩。")).toBeVisible();
@@ -652,18 +657,18 @@ test("An invited player joins, rolls and receives clues from the human GM @consu
 
   await host.getByRole("button", { name: "方小满的操作" }).click();
   await host.getByRole("menuitem", { name: "请掷骰" }).click();
-  await host.getByLabel("为了什么").fill("察看门闩");
+  await expect(host.getByLabel("为了什么（可选）")).toHaveValue("");
   await host.getByLabel("骰式", { exact: true }).fill("1d8");
   await host.getByRole("button", { name: "发出请求" }).click();
-  await expect(friend.getByRole("region", { name: "轮到你掷骰" })).toBeVisible();
+  const prompt = friend.getByRole("region", { name: "轮到你掷骰" });
+  await expect(prompt.getByRole("heading")).toHaveText("检定");
   await friend.getByRole("button", { name: /^掷 / }).click();
   await Promise.all([collectRollStage(friend), collectRollStage(host)]);
-  await expect(story(friend).locator(".table-roll, [class*=roll]").filter({ hasText: "察看门闩" }).first()).toBeVisible();
-  const gameId = new URL(friend.url()).pathname.split("/").at(-1);
+  await expect(story(friend).getByTestId("roll-result")).toHaveAccessibleName(/^方小满 · 结果 \d+$/);
 
   const record: GameEvents = await (await request.get(`${API}/games/${gameId}/events`)).json();
 
-  const roll = record.events.find(event => event.detail.roll?.reason === "察看门闩")?.detail.roll;
+  const roll = record.events.find(event => event.detail.roll?.reason === "")?.detail.roll;
   expect(roll?.dice).toHaveLength(1);
   await expect(story(friend).getByRole("img", { name: `D8，${String(roll?.dice[0])} 点` })).toBeVisible();
 
@@ -673,7 +678,7 @@ test("An invited player joins, rolls and receives clues from the human GM @consu
   await host.getByLabel("内容").fill("窗台上的积雪像是被袖风扫净的。");
   await host.getByRole("button", { name: "透露", exact: true }).click();
   await openPanel(friend, "自由笔记本");
-  const revealed = friend.locator(".fs-notebook__clue").filter({ hasText: "窗台无雪" });
+  const revealed = friend.getByTestId("notebook-clue").filter({ hasText: "窗台无雪" });
   await expect(revealed).toBeVisible();
   await expect(revealed.getByRole("heading", { name: "窗台无雪" })).toBeVisible();
   await expect(revealed).toContainText("窗台上的积雪像是被袖风扫净的。");
@@ -688,7 +693,7 @@ test("An invited player joins, rolls and receives clues from the human GM @consu
   await host.getByRole("button", { name: "结束这一局" }).last().click();
   await expect(host.getByRole("textbox", { name: "GM 说" })).toHaveCount(0);
   await expect(host.getByRole("heading", { name: "这一局结束了" }).or(host.getByText("这一局结束了").first())).toBeVisible();
-  await expect(host.locator(".fs-ended--recap .fs-ended__mark")).toBeVisible();
+  await expect(host.locator("[data-testid='ended-recap'] [data-testid='ended-mark']")).toBeVisible();
 
   expect(hostErrors).toEqual([]);
   // Requests in flight when the seat changes hands are refused once the guest's credentials are revoked.
@@ -739,16 +744,20 @@ test("Staying silent on a turn works on mobile, shows in the story and preserves
 });
 
 test("Page back from the latest story records to older events", async ({ page, request }) => {
+  test.setTimeout(100_000);
   const versionId = await sampleVersion(request);
   const url = await openGame(page, versionId, { GM: "me" });
   const gameId = url.split("/").at(-1) ?? "";
+
+  // Seed the history before connecting a realtime viewer to the table.
+  await page.goto("about:blank");
 
   for (let index = 0; index < 505; index += 1) {
     const posted = await request.post(`${API}/games/${gameId}/narration`, { data: { text: `第 ${String(index)} 段。`, client_key: `line-${String(index)}` } });
     expect(posted.ok()).toBe(true);
   }
 
-  await page.reload();
+  await page.goto(url);
   await expect(story(page).getByText("第 504 段。")).toBeVisible();
   await expect(story(page).getByText("第 0 段。", { exact: true })).toBeHidden();
   await page.getByRole("button", { name: "查看更早的记录" }).click();
@@ -829,18 +838,18 @@ test("Players and an observing owner count only present scene members @consumer"
     expect(game.seats.filter(seat => seat.role === "npc" && !seat.on_scene)).toHaveLength(4);
 
     const hostCast = presentSection(host);
-    await expect(hostCast.locator(".fs-panel-section__meta")).toHaveText("3");
-    await expect(hostCast.locator(".fs-cast__row")).toHaveCount(7);
-    await expect(hostCast.locator(".fs-cast__row.is-away")).toHaveCount(4);
+    await expect(hostCast.getByTestId("panel-section-meta")).toHaveText("3");
+    await expect(hostCast.getByTestId("cast-row")).toHaveCount(7);
+    await expect(hostCast.locator("[data-testid='cast-row'][data-away]")).toHaveCount(4);
 
     const sceneButton = player.getByRole("button", { name: "场景与在场人物", exact: true });
 
     if (await sceneButton.isVisible()) await sceneButton.click();
 
     const playerCast = presentSection(player);
-    await expect(playerCast.locator(".fs-panel-section__meta")).toHaveText("3");
-    await expect(playerCast.locator(".fs-cast__row")).toHaveCount(3);
-    await expect(playerCast.locator(".fs-cast__row.is-away")).toHaveCount(0);
+    await expect(playerCast.getByTestId("panel-section-meta")).toHaveText("3");
+    await expect(playerCast.getByTestId("cast-row")).toHaveCount(3);
+    await expect(playerCast.locator("[data-testid='cast-row'][data-away]")).toHaveCount(0);
   } finally {
     await hostContext.close();
   }

@@ -1,14 +1,13 @@
-import { Suspense, useEffect, useState } from "react";
+import { Suspense } from "react";
 import { Link, Navigate, Outlet, useLocation, useMatches } from "react-router";
-import { D20Emblem, InteractionBoundary, MotionReveal } from "@fireside/ui";
-import { Icon } from "../shared/ui/Icon";
-import { useGuestSession } from "../shared/api/client";
-import { AuthoringProvider } from "../features/authoring/AuthoringProvider";
-import { AgentOrb } from "../widgets/AgentOrb";
-import { APP_MODULES, appModuleOf, DOCUMENT_WORKSPACE_ROUTE_ID, VIEWPORT_FIT_HANDLE, WIDE_WINDOW_HANDLE, type AppModuleIconName } from "../shared/modules";
+import { useMediaQuery, D20Emblem, InteractionBoundary, MotionReveal, Icon } from "@fireside/ui";
+import { useGuestSession } from "@/shared/api/client";
+import { AuthoringProvider } from "@/features/authoring";
+import { AgentOrb } from "@/widgets/assistant";
+import { APP_MODULES, appModuleOf, DOCUMENT_WORKSPACE_ROUTE_ID, VIEWPORT_FIT_HANDLE, WIDE_WINDOW_HANDLE, type AppModuleIconName } from "@/entities/navigation";
 
 function NavigationIcon({ name, size, weight }: { name: AppModuleIconName; size: number; weight?: "regular" | "fill" }) {
-  if (name === "d20") return <D20Emblem size={size} className="fs-nav__die" />;
+  if (name === "d20") return <D20Emblem outline size={size} className="fs-nav__die" />;
 
   return <Icon name={name} size={size} weight={weight} />;
 }
@@ -19,7 +18,7 @@ function HearthNavigation({ showAssistant }: { showAssistant: boolean }) {
   const craft = module === "worlds" || module === "modules" || module === "rules";
 
   return <nav className="fs-nav" aria-label="主导航">
-    <Link to={APP_MODULES.home.to} className="fs-nav__brand" aria-label={`Fireside ${APP_MODULES.home.label}`}><Icon name="flame" size={27} /><b>Fireside</b></Link>
+    <Link to={APP_MODULES.home.to} data-testid="brand" className="fs-nav__brand" aria-label={`Fireside ${APP_MODULES.home.label}`}><Icon name="flame" size={27} /><b>Fireside</b></Link>
     <Link className="fs-nav__item" to={APP_MODULES.home.to} aria-current={module === "home" ? "page" : undefined}><NavigationIcon name={APP_MODULES.home.icon} size={17} weight={module === "home" ? "fill" : "regular"} /><span>{APP_MODULES.home.label}</span></Link>
     <Link className="fs-nav__item" to={APP_MODULES.modules.to} aria-current={craft ? "page" : undefined}><Icon name="workshop" size={17} weight={craft ? "fill" : "regular"} /><span>工坊</span></Link>
     <span className="fs-nav__spacer" />{showAssistant ? <AgentOrb /> : null}
@@ -42,15 +41,7 @@ export function AppShell() {
       ? { to: APP_MODULES.worlds.to, label: "返回世界列表" }
       : { to: APP_MODULES.rules.to, label: "返回规则列表" };
 
-  const [compact, setCompact] = useState(() => window.matchMedia("(max-width: 1023px)").matches);
-  useEffect(() => {
-    const media = window.matchMedia("(max-width: 1023px)");
-    const update = () => { setCompact(media.matches); };
-
-    media.addEventListener("change", update);
-
-    return () => { media.removeEventListener("change", update); };
-  }, []);
+  const compact = useMediaQuery("(max-width: 1023px)");
 
   if (guest) return <Navigate replace to={`/play/${guest.gameId}`} />;
   const workspaceClass = `workspace-content${pathname === "/" ? " hearth-workspace fs-scroll-reveal" : ""}${editor ? " studio-workspace-host" : ""}${viewportFit ? " viewport-fit-host" : ""}`;
@@ -71,6 +62,6 @@ export function AppShell() {
       </div>
     </div>
   </div></AuthoringProvider>
-    {compact && requiresWideWindow ? <InteractionBoundary label="请放宽窗口"><main className="editor-window-notice"><Icon name="book" size={28} /><h1>请放宽窗口</h1><p>写世界和模组需要更宽的屏幕，请把窗口拉宽或换到电脑上。牌桌在手机上可以直接用。</p><Link className="fs-btn fs-btn--primary" to={wideWindowBack.to}><Icon name="back" size={16} />{wideWindowBack.label}</Link></main></InteractionBoundary> : null}
+    {compact && requiresWideWindow ? <InteractionBoundary label="请放宽窗口"><main className="editor-window-notice"><Icon name="book" size={28} /><h1>请放宽窗口</h1><p>写世界和模组需要更宽的屏幕，请把窗口拉宽或换到电脑上。牌桌在手机上可以直接用。</p><Link data-variant="primary" className="fs-btn fs-btn--primary" to={wideWindowBack.to}><Icon name="back" size={16} />{wideWindowBack.label}</Link></main></InteractionBoundary> : null}
   </>;
 }

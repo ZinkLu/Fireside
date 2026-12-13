@@ -1,0 +1,31 @@
+[project]
+name = "fireside-bootstrap"
+version = "0.2.0"
+description = "Application configuration, dependency bindings and infrastructure adapters"
+license = "Apache-2.0"
+requires-python = ">=3.12,<3.15"
+dependencies = [
+    "fireside-access",
+    "fireside-agents",
+    "fireside-authoring",
+    "fireside-dice",
+    "fireside-editor",
+    "fireside-files",
+    "fireside-ioc",
+    "fireside-kernel",
+    "fireside-llm",
+    "fireside-media",
+    "fireside-models",
+    "fireside-play",
+    "fireside-samples",
+    "fireside-store",
+    "fireside-websearch",
+    "pydantic>=2.9.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.8.17,<0.13.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+wheel-exclude = ["tests"]

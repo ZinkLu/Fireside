@@ -83,7 +83,7 @@ export function GalleryApp() {
       <main className={tab === "table" ? "fs2-page fs2-page--full" : "fs2-page"}>
         {tab === "components" ? <ComponentsView /> : null}
         {tab === "tokens" ? <TokensView theme={theme} onSelectTheme={setThemeId} /> : null}
-        {tab === "table" ? <TablePreviewView theme={theme} onSelectTheme={setThemeId} /> : null}
+        {tab === "table" ? <TablePreviewView /> : null}
         {tab === "spec" ? (
           <div style={{ display: "grid", gap: "var(--space-12)" }}>
             <TokensView theme={theme} onSelectTheme={setThemeId} />

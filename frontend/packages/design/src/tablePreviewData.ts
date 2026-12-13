@@ -1,4 +1,4 @@
-import { rollVerdictOf, type RollComparator, type StateValue } from "@fireside/ui";
+import { rollVerdictOf, type RollComparator, type StateValue } from "@fireside/play-ui";
 
 export type PreviewRole = "player" | "gm" | "spectator";
 

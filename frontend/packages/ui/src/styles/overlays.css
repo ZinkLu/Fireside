@@ -1,3 +1,4 @@
+@layer ui-primitives {
 /* Menus, dropdowns, scrims, dialogs, and drawers. */
 
 @keyframes fs-popover-below {
@@ -22,7 +23,7 @@
   background: var(--bg-overlay);
   box-shadow: var(--shadow-pop);
 }
-.fs-menu__label { padding: var(--space-1) var(--space-2); font: 500 12px/16px var(--font-sans); letter-spacing: .04em; color: var(--text-3); }
+.fs-menu__label { padding: var(--space-1) var(--space-2); font: var(--type-caption); line-height: 16px; letter-spacing: .04em; color: var(--text-3); }
 /* Menu buttons and options wrap single-line labels and descriptions. */
 .fs-menu__item {
   box-sizing: border-box;
@@ -37,7 +38,8 @@
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-2);
-  font: 400 14px/20px var(--font-sans);
+  font: var(--type-body);
+  line-height: 20px;
   text-align: left;
   white-space: nowrap;
   cursor: pointer;
@@ -60,12 +62,12 @@
 .fs-menu__item:hover .fs-icon,
 .fs-menu__item.is-active .fs-icon,
 .fs-menu__item[data-active] .fs-icon { color: var(--text-2); }
-.fs-menu__item:active:not(:disabled):not([aria-disabled="true"]) { transform: scale(0.99); }
+.fs-menu__item:active:not(:disabled, [aria-disabled="true"]) { transform: scale(0.99); }
 .fs-menu__item[aria-selected="true"],
 .fs-menu__item[aria-checked="true"] {
   background: color-mix(in srgb, var(--accent) 12%, transparent);
   color: var(--text);
-  font-weight: 600;
+  font-weight: 500;
 }
 .fs-menu__item[aria-selected="true"]:hover,
 .fs-menu__item[aria-selected="true"].is-active,
@@ -77,7 +79,7 @@
 .fs-menu__item[aria-disabled="true"]:hover { background: transparent; color: var(--text-disabled); }
 .fs-menu__check { display: none; margin-left: auto; flex: none; color: var(--accent-ink); }
 [aria-checked="true"] > .fs-menu__check, [aria-selected="true"] > .fs-menu__check { display: inline-flex; animation: fs-check-pop var(--duration-base) var(--ease-spring); }
-.fs-menu__check .fs-icon { color: currentColor; }
+.fs-menu__check .fs-icon { color: var(--accent-ink); }
 .fs-menu__sep { height: 1px; margin: 4px 0; background: var(--line); }
 .fs-menu__item--danger, .fs-menu__item--danger .fs-icon { color: var(--danger); }
 .fs-menu__item--danger:hover, .fs-menu__item--danger.is-active, .fs-menu__item--danger:focus-visible { background: var(--danger-soft); color: var(--danger); }
@@ -86,7 +88,7 @@
 .fs-menu[popover] { position: fixed; inset: auto; margin: 0; max-height: 320px; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; transform-origin: top center; }
 .fs-menu[popover][data-placement="above"] { transform-origin: bottom center; }
 .fs-menu[popover]:popover-open { animation: fs-popover-below 180ms var(--ease-enter); }
-.fs-menu[popover][data-placement="above"]:popover-open { animation: fs-popover-above 180ms var(--ease-enter); }
+.fs-menu[data-placement="above"]:popover-open { animation: fs-popover-above 180ms var(--ease-enter); }
 .fs-menu[popover]::backdrop { background: transparent; }
 
 /* Scrims and dialogs */
@@ -95,7 +97,7 @@
 .fs-dialog { box-sizing: border-box; width: min(480px, 100%); max-height: calc(100% - 32px); display: flex; flex-direction: column; border: 1px solid var(--line-strong); border-radius: var(--radius-lg); background: var(--bg-overlay); box-shadow: var(--shadow-dialog); animation: fs-modal-rise var(--motion-overlay) var(--ease-enter); }
 .fs-dialog--wide { width: min(720px, 100%); }
 .fs-dialog__head { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-4) var(--space-4) var(--space-3) var(--space-5); }
-.fs-dialog__title { flex: 1; margin: 0; font: 700 19px/28px var(--font-story); color: var(--text); text-wrap: balance; }
+.fs-dialog__title { flex: 1; margin: 0; font: var(--type-title); color: var(--text); text-wrap: balance; }
 .fs-dialog__body { padding: var(--space-1) var(--space-5) var(--space-5); overflow: auto; color: var(--text-2); font: var(--type-body); }
 .fs-dialog__body:has(+ .fs-dialog__foot) { padding-bottom: var(--space-1); }
 .fs-dialog__body p { margin: 0 0 var(--space-3); }
@@ -104,12 +106,13 @@
 /* Drawers */
 .fs-drawer { position: fixed; z-index: var(--z-drawer); display: flex; flex-direction: column; box-sizing: border-box; background: var(--bg-overlay); box-shadow: var(--shadow-dialog); }
 .fs-drawer--right { top: 0; right: 0; bottom: 0; width: min(var(--layout-aside), 100%); border-left: 1px solid var(--line); animation: fs-drawer-right var(--duration-base) var(--ease-enter); }
-.fs-drawer--bottom { left: 0; right: 0; bottom: 0; max-height: 86%; border-top: 1px solid var(--line); border-radius: var(--radius-lg) var(--radius-lg) 0 0; padding-bottom: env(safe-area-inset-bottom, 0px); animation: fs-drawer-up var(--duration-base) var(--ease-enter); }
-.fs-drawer__grip { width: 32px; height: 3px; margin: 8px auto 0; border-radius: 2px; background: var(--line-strong); }
+.fs-drawer--bottom { left: 0; right: 0; bottom: 0; max-height: 86%; border-top: 1px solid var(--line); border-top-left-radius: var(--radius-lg); border-top-right-radius: var(--radius-lg); padding-bottom: env(safe-area-inset-bottom, 0px); animation: fs-drawer-up var(--duration-base) var(--ease-enter); }
+.fs-drawer__grip { width: 32px; height: 3px; margin: 8px auto 0; border-radius: var(--radius-xs); background: var(--line-strong); }
 .fs-drawer__head { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-2) 0 var(--space-4); }
-.fs-drawer__head h2 { flex: 1; margin: 0; font: 700 16px/24px var(--font-story); }
+.fs-drawer__head h2 { flex: 1; margin: 0; font: var(--type-heading); }
 .fs-drawer__body { flex: 1; min-height: 0; overflow: auto; padding: var(--space-3) var(--space-4) var(--space-4); }
 /* Pin drawer tabs to the edge and scroll their content independently. */
 .fs-drawer__body:has(> .fs-tabset) { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
-.fs-drawer__body:has(> .fs-phone__sheet > .fs-col__fill) { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+.fs-drawer__body--fill { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
 .fs-drawer__body > .fs-tabset { flex: 1; }
+}

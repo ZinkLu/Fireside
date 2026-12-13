@@ -1,5 +1,21 @@
 # Fireside hero image-generation prompts
 
+## Lakeside campfire
+
+The built-in image generation tool edited the [indoor master](https://github.com/ZinkLu/Fireside/blob/1ee3c1432101ca3dd835a425a49d11d6b39554d8/assets/hero-source.png) on 2026-12-13 UTC. The following excerpt records the illustration brief.
+
+```text
+Edit the attached Fireside hero illustration, a full-bleed 16:9 horizontal image. Keep its distinctive textured gouache and layered cut-paper style, the intimate composition, the four adults in exactly the same poses, and their relative size and placement.
+
+Move the whole gathering outdoors to a present-day lakeside campsite after dusk. Repaint the entire indoor background. A real small amber campfire burns on crossed split logs inside a low circle of stones on the ground just beyond the far edge of the low camp table, centered in the space between the two inner figures, behind the book. Show distinct glowing logs, lively golden flame tips, tiny embers rising into a spacious deep petrol blue night sky. Through the opening between dark framing pine trees, a glimmer of calm lake, layered distant mountain silhouettes and a few tiny stars. A small low modern dome tent glowing softly in the middle distance off to one side, partially visible. Keep the background quiet, cooler and less bright than the cast. Keep the single golden four-point star high at center, and fine understated brass arcs at the two crystalline companions. Dark charcoal outer edges.
+
+Dress both human players in unmistakable ordinary contemporary casual clothes. Replace the left woman's ENTIRE cloak, brooch and period outfit with just a plain washed terracotta cotton crewneck sweatshirt with ribbed neckline and sleeves pushed up to her elbows, plain dark pants. Keep her hair bun and leaning pose. Replace the man's waistcoat and old shirt with a modern muted dark teal unbuttoned casual overshirt with patch pocket and rolled-up sleeves over a plain ivory crew-neck T-shirt. No cloaks, hoods, capes, tunics, fantasy costume, jewelry or logos. Preserve the softly simplified faceless human profiles and the two translucent faceted icy blue crystalline AI companions unchanged, one speaking palm-up, one listening.
+
+Replace the ornate heavy indoor table with a low portable camping table of warm horizontal wooden slats. Preserve the big open unlettered cream book at bottom center. Keep the five separate unmarked amber polyhedral game dice EXACTLY as in the reference in front of the book, same shapes, sizes and positions, clearly silhouetted against a simple dark rust felt rolling mat. Soft reflected firelight on paper, dice and faces. Keep the fire visibly separate from the tabletop. No fireplace, masonry arch, interior, extra people or clutter. Keep the beautiful visible paper grain, angular planes and luminous warm-cool contrast. No text, writing, numbers, UI, border, watermark or typography.
+```
+
+## Original concepts
+
 These prompts translate the five existing vector concepts into a coherent family of raster illustrations. Prepend the shared style block to a detailed prompt or its painterly variant; use a compact prompt by itself when the model has a short input limit. Apply the corresponding negative prompt and composition settings separately where supported. Hex values describe colors and must never appear as lettering in the image.
 
 The palette comes from the existing candidates and the repository's theme tokens, as recorded in [NOTES.md](NOTES.md). These are prompts for the owner to run; no image-generation service was called and no generated raster results are claimed here.

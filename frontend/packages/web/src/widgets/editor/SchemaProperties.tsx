@@ -1,16 +1,17 @@
-import { documentLabel } from "../../shared/i18n/documentLabels";
+import workspaceEditorStyles from "./workspace-editor.module.css";
+import { documentLabel } from "@fireside/play-ui";
 import type { DocProperty, EditorDocType, PropertySchema, RuleDocumentSchema } from "@fireside/api-client";
 import { isJsonObject } from "@fireside/domain";
 import { PropertyList, PropertyRow } from "@fireside/editor";
 import { Button, Checkbox, Icon, Select, TextInput } from "@fireside/ui";
-import { KeyName } from "../../shared/ui/KeyValueTable";
+import { KeyName } from "@/entities/attributes";
 import { useMemo, useState } from "react";
 import {
   findDocTypeSchema,
   normKey,
   matchesSchemaProp,
   type SeatOption,
-} from "../../entities/wiki/editorTypes";
+} from "@/entities/documents";
 
 interface CustomPropRow {
   id: string;
@@ -248,9 +249,9 @@ export function SchemaProperties({
 
   return (
     <>
-      <PropertyList label="属性" className="ed-props">
+      <PropertyList label="属性" className={workspaceEditorStyles["ed-props"]}>
         <PropertyRow name="类型">
-          <div className="ed-type-select-row">
+          <div className={workspaceEditorStyles["ed-type-select-row"]}>
             <Select<EditorDocType>
               aria-label="类型"
               value={typeSchema.key}
@@ -259,7 +260,7 @@ export function SchemaProperties({
               onChange={onTypeChange}
             />
             {typeSchema.from_rule && schema.system ? (
-              <span className="ed-rule-badge">
+              <span className={workspaceEditorStyles["ed-rule-badge"]}>
                 {schema.title}
               </span>
             ) : null}
@@ -282,9 +283,9 @@ export function SchemaProperties({
           if (item.kind === "stat-grid") {
             return (
               <PropertyRow key={`stats-${String(idx)}`} name="核心属性">
-                <div className="ed-stat-grid">
+                <div className={workspaceEditorStyles["ed-stat-grid"]}>
                   {item.props.map((stat) => (
-                    <label key={stat.key} className="ed-stat-cell">
+                    <label key={stat.key} className={workspaceEditorStyles["ed-stat-cell"]}>
                       <span>{documentLabel(stat.key)}</span>
                       {renderControl(stat)}
                     </label>
@@ -402,11 +403,11 @@ export function SchemaProperties({
         ))}
       </PropertyList>
 
-      {<div className="ed-prop-actions-bar">
+      {<div className={workspaceEditorStyles["ed-prop-actions-bar"]}>
         <Button
           variant="ghost"
           size="sm"
-          className="ed-prop-add"
+          className={workspaceEditorStyles["ed-prop-add"]}
           disabled={disabled}
           onClick={() => {
             setPendingRows((prev) => [...prev, { id: `row-${crypto.randomUUID().slice(0, 8)}`, key: "", value: "" }]);

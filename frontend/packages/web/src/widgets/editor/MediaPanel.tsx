@@ -1,18 +1,26 @@
-import { ApiError } from "@fireside/api-client";
-import type { MediaAsset, MediaReferences, Page } from "@fireside/api-client";
-import { Button, Dialog, Field, FilePicker, MotionReveal, Select, TextArea, TextInput, Collapsible } from "@fireside/ui";
+import { uploadMedia, deleteMedia, getMediaReferences, listMedia, updateMedia, mediaImageUrl } from "@/entities/media";
+import { type MediaAsset } from "@fireside/api-client";
+import {
+  Button,
+  Dialog,
+  Field,
+  FilePicker,
+  MotionReveal,
+  Select,
+  TextArea,
+  TextInput,
+  Collapsible,
+  SearchField,
+  ExternalLink,
+  EmptyState,
+  Icon,
+} from "@fireside/ui";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { uploadWithProgress, UploadFailure } from "../../shared/api/upload";
-import { useClient } from "../../shared/api/client";
-import { mediaImageUrl } from "../../shared/api/mediaImage";
-import { qk } from "../../shared/api/qk";
-import { useAction } from "../../shared/api/useAction";
-import { QueryState } from "../../shared/ui/QueryState";
-import { SearchField } from "../../shared/ui/SearchField";
-import { ExternalLink } from "../../shared/ui/ExternalLink";
-import { EmptyState } from "../../shared/ui/EmptyState";
-import { Icon } from "../../shared/ui/Icon";
+import { useClient } from "@/shared/api/client";
+import { qk } from "@/shared/api/qk";
+import { useAction } from "@/entities/mutations";
+import { QueryState } from "@/entities/queries";
 
 const PROV: Readonly<Record<MediaAsset["provenance"]["kind"], string>> = { uploaded: "上传的", generated: "生成的", imported: "导入的", sample: "自带的" };
 
@@ -44,8 +52,7 @@ function UploadDialog({ worldId, onClose }: { worldId: string; onClose: () => vo
   const upload = useAction(async (f: File) => {
     controller.current = new AbortController();
 
-    try { return await uploadWithProgress<MediaAsset>(c, `/worlds/${worldId}/media`, f, { title: title.trim() || f.name.replace(/\.[^.]+$/, ""), role, license_note: license }, setProgress, controller.current.signal); }
-    catch (error) { if (error instanceof UploadFailure) throw new ApiError({ code: error.code, status: error.status }); throw error; }
+    return await uploadMedia(c, worldId, f, { title: title.trim() || f.name.replace(/\.[^.]+$/, ""), role, license_note: license }, controller.current.signal, setProgress);
   }, {
     onError: (error) => error instanceof DOMException && error.name === "AbortError" ? true : undefined,
     invalidate: [qk.media(worldId)], successText: (a) => a.created === false ? "这份素材已经在库里了" : "素材已上传", onSuccess: onClose,
@@ -70,11 +77,11 @@ function MediaDetail({ worldId, asset, onClose }: { worldId: string; asset: Medi
   const [role, setRole] = useState<string>(asset.role);
   const [license, setLicense] = useState(asset.provenance.license_note ?? "");
   const [purging, setPurging] = useState(false);
-  const refs = useQuery({ queryKey: ["mediaReferences", asset.id], queryFn: () => c.GET<MediaReferences>(`/media/${asset.id}/references`) });
-  const save = useAction(() => c.PATCH(`/media/${asset.id}`, { body: { title: title.trim(), caption, tags: tags.split(/[、,，\n]/).map((t) => t.trim()).filter(Boolean), role, license_note: license } }), { invalidate: [qk.media(worldId)], successText: "素材信息已保存", onSuccess: onClose });
+  const refs = useQuery({ queryKey: qk.mediaReferences(asset.id), queryFn: () => getMediaReferences(c, asset.id) });
+  const save = useAction(() => updateMedia(c, asset.id, { title: title.trim(), caption, tags: tags.split(/[、,，\n]/).map((t) => t.trim()).filter(Boolean), role, license_note: license }), { invalidate: [qk.media(worldId)], successText: "素材信息已保存", onSuccess: onClose });
 
   const remove = useAction(async (purge: boolean) => {
-    await c.DELETE(`/media/${asset.id}`, { query: { purge } });
+    await deleteMedia(c, asset.id, { purge });
 
     return purge;
   }, { invalidate: [qk.media(worldId)], successText: (purged) => purged ? "素材已彻底删除" : "素材已归档，已有的使用记录会保留", onSuccess: onClose });
@@ -123,8 +130,8 @@ export function MediaPanel({ worldId }: { worldId: string }) {
   const [uploading, setUploading] = useState(false);
   const [detail, setDetail] = useState<MediaAsset | null>(null);
 
-  const q = useInfiniteQuery({ queryKey: [...qk.media(worldId), "library", filter, search], initialPageParam: FIRST_CURSOR,
-    queryFn: ({ pageParam }) => c.GET<Page<MediaAsset>>(`/worlds/${worldId}/media`, { query: { status: "active", kind: filter || undefined, q: search || undefined, cursor: pageParam, limit: 30 } }), getNextPageParam: (page) => page.next_cursor ?? undefined });
+  const q = useInfiniteQuery({ queryKey: qk.mediaLibrary(worldId, filter, search), initialPageParam: FIRST_CURSOR,
+    queryFn: ({ pageParam }) => listMedia(c, worldId, { status: "active", kind: filter || undefined, q: search || undefined, cursor: pageParam, limit: 30 }), getNextPageParam: (page) => page.next_cursor ?? undefined });
 
   const items = q.data?.pages.flatMap((p) => p.items) ?? [];
 

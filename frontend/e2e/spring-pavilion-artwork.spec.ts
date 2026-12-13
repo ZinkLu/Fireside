@@ -39,7 +39,7 @@ for (const [device, viewport, touch] of [
     }, info) => {
       const errors = watchErrors(page);
       await page.goto("/");
-      const card = page.locator(".fs-module-card").filter({ hasText: "春风亭·雪夜刀" }).first();
+      const card = page.getByTestId("module-card").filter({ hasText: "春风亭·雪夜刀" }).first();
       await expect(card).toContainText("腊月二十，大雪封了白杨镇。");
       const art = card.getByRole("img", { name: "春风亭·雪夜刀 封面" });
       await expectImageLoaded(art);
@@ -56,7 +56,7 @@ for (const [device, viewport, touch] of [
       await expect(article).not.toContainText(/杀手|杜知礼|老鹞|寒江剑|生死帖/);
       await page.screenshot({ path: info.outputPath("opening.png") });
 
-      const figures = article.locator("figure.fs-doc-image img");
+      const figures = article.locator("figure[data-testid='document-image'] img");
       await expect(figures).toHaveCount(2);
 
       for (const figure of await figures.all()) {
@@ -66,7 +66,7 @@ for (const [device, viewport, touch] of [
 
       await article.getByRole("link", { name: "选择角色" }).click();
       await page.getByRole("button", { name: "查看 方小满" }).click();
-      await expectImageLoaded(page.locator(".fs-spotlight__portrait"));
+      await expectImageLoaded(page.getByTestId("character-portrait"));
       await page.screenshot({ path: info.outputPath("seats.png") });
       await page.getByRole("button", { name: "查看 马长顺" }).click();
       await page.getByRole("radio", { name: "留给朋友" }).click();
@@ -154,13 +154,13 @@ test("Spring Pavilion renders bundled portraits, location scenes, GM book art, f
   await expect(page.getByRole("button", { name: "开始这一局" })).toBeVisible();
 
   await page.getByRole("button", { name: "查看 马长顺", exact: true }).click();
-  const spotlightImg = page.locator(`img.fs-spotlight__portrait[src*="/api/v1/media/img/${maLobby.avatar.key}/stage-"]`);
+  const spotlightImg = page.locator(`img[data-testid='character-portrait'][src*="/api/v1/media/img/${maLobby.avatar.key}/stage-"]`);
   await expectImageLoaded(spotlightImg);
   const maPipImg = page.locator(`img[src*="/api/v1/media/img/${maLobby.avatar.key}/${maLobby.avatar.face}.webp"]`);
   await expectImageLoaded(maPipImg);
 
   await page.getByRole("button", { name: "查看 方小满", exact: true }).click();
-  const fangSpotlightImg = page.locator(`img.fs-spotlight__portrait[src*="/api/v1/media/img/${fangLobby.avatar.key}/stage-"]`);
+  const fangSpotlightImg = page.locator(`img[data-testid='character-portrait'][src*="/api/v1/media/img/${fangLobby.avatar.key}/stage-"]`);
   await expectImageLoaded(fangSpotlightImg);
   const fangPipImg = page.locator(`img[src*="/api/v1/media/img/${fangLobby.avatar.key}/${fangLobby.avatar.face}.webp"]`);
   await expectImageLoaded(fangPipImg);
@@ -233,14 +233,14 @@ test("Spring Pavilion renders bundled portraits, location scenes, GM book art, f
       (await request.post(`${API}/games/${gameId}/gm-rolls`, { data: { actor: "马长顺", formula: "1d20", reason: "察觉", target: 12 } })).ok(),
     ).toBe(true);
 
-    // 3. Desktop Story Table checks as GM.
+    // 3. Desktop Story Table checks as GM (reading mode stays unobstructed without backdrop or standing portrait).
     await page.goto(`/play/${gameId}`);
 
-    const backdrop = page.locator(".fs-table-backdrop__img:not(.is-leaving)");
-    await expectImageLoaded(backdrop);
+    await expect(page.getByTestId("table-backdrop")).toHaveCount(0);
+    await expect(page.getByTestId("table-portrait")).toHaveCount(0);
 
     // Cast list shows 马长顺's tuned face crop.
-    const maCastImg = page.locator(".fs-cast__row").filter({ hasText: "马长顺" }).locator(".fs-avatar > img");
+    const maCastImg = page.getByTestId("cast-row").filter({ hasText: "马长顺" }).locator("[data-testid='avatar'] > img");
     await expectImageLoaded(maCastImg);
     await expect(maCastImg).toHaveAttribute(
       "src",
@@ -248,37 +248,35 @@ test("Spring Pavilion renders bundled portraits, location scenes, GM book art, f
     );
 
     // Named characters use their portraits. An improvised speaker gets the initial fallback.
-    const duLine = page.locator(".fs-line--speech").filter({ hasText: "借过，外头雪大。" });
-    await expectImageLoaded(duLine.locator(".fs-speaker-cue__face > img"));
+    const duLine = page.locator("[data-kind='speech']").filter({ hasText: "借过，外头雪大。" });
+    await expectImageLoaded(duLine.locator("[data-testid='speaker-cue'] [role='img'] > img"));
 
-    const zhaoLine = page.locator(".fs-line--speech").filter({ hasText: "今晚这店我们包了。" });
-    await expectImageLoaded(zhaoLine.locator(".fs-speaker-cue__face > img"));
-    const passerby = page.locator(".fs-line--speech").filter({ hasText: "店里还有座吗？" });
-    await expect(passerby.locator(".fs-speaker-cue__face .fs-avatar__char")).toHaveText("过");
-    await expect(passerby.locator(".fs-speaker-cue__face > img")).toHaveCount(0);
+    const zhaoLine = page.locator("[data-kind='speech']").filter({ hasText: "今晚这店我们包了。" });
+    await expectImageLoaded(zhaoLine.locator("[data-testid='speaker-cue'] [role='img'] > img"));
+    const passerby = page.locator("[data-kind='speech']").filter({ hasText: "店里还有座吗？" });
+    await expect(passerby.locator("[data-testid='speaker-cue'] [role='img'] [data-testid='avatar-char']")).toHaveText("过");
+    await expect(passerby.locator("[data-testid='speaker-cue'] [role='img'] > img")).toHaveCount(0);
 
     // The GM opens with an unread roll: collapse its dice stage into the feed card first.
     await collectRollStage(page);
 
-    // RollCard shows 马长顺's face avatar and standing portrait shows 马长顺.
-    const rollAvatar = page.locator(".fs-roll--card").filter({ hasText: "察觉" }).locator(".fs-roll__avatar > img");
+    // RollCard shows 马长顺's face avatar.
+    const rollAvatar = page.getByTestId("roll-result").filter({ hasText: "察觉" }).locator("[role='img'] > img");
     await expectImageLoaded(rollAvatar);
     await expect(rollAvatar).toHaveAttribute(
       "src",
       new RegExp(`/api/v1/media/img/${maLobby.avatar.key}/${maLobby.avatar.face}\\.webp$`),
     );
 
-    const standing = page.locator(".fs-table-portrait__img");
-    await expectImageLoaded(standing);
-    await expect(standing).toHaveAttribute("src", new RegExp(`/api/v1/media/img/${maLobby.avatar.key}/stage-`));
-
     // Character card modal in GM desk renders full portrait and face avatar.
     await openPanel(page, "GM");
     await page.getByRole("button", { name: "马长顺的操作" }).click();
     await page.getByRole("menuitem", { name: "查看人物文档和线索" }).click();
     const sheetDialog = page.getByRole("dialog", { name: "马长顺" });
-    await expectImageLoaded(sheetDialog.locator(".fs-sheet__portrait > img"));
-    await expectImageLoaded(sheetDialog.locator(".fs-sheet__head .fs-avatar > img"));
+    await expectImageLoaded(sheetDialog.getByTestId("card-avatar").locator("img"));
+    await sheetDialog.getByRole("button", {name:"原生外观"}).click();
+    await expectImageLoaded(sheetDialog.locator("[data-testid='sheet-portrait'] > img"));
+    await expectImageLoaded(sheetDialog.locator("[data-testid='sheet-head'] [data-testid='avatar'] > img"));
     await sheetDialog.getByRole("button", { name: "关闭" }).click();
 
     // GM Book renders the standalone alternate body images inside all 3 location documents.
@@ -289,14 +287,21 @@ test("Spring Pavilion renders bundled portraits, location scenes, GM book art, f
       ["地点 / 沈宅", shenAltKey],
       ["地点 / 镇街与旧木长亭", pavilionAltKey],
     ] as const) {
-      const entry = page.locator(".book-entry").filter({ hasText: docLabel }).first();
+      const entry = page.getByTestId("book-entry").filter({ hasText: docLabel }).first();
       await entry.locator("summary").click();
-      const bodyImg = entry.locator("figure.fs-doc-image img");
+      const bodyImg = entry.locator("figure[data-testid='document-image'] img");
       await expectImageLoaded(bodyImg);
       await expect(bodyImg).toHaveAttribute("src", new RegExp(`/api/v1/media/img/${key}/medium\\.webp$`));
     }
 
-    // 4. Switch scenes through all 3 alternate body images using the GM scene controls.
+    // 4. Enter immersive view and switch scenes through all 3 alternate body images using the GM scene controls.
+    await page.getByRole("button", { name: "进入沉浸视图" }).click();
+    const backdrop = page.locator("[data-testid='table-backdrop-img']:not([data-leaving])");
+    await expectImageLoaded(backdrop);
+    const stagePortrait = page.getByTestId("immersive-stage-portrait");
+    await expectImageLoaded(stagePortrait);
+    await expect(stagePortrait).toHaveAttribute("src", new RegExp(`/api/v1/media/img/${maLobby.avatar.key}/stage-`));
+
     await openPanel(page, "GM");
     await page.getByRole("button", { name: /^切换场景/ }).click();
 
@@ -324,10 +329,10 @@ test("Spring Pavilion renders bundled portraits, location scenes, GM book art, f
 
     // 5. Mobile backdrop renders the active scene/body image and omits standing portrait.
     await page.setViewportSize({ width: 390, height: 844 });
-    const mobileBackdrop = page.locator(".fs-phone__stage .fs-table-backdrop__img:not(.is-leaving)");
+    const mobileBackdrop = page.locator("[data-testid='story-surface'][data-layout='phone'] [data-testid='table-backdrop-img']:not([data-leaving])");
     await expectImageLoaded(mobileBackdrop);
     await expect(mobileBackdrop).toHaveAttribute("src", new RegExp(`/api/v1/media/img/${pavilionAltKey}/medium\\.webp$`));
-    await expect(page.locator(".fs-table-portrait")).toHaveCount(0);
+    await expect(page.getByTestId("table-portrait")).toHaveCount(0);
 
     // 6. Away guest viewer (方小满) never receives scene backdrop, alternate images, or on-scene cast images.
     const invite: InviteOut = await (await request.post(`${API}/games/${gameId}/seats/${fangSeat.id}/invites`, { data: {} })).json();
@@ -338,7 +343,7 @@ test("Spring Pavilion renders bundled portraits, location scenes, GM book art, f
     await guestPage.getByRole("button", { name: "加入对局" }).click();
     await guestPage.waitForURL(new RegExp(`/play/${gameId}$`));
 
-    await expect(guestPage.locator(".fs-table-backdrop__img")).toHaveCount(0);
+    await expect(guestPage.getByTestId("table-backdrop-img")).toHaveCount(0);
     await expect(guestPage.locator(`img[src*="${pavilionAltKey}"]`)).toHaveCount(0);
     await expect(guestPage.locator(`img[src*="${shenAltKey}"]`)).toHaveCount(0);
     await expect(guestPage.locator(`img[src*="${springAltKey}"]`)).toHaveCount(0);
@@ -346,7 +351,10 @@ test("Spring Pavilion renders bundled portraits, location scenes, GM book art, f
 
     // Away player still sees their own portrait in their 人物 tab.
     await openPanel(guestPage, "人物");
-    const fangSheetPortrait = guestPage.locator(".fs-sheet__portrait > img");
+    await expectImageLoaded(guestPage.getByTestId("card-avatar").locator("img"));
+    await guestPage.getByRole("button",{name:"牌桌选项"}).click();
+    await guestPage.getByRole("button",{name:"原生外观"}).click();
+    const fangSheetPortrait = guestPage.locator("[data-testid='sheet-portrait'] > img");
     await expectImageLoaded(fangSheetPortrait);
     await expect(fangSheetPortrait).toHaveAttribute(
       "src",

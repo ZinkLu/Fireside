@@ -9,11 +9,11 @@ import yaml as pyyaml
 from fireside_kernel.errors import ValidationError
 from pydantic import BaseModel
 
-from fireside.bootstrap.config import FiresideConfig, load_settings
-from fireside.llm.gateway import build_gateway
-from fireside.llm.secrets import InMemorySecretsStore
-from fireside.models.llm import CallContext, DecisionQuestion, DecisionRequest, Purpose
-from fireside.store.orm.transaction import transaction_scope
+from fireside_bootstrap.config import FiresideConfig, load_settings
+from fireside_llm.gateway import build_gateway
+from fireside_llm.secrets import InMemorySecretsStore
+from fireside_models.llm import CallContext, DecisionQuestion, DecisionRequest, Purpose
+from fireside_store.orm.transaction import transaction_scope
 from tests.support.env import make_env
 
 API = "/api/v1"

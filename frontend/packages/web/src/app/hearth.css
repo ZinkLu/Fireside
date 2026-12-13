@@ -1,20 +1,20 @@
+@layer features {
 /* Application top bar, warm hearth backdrop, and crafting destination switch. */
 .hearth-shell {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: 60px minmax(0, 1fr);
   height: 100dvh;
-  background:
-    var(--fs-grain),
-    radial-gradient(ellipse 68% 34% at 50% 0%, color-mix(in srgb, var(--fire) 9%, transparent), transparent 64%),
-    var(--bg-base);
+  background: var(--bg-base);
 }
 
 .hearth-shell.has-world {
   grid-template-columns: var(--layout-sidebar) minmax(0, 1fr);
 }
 
-.hearth-shell > .fs-nav {
+.fs-nav {
+  z-index: var(--z-drawer);
+  box-sizing: border-box;
   grid-column: 1 / -1;
   display: flex;
   flex-direction: row;
@@ -29,7 +29,7 @@
   backdrop-filter: blur(16px);
 }
 
-.hearth-shell .fs-nav__brand {
+.fs-nav__brand {
   display: flex;
   width: auto;
   height: 36px;
@@ -41,25 +41,35 @@
   transition: opacity var(--duration-fast) var(--ease-standard);
 }
 
-.hearth-shell .fs-nav__brand:hover {
+.fs-nav__brand:hover {
   opacity: 0.9;
   text-decoration: none;
 }
 
-.hearth-shell .fs-nav__brand b {
+.fs-nav__brand b {
   color: var(--text);
-  font: 700 22px/1 var(--font-display);
+  font: var(--type-title);
+  line-height: 1;
   letter-spacing: -0.02em;
 }
 
-.hearth-shell .fs-nav__item,
-.hearth-shell .fs-nav > .fs-nav__assistant.fs-btn {
+.fs-nav__item,
+.fs-nav__assistant {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  color: var(--text-3);
+  text-decoration: none;
   width: auto;
   flex-direction: row;
   height: 36px;
   padding: 0 var(--space-3);
   gap: var(--space-2);
-  font: 500 14px/20px var(--font-sans);
+  font: var(--type-body);
+  font-weight: 500;
+  line-height: 20px;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   transition:
@@ -69,85 +79,48 @@
     transform var(--duration-instant) var(--ease-standard);
 }
 
-.hearth-shell .fs-nav__item:active,
-.hearth-shell .fs-nav > .fs-nav__assistant.fs-btn:active {
+.fs-nav__item:active,
+.fs-nav__assistant:active {
   transform: scale(0.98);
 }
 
-.hearth-shell .fs-nav__item[aria-current] {
+.fs-nav__item[aria-current] {
   background: var(--bg-raised);
   border-color: var(--line);
   color: var(--text);
-  font-weight: 600;
+  font-weight: 700;
 }
 
-.hearth-shell .fs-nav__item[aria-current]::before {
+.fs-nav__item[aria-current]::before {
   content: none;
 }
 
-.hearth-shell .fs-nav__item[aria-current] svg {
+.fs-nav__item[aria-current] svg {
   color: var(--accent-ink);
 }
 
 /* The lobby die alone follows route selection; hover and focus keep its current static state. */
-.hearth-shell .fs-nav__item .fs-nav__die {
+.fs-nav__item .fs-nav__die {
   color: var(--text-3);
   transition: none;
 }
 
-.hearth-shell .fs-nav__item .fs-nav__die .fs-d20-emblem__back-shell,
-.hearth-shell .fs-nav__item .fs-nav__die .fs-d20-emblem__body {
-  fill: transparent;
-  stroke: currentColor;
-}
-
-.hearth-shell .fs-nav__item .fs-nav__die .fs-d20-emblem__back-struts,
-.hearth-shell .fs-nav__item .fs-nav__die .fs-d20-emblem__facets,
-.hearth-shell .fs-nav__item .fs-nav__die .fs-d20-emblem__core {
-  stroke: currentColor;
-}
-
-.hearth-shell .fs-nav__item .fs-nav__die .fs-d20-emblem__core {
-  fill: transparent;
-}
-
-.hearth-shell .fs-nav__item .fs-nav__die .fs-d20-emblem__glint {
-  fill: currentColor;
-}
-
-.hearth-shell .fs-nav__item[aria-current="page"] .fs-nav__die {
-  color: var(--accent-ink);
-}
-
-.hearth-shell .fs-nav__item[aria-current="page"] .fs-nav__die .fs-d20-emblem__body {
-  stroke-width: 1.55;
-}
-
-.hearth-shell .fs-nav__item[aria-current="page"] .fs-nav__die .fs-d20-emblem__core {
-  fill: currentColor;
-  stroke-width: 1.15;
-}
-
-.hearth-shell .fs-nav__item[aria-current="page"] .fs-nav__die .fs-d20-emblem__glint {
-  fill: var(--bg-raised);
-}
-
-.hearth-shell .fs-nav > .fs-nav__assistant.fs-btn[aria-expanded="true"] {
+.fs-nav__assistant[aria-expanded="true"] {
   background: var(--bg-raised);
   border-color: var(--line);
   color: var(--text);
 }
 
-.hearth-shell .fs-nav > .fs-nav__assistant.fs-btn[aria-expanded="true"] svg {
+.fs-nav__assistant[aria-expanded="true"] svg {
   color: var(--accent-ink);
 }
 
-.hearth-shell .fs-nav__item:last-child {
+.fs-nav__item:last-child {
   margin-left: var(--space-2);
   padding-left: var(--space-4);
 }
 
-.hearth-shell .fs-nav__item:last-child::after {
+.fs-nav__item:last-child::after {
   content: "";
   position: absolute;
   left: -5px;
@@ -179,7 +152,9 @@
   align-items: center;
   padding: var(--space-2) var(--space-3);
   color: var(--text-2);
-  font: 500 13.5px/20px var(--font-sans);
+  font: var(--type-body);
+  font-weight: 500;
+  line-height: 20px;
   text-decoration: none;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
@@ -196,37 +171,42 @@
   color: var(--text);
   background: var(--bg-raised);
   border-color: var(--line-strong);
-  font-weight: 600;
+  font-weight: 700;
 }
 
 @media (max-width: 720px) {
   .hearth-shell {
     grid-template-rows: 52px minmax(0, 1fr);
   }
-  .hearth-shell > .fs-nav {
+  .fs-nav {
     height: 52px;
     padding: 0 var(--space-2);
     gap: 2px;
   }
-  .hearth-shell .fs-nav__brand {
+  .fs-nav__brand {
     margin: 0 var(--space-2) 0 0;
   }
-  .hearth-shell .fs-nav__brand b {
-    font-size: 19px;
-  }
-  .hearth-shell .fs-nav__item,
-  .hearth-shell .fs-nav > .fs-nav__assistant.fs-btn {
+  .fs-nav__item,
+  .fs-nav__assistant {
     gap: var(--space-1);
     padding: 0 var(--space-2);
-    font-size: 13px;
+    font: var(--type-label);
   }
 }
 
-@media (max-width: 420px) {
-  .hearth-shell .fs-nav__assistant span {
+@media (max-width: 480px) {
+  .fs-nav__assistant span {
     display: none;
   }
-  .hearth-shell .fs-nav__brand svg {
+  .fs-nav__brand svg {
     display: none;
   }
+}
+
+.fs-nav__spacer { flex: 1; }
+.fs-nav__item:hover, .fs-nav__assistant:hover { color: var(--text); background: var(--bg-hover); text-decoration: none; }
+.fs-nav__brand svg { width: 24px; height: 24px; }
+.fs-nav__assistant svg { width: var(--size-icon-md); height: var(--size-icon-md); }
+
+.fs-nav__item[aria-current="page"] .fs-nav__die { color: var(--accent-ink); --die-core-fill: currentColor; --die-body-width: 1.55; --die-core-width: 1.15; --die-glint-fill: var(--bg-raised); }
 }

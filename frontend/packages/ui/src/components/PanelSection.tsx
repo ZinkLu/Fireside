@@ -34,17 +34,17 @@ export function PanelSection({
   ].filter(Boolean).join(" ");
 
   return (
-    <section className={classes} aria-label={ariaLabel}>
+    <section data-testid="panel-section" className={classes} aria-label={ariaLabel}>
       {title || meta || actions ? (
         <header className="fs-panel-section__head">
           <div className="fs-panel-section__title">
             {title ? <h3>{title}</h3> : null}
-            {meta ? <span className="fs-panel-section__meta">{meta}</span> : null}
+            {meta ? <span data-testid="panel-section-meta" className="fs-panel-section__meta">{meta}</span> : null}
           </div>
           {actions ? <div className="fs-panel-section__actions">{actions}</div> : null}
         </header>
       ) : null}
-      <div className={`fs-panel-section__body${scroll ? " fs-scroll-reveal" : ""}`}>{children}</div>
+      <div data-testid="panel-section-body" className={`fs-panel-section__body${scroll ? " fs-scroll-reveal" : ""}`}>{children}</div>
     </section>
   );
 }

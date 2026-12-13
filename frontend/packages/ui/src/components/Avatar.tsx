@@ -61,7 +61,7 @@ export function Avatar({
 
   return (
     <span
-      className={classes}
+      data-testid="avatar" className={classes}
       style={seatStyle}
       role="img"
       aria-label={name}
@@ -75,7 +75,7 @@ export function Avatar({
           onError={() => { setFailedSrc(src); }}
         />
       ) : (
-        <span className="fs-avatar__char" aria-hidden="true">{fallback}</span>
+        <span data-testid="avatar-char" className="fs-avatar__char" aria-hidden="true">{fallback}</span>
       )}
       {online ? <span className="fs-avatar__presence" aria-hidden="true" /> : null}
     </span>

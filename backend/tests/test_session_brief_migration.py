@@ -6,18 +6,18 @@ import json
 import sqlite3
 
 from alembic import command
-from fireside.agents.host import AgentHost
-from fireside.agents.service.conversations import FiresideConversationStore
-from fireside.llm.config import LlmConfig
-from fireside.llm.gateway import build_gateway
-from fireside.llm.secrets import InMemorySecretsStore
-from fireside.llm.testing import TestProviderControl
-from fireside.models.ids import GameId, PrincipalId, SeatId
-from fireside.models.llm import Purpose
-from fireside.play import offline
-from fireside.play.service.turns import TurnService
-from fireside.store.database import alembic_config
-from fireside.store.orm.transaction import transaction_scope
+from fireside_agents.host import AgentHost
+from fireside_agents.service.conversations import FiresideConversationStore
+from fireside_llm.config import LlmConfig
+from fireside_llm.gateway import build_gateway
+from fireside_llm.secrets import InMemorySecretsStore
+from fireside_llm.testing import TestProviderControl
+from fireside_models.ids import GameId, PrincipalId, SeatId
+from fireside_models.llm import Purpose
+from fireside_play import offline
+from fireside_play.service.turns import TurnService
+from fireside_store.database import alembic_config
+from fireside_store.orm.transaction import transaction_scope
 
 from tests.support.env import make_env
 from tests.support.public_output import narration

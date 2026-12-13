@@ -1,0 +1,36 @@
+@layer components {
+/* Neutral matte dark placeholder surface when cover artwork is absent. */
+
+.fs-procedural-cover {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  flex: none;
+  border-bottom: 1px solid var(--line-subtle);
+  background: linear-gradient(180deg, var(--bg-panel) 0%, var(--bg-sunken) 100%);
+}
+
+.fs-procedural-cover--card {
+  height: 156px;
+}
+
+.fs-procedural-cover--studio {
+  height: 52px;
+}
+
+.fs-lobby-hero__procedural {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-base);
+  height: 100%;
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: var(--bg-raised);
+}
+
+.fs-lobby-hero:has(.fs-lobby-hero__procedural) .fs-lobby-hero__main,
+.fs-lobby-hero:has(.fs-lobby-hero__procedural) .fs-lobby-hero__aside {
+  position: relative;
+  z-index: var(--z-content);
+}
+}

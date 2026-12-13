@@ -9,8 +9,8 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from fireside.bootstrap.config import load_settings
-from fireside.server.app import create_app
+from fireside_bootstrap.config import load_settings
+from fireside_server.app import create_app
 
 API = "/api/v1"
 IMMUTABLE = "public, max-age=31536000, immutable"

@@ -8,9 +8,9 @@ import pytest
 from alembic import command
 from fireside_kernel.errors import ValidationError
 
-from fireside.models.ids import GameId, PrincipalId, SeatId
-from fireside.play.service.games import GameService
-from fireside.store.database import alembic_config
+from fireside_models.ids import GameId, PrincipalId, SeatId
+from fireside_play.service.games import GameService
+from fireside_store.database import alembic_config
 from tests.support.env import make_env
 
 NOW = "2026-12-02T08:00:00Z"

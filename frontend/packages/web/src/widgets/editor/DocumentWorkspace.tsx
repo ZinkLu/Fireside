@@ -1,29 +1,42 @@
+import {
+  createDocument,
+  deleteDocument,
+  exportMarkdown,
+  updateDocument,
+  useDocumentDirectory,
+  useEntity,
+  applyTreeMove,
+  folderPathOf,
+  inferNewDocType,
+  normKey,
+  reconcileTree,
+  uniqueEntityName,
+} from "@/entities/documents";
+import { updateWorld, useWorldStream } from "@/entities/worlds";
+import { bindDocument } from "@/entities/modules";
+import { listModuleResources } from "@/entities/resources";
 import type { DocumentDirectoryEntry, EditorDocType, Entity, LibraryEntry, Module, RuleDocumentSchema, RuleSystem, TreeNode } from "@fireside/api-client";
 import type { DocumentMention } from "@fireside/editor";
 import { Banner, Button, Dialog, type MenuItem } from "@fireside/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
-import { useMediaImages } from "../../entities/media";
-import { useDocumentDirectory, useEntity } from "../../entities/world";
-import { applyTreeMove, folderPathOf, inferNewDocType, normKey, reconcileTree, uniqueEntityName } from "../../entities/wiki/editorTypes";
-import { useClient } from "../../shared/api/client";
-import { faceImageUrl } from "../../shared/api/mediaImage";
-import { qk } from "../../shared/api/qk";
-import { useAction } from "../../shared/api/useAction";
-import { useWorldStream } from "../../shared/api/realtime";
-import { forgetDocumentDrafts, useWikiDraftIds, wikiDraftKey } from "../../shared/drafts";
+import { useMediaImages, faceImageUrl } from "@/entities/media";
+import { useClient } from "@/shared/api/client";
+import { qk } from "@/shared/api/qk";
+import { useAction } from "@/entities/mutations";
+import { forgetDocumentDrafts, useDocumentDraftIds, documentDraftKey } from "@/features/documentDrafts";
 import { readLastDocument, rememberDocument } from "./workspacePosition";
 import { firstReadableDocument, resolveRuleDefaultDocumentId, resolveRuleInitialDocument, ruleVersionPositionKey } from "./workspaceCover";
 import { WorkspaceCover } from "./WorkspaceCover";
-import { QueryState } from "../../shared/ui/QueryState";
-import { errorText } from "../../shared/i18n/errors";
-import { APP_MODULES } from "../../shared/modules";
-import type { AuthoringEditorContext } from "../../features/authoring/context";
+import { QueryState } from "@/entities/queries";
+import { errorText } from "@/shared/i18n/errors";
+import { APP_MODULES } from "@/entities/navigation";
+import type { AuthoringEditorContext } from "@/features/authoring";
 import { MediaPanel } from "./MediaPanel";
 import { MarkdownImportDialog } from "./MarkdownImportDialog";
 import { EntityDocEditor } from "./EntityDocEditor";
-import { WorldResources } from "../../shared/world/WorldResources";
+import { WorldResources } from "@/features/resources";
 import { WorkspaceShell } from "./WorkspaceShell";
 
 type Props = {
@@ -75,7 +88,7 @@ export function DocumentWorkspace({
   const directory = useDocumentDirectory(containerId);
   const docs = directory.data ?? emptyDirectory;
   const byId = useMemo(() => new Map(docs.map(doc => [doc.id, doc])), [docs]);
-  const dirtyIds = useWikiDraftIds(containerId);
+  const dirtyIds = useDocumentDraftIds(containerId);
   // Document pickers show each entry's portrait as its face crop, so every avatar in this container is resolved once.
   const avatarIds = useMemo(() => docs.flatMap(doc => doc.avatar_ref ? [doc.avatar_ref] : []), [docs]);
   const avatars = useMediaImages(avatarIds);
@@ -157,14 +170,13 @@ export function DocumentWorkspace({
     }, {replace: true});
   };
 
-  const invalidate = [qk.world(containerId), ["entities", containerId], ["module"], ["rule"]];
+  const invalidate = [qk.world(containerId), qk.entityDirectory(containerId), qk.allModuleDetails(), qk.allRuleDetails()];
   const edit = useAction((run: () => Promise<void>) => run(), {invalidate, onError: () => true});
-  const resourcePath = `/modules/${String(moduleId)}/resources`;
 
   const catalog = useQuery({
-    queryKey: ["module-resource-directory", moduleId, sources?.map(s => s.snapshot_id)],
+    queryKey: qk.moduleDirectory(moduleId, sources?.map(s => s.snapshot_id)),
     enabled: Boolean(moduleId && sources?.length && (activeId !== null || dialog === "resources")),
-    queryFn: () => client.GET<LibraryEntry[]>(resourcePath),
+    queryFn: () => listModuleResources(client, String(moduleId)),
   });
 
   const references = useMemo(() => new Map(docs.flatMap(doc => doc.source ? [[resourceKey(doc.source), doc] as const] : [])), [docs]);
@@ -204,9 +216,7 @@ export function DocumentWorkspace({
     return { mentions, targets };
   }, [docs, nodesById, external, sources, avatars]);
 
-  const bind = useAction((row: LibraryEntry) => client.POST<Entity>(`/modules/${String(moduleId)}/references`, {
-    body: {snapshot_id: row.snapshot_id, document_id: row.document_id},
-  }), {invalidate});
+  const bind = useAction((row: LibraryEntry) => bindDocument(client, String(moduleId), { name: "",snapshot_id: row.snapshot_id, document_id: row.document_id}), {invalidate});
 
   const resolve = async (id: string) => {
     const row = external.get(id);
@@ -214,7 +224,7 @@ export function DocumentWorkspace({
     return row ? bind.mutateAsync(row).catch(() => undefined) : byId.get(id);
   };
 
-  const saveTree = (file_tree: TreeNode[]) => client.PATCH(`/worlds/${containerId}`, {body: {file_tree}});
+  const saveTree = (file_tree: TreeNode[]) => updateWorld(client, containerId, {file_tree});
 
   const create = async (parent_id: string | null) => {
     let created: Entity | undefined;
@@ -225,7 +235,7 @@ export function DocumentWorkspace({
       const body: EntityCreateBody = { name: uniqueEntityName("Untitled", siblings), doc_type };
 
       if (parent_id) body.parent_id = parent_id;
-      created = await client.POST<Entity>(`/worlds/${containerId}/entities`, { body });
+      created = await createDocument(client, containerId, { ...body, aliases: [], summary: "" });
       await saveTree([...tree, {id: created.id, name: "", kind: "file", parent_id}]);
       open(created.id);
     }).catch(() => undefined);
@@ -237,8 +247,8 @@ export function DocumentWorkspace({
     const removed = new Set([id, ...descendants]);
     edit.mutate(async () => {
       for (const doc of docs.filter(doc => removed.has(doc.id))) {
-        await client.DELETE(`/entities/${doc.id}`);
-        forgetDocumentDrafts(wikiDraftKey(containerId, doc.id));
+        await deleteDocument(client, doc.id);
+        forgetDocumentDrafts(documentDraftKey(containerId, doc.id));
       }
 
       await saveTree(tree.filter(node => !removed.has(node.id)));
@@ -246,7 +256,7 @@ export function DocumentWorkspace({
   };
 
   const exportZip = () => { edit.mutate(async () => {
-    const url = URL.createObjectURL(await client.blob(`/worlds/${containerId}/entries/markdown.zip`));
+    const url = URL.createObjectURL(await exportMarkdown(client, containerId));
     const a = document.createElement("a");
     a.href = url; a.download = `${title}.zip`; a.click(); window.setTimeout(() => { URL.revokeObjectURL(url); }, 1000);
   }); };
@@ -270,7 +280,7 @@ export function DocumentWorkspace({
       }}
       onRenameNode={(id, name) => { edit.mutate(async () => {
         if (byId.has(id)) {
-          const entity = await client.PATCH<Entity>(`/entities/${id}`, {body: {name}});
+          const entity = await updateDocument(client, id, {name, clear_avatar: false, clear_meta: false});
           qc.setQueryData(qk.entity(id), entity);
         } else await saveTree(tree.map(node => node.id === id ? {...node, name} : node));
       }); }}>
@@ -304,7 +314,7 @@ export function DocumentWorkspace({
     </WorkspaceShell>
     {dialog === "import" && <MarkdownImportDialog worldId={containerId} onClose={() => { setDialog(null); }} />}
     {dialog === "resources" && sources && <Dialog open title="引用世界资料" onClose={() => { setDialog(null); }}>
-      <WorldResources base={resourcePath} sources={sources} busy={bind.isPending} onReference={row => {
+      <WorldResources scope={{kind: "module", id: String(moduleId)}} sources={sources} busy={bind.isPending} onReference={row => {
         const current = references.get(resourceKey(row));
 
         if (current) { setDialog(null); open(current.id); }

@@ -7,7 +7,7 @@ import { configureLoroDoc, diffProseMirrorRange, loroToDocumentNode, syncDocumen
 
 const loroToMarkdown = (doc) => createDocumentMarkdown().serialize(loroToDocumentNode(doc));
 
-test("Loro document tree round-trips rich nodes, bold wiki links, tables, source blocks and emoji", () => {
+test("Loro document tree round-trips rich nodes, bold document links, tables, source blocks and emoji", () => {
   const source = [
     "# Greyport",
     "",

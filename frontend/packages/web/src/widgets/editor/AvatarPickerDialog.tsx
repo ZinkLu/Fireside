@@ -1,12 +1,13 @@
-import type { MediaAsset, Page } from "@fireside/api-client";
+import workspaceEditorStyles from "./workspace-editor.module.css";
+import { qk } from "@/shared/api/qk";
+import { listMedia, uploadMedia, useMediaAsset, mediaImageUrl } from "@/entities/media";
+import type { MediaAsset } from "@fireside/api-client";
 import { Banner, Button, Dialog, FilePicker, Segmented } from "@fireside/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { useMediaAsset } from "../../entities/media";
-import { useClient } from "../../shared/api/client";
-import { mediaImageUrl } from "../../shared/api/mediaImage";
-import { useAction } from "../../shared/api/useAction";
-import { errorText } from "../../shared/i18n/errors";
+import { useClient } from "@/shared/api/client";
+import { useAction } from "@/entities/mutations";
+import { errorText } from "@/shared/i18n/errors";
 import { ImageFrameEditor } from "./ImageFrameEditor";
 
 interface AvatarPickerDialogProps {
@@ -29,15 +30,15 @@ function AvatarOption({ asset, selected, disabled, onPick }: {
   return (
     <Button
       variant="ghost"
-      className="ed-avatar-option"
+      className={workspaceEditorStyles["ed-avatar-option"]}
       aria-pressed={selected}
       disabled={disabled}
       onClick={onPick}
     >
-      <span className="ed-avatar-thumb">
+      <span className={workspaceEditorStyles["ed-avatar-thumb"]}>
         <img src={mediaImageUrl(asset.key, "thumb")} alt="" loading="lazy" />
       </span>
-      <span className="ed-avatar-caption" title={asset.title}>{asset.title || "未命名图片"}</span>
+      <span className={workspaceEditorStyles["ed-avatar-caption"]} title={asset.title}>{asset.title || "未命名图片"}</span>
     </Button>
   );
 }
@@ -61,8 +62,8 @@ export function AvatarPickerDialog({
   const currentImage = currentAsset.data?.image;
 
   const media = useQuery({
-    queryKey: ["media", worldId, "document-avatars"],
-    queryFn: () => client.GET<Page<MediaAsset>>(`/worlds/${worldId}/media`, { query: { kind: "image", limit: 100 } }),
+    queryKey: qk.documentAvatars(worldId),
+    queryFn: () => listMedia(client, worldId, { kind: "image", limit: 100 }),
   });
 
   const chooseAsset = (asset: MediaAsset) => {
@@ -83,10 +84,10 @@ export function AvatarPickerDialog({
 
       const role = isBody ? "reference" : isCover ? "cover" : "portrait";
 
-      return client.upload<MediaAsset>(`/worlds/${worldId}/media`, file, { title, role });
+      return uploadMedia(client, worldId, file, { title, role });
     },
     {
-      invalidate: [["media", worldId]],
+      invalidate: [qk.media(worldId)],
       onSuccess: (asset) => { chooseAsset(asset); },
       onError: () => true,
     },
@@ -118,7 +119,7 @@ export function AvatarPickerDialog({
     >
       <div className="ed-dialog-grid">
         {!isBody && currentAsset.data && currentImage ? (
-          <div className="ed-avatar-section">
+          <div className={workspaceEditorStyles["ed-avatar-section"]}>
             <Segmented aria-label="图片取景" value={frameMode} onChange={setFrameMode}
               options={[{ value: "face", label: "头像取景" }, { value: "stage", label: "舞台取景" }]} />
             <ImageFrameEditor key={[currentAsset.data.id, frameMode, currentImage.face, JSON.stringify(currentImage.stage_frame), String(character)].join("/")} mode={frameMode} character={character} asset={currentAsset.data} image={currentImage} worldId={worldId} />
@@ -133,9 +134,9 @@ export function AvatarPickerDialog({
         />
         {upload.error ? <Banner tone="danger">{errorText(upload.error)}</Banner> : null}
         {items.length > 0 ? (
-          <div className="ed-avatar-section">
-            <span className="ed-avatar-section-label">从素材库选择</span>
-            <div className="ed-avatar-grid">
+          <div className={workspaceEditorStyles["ed-avatar-section"]}>
+            <span className={workspaceEditorStyles["ed-avatar-section-label"]}>从素材库选择</span>
+            <div className={workspaceEditorStyles["ed-avatar-grid"]}>
               {items.map((asset) => (
                 <AvatarOption
                   key={asset.id}

@@ -7,9 +7,9 @@ from typing import Literal
 import uvicorn
 from pydantic import BaseModel, Field
 
-from fireside.llm.testing import TestProviderControl
-from fireside.server.app import create_app
-from fireside.bootstrap.config import load_settings
+from fireside_llm.testing import TestProviderControl
+from fireside_server.app import create_app
+from fireside_bootstrap.config import load_settings
 
 
 class FaultControl(BaseModel):

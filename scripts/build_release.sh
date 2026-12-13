@@ -27,7 +27,7 @@ stage="$(mktemp -d "$tmp/fireside-release-XXXXXX")"
 trap 'rm -rf "$stage"' EXIT
 
 echo "Typecheck and build frontend"
-(cd "$root/frontend" && pnpm typecheck && pnpm --filter web exec vite build --outDir "$stage/static")
+(cd "$root/frontend" && pnpm typecheck && pnpm --filter @fireside/web exec vite build --outDir "$stage/static")
 
 echo "Stage backend sources"
 rsync -a \
@@ -35,14 +35,15 @@ rsync -a \
   --exclude build --exclude dist --exclude '.env*' --exclude .data \
   "$root/backend/" "$stage/backend/"
 
-samples_src="$stage/backend/src/fireside/samples"
-if [[ -e "$samples_src/play/night-at-the-opera" || -e "$samples_src/rules/cyberpunk-red" ]]; then
+samples_src="$stage/backend/packages/fireside-samples/src/fireside_samples"
+if [[ -e "$samples_src/play/night-at-the-opera" || -e "$samples_src/rules/cyberpunk-red" ||
+      -e "$samples_src/rules/cyberpunk-red.rules.json" ]]; then
   echo "Move private material out of the source distribution" >&2
   exit 1
 fi
 
 echo "Embed frontend assets"
-static_dir="$stage/backend/src/fireside/server/static"
+static_dir="$stage/backend/packages/fireside-server/src/fireside_server/static"
 mkdir -p "$static_dir"
 cp -R "$stage/static/." "$static_dir/"
 

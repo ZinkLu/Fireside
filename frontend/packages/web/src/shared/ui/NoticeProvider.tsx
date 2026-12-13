@@ -1,7 +1,6 @@
-import { Button } from "@fireside/ui";
+import { Button, useMediaQuery } from "@fireside/ui";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { NoticeContext, type Notice, type Notify } from "./notice";
-import { useMediaQuery } from "./useMediaQuery";
 
 let seq = 0;
 const durations = { info: 4000, success: 4000, warning: 6000, danger: 8000 };

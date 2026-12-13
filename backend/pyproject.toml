@@ -1,63 +1,33 @@
-[project]
-name = "fireside"
-version = "0.2.0"
-description = "Local tabletop roleplaying workspace"
-license = "Apache-2.0"
-requires-python = ">=3.12,<3.15"
-dependencies = [
-    "fireside-calc",
-    "fireside-dice",
-    "fireside-docs",
-    "fireside-files",
-    "fireside-ioc",
-    "fireside-kernel",
-    "fireside-llmkit",
-    "fireside-websearch",
-    "aiosqlite>=0.21.0",
-    "alembic>=1.16.5",
-    "anyio>=4.0.0",
-    "fastapi>=0.115.0",
-    "greenlet>=3.2.4",
-    "httpx>=0.27.0",
-    "markdown-it-py>=3.0.0",
-    "pydantic>=2.9.0",
-    "pydantic-ai-harness==0.71.0",
-    "pydantic-ai-slim[anthropic,openai]>=2.71.0",
-    "python-multipart>=0.0.12",
-    "pyyaml>=6.0",
-    "sqlalchemy[asyncio]>=2.0.43",
-    "typer>=0.12.0",
-    "uvicorn[standard]>=0.32.0",
-]
-
-[project.scripts]
-fireside = "fireside.cli.main:app"
+[tool.uv.workspace]
+members = ["libs/*", "packages/*"]
 
 [tool.uv.sources]
+fireside = { workspace = true }
+fireside-access = { workspace = true }
+fireside-agents = { workspace = true }
+fireside-authoring = { workspace = true }
+fireside-bootstrap = { workspace = true }
 fireside-calc = { workspace = true }
 fireside-dice = { workspace = true }
 fireside-docs = { workspace = true }
+fireside-editor = { workspace = true }
 fireside-files = { workspace = true }
 fireside-ioc = { workspace = true }
 fireside-kernel = { workspace = true }
+fireside-llm = { workspace = true }
 fireside-llmkit = { workspace = true }
+fireside-media = { workspace = true }
+fireside-models = { workspace = true }
+fireside-play = { workspace = true }
+fireside-samples = { workspace = true }
+fireside-server = { workspace = true }
+fireside-store = { workspace = true }
 fireside-websearch = { workspace = true }
-
-[build-system]
-requires = ["uv_build>=0.8.17,<0.13.0"]
-build-backend = "uv_build"
-
-[tool.uv.build-backend]
-# One package: the business modules and the shared data models (fireside.models, in src/fireside/models/).
-module-name = "fireside"
-# Unit tests live next to the code they cover; keep them out of the wheel.
-wheel-exclude = ["tests"]
-
-[tool.uv.workspace]
-members = ["libs/*"]
 
 [dependency-groups]
 dev = [
+    "fireside",  # Install the product graph for tests and scripts run at the virtual root.
+    "packaging",
     "pytest>=8.0.0",
     "httpx>=0.27.0",
     # The only version source for Ruff and Pyrefly: scripts, pre-commit hooks and tests all run these locked
@@ -65,6 +35,7 @@ dev = [
     "ruff==0.16.4",
     "pyrefly==1.5.0",
     "pytest-asyncio>=1.0.0",
+    "types-tinycss2",
     "types-pyyaml>=6.0.12.20260906",
     "types-jsonschema>=4.26.0.20260518",
     "pytest-xdist>=3.6",
@@ -75,6 +46,8 @@ dev = [
 # Matches the dev-group pin, so an editor-bundled or globally installed Ruff of another version stops with an error.
 required-version = "==0.16.4"
 target-version = "py312"
+# Treat product packages as first party. Each library keeps its own import group.
+src = ["packages/*/src"]
 exclude = [
     ".git",
     ".venv",
@@ -100,9 +73,10 @@ ignore = ["A001", "A002", "A003", "A005", "B008", "N818", "UP040", "UP046", "UP0
 "**/tests/**" = ["ALL"]
 "**/migrations/**" = ["ALL"]
 "**/scripts/**" = ["ALL"]
-"**/src/fireside/cli/**" = ["T201"]
+"**/src/fireside_cli/**" = ["T201"]
+
 [tool.pytest.ini_options]
-testpaths = ["src", "libs", "tests"]
+testpaths = ["packages", "libs", "tests"]
 # Make backend/ importable so tests can share helpers from tests.support.
 pythonpath = ["."]
 python_files = ["test_*.py"]
@@ -117,14 +91,12 @@ required-version = "==1.5.0"
 # (--python-interpreter-path, else the active VIRTUAL_ENV that `uv run` exports, else backend/.venv), so the checks
 # do not depend on where that environment lives.
 python-version = "3.12"
-project-includes = ["./src", "./libs"]
+project-includes = ["./packages/*/src", "./libs/*/src"]
 disable-project-excludes-heuristics = true
 project-excludes = [
     "**/.venv",
     "**/__pycache__",
     "**/tests",
-    "**/migrations",
-    "**/schema/versions",
     "**/build",
     "**/dist",
 ]

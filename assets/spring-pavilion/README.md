@@ -1,7 +1,7 @@
 # Spring Pavilion transparent portraits
 
 The nine packaged `C01`–`C09` PNGs in
-`backend/src/fireside/samples/play/spring-pavilion/assets/` are background-removal
+`backend/packages/fireside-samples/src/fireside_samples/play/spring-pavilion/assets/` are background-removal
 edits of the approved 1086 × 1448 originals. Faces, poses, accessories, colour,
 canvas size and existing face-focus coordinates are preserved. No artwork was
 regenerated. Location artwork is unchanged.
@@ -9,7 +9,7 @@ regenerated. Location artwork is unchanged.
 ## Sources
 
 The originals are recoverable from Git revision
-`e41afa7e51e4ac52e426de2536bed49efc13ec97` at the same paths.
+`e41afa7e51e4ac52e426de2536bed49efc13ec97` under `backend/src/fireside/samples/play/spring-pavilion/assets/`.
 [PR #98](https://github.com/ZinkLu/Fireside/pull/98) records their source archive,
 owner approval and original hashes: `firebuddy-spring-pavilion-art-inputs-20261204.zip`
 (SHA-256 `cb4f02d84c3a8e9dc1a40f2671133d0b2efaa2d9846f5012991bcc01baad8455`),

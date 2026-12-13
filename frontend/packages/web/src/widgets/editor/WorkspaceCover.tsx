@@ -1,7 +1,8 @@
+import workspaceEditorStyles from "./workspace-editor.module.css";
 import type { DocumentDirectoryEntry, RuleDocumentSchema, TreeNode } from "@fireside/api-client";
 import { Button, EmptyState, Icon, type IconName } from "@fireside/ui";
 import { useMemo } from "react";
-import { documentLabel } from "../../shared/i18n/documentLabels";
+import { documentLabel } from "@fireside/play-ui";
 import { computeWorkspaceCoverStats } from "./workspaceCover";
 
 export interface WorkspaceCoverProps {
@@ -50,57 +51,57 @@ export function WorkspaceCover({
   const hiddenTypeCount = stats.typeBreakdown.length - visibleTypes.length;
   const trimmedDesc = description?.trim() ?? "";
 
-  // On rule cover, "从这里开始" is always the primary action targeting the selection chain result.
-  // On world/module cover, if a readable last-visited document exists, "继续上次" takes primary spot.
+  // On rule cover, the start action is always the primary action targeting the selection chain result.
+  // On world/module cover, if a readable last-visited document exists, the resume action takes primary spot.
   const primaryIsContinue = scope !== "rule" && Boolean(lastDoc);
   const primaryDoc = primaryIsContinue ? lastDoc : startDoc;
   const showSecondaryContinue = !primaryIsContinue && Boolean(lastDoc) && lastDoc?.id !== primaryDoc?.id;
 
   return (
-    <section className="ed-cover" aria-label="工作区扉页">
-      <div className="ed-cover-card">
-        <header className="ed-cover-head">
-          <div className="ed-cover-eyebrow-row">
-            <span className="ed-cover-eyebrow">
+    <section className={workspaceEditorStyles["ed-cover"]} aria-label="工作区扉页">
+      <div data-testid="editor-cover-card" className={workspaceEditorStyles["ed-cover-card"]}>
+        <header className={workspaceEditorStyles["ed-cover-head"]}>
+          <div className={workspaceEditorStyles["ed-cover-eyebrow-row"]}>
+            <span className={workspaceEditorStyles["ed-cover-eyebrow"]}>
               <Icon name={meta.icon} size={14} />
               <span>{meta.label}</span>
             </span>
           </div>
-          <h1 className="ed-cover-title">{title}</h1>
-          {trimmedDesc ? <p className="ed-cover-desc">{trimmedDesc}</p> : null}
+          <h1 className={workspaceEditorStyles["ed-cover-title"]}>{title}</h1>
+          {trimmedDesc ? <p className={workspaceEditorStyles["ed-cover-desc"]}>{trimmedDesc}</p> : null}
         </header>
 
-        <dl className="ed-cover-stats" aria-label="工作区统计">
-          <div className="ed-cover-stat">
+        <dl className={workspaceEditorStyles["ed-cover-stats"]} aria-label="工作区统计">
+          <div className={workspaceEditorStyles["ed-cover-stat"]}>
             <dt>文档</dt>
             <dd>{stats.documentCount.toLocaleString("zh-CN")}</dd>
           </div>
           {stats.folderCount > 0 ? (
-            <div className="ed-cover-stat">
+            <div className={workspaceEditorStyles["ed-cover-stat"]}>
               <dt>文件夹</dt>
               <dd>{stats.folderCount.toLocaleString("zh-CN")}</dd>
             </div>
           ) : null}
           {scope === "rule" ? (
-            <div className="ed-cover-stat">
+            <div className={workspaceEditorStyles["ed-cover-stat"]}>
               <dt>文档类型</dt>
               <dd>{stats.schemaTypeCount.toLocaleString("zh-CN")}</dd>
             </div>
           ) : scope === "module" ? (
             <>
-              <div className="ed-cover-stat">
+              <div className={workspaceEditorStyles["ed-cover-stat"]}>
                 <dt>入座人物</dt>
                 <dd>{stats.castCount.toLocaleString("zh-CN")}</dd>
               </div>
               {stats.referenceCount > 0 ? (
-                <div className="ed-cover-stat">
+                <div className={workspaceEditorStyles["ed-cover-stat"]}>
                   <dt>引用资料</dt>
                   <dd>{stats.referenceCount.toLocaleString("zh-CN")}</dd>
                 </div>
               ) : null}
             </>
           ) : stats.typeBreakdown.length > 0 ? (
-            <div className="ed-cover-stat">
+            <div className={workspaceEditorStyles["ed-cover-stat"]}>
               <dt>文档分类</dt>
               <dd>{stats.typeBreakdown.length.toLocaleString("zh-CN")}</dd>
             </div>
@@ -108,21 +109,21 @@ export function WorkspaceCover({
         </dl>
 
         {visibleTypes.length > 0 ? (
-          <div className="ed-cover-types" aria-label="分类统计">
+          <div className={workspaceEditorStyles["ed-cover-types"]} aria-label="分类统计">
             {visibleTypes.map((item) => (
-              <span key={item.key} className="ed-cover-type-chip">
+              <span key={item.key} className={workspaceEditorStyles["ed-cover-type-chip"]}>
                 <span>{documentLabel(item.label)}</span>
                 <strong>{item.count.toLocaleString("zh-CN")}</strong>
               </span>
             ))}
             {hiddenTypeCount > 0 ? (
-              <span className="ed-cover-type-chip is-muted">其余 {hiddenTypeCount} 类</span>
+              <span className={`${workspaceEditorStyles["ed-cover-type-chip"]} is-muted`}>其余 {hiddenTypeCount} 类</span>
             ) : null}
           </div>
         ) : null}
 
         {stats.documentCount === 0 ? (
-          <div className="ed-cover-empty">
+          <div className={workspaceEditorStyles["ed-cover-empty"]}>
             <EmptyState
               tone="invite"
               icon="file"
@@ -132,8 +133,8 @@ export function WorkspaceCover({
             />
           </div>
         ) : (
-          <div className="ed-cover-footer">
-            <div className="ed-cover-actions">
+          <div className={workspaceEditorStyles["ed-cover-footer"]}>
+            <div className={workspaceEditorStyles["ed-cover-actions"]}>
               {primaryDoc ? (
                 <Button variant="primary" onClick={() => { onOpenDoc(primaryDoc.id); }}>
                   <Icon name={primaryIsContinue ? "clock" : "book"} size={15} />
@@ -156,7 +157,7 @@ export function WorkspaceCover({
               </Button>
             </div>
             {primaryDoc ? (
-              <p className="ed-cover-hint">
+              <p className={workspaceEditorStyles["ed-cover-hint"]}>
                 {primaryIsContinue ? "上次阅读" : "推荐入口"}：《{primaryDoc.name || "未命名"}》
               </p>
             ) : null}

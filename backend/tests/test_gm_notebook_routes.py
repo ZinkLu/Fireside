@@ -17,13 +17,13 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic_ai.messages import CachePoint, ModelMessage, ModelMessagesTypeAdapter, ModelRequest, UserPromptPart
 
-from fireside.llm._pai import _TestModelFunction, get_current_metering
-from fireside.llm.testing import TestProviderControl
-from fireside.models.ids import SeatId
-from fireside.models.llm import Purpose
-from fireside.models.agents import ConversationWindow
-from fireside.play import offline
-from fireside.store.orm.session import close_current_session
+from fireside_llm._pai import _TestModelFunction, get_current_metering
+from fireside_llm.testing import TestProviderControl
+from fireside_models.ids import SeatId
+from fireside_models.llm import Purpose
+from fireside_models.agents import ConversationWindow
+from fireside_play import offline
+from fireside_store.orm.session import close_current_session
 from tests.conftest import settle
 
 API = "/api/v1"

@@ -7,7 +7,9 @@
   "main": "./src/index.ts",
   "types": "./src/index.ts",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./drafts": "./src/collaboration/drafts.ts",
+    "./vite": "./src/vite.ts"
   },
   "scripts": {
     "build": "tsc --noEmit",
@@ -36,6 +38,13 @@
     "@tiptap/pm": "3.35.0",
     "@tiptap/react": "3.35.0",
     "@tiptap/starter-kit": "3.35.0",
-    "loro-crdt": "^1.19.0"
+    "loro-crdt": "^1.19.0",
+    "@fireside/api-client": "workspace:*"
+  },
+  "imports": {
+    "#loro": {
+      "browser": "loro-crdt/browser",
+      "default": "loro-crdt"
+    }
   }
 }

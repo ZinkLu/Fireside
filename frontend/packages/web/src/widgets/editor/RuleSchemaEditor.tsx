@@ -1,7 +1,8 @@
+import studioDeskStyles from "./studio-desk.module.css";
 import type { DocumentTypeSchema, PropertyKind, PropertySchema } from "@fireside/api-client";
 import { Button, Field, Select, TextArea, TextInput } from "@fireside/ui";
 import { useState } from "react";
-import { documentLabel } from "../../shared/i18n/documentLabels";
+import { documentLabel } from "@fireside/play-ui";
 
 const kinds: {value:PropertyKind; label:string}[] = [
   {value:"text", label:"文本"}, {value:"number", label:"数值"}, {value:"boolean", label:"开关"},
@@ -34,20 +35,20 @@ export function RuleSchemaEditor({types, change}: {types:DocumentTypeSchema[]; c
     select(types.length);
   }
 
-  return <div className="rule-schema-editor">
+  return <div className={studioDeskStyles["rule-schema-editor"]}>
     <div className="toolbar">
       <Field label="文档类型"><Select value={String(index)} onChange={v => { select(Number(v)); }} options={types.map((t,i) => ({value:String(i), label:documentLabel(t.label || t.key)}))} /></Field>
       <Button onClick={addType}>添加类型</Button>
       {type && <Button onClick={() => { change(types.filter((_,i) => i !== index)); select(Math.max(0,index-1)); }}>删除类型</Button>}
     </div>
     {type && <>
-      <div className="rule-schema-fields">
+      <div className={studioDeskStyles["rule-schema-fields"]}>
         <Field label="类型标识"><TextInput value={type.key} onChange={key => { update({key}); }} /></Field>
         <Field label="类型名称"><TextInput value={type.label} onChange={label => { update({label}); }} /></Field>
         <Field label="默认文件夹"><TextInput value={type.default_folder} onChange={default_folder => { update({default_folder}); }} /></Field>
       </div>
       <Field label="正文模板"><TextArea rows={3} value={type.body_template} onChange={body_template => { update({body_template}); }} /></Field>
-      {type.properties.map((prop,i) => <fieldset className="rule-schema-fields" key={i}>
+      {type.properties.map((prop,i) => <fieldset className={studioDeskStyles["rule-schema-fields"]} key={i}>
         <legend>{documentLabel(prop.key) || "新属性"}</legend>
         <Field label="属性名"><TextInput value={prop.key} onChange={key => { property(i,{key}); }} /></Field>
         <Field label="值类型"><Select value={prop.kind} options={kinds} onChange={kind => { property(i,{kind}); }} /></Field>

@@ -1,0 +1,20 @@
+[project]
+name = "fireside-media"
+version = "0.2.0"
+description = "Media assets, references, avatars and garbage collection"
+license = "Apache-2.0"
+requires-python = ">=3.12,<3.15"
+dependencies = [
+    "fireside-ioc",
+    "fireside-kernel",
+    "fireside-models",
+    "fireside-store",
+    "pydantic>=2.9.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.8.17,<0.13.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+wheel-exclude = ["tests"]

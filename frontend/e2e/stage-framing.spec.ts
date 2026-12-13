@@ -72,7 +72,7 @@ test("An editor's stage frame reaches character selection and the Story Table", 
     expect(before.image?.portrait_frame).toBeTruthy();
     await page.screenshot({ path: info.outputPath("editor-standing-auto.png") });
 
-    const handle = (await frame.locator(".ed-face-handle").boundingBox())!;
+    const handle = (await frame.getByTestId("editor-face-handle").boundingBox())!;
     const corner = { x: handle.x + handle.width / 2, y: handle.y + handle.height / 2 };
     await page.mouse.move(corner.x, corner.y);
     await page.mouse.down();
@@ -125,9 +125,9 @@ test("An editor's stage frame reaches character selection and the Story Table", 
         ["杜知礼", "prop-auto", "/stage-"],
       ]) {
         await page.getByRole("button", { name: `查看 ${name}`, exact: true }).click();
-        const art = page.locator(".fs-spotlight__portrait");
+        const art = page.getByTestId("character-portrait");
         await expect.poll(() => art.evaluate((el) => el instanceof HTMLImageElement && el.complete && el.naturalWidth > 0)).toBe(true);
-        await expect(page.locator(".fs-spotlight__visual")).toHaveCSS("opacity", "1");
+        await expect(page.getByTestId("spotlight-visual")).toHaveCSS("opacity", "1");
         await expect(art).toBeInViewport();
         const src = await art.getAttribute("src");
         expect(src).toContain(rendition);
@@ -169,7 +169,7 @@ test("An editor's stage frame reaches character selection and the Story Table", 
     expect((await request.post(`${endpoint}/scene`, { data: { title: "春风亭·雪夜", place: "春风亭", members: [...guests.values()].map((g) => g.seat) } })).ok()).toBe(true);
     await readToLatest(page, gameId);
     await page.getByRole("button", { name: "进入沉浸视图" }).click();
-    await expect(page.locator(".fs-table-backdrop__img:not(.is-leaving)")).toHaveAttribute("src", /\/stage-/);
+    await expect(page.locator("[data-testid='table-backdrop-img']:not([data-leaving])")).toHaveAttribute("src", /\/stage-/);
 
     for (const [name, speech, label] of [
       ["马长顺", "雪封了路，马还能走。", "standing-manual"],
@@ -184,7 +184,7 @@ test("An editor's stage frame reaches character selection and the Story Table", 
         const art = page.getByRole("region", { name: "此刻的场景" }).getByRole("img", { name, exact: true });
         await expect(art).toHaveAttribute("src", variants.get(name)!);
         await expect.poll(() => art.evaluate((el) => el instanceof HTMLImageElement && el.complete && el.naturalWidth > 0)).toBe(true);
-        await expect(page.locator(".fs-table-backdrop__img:not(.is-leaving)")).toHaveCSS("opacity", "1");
+        await expect(page.locator("[data-testid='table-backdrop-img']:not([data-leaving])")).toHaveCSS("opacity", "1");
         await expect(page.getByRole("region", { name: "此刻的故事" })).toContainText(speech);
         await page.screenshot({ path: info.outputPath(`table-${size.width}-${label}.png`) });
       }
@@ -197,18 +197,18 @@ test("An editor's stage frame reaches character selection and the Story Table", 
     await page.screenshot({ path: info.outputPath("editor-standing-restored.png") });
     await page.goto(selectionUrl);
     await page.getByRole("button", { name: "查看 马长顺", exact: true }).click();
-    const restored = page.locator(".fs-spotlight__portrait");
+    const restored = page.getByTestId("character-portrait");
     await expect(restored).not.toHaveAttribute("src", variants.get("马长顺")!);
     await expect(restored).toHaveAttribute("src", /\/stage-/);
-    await expect(page.locator(".fs-spotlight__visual")).toHaveCSS("opacity", "1");
+    await expect(page.getByTestId("spotlight-visual")).toHaveCSS("opacity", "1");
     const restoredSrc = await restored.getAttribute("src");
     await page.screenshot({ path: info.outputPath("select-standing-restored.png") });
     await speak("马长顺", "我去备马。");
     await page.goto(`/play/${gameId}`);
     await readToLatest(page, gameId);
     await page.getByRole("button", { name: "进入沉浸视图" }).click();
-    await expect(page.locator(".fs-immersive-stage__portrait")).toHaveAttribute("src", restoredSrc!);
-    await expect(page.locator(".fs-table-backdrop__img:not(.is-leaving)")).toHaveCSS("opacity", "1");
+    await expect(page.getByTestId("immersive-stage-portrait")).toHaveAttribute("src", restoredSrc!);
+    await expect(page.locator("[data-testid='table-backdrop-img']:not([data-leaving])")).toHaveCSS("opacity", "1");
     await page.screenshot({ path: info.outputPath("table-standing-restored.png") });
     expect(errors).toEqual([]);
   } finally {
@@ -232,7 +232,7 @@ test("A rule document gains stage framing with its first image on a phone", asyn
     await page.goto(`/rules/${rule.system}?doc=${doc.id}`);
     await page.getByRole("button", { name: "设置头像" }).click();
     await expect(page.getByRole("radio", { name: "舞台取景" })).toHaveCount(0);
-    await page.locator('input[type=file]').setInputFiles(resolve(import.meta.dirname, "../../backend/src/fireside/samples/play/spring-pavilion/assets/L01-spring-pavilion-default.png"));
+    await page.locator('input[type=file]').setInputFiles(resolve(import.meta.dirname, "../../backend/packages/fireside-samples/src/fireside_samples/play/spring-pavilion/assets/L01-spring-pavilion-default.png"));
     await page.getByRole("button", { name: "更换头像" }).click();
     await page.getByRole("radio", { name: "舞台取景" }).click();
     const box = page.getByRole("button", { name: "舞台取景框" });

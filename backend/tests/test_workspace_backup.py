@@ -10,15 +10,15 @@ import zipfile
 
 import pytest
 from fireside_kernel.errors import DomainError
-from fireside.media.service.assets import MediaAssetService
-from fireside.bootstrap.container import Container
-from fireside.bootstrap.config import load_settings
-from fireside.samples.service.installs import SampleService
-from fireside.store.database import Database
-from fireside.store.orm.transaction import transaction_scope
-from fireside.store.orm.session import close_current_session
-from fireside.store.process_lock import DatabaseProcessLock
-from fireside.store.workspace_backup import WorkspaceBackup
+from fireside_media.service.assets import MediaAssetService
+from fireside_bootstrap.container import Container
+from fireside_bootstrap.config import load_settings
+from fireside_samples.service.installs import SampleService
+from fireside_store.database import Database
+from fireside_store.orm.transaction import transaction_scope
+from fireside_store.orm.session import close_current_session
+from fireside_store.process_lock import DatabaseProcessLock
+from fireside_store.workspace_backup import WorkspaceBackup
 from PIL import Image
 
 SAMPLE = "spring-pavilion"
@@ -164,7 +164,7 @@ async def test_second_container_rejects_same_database_and_preserves_active_tmp(t
 def test_process_lock_releases_after_child_process_exits(tmp_path):
     database = tmp_path / "same.db"
     code = (
-        "from fireside.store.process_lock import DatabaseProcessLock; import sys;"
+        "from fireside_store.process_lock import DatabaseProcessLock; import sys;"
         "lock=DatabaseProcessLock(sys.argv[1]); lock.acquire(); print('ready', flush=True); sys.stdin.read()"
     )
     env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "TMPDIR": str(tmp_path)}

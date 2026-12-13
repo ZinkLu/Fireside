@@ -11,11 +11,8 @@
     "./glyphs": "./src/components/iconGlyphs.ts",
     "./motion": "./src/motion/index.tsx",
     "./primitives": "./src/primitives.ts",
-    "./roll-model": "./src/components/rollCheckModel.ts",
-    "./story-playback": "./src/components/storyPlayback.ts",
-    "./table-wings": "./src/components/tableWings.ts",
     "./styles.css": "./src/styles/system.css",
-    "./src/styles/*": "./src/styles/*"
+    "./layers.css": "./src/styles/layers.css"
   },
   "scripts": {
     "build": "tsc --noEmit",
@@ -28,18 +25,15 @@
   "devDependencies": {
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
-    "@types/three": "^0.187.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "typescript": "~5.9.2"
   },
   "dependencies": {
-    "@fireside/domain": "workspace:*",
     "@fireside/theme": "workspace:*",
     "@fontpkg/glow-sans-sc": "0.93.2",
     "@fontsource-variable/rubik": "^5.3.0",
     "@fontsource/maple-mono": "^5.3.0",
-    "@mingcute/icons": "^3.1.0",
-    "three": "^0.187.0"
+    "@mingcute/icons": "^3.1.0"
   }
 }

@@ -2,7 +2,7 @@
 
 [English](README.md) | 简体中文
 
-![两位真人与两个结晶质感的 AI 同伴围坐在炉火照亮的椭圆桌旁，桌上一本摊开的空白书与几枚无字骰子。](assets/hero.webp)
+![两位玩家和两位水晶般的 AI 同伴围坐在湖边的篝火旁。木质矮桌上摊着一本书，桌垫上放着五枚多面骰子。](assets/hero.webp)
 
 炉边（Fireside）是在你自己电脑上运行的跑团（TRPG）牌桌。作者准备规则、世界和模组；在牌桌上，每个座位——GM、玩家或独立 NPC——都可以由真人或 AI 担任。
 
@@ -20,7 +20,7 @@
 
 ## 在本地运行
 
-需要 Python 3.12 或更高版本、uv、Node 与 pnpm。在仓库根目录启动离线服务与前端：
+本地开发使用 CPython 3.13、uv、Node 与 pnpm。在仓库根目录启动离线服务与前端：
 
 ```bash
 FIRESIDE_MODEL=test scripts/dev.sh
@@ -30,13 +30,13 @@ FIRESIDE_MODEL=test scripts/dev.sh
 
 ## 致谢
 
-随包的 D&D SRD 5.2.1 内容由 Wizards of the Coast LLC 以 CC BY 4.0 授权；来源与改编说明见 [Credits.md](backend/src/fireside/samples/rules/dnd5e-srd/Credits.md)。
+随包的 D&D SRD 5.2.1 内容由 Wizards of the Coast LLC 以 CC BY 4.0 授权；来源与改编说明见 [Credits.md](backend/packages/fireside-samples/src/fireside_samples/rules/dnd5e-srd/Credits.md)。
 
 ## 许可协议
 
 - **代码**：采用 [Apache License 2.0](LICENSE) 许可（`Copyright 2026 Fireside Contributors`）；署名与第三方声明见 [NOTICE](NOTICE)。
-- **原创示例模组与美术素材**：[backend/src/fireside/samples/play/](backend/src/fireside/samples/play/LICENSE) 下的原创示例模组与 [assets/](assets/LICENSE) 下的美术素材采用 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh-hans) 许可。
-- **D&D SRD 5.2.1 规则与公开世界资料**：仍遵循 Wizards of the Coast LLC 的 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 许可；来源与改编说明见 [Credits.md](backend/src/fireside/samples/rules/dnd5e-srd/Credits.md)。
+- **原创示例模组与美术素材**：[backend/packages/fireside-samples/src/fireside_samples/play/](backend/packages/fireside-samples/src/fireside_samples/play/LICENSE) 下的原创示例模组与 [assets/](assets/LICENSE) 下的美术素材采用 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh-hans) 许可。
+- **D&D SRD 5.2.1 规则与公开世界资料**：仍遵循 Wizards of the Coast LLC 的 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 许可；来源与改编说明见 [Credits.md](backend/packages/fireside-samples/src/fireside_samples/rules/dnd5e-srd/Credits.md)。
 
 ## 参与开发
 

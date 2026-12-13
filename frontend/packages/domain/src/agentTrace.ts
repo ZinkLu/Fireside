@@ -1,3 +1,4 @@
+import { isJsonObject } from "@fireside/api-client/json";
 // Parse agent messages for the trace viewer.
 // ModelMessagesTypeAdapter serializes pydantic-ai messages as { kind, parts: [{ part_kind, content, … }] }.
 // Ignore unknown fields and use empty values for missing fields.
@@ -5,7 +6,6 @@ import type { JsonObject, JsonValue } from "./json";
 
 // JSON discriminators stay local: node --test imports this module directly (see keyValues.ts).
 const isString = (value: JsonValue): value is string => typeof value === "string";
-const isJsonObject = (value: JsonValue): value is JsonObject => typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** A ThinkingPart from the response at messageIndex. */
 export interface TraceThinking {

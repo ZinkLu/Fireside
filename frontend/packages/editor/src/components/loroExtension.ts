@@ -13,7 +13,7 @@ import {
   type ContainerID,
   type Cursor,
   type Value,
-} from "loro-crdt";
+} from "#loro";
 
 const ROOT_DOC_KEY = "doc";
 const LOCAL_ORIGIN = "pm-local";
@@ -955,3 +955,10 @@ export const LoroCollaboration = Extension.create<DocumentCollaboration>({
     ];
   },
 });
+
+export function createEditorDocument() {
+  const doc = new LoroDoc();
+  configureLoroDoc(doc);
+
+  return doc;
+}

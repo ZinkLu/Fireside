@@ -1,0 +1,26 @@
+[project]
+name = "fireside-play"
+version = "0.2.0"
+description = "Story table runtime, turns and replays"
+license = "Apache-2.0"
+requires-python = ">=3.12,<3.15"
+dependencies = [
+    "fireside-agents",
+    "fireside-calc",
+    "fireside-dice",
+    "fireside-docs",
+    "fireside-ioc",
+    "fireside-kernel",
+    "fireside-llm",
+    "fireside-media",
+    "fireside-models",
+    "fireside-store",
+    "pydantic>=2.9.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.8.17,<0.13.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+wheel-exclude = ["tests"]

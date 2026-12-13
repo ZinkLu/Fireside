@@ -11,11 +11,11 @@ from PIL import Image
 
 from fireside_docs.body_images import ARCHIVE_PREFIX, extract_body_images
 from fireside_kernel.front_matter import split_front_matter
-from fireside.samples.play import load_play_sample
-from fireside.media.variants import face_boxes_of
-from fireside.models.media import FaceFocus
-from fireside.world.markdown.entry import file_text
-from fireside.world.markdown.module import parse_module_files
+from fireside_samples.play import load_play_sample
+from fireside_media.variants import face_boxes_of
+from fireside_models.media import FaceFocus
+from fireside_authoring.markdown.entry import file_text
+from fireside_authoring.markdown.module import parse_module_files
 from tests.test_rules_restart import client_for
 
 API = "/api/v1"
@@ -39,6 +39,10 @@ LOCATION_PAIRS = (
     ("assets/L03-shen-residence-default.png", "assets/L04-shen-residence-empty-sickroom.png"),
     ("assets/L05-old-wooden-pavilion-default.png", "assets/L06-old-wooden-pavilion-negotiation.png"),
 )
+
+
+def _layout(by_name):
+    return next(doc for doc in by_name.values() if doc["doc_type"] == "table_ui")
 
 
 def _pixel_digest(data: bytes) -> bytes:
@@ -77,7 +81,10 @@ def _legacy_sample(sample):
     title_path = manifest.pop("front_page")
     sources.pop(title_path)
     manifest["tree_order"].remove(title_path)
-    added = {sample.spec.cover_ref, *PORTRAIT_PATHS[-2:]}
+    layout = next(path for path, text in sources.items() if "type: table_ui" in text)
+    layout_meta, _ = split_front_matter(layout, sources.pop(layout))
+    manifest["tree_order"].remove(layout)
+    added = {*layout_meta["meta"]["assets"].values(), sample.spec.cover_ref, *PORTRAIT_PATHS[-2:]}
     for path in added:
         del manifest["assets"][path]
     patient = manifest["assets"][PATIENT_PORTRAIT]
@@ -209,8 +216,14 @@ def test_spring_pavilion_install_renditions_zip_round_trip_and_strict_validation
 
         page = next(doc for doc in entities if doc["id"] == workspace["module"]["front_page_id"])
         cover_id = page["avatar_ref"]
-        all_asset_ids = {cover_id, *portrait_ids.values(), *location_avatar_ids.values(), *location_body_ids.values()}
-        assert len(all_asset_ids) == len(raw_sample.asset_files) == 18
+        all_asset_ids = {
+            *_layout(by_name)["meta"]["assets"].values(),
+            cover_id,
+            *portrait_ids.values(),
+            *location_avatar_ids.values(),
+            *location_body_ids.values(),
+        }
+        assert len(all_asset_ids) == len(raw_sample.asset_files) == 21
         lobby = src.get(f"{API}/module-versions/{version_id}/lobby").json()
         assert lobby["description"] == raw_sample.spec.description
         assert lobby["cover"]["stage_frame"] and lobby["cover"] == workspace["cover"]
@@ -277,6 +290,7 @@ def test_spring_pavilion_install_renditions_zip_round_trip_and_strict_validation
             dst_asset_ids.update((default_id, alt_id))
 
         restored_page = next(doc for doc in dst_entities if doc["id"] == imported["module"]["front_page_id"])
+        dst_asset_ids.update(_layout(dst_by_name)["meta"]["assets"].values())
         dst_asset_ids.add(restored_page["avatar_ref"])
         assert dst_asset_ids.isdisjoint(all_asset_ids) and len(dst_asset_ids) == len(all_asset_ids)
         restored = dst.get(f"{API}/module-versions/{imported['latest_version']['id']}/lobby").json()
@@ -334,7 +348,7 @@ def test_spring_pavilion_media_refcount_purge_and_gc(tmp_path):
         page = next(doc for doc in entities if doc["id"] == workspace["module"]["front_page_id"])
         avatar_assets = {by_name[name]["avatar_ref"] for name in (*illustrated_chars, *location_names, page["name"])}
         body_assets = {image.asset_id for doc in entities for image in extract_body_images(doc["body_markdown"])}
-        all_assets = avatar_assets | body_assets
+        all_assets = avatar_assets | body_assets | set(_layout(by_name)["meta"]["assets"].values())
         assert len(avatar_assets) == 15 and len(body_assets) == 5 and len(all_assets) == len(sample.asset_files)
 
         # Live + frozen references block purge for every avatar and body asset.
@@ -499,7 +513,7 @@ def test_spring_pavilion_story_table_visuals_and_viewer_isolation(tmp_path):
 
 def test_spring_pavilion_upgrades_from_unillustrated_v7_in_place_preserving_existing_game(tmp_path, monkeypatch):
     """A factory v7 install gains the current artwork in place while its open game stays frozen."""
-    from fireside.samples.service import installs as samples
+    from fireside_samples.service import installs as samples
     from tests.test_game_routes import open_game
 
     sample, char_names, locations = _sample_catalog()
@@ -545,7 +559,7 @@ def test_spring_pavilion_upgrades_from_unillustrated_v7_in_place_preserving_exis
 
 def test_transparent_portrait_upgrade_keeps_existing_games_frozen(tmp_path, monkeypatch):
     """A v8 factory install gains alpha on restart while an open table keeps its opaque media."""
-    from fireside.samples.service import installs as samples
+    from fireside_samples.service import installs as samples
     from tests.test_game_routes import open_game
 
     sample = _legacy_sample(load_play_sample("spring-pavilion"))
@@ -583,7 +597,7 @@ def test_transparent_portrait_upgrade_keeps_existing_games_frozen(tmp_path, monk
 
 @pytest.mark.parametrize("edit_opening", [False, True], ids=["factory", "adapted"])
 def test_v9_title_page_upgrade_preserves_drafts_and_played_editions(tmp_path, monkeypatch, edit_opening):
-    from fireside.samples.service import installs as samples
+    from fireside_samples.service import installs as samples
     from tests.test_authoring import edit_body
     from tests.test_game_routes import open_game
 
@@ -619,7 +633,7 @@ def test_v9_title_page_upgrade_preserves_drafts_and_played_editions(tmp_path, mo
 
 
 def test_v12_game_keeps_its_speaker_art_after_the_factory_upgrade(tmp_path, monkeypatch):
-    from fireside.samples.service import installs as samples
+    from fireside_samples.service import installs as samples
     from tests.test_game_routes import open_game
 
     sample, characters, _ = _sample_catalog()

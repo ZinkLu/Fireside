@@ -20,7 +20,7 @@ for tool in uv curl; do
   command -v "$tool" >/dev/null 2>&1 || { echo "Missing required command: ${tool}" >&2; exit 1; }
 done
 
-version="$(sed -n 's/^version = "\(.*\)"$/\1/p' "$root/backend/pyproject.toml" | head -1)"
+version="$(sed -n 's/^version = "\(.*\)"$/\1/p' "$root/backend/packages/fireside/pyproject.toml" | head -1)"
 if [[ -z "$version" ]]; then
   echo "Failed to read project version" >&2
   exit 1
@@ -47,63 +47,68 @@ trap cleanup EXIT
 echo "Install fireside==$version in an isolated environment"
 uv venv --python 3.13 "$work/venv"
 py="$work/venv/bin/python"
-uv pip install --python "$py" --find-links "$wheels" "fireside==$version"
-
-echo "Verify the wheel ships one package, fireside, with the shared models in fireside/models and no unit tests"
-"$py" -I - "$wheels" "$version" <<'PY'
+# Constrain the resolver to the built wheels. Only the product is requested, so a missing
+# dependency edge still leaves the corresponding member absent from the installation.
+"$py" -I - "$wheels" "$root/backend" > "$work/workspace-wheels.txt" <<'PYTHON'
 import sys
-import zipfile
+import tomllib
 from pathlib import Path
+from zipfile import ZipFile
 
-wheels, version = Path(sys.argv[1]), sys.argv[2]
-(wheel,) = wheels.glob(f"fireside-{version}-*.whl")
-names = zipfile.ZipFile(wheel).namelist()
-top = sorted({name.split("/")[0] for name in names})
-if top != ["fireside", f"fireside-{version}.dist-info"]:
-    raise SystemExit(f"{wheel.name} ships unexpected top-level entries: {top}")
-if "fireside/models/__init__.py" not in names:
-    raise SystemExit(f"{wheel.name} lacks the shared models in fireside/models")
-tests = [name for name in names if "tests" in name.split("/")[:-1]]
-if tests:
-    raise SystemExit(f"{wheel.name} ships unit tests: {tests}")
-PY
+wheels, backend = map(Path, sys.argv[1:])
+for manifest in sorted([*backend.glob("libs/*/pyproject.toml"), *backend.glob("packages/*/pyproject.toml")]):
+    config = tomllib.loads(manifest.read_text())
+    project = config["project"]
+    name, version = project["name"], project["version"]
+    dist = name.replace("-", "_")
+    package = config.get("tool", {}).get("uv", {}).get("build-backend", {}).get("module-name", dist)
+    (wheel,) = wheels.glob(f"{dist}-{version}-*.whl")
+    with ZipFile(wheel) as archive:
+        names = archive.namelist()
+    top = {entry.split("/")[0] for entry in names}
+    if top != {package, f"{dist}-{version}.dist-info"} or f"{package}/__init__.py" not in names:
+        raise SystemExit(f"{wheel.name} must ship the single package {package}, found {sorted(top)}")
+    if any("tests" in entry.split("/") for entry in names):
+        raise SystemExit(f"{wheel.name} ships unit tests")
+    print(f"{name} @ {wheel.as_uri()}")
+PYTHON
+uv pip install --python "$py" -c "$work/workspace-wheels.txt" "fireside==$version"
 
-echo "Verify installed imports, packaged resources and the absence of unit tests"
-probe="$("$py" -I - <<'PY'
+echo "Verify installed imports and packaged resources"
+"$py" -I - "$work/workspace-wheels.txt" <<'PYTHON'
 import pkgutil
-from importlib import import_module, resources
+import sys
+from importlib import import_module, metadata, resources
 from pathlib import Path
 
-import fireside
-import fireside.models
-import fireside.server
+import fireside_models
 
-root = Path(fireside.__file__).parent
-if Path(fireside.models.__file__).parent != root / "models":
-    raise SystemExit(f"The shared models are not the subpackage fireside.models: {fireside.models.__file__}")
-for module in pkgutil.iter_modules(fireside.models.__path__, "fireside.models."):
+for requirement in Path(sys.argv[1]).read_text().splitlines():
+    name = requirement.split()[0]
+    package = "fireside_cli" if name == "fireside" else name.replace("-", "_")
+    if not Path(import_module(package).__file__).is_relative_to(sys.prefix):
+        raise SystemExit(f"{name} must be installed inside the smoke environment")
+    metadata.distribution(name)  # Check the distribution metadata as well as the import.
+
+for module in pkgutil.iter_modules(fireside_models.__path__, "fireside_models."):
     import_module(module.name)
-leaked = [str(p) for p in root.rglob("tests")]
-if leaked:
-    raise SystemExit(f"Unit tests were packaged: {leaked}")
 for package, *parts in (
-    ("fireside.play.prompts", "gm_shared.md"),
-    ("fireside.play.prompts", "gm_front.md"),
-    ("fireside.llm.models", "models_dev.json"),
-    ("fireside.llm._providers", "test_scripts.json"),
-    ("fireside.store.schema", "baseline", "schema.sql"),
-    ("fireside.store.schema", "script.py.mako"),
-    ("fireside.samples", "rules", "dnd5e-srd", "Credits.md"),
+    ("fireside_play.prompts", "gm_shared.md"),
+    ("fireside_play.prompts", "gm_front.md"),
+    ("fireside_llm.models", "models_dev.json"),
+    ("fireside_llm._providers", "test_scripts.json"),
+    ("fireside_store.schema", "baseline", "schema.sql"),
+    ("fireside_store.schema", "script.py.mako"),
+    ("fireside_store.schema", "versions", "0001_v2_baseline.py"),
+    ("fireside_samples", "rules", "dnd5e-srd", "Credits.md"),
+    ("fireside_samples", "worlds", "dnd5e-srd", "world.md"),
+    ("fireside_samples", "play", "spring-pavilion", "module.md"),
+    ("fireside_samples", "play", "spring-pavilion", "assets", "L01-spring-pavilion-default.png"),
+    ("fireside_server", "static", "index.html"),
 ):
     if not resources.files(package).joinpath(*parts).is_file():
         raise SystemExit(f"Missing packaged resource: {package} {'/'.join(parts)}")
-print(fireside.server.__file__)
-PY
-)"
-if [[ "$probe" != "$work/venv/"* ]]; then
-  echo "Unexpected package path: $probe" >&2
-  exit 1
-fi
+PYTHON
 
 port="$("$py" -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')"
 base="http://127.0.0.1:$port"

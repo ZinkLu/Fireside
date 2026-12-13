@@ -1,5 +1,4 @@
 import { useId, useMemo, type CSSProperties } from "react";
-import { DieIcon } from "./DieCanvas";
 import { renderGlyphBody, type GlyphName } from "./iconGlyphs";
 
 export type IconName = GlyphName | "flame" | "dice" | "d10";
@@ -83,6 +82,98 @@ function FiresideFlame({
   );
 }
 
+/** Geometric polyhedron marks for d20 ("dice") and d10 without WebGL dependencies. */
+function PolyhedronMark({
+  sides,
+  size,
+  weight,
+  className,
+  style,
+}: {
+  sides: 10 | 20;
+  size: number;
+  weight: IconWeight;
+  className: string;
+  style?: CSSProperties;
+}) {
+  const strokeWidth = weight === "bold" ? 1.8 : weight === "light" ? 1.25 : 1.5;
+  const filled = weight === "fill";
+  const duotone = weight === "duotone";
+
+  if (sides === 10) {
+    return (
+      <svg
+        className={`${className} fs-icon--custom`}
+        style={{ width: size, height: size, ...style }}
+        viewBox="0 0 24 24"
+        fill="none"
+        aria-hidden="true"
+      >
+        {filled || duotone ? (
+          <polygon
+            points="12,2.2 21,10.2 12,21.8 3,10.2"
+            fill="currentColor"
+            opacity={filled ? 1 : 0.22}
+          />
+        ) : null}
+        <polygon
+          points="12,2.2 21,10.2 12,21.8 3,10.2"
+          stroke={filled ? "none" : "currentColor"}
+          strokeWidth={strokeWidth}
+          strokeLinejoin="round"
+        />
+        <path
+          d="M12 2.2L15.6 11.4L12 15.2L8.4 11.4ZM3 10.2L8.4 11.4M21 10.2L15.6 11.4M12 15.2V21.8"
+          stroke={filled ? "var(--bg-base)" : "currentColor"}
+          strokeWidth={Math.max(1.1, strokeWidth - 0.25)}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          opacity={filled ? 0.42 : 0.88}
+        />
+      </svg>
+    );
+  }
+
+  return (
+    <svg
+      className={`${className} fs-icon--custom`}
+      style={{ width: size, height: size, ...style }}
+      viewBox="0 0 24 24"
+      fill="none"
+      aria-hidden="true"
+    >
+      {filled || duotone ? (
+        <polygon
+          points="12,2.2 20.5,7.1 20.5,16.9 12,21.8 3.5,16.9 3.5,7.1"
+          fill="currentColor"
+          opacity={filled ? 1 : 0.22}
+        />
+      ) : null}
+      <polygon
+        points="12,2.2 20.5,7.1 20.5,16.9 12,21.8 3.5,16.9 3.5,7.1"
+        stroke={filled ? "none" : "currentColor"}
+        strokeWidth={strokeWidth}
+        strokeLinejoin="round"
+      />
+      <path
+        d="M12 2.2V6.4M20.5 7.1L12 6.4M3.5 7.1L12 6.4M20.5 7.1L17.2 15.3M3.5 7.1L6.8 15.3M20.5 16.9L17.2 15.3M3.5 16.9L6.8 15.3M12 21.8L17.2 15.3M12 21.8L6.8 15.3"
+        stroke={filled ? "var(--bg-base)" : "currentColor"}
+        strokeWidth={Math.max(1.05, strokeWidth - 0.35)}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        opacity={filled ? 0.38 : 0.72}
+      />
+      <polygon
+        points="12,6.4 17.2,15.3 6.8,15.3"
+        stroke={filled ? "var(--bg-base)" : "currentColor"}
+        strokeWidth={Math.max(1.15, strokeWidth - 0.2)}
+        strokeLinejoin="round"
+        opacity={filled ? 0.55 : 1}
+      />
+    </svg>
+  );
+}
+
 export function Icon({ name, size, weight = "regular", className = "fs-icon", style }: IconProps) {
   const id = useId();
 
@@ -96,7 +187,7 @@ export function Icon({ name, size, weight = "regular", className = "fs-icon", st
   );
 
   if (name === "dice" || name === "d10") {
-    return <DieIcon sides={name === "d10" ? 10 : 20} size={size} className={className} style={style} />;
+    return <PolyhedronMark sides={name === "d10" ? 10 : 20} size={size ?? 20} weight={weight} className={className} style={style} />;
   }
 
   if (name === "flame") {
@@ -108,7 +199,7 @@ export function Icon({ name, size, weight = "regular", className = "fs-icon", st
       viewBox="0 0 24 24"
       width={size ?? 20}
       height={size ?? 20}
-      className={`${className} fs-icon--glyph`}
+      data-icon={name} className={`${className} fs-icon--glyph`}
       style={size === undefined ? style : { width: size, height: size, ...style }}
       aria-hidden="true"
       focusable="false"

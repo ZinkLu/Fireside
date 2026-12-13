@@ -1,11 +1,12 @@
+import workspaceEditorStyles from "./workspace-editor.module.css";
+import { updateMedia, mediaImageUrl, stageFrameOf } from "@/entities/media";
 import type { ImageView, MediaAsset, StageFrame } from "@fireside/api-client";
 import { Button } from "@fireside/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import { useClient } from "../../shared/api/client";
-import { mediaImageUrl, stageFrameOf } from "../../shared/api/mediaImage";
-import { qk } from "../../shared/api/qk";
-import { useAction } from "../../shared/api/useAction";
+import { useClient } from "@/shared/api/client";
+import { qk } from "@/shared/api/qk";
+import { useAction } from "@/entities/mutations";
 import { frameKey, frameStyle, moveFrame, parseFaceVariant, previewStyle, resizeFrame } from "./imageFrame";
 
 /** The editor stage is never taller than this, so tall portraits still fit the dialog. */
@@ -38,7 +39,7 @@ export function ImageFrameEditor({ asset, image, worldId, mode, character }: {
   const save = useAction((value: StageFrame | null) => {
     const body = square ? { focus: value && { x: value.x, y: value.y, s: value.width } } : { stage_frame: value };
 
-    return client.PATCH<MediaAsset>(`/media/${asset.id}`, { body });
+    return updateMedia(client, asset.id, body);
   }, {
     invalidate: [qk.media(worldId), qk.playLibrary(), ["modulePreview"], ["lobby"], ["game"]],
     successText: square ? "头像取景已更新" : "舞台取景已更新",
@@ -80,11 +81,11 @@ export function ImageFrameEditor({ asset, image, worldId, mode, character }: {
   };
 
   return (
-    <div className="ed-face-editor">
-      <div ref={stage} className="ed-face-stage" style={{ aspectRatio: `${String(width)} / ${String(height)}`, width: `min(100%, ${String((STAGE_MAX_HEIGHT * width) / height)}px)` }}>
+    <div className={workspaceEditorStyles["ed-face-editor"]}>
+      <div ref={stage} className={workspaceEditorStyles["ed-face-stage"]} style={{ aspectRatio: `${String(width)} / ${String(height)}`, width: `min(100%, ${String((STAGE_MAX_HEIGHT * width) / height)}px)` }}>
         <img src={medium} alt="" draggable={false} />
         <Button
-          className="ed-face-box"
+          className={workspaceEditorStyles["ed-face-box"]}
           aria-label={square ? "头像取景框" : "舞台取景框"}
           aria-description="拖动或用方向键移动，按住 Shift 再按方向键调整大小"
           style={frameStyle(box, width, height)}
@@ -94,17 +95,17 @@ export function ImageFrameEditor({ asset, image, worldId, mode, character }: {
           onPointerCancel={end}
           onKeyDown={nudge}
         >
-          <span className="ed-face-handle" aria-hidden="true" onPointerDown={(event) => { begin(event, "resize"); }} />
+          <span data-testid="editor-face-handle" className={workspaceEditorStyles["ed-face-handle"]} aria-hidden="true" onPointerDown={(event) => { begin(event, "resize"); }} />
         </Button>
       </div>
-      <div className="ed-face-side">
-        <span className={square ? "ed-face-preview" : "ed-face-preview ed-stage-preview"} style={square ? undefined : {
+      <div className={workspaceEditorStyles["ed-face-side"]}>
+        <span className={square ? workspaceEditorStyles["ed-face-preview"] : `${workspaceEditorStyles["ed-face-preview"]} ${workspaceEditorStyles["ed-stage-preview"]}`} style={square ? undefined : {
           aspectRatio: `${String(box.width)} / ${String(box.height)}`, width: `min(100%, ${String(168 * box.width / box.height)}px)`,
         }} aria-label={square ? "头像预览" : "舞台取景预览"}>
           <img src={medium} alt="" draggable={false} style={previewStyle(box, width)} />
         </span>
         {!square && <strong>{override ? "手动取景" : "自动取景"}</strong>}
-        <p className="ed-face-hint">{square ? "拖动方框框住脸，拖右下角的圆点调整大小。小头像只显示框里的部分。" : "拖动取景框选择画面，拖右下角调整宽高。大图会使用框内的画面。"}</p>
+        <p className={workspaceEditorStyles["ed-face-hint"]}>{square ? "拖动方框框住脸，拖右下角的圆点调整大小。小头像只显示框里的部分。" : "拖动取景框选择画面，拖右下角调整宽高。大图会使用框内的画面。"}</p>
         <div className="toolbar">
           <Button size="sm" disabled={save.isPending || (!override && !changed)} loading={save.isPending && save.variables === null} onClick={reset}>{square ? "恢复默认" : "恢复自动"}</Button>
           <Button size="sm" variant="primary" disabled={save.isPending || !changed} loading={save.isPending && save.variables !== null} onClick={() => { save.mutate(box); }}>保存取景</Button>

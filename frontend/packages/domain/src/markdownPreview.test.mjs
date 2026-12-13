@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { markdownPreview } from "./wiki.ts";
+import { markdownPreview } from "./references.ts";
 
-test("library previews read as prose across blocks, formatting and wiki links", () => {
+test("library previews read as prose across blocks, formatting and document links", () => {
   const source = "# North Port\n\n**Fog** covers [[ent_harbor|the harbor]]. Take the [route](https://example.com/routes) home.\n\n> The watchman says *look ahead*.\n\n- The lighthouse is lit\n1. Ships remain in port";
   assert.equal(markdownPreview(source), "North Port Fog covers the harbor. Take the route home. The watchman says look ahead. The lighthouse is lit Ships remain in port");
 });

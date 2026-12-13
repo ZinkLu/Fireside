@@ -5,9 +5,9 @@ from __future__ import annotations
 import asyncio
 from datetime import UTC, datetime, timedelta
 
-from fireside.models.ids import GameId, SeatId, new_game_event_id
-from fireside.models.play import EventDetail, EventVisibility, GameEvent, RollOutcome, StateChange
-from fireside.store.orm.transaction import transaction_scope
+from fireside_models.ids import GameId, SeatId, new_game_event_id
+from fireside_models.play import EventDetail, EventVisibility, GameEvent, RollOutcome, StateChange
+from fireside_store.orm.transaction import transaction_scope
 
 from tests.test_access_routes import claim, invite
 from tests.test_game_routes import API, install

@@ -46,7 +46,7 @@ fi
 
 if [[ ! -x "$root/backend/.venv/bin/python" ]]; then
   echo "Installing backend dependencies with uv"
-  (cd "$root/backend" && uv sync)
+  (cd "$root/backend" && uv sync --locked)
 fi
 if [[ ! -d "$root/frontend/node_modules" ]]; then
   echo "Installing frontend dependencies with pnpm"
@@ -69,7 +69,7 @@ trap 'exit 143' TERM
 trap cleanup EXIT
 
 echo "Backend on :8000 (restart after Python changes)"
-(exec uv run --project "$root/backend" fireside serve --dev --port 8000) &
+(exec uv run --project "$root/backend" --locked fireside serve --dev --port 8000) &
 backend_pid=$!
 
 echo "Vite on :5173, proxying /api to :8000"

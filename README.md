@@ -2,7 +2,7 @@
 
 English | [简体中文](README.zh-CN.md)
 
-![Two humans and two crystalline AI companions sit around a firelit oval table with an open blank book and unmarked dice.](assets/hero.webp)
+![Two players and two crystalline AI companions gather by a lakeside campfire. An open book and five polyhedral dice rest on a low wooden table.](assets/hero.webp)
 
 Fireside is a tabletop role-playing game (TRPG) table that runs on your own machine. An author prepares rules, worlds and modules; at the table, every seat — GM, player or standalone NPC — can be held by a human or by an AI.
 
@@ -20,7 +20,7 @@ Hand your seat to an AI mid-game, or take one back from it — the new controlle
 
 ## Run it locally
 
-You need Python 3.12 or later, uv, Node and pnpm. From the repository root, start the offline service and the frontend:
+Local development uses CPython 3.13, uv, Node and pnpm. From the repository root, start the offline service and the frontend:
 
 ```bash
 FIRESIDE_MODEL=test scripts/dev.sh
@@ -30,13 +30,13 @@ Open the frontend address printed in the terminal, install a sample module from 
 
 ## Credits
 
-The bundled D&D SRD 5.2.1 content is by Wizards of the Coast LLC and licensed under CC BY 4.0; see [Credits.md](backend/src/fireside/samples/rules/dnd5e-srd/Credits.md) for sources and adaptations.
+The bundled D&D SRD 5.2.1 content is by Wizards of the Coast LLC and licensed under CC BY 4.0; see [Credits.md](backend/packages/fireside-samples/src/fireside_samples/rules/dnd5e-srd/Credits.md) for sources and adaptations.
 
 ## License
 
 - **Code:** Licensed under the [Apache License 2.0](LICENSE) (`Copyright 2026 Fireside Contributors`). See [NOTICE](NOTICE) for attributions and third-party notices.
-- **Original bundled adventures and artwork:** The original sample modules in [backend/src/fireside/samples/play/](backend/src/fireside/samples/play/LICENSE) and artwork in [assets/](assets/LICENSE) are licensed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
-- **D&D SRD 5.2.1 rules and public world:** The bundled D&D SRD 5.2.1 material remains licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) by Wizards of the Coast LLC; see [Credits.md](backend/src/fireside/samples/rules/dnd5e-srd/Credits.md).
+- **Original bundled adventures and artwork:** The original sample modules in [backend/packages/fireside-samples/src/fireside_samples/play/](backend/packages/fireside-samples/src/fireside_samples/play/LICENSE) and artwork in [assets/](assets/LICENSE) are licensed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
+- **D&D SRD 5.2.1 rules and public world:** The bundled D&D SRD 5.2.1 material remains licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) by Wizards of the Coast LLC; see [Credits.md](backend/packages/fireside-samples/src/fireside_samples/rules/dnd5e-srd/Credits.md).
 
 ## For contributors
 

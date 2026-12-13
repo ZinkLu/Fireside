@@ -1,6 +1,6 @@
 import pytest
-from fireside.samples.play import load_play_sample
-from fireside.world.markdown.module import parse_module_files
+from fireside_samples.play import load_play_sample
+from fireside_authoring.markdown.module import parse_module_files
 
 API = "/api/v1"
 

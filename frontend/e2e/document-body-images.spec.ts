@@ -111,7 +111,7 @@ test("Body images render in editor, GM book, and character cards and dispatch cl
     });
     await expect(dialog).toBeHidden();
 
-    const figure = page.locator("figure.fs-doc-image");
+    const figure = page.locator("figure[data-testid='document-image']");
     await expect(figure).toBeVisible();
     const figureImg = figure.locator("img");
     await expect(figureImg).toHaveAttribute("loading", "lazy");
@@ -121,7 +121,7 @@ test("Body images render in editor, GM book, and character cards and dispatch cl
 
     const altInput = figure.getByRole("textbox", { name: "图片说明" });
     await altInput.fill("雪夜酒馆");
-    await expect(page.locator(".ed-saved")).toHaveText("已保存");
+    await expect(page.getByTestId("editor-saved")).toHaveText("已保存");
 
     await expect.poll(async () => {
       const entity: EntityResponse = await (await request.get(`${API}/entities/${tavernDoc.id}`)).json();
@@ -135,8 +135,8 @@ test("Body images render in editor, GM book, and character cards and dispatch cl
 
     // Reload workshop page and verify lossless sourceBlock figure round-trip.
     await page.reload();
-    await expect(page.locator("figure.fs-doc-image img")).toHaveAttribute("src", new RegExp(`/api/v1/media/img/${insertedKey}/medium\\.webp$`));
-    await expect(page.locator("figure.fs-doc-image").getByRole("textbox", { name: "图片说明" })).toHaveValue("雪夜酒馆");
+    await expect(page.locator("figure[data-testid='document-image'] img")).toHaveAttribute("src", new RegExp(`/api/v1/media/img/${insertedKey}/medium\\.webp$`));
+    await expect(page.locator("figure[data-testid='document-image']").getByRole("textbox", { name: "图片说明" })).toHaveValue("雪夜酒馆");
 
     // 2. Freeze module version and open a human-GM game.
     const version: { id: string } = await (await request.post(`${API}/modules/${ws.module.id}/versions`, { data: {} })).json();
@@ -158,7 +158,7 @@ test("Body images render in editor, GM book, and character cards and dispatch cl
     await page.getByRole("button", { name: "林青的操作" }).click();
     await page.getByRole("menuitem", { name: "查看人物文档和线索" }).click();
     const seatDialog = page.getByRole("dialog", { name: "林青" });
-    const cardBodyImg = seatDialog.locator("figure.fs-reading-image img").first();
+    const cardBodyImg = seatDialog.locator("figure[data-testid='reading-image'] img").first();
     await expect(cardBodyImg).toBeVisible();
     await expect(cardBodyImg).toHaveAttribute("src", new RegExp(`/api/v1/media/img/${badge.key}/medium\\.webp$`));
     await expect(cardBodyImg).toHaveAttribute("loading", "lazy");
@@ -166,8 +166,8 @@ test("Body images render in editor, GM book, and character cards and dispatch cl
 
     // GM Book renders the tavern's standalone body image.
     await openPanel(page, "模组");
-    await page.locator(".book-entry summary", { hasText: "春满楼" }).click();
-    await expect(page.locator(".book-entry figure.fs-doc-image img")).toHaveAttribute(
+    await page.locator("[data-testid='book-entry'] summary", { hasText: "春满楼" }).click();
+    await expect(page.locator("[data-testid='book-entry'] figure[data-testid='document-image'] img")).toHaveAttribute(
       "src",
       new RegExp(`/api/v1/media/img/${insertedKey}/medium\\.webp$`),
     );
@@ -181,9 +181,14 @@ test("Body images render in editor, GM book, and character cards and dispatch cl
     await page.getByRole("option", { name: /雪夜酒馆/ }).click();
     await page.getByRole("button", { name: "更新场景" }).click();
 
-    const backdrop = page.locator(".fs-table-backdrop__img");
+    // Reading mode stays unobstructed without a scene backdrop; immersive view shows the selected body image.
+    await expect(page.getByTestId("table-backdrop")).toHaveCount(0);
+    await page.getByRole("button", { name: "进入沉浸视图" }).click();
+    const backdrop = page.getByTestId("table-backdrop-img");
     await expect(backdrop).toBeVisible();
     await expect(backdrop).toHaveAttribute("src", new RegExp(`/api/v1/media/img/${insertedKey}/medium\\.webp$`));
+    await page.getByRole("button", { name: "返回事件流" }).click();
+    await expect(page.getByTestId("table-backdrop")).toHaveCount(0);
 
     await page.getByRole("button", { name: "展示资料图" }).click();
     const showDialog = page.getByRole("dialog", { name: "展示资料图" });
@@ -193,7 +198,7 @@ test("Body images render in editor, GM book, and character cards and dispatch cl
     await showDialog.getByRole("button", { name: "展示给当前场景" }).click();
     await expect(showDialog).toBeHidden();
 
-    const storyAttachment = page.locator(".fs-narration-illustrated").filter({ hasText: "推开木门，风雪扑面而来。" }).locator(".fs-story-attachment img");
+    const storyAttachment = page.getByTestId("narration-illustrated").filter({ hasText: "推开木门，风雪扑面而来。" }).locator("[data-testid='story-attachment'] img");
     await expect(storyAttachment).toBeVisible();
     await expect(storyAttachment).toHaveAttribute("src", new RegExp(`/api/v1/media/img/${insertedKey}/medium\\.webp$`));
     await expect(storyAttachment).toHaveAttribute("loading", "lazy");

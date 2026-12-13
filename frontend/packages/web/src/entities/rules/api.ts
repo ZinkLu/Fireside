@@ -1,7 +1,7 @@
-import type { RuleSystem } from "@fireside/api-client";
+import { type RuleSystem, type components, type FiresideClient } from "@fireside/api-client";
 import { useQuery } from "@tanstack/react-query";
-import { useClient } from "../../shared/api/client";
-import { qk } from "../../shared/api/qk";
+import { useClient } from "@/shared/api/client";
+import { qk } from "@/shared/api/qk";
 
 /** Load installed rule documents and their document type schemas. */
 export function useRules() {
@@ -9,7 +9,7 @@ export function useRules() {
 
   return useQuery({
     queryKey: qk.rules(),
-    queryFn: () => client.GET<RuleSystem[]>("/rules"),
+    queryFn: () => listRules(client),
     staleTime: 60_000,
   });
 }
@@ -19,7 +19,7 @@ export function useRule(system: string) {
 
   return useQuery({
     queryKey: qk.rule(system),
-    queryFn: () => client.GET<RuleSystem>(`/rules/${encodeURIComponent(system)}`),
+    queryFn: () => getRules(client, system),
     enabled: Boolean(system),
     staleTime: 60_000,
   });
@@ -39,4 +39,30 @@ export function ruleOptions(rules: readonly RuleSystem[] | undefined, current = 
   return current && !options.some((item) => item.value === current)
     ? [...options, { value: current, label: `${current}（尚未导入规则资料）` }]
     : options;
+}
+
+import { responseData, fileForm } from "@/shared/api/response";
+
+export async function updateRules(client: FiresideClient, system: string, body: components["schemas"]["RuleSaveIn"]) {
+  return await responseData(client.typed.PUT("/api/v1/rules/{system}", { params: { path: { system } }, body }));
+}
+
+export async function testRule(client: FiresideClient, system: string, body: components["schemas"]["RuleAiTestIn"]) {
+  return await responseData(client.typed.POST("/api/v1/rules/{system}/ai-test", { params: { path: { system } }, body }));
+}
+
+export async function calculateRule(client: FiresideClient, system: string, body: components["schemas"]["RuleCalcIn"]) {
+  return await responseData(client.typed.POST("/api/v1/rules/{system}/calculate", { params: { path: { system } }, body }));
+}
+
+export async function importRules(client: FiresideClient, file: File) {
+  return await responseData(client.typed.POST("/api/v1/rules/import", { body: { file: file.name }, bodySerializer: () => fileForm(file) }));
+}
+
+export async function listRules(client: FiresideClient, signal?: AbortSignal) {
+  return await responseData(client.typed.GET("/api/v1/rules", { signal }));
+}
+
+export async function getRules(client: FiresideClient, system: string, signal?: AbortSignal) {
+  return await responseData(client.typed.GET("/api/v1/rules/{system}", { params: { path: { system } }, signal }));
 }

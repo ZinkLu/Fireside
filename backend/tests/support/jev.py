@@ -7,8 +7,8 @@ import json
 from collections.abc import Callable
 from typing import Any
 
-from fireside.llm.testing import TestProviderControl
-from fireside.models.llm import DecisionRequest, Purpose
+from fireside_llm.testing import TestProviderControl
+from fireside_models.llm import DecisionRequest, Purpose
 
 #: The decision lane test tables configure, as YAML holds it; under `model: test` it answers offline.
 DECISION_LANE: dict[str, Any] = {
