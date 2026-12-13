@@ -7,7 +7,7 @@ Irreversible changes to the world, in the order they happened: deaths and wounds
 The exact map of who knows what: which character learned each secret and how, what has been disclosed to everyone on scene and what stays private to one character or to the GM alone, including private findings a holder has since shared aloud.
 
 ## NPCs
-Each NPC in play, seated or an extra: where they are, their condition, their attitude toward each character, and what they have promised, demanded or threatened.
+Each NPC and active combatant in play, seated or an extra: where they are, exact remaining count for groups, current HP or condition, turn order if in combat, their attitude toward each character, and what they have promised, demanded or threatened.
 
 ## Open
 Rulings that still stand, conditions and effects in force, clocks and timers with their current count, and unresolved threads, questions and actions.

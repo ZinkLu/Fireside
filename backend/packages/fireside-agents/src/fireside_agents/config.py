@@ -22,7 +22,7 @@ class AgentRoleConfig(BaseModel):
     spill_preview_chars: int = Field(1_000, ge=100, le=20_000)
     compact: bool = True
     compact_target_fraction: float = Field(0.70, gt=0.1, lt=1.0)
-    compact_trigger_tokens: int | None = Field(None, ge=1_000, le=10_000_000)
+    compact_trigger_tokens: int | None = Field(120_000, ge=1_000, le=10_000_000)
     compact_keep_tool_pairs: int = Field(3, ge=0, le=50)
     compact_keep_messages: int = Field(8, ge=2, le=100)
 

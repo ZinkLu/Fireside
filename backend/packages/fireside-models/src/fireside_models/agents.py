@@ -43,7 +43,7 @@ class HarnessSettings(BaseModel):
         0.70, gt=0.1, lt=1.0, description="Fraction of the model context window that triggers compaction"
     )
     compact_trigger_tokens: int | None = Field(
-        None,
+        120_000,
         ge=1_000,
         le=10_000_000,
         description="Absolute history size in tokens that also triggers compaction; the lower threshold wins",
