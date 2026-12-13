@@ -22,8 +22,8 @@ from fireside_models.llm import CallContext, Purpose
 from fireside_models.module import ModuleContent
 from fireside_models.play import GameEvent, Seat, StateItem
 from fireside_play.config import PlayConfig
-from fireside_play.live import state_overlay
-from fireside_play.service.agent_tools import TurnTools, documents_by_path
+from fireside_play.live import live_state_by_doc
+from fireside_play.service.agent_tools import TurnTools
 from fireside_play.service.games import STORY_EVENT_KINDS, gm_seat
 from fireside_play.service.turns import event_message, scene_view
 
@@ -64,16 +64,7 @@ def _event(event: GameEvent, names: dict[SeatId, str], gm: Seat) -> dict[str, ob
 def _live_state(
     content: ModuleContent, seats: Sequence[Seat], rows: Sequence[StateItem]
 ) -> dict[str, dict[str, JsonValue]]:
-    """The runtime values play has set: the changed attributes of each document, by path.
-
-    Frozen values are left out; the Director reads documents for those. A table opened before state was kept by
-    document may still hold the values of a seat without a character document under that seat, named after it. Rows
-    that name no document, such as legacy shared game state, are left out.
-    """
-    names: dict[str, str] = {s.id: s.name for s in seats}
-    for path, doc in documents_by_path(content).items():
-        names[doc.id] = path
-    return {name: values for key, values in state_overlay(rows).items() if (name := names.get(key)) is not None}
+    return live_state_by_doc(content, seats, rows)
 
 
 class DirectorService(BaseService):

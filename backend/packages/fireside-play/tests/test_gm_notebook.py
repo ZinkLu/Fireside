@@ -302,3 +302,30 @@ async def test_a_voice_fork_sends_no_notebook_while_the_brief_and_the_compaction
     async with bench.env.read():
         records = json.loads(await private_records(bench.table, gm.game_id, gm.id))
     assert records == {"notebook": DESK, "director_brief": BRIEF}
+
+
+async def test_changed_live_state_reaches_the_gm_behind_a_cache_point_and_never_settles_into_history(bench, wire):
+    game = await bench.open(bench.me())
+    seats = await bench.seats(game.id)
+    gm, mara = seats["GM"], seats["Mara"]
+    _gm(
+        _handoff("Mara"),
+        narration("The harbor lantern flickers."),
+        _handoff("Mara"),
+        narration("The lantern burns steady."),
+    )
+    assert await bench.step(game.id) == "gm"
+    async with bench.env.write():
+        await bench.table.write_note(game.id, gm.id, PROMISE)
+        await bench.table.set_state(game.id, "Mara", "hp", 8)
+        await bench.table.post(game.id, mara.id, speech="I check my pack.")
+    assert await bench.step(game.id) == "gm"
+    opening, later = _beats(wire)
+    assert all(isinstance(request.prompt, str) for request in opening)
+    prompt, point, tail = later[0].prompt
+    assert point == CachePoint()
+    assert json.loads(tail) == {"my_note": PROMISE, "live_state": {"Mara": {"hp": 8}}}
+    assert "live_state" not in json.loads(prompt)
+    stored = await _stored(bench, gm.id)
+    assert _prompts(_loaded(stored)) == [opening[0].prompt, prompt]
+    assert all("live_state" not in p for p in _prompts(_loaded(stored))) and "cache-point" not in stored

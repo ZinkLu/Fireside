@@ -395,7 +395,9 @@ async def test_the_voice_tail_carries_the_latest_stage_the_pending_brief_and_the
     seen: list[str] = []
     _gm(_handoff("Mara"), seen=seen)
     assert await bench.step(game.id) == "gm"
-    assert json.loads(seen[0])["director_brief_update"] == "## Now\nThe keeper is lying."
+    prompt_part, *ephemeral = seen[0].split("\n\n", 1)
+    assert json.loads(prompt_part)["director_brief_update"] == "## Now\nThe keeper is lying."
+    assert ephemeral and json.loads(ephemeral[0]) == {"live_state": {"Cast/Bell Keeper": {"mood": "shaken"}}}
 
 
 async def test_an_empty_voice_reply_passes_the_floor_and_a_human_gm_is_never_forked(bench):

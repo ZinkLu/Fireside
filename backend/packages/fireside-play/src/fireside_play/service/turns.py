@@ -41,7 +41,7 @@ from fireside_models.play import EventVisibility, Game, GameEvent, Seat, SeatTur
 from fireside_models.rule import RuleSnapshot
 from fireside_play.config import PlayConfig
 from fireside_play.drafts import DraftField, LiveDraft
-from fireside_play.live import live_attributes, state_overlay
+from fireside_play.live import live_attributes, live_state_by_doc, state_overlay
 from fireside_play.overlay import Library, module_docs
 from fireside_play.prompts import (
     DEFAULT_GM_PERSONA,
@@ -371,18 +371,21 @@ class TurnService(BaseService):
         )
 
     @staticmethod
-    def _my_note(seat: Seat) -> str:
-        """The seat's notebook as it stands, sent after its turn's prompt; nothing when the notebook is empty.
+    def _my_note(seat: Seat, live_state: dict[str, object] | None = None) -> str:
+        """The seat's notebook (and, for the front-stage GM, changed runtime live_state) sent after its turn's prompt.
 
         An AI seat's turn and the front-stage GM's beat send it alike, whoever wrote the notebook last: the seat's AI
-        or, for the GM, a human at the GM desk. It goes with this turn's requests only. The stored session keeps the
-        turn's prompt without it, so every turn reads one notebook, the latest, and the next turn's cached prefix still
-        reaches the end of this prompt. A voice fork sends none: it repeats the GM's stored conversation and adds only
-        its own tail.
+        or, for the GM, a human at the GM desk. It goes with this turn's requests only, behind a cache point. The
+        stored session keeps the turn's prompt without it, so every turn reads one fresh copy and the next turn's
+        cached prefix still reaches the end of this prompt. A voice fork sends none: it repeats the GM's stored
+        conversation and adds only its own tail.
         """
-        if not seat.note.strip():
-            return ""
-        return json.dumps({"my_note": project_images_for_play(seat.note)}, ensure_ascii=False)
+        payload: dict[str, object] = {}
+        if seat.note.strip():
+            payload["my_note"] = project_images_for_play(seat.note)
+        if live_state:
+            payload["live_state"] = live_state
+        return json.dumps(payload, ensure_ascii=False) if payload else ""
 
     async def run(
         self, game_id: GameId, seat_id: SeatId, *, on_draft: DraftSink | None = None, agent: LoopAgent | None = None
@@ -447,6 +450,11 @@ class TurnService(BaseService):
         async def check_beat() -> str | None:
             return await tools.check_beat(narrated=bool(output.blocks))
 
+        gm_live_state: dict[str, object] | None = None
+        if gm:
+            rows = await self.table_service.game_state.for_game(game_id)
+            gm_live_state = dict(live_state_by_doc(content, seats, rows)) or None
+
         result = await instance.run(
             prompt=prompt,
             instructions=instructions,
@@ -458,7 +466,7 @@ class TurnService(BaseService):
             on_text=stream if on_draft is not None else None,
             on_response=output.add,
             append_template_prompt=not gm,
-            ephemeral_prompt=self._my_note(seat),
+            ephemeral_prompt=self._my_note(seat, gm_live_state),
             agent=agent if agent is not None else instance.loop.agent(Conversation(key=seat.id)),
         )
         async with tools.write():
@@ -574,8 +582,17 @@ class TurnService(BaseService):
             narration = "\n\n".join(text for _, text in blocks)
             if not narration:
                 raise ValidationError("The GM's beat wrote no <narration> block, so it has nothing to publish.")
-            await self.table_service.narrate(game_id, narration)
             handoff = tools.handoff_plan
+            closing_vis: EventVisibility | None = None
+            if handoff is not None and handoff.kind == "end":
+                # Keep seats that were on scene at the start of the closing beat in the ending audience even if
+                # remove_members ran earlier in the same beat, without widening to seats already absent before it.
+                current_vis = await self.table_service.scene_visibility(game)
+                closing_vis = EventVisibility(
+                    kind="scene",
+                    seat_ids=tuple(dict.fromkeys((*tools.start_visibility.seat_ids, *current_vis.seat_ids))),
+                )
+            await self.table_service.narrate(game_id, narration, visibility=closing_vis)
             if handoff is None:
                 return
             if handoff.kind == "speak":
@@ -584,7 +601,7 @@ class TurnService(BaseService):
                 await self.table_service.request_rolls(game_id, handoff.rolls)
             else:
                 # The closing narration is already on the scene; the outcome follows it and the game closes.
-                await self.table_service.end(game_id, outcome=handoff.outcome)
+                await self.table_service.end(game_id, outcome=handoff.outcome, visibility=closing_vis)
         else:
             if game.floor_head != tools.game.floor_head:
                 raise DomainError(ErrorCode.E_INTERRUPTED, "The floor moved on while this seat wrote its turn.")

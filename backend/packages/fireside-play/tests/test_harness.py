@@ -1090,6 +1090,94 @@ async def test_update_scene_changes_presence_incrementally(bench):
         await tools.update_scene(deps, add_members=["Quinn"], remove_members=["Quinn"])
 
 
+async def test_update_scene_entry_cue_reaches_only_entering_seats_without_clue_pollution(bench):
+    game = await bench.open()
+    seats = await bench.seats(game.id)
+    gm, mara, quinn, oren = seats["GM"], seats["Mara"], seats["Quinn"], seats["Oren"]
+    tools = await _tools(bench, game.id)
+    deps = _deps(game.id, gm.id)
+    with pytest.raises(ValidationError, match="requires add_members"):
+        await tools.update_scene(deps, entry_cue="Footsteps echo behind the door.")
+    cue = "Three crisp knocks sound outside the oak door; Mara says not to open it yet."
+    out = await tools.update_scene(deps, add_members=["Oren"], entry_cue=cue)
+    assert "entered: Oren" in out and "Entry cue delivered to Oren." in out
+    # Only the entering seat and the GM receive the cue, as a scene-free system event (no reveal clue).
+    oren_events = await bench.visible(game.id, oren.id)
+    gm_events = await bench.visible(game.id, gm.id)
+    mara_events = await bench.visible(game.id, mara.id)
+    quinn_events = await bench.visible(game.id, quinn.id)
+    cue_events = [e for e in gm_events if e.detail.mechanics.get("entry_cue") is True]
+    assert len(cue_events) == 1
+    assert cue_events[0].kind == "system" and cue_events[0].text == cue
+    assert cue_events[0].visibility.kind == "seats"
+    assert set(cue_events[0].visibility.seat_ids) == {gm.id, oren.id}
+    assert any(e.id == cue_events[0].id for e in oren_events)
+    assert not any(e.id == cue_events[0].id for e in mara_events)
+    assert not any(e.id == cue_events[0].id for e in quinn_events)
+    assert not [e for e in gm_events if e.kind == "reveal"]
+
+
+async def test_public_rolls_reject_internal_paths_citations_and_degenerate_keep_selectors(bench):
+    game = await _table_with_extras(bench, bench.me())
+    seats = await bench.seats(game.id)
+    tools = await _tools(bench, game.id)
+    deps = _deps(game.id, seats["GM"].id)
+    # Internal directory paths and explicit ref: citations are rejected in public roll fields.
+    with pytest.raises(ValidationError, match="internal document paths or citations"):
+        await tools.handoff(
+            deps,
+            "roll",
+            rolls=[RollSpec(seat="Mara", formula="1d20+2", reason="Listen", basis="WIS +2 (Cast/Bell Keeper)")],
+        )
+    with pytest.raises(ValidationError, match="internal document paths or citations"):
+        await tools.handoff(
+            deps,
+            "roll",
+            rolls=[RollSpec(seat="Mara", formula="1d20+2", reason="Check ref: Cast/Bell Keeper", basis="WIS +2")],
+        )
+    with pytest.raises(ValidationError, match="internal document paths or citations"):
+        await tools.roll_dice(deps, "1d20+1", "Sentry", reason="Spot", basis="Alertness (ref: Cast/Bell Keeper)")
+    # Private fields and secret rolls remain unrestricted.
+    secret = json.loads(
+        await tools.roll_dice(
+            deps,
+            "1d20+1",
+            "Bell Keeper",
+            reason="Notice Mara (ref: Cast/Bell Keeper)",
+            basis="Cast/Bell Keeper +1",
+            secret=True,
+        )
+    )
+    assert secret["secret"] is True
+    # Degenerate keep selectors that drop zero dice (such as 1d20kl1 or 2d20kh2) are rejected.
+    for bad in ("1d20kl1+3", "1d20kh1", "2d20kh2+1"):
+        with pytest.raises(ValidationError, match="drops nothing"):
+            await tools.handoff(
+                deps,
+                "roll",
+                rolls=[RollSpec(seat="Mara", formula=bad, reason="Sneak", basis="DEX +3")],
+            )
+        with pytest.raises(ValidationError, match="drops nothing"):
+            await tools.roll_dice(deps, bad, "Sentry", reason="Spot", basis="WIS +1")
+    # Valid keep selectors and clean public basis/reason with internal path only in private_outcome succeed.
+    await tools.handoff(
+        deps,
+        "roll",
+        rolls=[
+            RollSpec(
+                seat="Mara",
+                formula="2d20kl1+3",
+                reason="Move past the bell house",
+                basis="DEX +3, disadvantage on heavy boots",
+                private_outcome="DC 12 from Cast/Bell Keeper; failure wakes the keeper.",
+                target=12,
+                comparator=">=",
+            )
+        ],
+    )
+    assert tools.handoff_plan is not None and tools.handoff_plan.kind == "roll"
+
+
 async def test_rolls_record_their_basis(bench):
     game = await bench.open(bench.me())
     seats = await bench.seats(game.id)
@@ -1654,6 +1742,32 @@ async def test_an_unannounced_ending_is_steered_to_an_end_handoff(bench):
     # The narration written before the handoff is the beat's: published once, before the outcome, and the note never.
     story = [e.text for e in await bench.visible(game.id, seats["Mara"].id) if e.kind == "narration"]
     assert story == [closing, "So ends the tale of Gray Harbor."]
+
+
+async def test_end_handoff_preserves_beat_start_audience_even_after_remove_members(bench):
+    game = await bench.open(bench.me("Mara"), bench.me("Quinn"))
+    seats = await bench.seats(game.id)
+    gm, mara, quinn, oren = seats["GM"], seats["Mara"], seats["Quinn"], seats["Oren"]
+    # Oren starts off-scene; Mara and Quinn start on-scene. The GM removes Mara and ends in the same beat.
+    assert mara.on_scene and quinn.on_scene and not oren.on_scene
+    epilogue = "Mara vanishes into the alley while Quinn watches the lantern die."
+    outcome = "The harbor keeps its peace until spring."
+    TestProviderControl.register_responder(
+        Purpose.gm_turn,
+        _reply(
+            {"tool_name": "update_scene", "arguments": {"remove_members": ["Mara"]}},
+            _handoff("end", outcome=outcome),
+            epilogue,
+        ),
+    )
+    await bench.turns.run(game.id, gm.id)
+    assert (await bench.games.game(game.id)).status == "ended"
+    # Both beat-start participants (Mara and Quinn) receive the closing narration and outcome; Oren stays excluded.
+    for seat in (mara, quinn):
+        texts = [e.text for e in await bench.visible(game.id, seat.id) if e.kind == "narration"]
+        assert texts[-2:] == [epilogue, outcome]
+    oren_texts = [e.text for e in await bench.visible(game.id, oren.id) if e.kind == "narration"]
+    assert epilogue not in oren_texts and outcome not in oren_texts
 
 
 # ---------------------------------------------------------------- the two-tier cast
@@ -2271,6 +2385,7 @@ class _Templates:
 
 def test_compaction_threshold_takes_whichever_gate_fires_first():
     assert HarnessSettings().compact_threshold(100_000) == 70_000
+    assert HarnessSettings().compact_threshold(1_050_000) == 120_000
     assert HarnessSettings(compact_trigger_tokens=50_000).compact_threshold(100_000) == 50_000
     assert HarnessSettings(compact_trigger_tokens=90_000).compact_threshold(100_000) == 70_000
     assert HarnessSettings(compact_target_fraction=0.5, compact_trigger_tokens=None).compact_threshold(10_000) == 5_000
