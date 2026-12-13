@@ -550,6 +550,7 @@ class TableService(BaseService):
         doc: str | None = None,
         image: str | None = None,
         source_snapshot_id: str | None = None,
+        visibility: EventVisibility | None = None,
         client_key: str | None = None,
     ) -> GameEvent:
         game = await self._active(game_id)
@@ -568,9 +569,8 @@ class TableService(BaseService):
         else:
             body = prose(text)
             detail = EventDetail()
-        return await self._append(
-            game, "narration", body, await self.scene_visibility(game), author=gm.id, detail=detail, key=client_key
-        )
+        vis = visibility if visibility is not None else await self.scene_visibility(game)
+        return await self._append(game, "narration", body, vis, author=gm.id, detail=detail, key=client_key)
 
     async def speak_as(
         self, game_id: GameId, name: str, *, speech: str = "", action: str = "", client_key: str | None = None
@@ -1261,12 +1261,40 @@ class TableService(BaseService):
             key=client_key,
         )
 
-    async def end(self, game_id: GameId, *, outcome: str = "") -> Game:
+    async def record_entry_cue(
+        self,
+        game_id: GameId,
+        seat_ids: Sequence[SeatId],
+        text: str,
+        *,
+        client_key: str | None = None,
+    ) -> GameEvent:
+        """Record a one-shot audible or sensory cue visible only to the GM and seats just entering the scene."""
+        game = await self._active(game_id)
+        if client_key and (hit := await self.game_events.by_client_key(game.id, client_key)):
+            return hit
+        seats = await self.seats.for_game(game.id)
+        gm = gm_seat(seats)
+        characters = {s.id for s in seats if s.role != "gm"}
+        if not seat_ids or set(seat_ids) - characters:
+            raise ValidationError("Entry cue requires valid entering character seats.")
+        vis = EventVisibility(kind="seats", seat_ids=tuple(dict.fromkeys((gm.id, *seat_ids))))
+        return await self._append(
+            game,
+            "system",
+            _text(text),
+            vis,
+            author=gm.id,
+            detail=EventDetail(mechanics={"entry_cue": True}),
+            key=client_key,
+        )
+
+    async def end(self, game_id: GameId, *, outcome: str = "", visibility: EventVisibility | None = None) -> Game:
         """End play and empty the floor queue. An outcome is published to the scene as the GM's closing narration,
         so the story feed and the transcript show it; without one a system notice records the end."""
         game = await self._active(game_id)
         gm = gm_seat(await self.seats.for_game(game_id))
-        vis = await self.scene_visibility(game)
+        vis = visibility if visibility is not None else await self.scene_visibility(game)
         if outcome.strip():
             await self._append(game, "narration", prose(outcome), vis, author=gm.id)
         else:

@@ -10,7 +10,7 @@ from fireside_kernel.text import normalize_name
 from pydantic import JsonValue
 
 from fireside_models.module import ModuleContent
-from fireside_models.play import StateItem
+from fireside_models.play import Seat, StateItem
 from fireside_models.rule import PropertySchema, RuleSnapshot
 from fireside_models.world import Entity, document_paths
 
@@ -83,10 +83,27 @@ def calculation_docs(refs: Mapping[str, Entity], rows: Sequence[StateItem]) -> d
     return {ref: documents[entity.id] for ref, entity in refs.items()}
 
 
+def live_state_by_doc(
+    content: ModuleContent, seats: Sequence[Seat], rows: Sequence[StateItem]
+) -> dict[str, dict[str, JsonValue]]:
+    """The runtime values play has set: the changed attributes of each document, by path.
+
+    Frozen values are left out; agents read documents for those. A table opened before state was kept by document may
+    still hold the values of a seat without a character document under that seat, named after it. Rows that name no
+    document, such as legacy shared game state, are left out.
+    """
+    dirs = document_paths(content.file_tree)
+    names: dict[str, str] = {s.id: s.name for s in seats}
+    for entity in content.play_entities:
+        names[entity.id] = "/".join((*dirs.get(entity.id, ()), entity.name))
+    return {name: values for key, values in state_overlay(rows).items() if (name := names.get(key)) is not None}
+
+
 __all__ = [
     "calculation_docs",
     "checked_attribute",
     "live_attributes",
+    "live_state_by_doc",
     "module_doc_refs",
     "state_overlay",
 ]

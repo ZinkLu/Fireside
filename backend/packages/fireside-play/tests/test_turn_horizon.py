@@ -45,7 +45,7 @@ class Script:
 
     def __call__(self, messages, seed) -> str:
         if messages[-1].content.startswith(self.prompt_start):
-            self.prompts.append(json.loads(messages[-1].content))
+            self.prompts.append(json.loads(messages[-1].content.split("\n\n", 1)[0]))
         step = self.steps.pop(0) if self.steps else narration("The scene settles.")
         if isinstance(step, Exception):
             raise step

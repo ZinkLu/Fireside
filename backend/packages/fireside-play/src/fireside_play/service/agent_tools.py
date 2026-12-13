@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections import Counter
 from collections.abc import AsyncGenerator, Collection, Sequence
 from contextlib import asynccontextmanager
@@ -21,6 +22,7 @@ from fireside_models.ids import GameId, SeatId
 from fireside_models.module import ModuleContent
 from fireside_models.play import EventVisibility, Game, RollAction, RollComparator, Seat, SpeakAction, VoiceAction
 from fireside_models.world import Entity, document_paths
+from fireside_play.dice import parse_formula
 from fireside_play.live import live_attributes, state_overlay
 from fireside_play.overlay import Search
 from fireside_play.service.rule_tools import LIST_LIMIT, LIST_MAX, RuleToolService, Scope
@@ -83,14 +85,54 @@ _ROLL_FORMULA = (
 
 # Both roll tools keep the private outcome in the GM's saved tool call. Only the public fields cross into play.
 _DIRECT_ROLL_REASON = (
-    "Optional. The table reads this before rolling. Name the question and observable risks in the player's terms. "
-    "Keep any hidden answer, identity or finding out of the request, even when explaining success. "
-    "Leave it empty if the question itself would give something away."
+    "Optional. The table reads this before rolling. State only what the character or effect is attempting, "
+    "using names and facts already known in the scene. Never preview what happens on success or failure, "
+    "a hidden answer, or any undisclosed name, identity, secret or reaction. Put those in private_outcome. "
+    "Leave this empty if the question itself would give something away."
 )
 _PRIVATE_OUTCOME = (
     "For your own adjudication only. Record what the possible results mean, including any hidden findings or "
     "consequences. After the roll, reveal only what the actual result lets the characters learn."
 )
+_REF_CITATION = re.compile(r"(?:[（(]\s*ref\s*[:：]|(?<![A-Za-z])ref\s*[:：]\s*\S)", re.IGNORECASE)
+
+
+def _find_internal_path_leak(content: ModuleContent, text: str) -> str | None:
+    """Detect internal module directory paths (containing '/') or explicit ref: citations in public roll text."""
+    if not text or not text.strip():
+        return None
+    if m := _REF_CITATION.search(text):
+        return m.group(0)
+    paths = documents_by_path(content)
+    folders: set[str] = set()
+    for path in sorted((p for p in paths if "/" in p), key=len, reverse=True):
+        if path in text:
+            return path
+        folders.add(path.split("/", 1)[0] + "/")
+    for folder in sorted(folders, key=len, reverse=True):
+        if folder in text:
+            return folder
+    return None
+
+
+def _validate_public_roll_text(content: ModuleContent, field: str, text: str) -> None:
+    if hit := _find_internal_path_leak(content, text):
+        raise ValidationError(
+            f"Public roll {field} must not include internal document paths or citations ({hit!r}). "
+            "Use only player-visible mechanics and scene facts; keep source references and hidden details "
+            "in private_outcome."
+        )
+
+
+def _validate_roll_formula(formula: str) -> None:
+    """Validate dice notation and reject degenerate keep selectors (such as 1d20kl1 or 2d20kh2)."""
+    for term in parse_formula(formula):
+        if term.sides and term.keep and term.kept >= term.count:
+            sel = f"k{term.keep}{term.kept}"
+            raise ValidationError(
+                f"Formula {formula!r} uses {sel} on {term.count} die/dice, which drops nothing. "
+                f"Roll more dice than you keep (for example 2d{term.sides}k{term.keep}1) or omit {sel}."
+            )
 
 
 class RollSpec(BaseModel):
@@ -112,11 +154,11 @@ class RollSpec(BaseModel):
     private_outcome: str = Field(default="", description=_PRIVATE_OUTCOME, exclude=True)
     basis: str = Field(
         description=(
-            "Public calculation. The player sees this before rolling. Give only the mechanical calculation from "
-            "live attributes and rules, naming each situational modifier applied and the scene fact that triggers "
-            "it. Use only facts already known to the player and neutral labels for anything else. Never quote "
-            "source text, document titles, undisclosed names, identities, reactions or outcomes. Keep hidden facts "
-            "in private_outcome."
+            "Public calculation. The player sees this before rolling. State only the roller's own modifiers, "
+            "naming each situational modifier applied and the scene fact that triggers it. Use neutral labels for "
+            "anything unrevealed. Never expose source text, document titles, hidden enemy or object stats (defenses, "
+            "HP, resistances, vulnerabilities), undiscovered traps or hazards, untriggered alternate branches or "
+            "targets, undisclosed names, identities, reactions or consequences. Keep hidden facts in private_outcome."
         )
     )
     target: int | None = Field(
@@ -228,6 +270,8 @@ class TurnTools:
         self.occurrences: Counter[str] = Counter()
         #: The GM beat's one handoff, declared by the tool and applied when the narration is published.
         self.handoff_plan: Handoff | None = None
+        #: Scene visibility when the beat began, preserved for closing narration/outcome if the beat ends play.
+        self.start_visibility = visibility
         self.visibility = visibility
 
     def key(self, action: str, arguments: object) -> str:
@@ -503,8 +547,10 @@ class TurnTools:
             str,
             Field(
                 description=(
-                    "Public calculation using live values and applicable rules. Refer to people by their public "
-                    "labels. Omit private names, hidden facts and document paths."
+                    "Public calculation using only the roller's modifiers and observable scene facts. Refer to people "
+                    "and hazards by public labels. Omit document paths, hidden facts, hidden enemy or object stats "
+                    "(defenses, HP, resistances, vulnerabilities), undiscovered traps, untriggered alternate targets, "
+                    "private names or hidden consequences — keep those in private_outcome."
                 )
             ),
         ] = "",
@@ -518,9 +564,15 @@ class TurnTools:
         ] = False,
         private_outcome: Annotated[str, Field(description=_PRIVATE_OUTCOME, exclude=True)] = "",
     ) -> str:
-        """Roll for an unseated actor, damage or a hidden check, and read the result before you narrate it.
-        Seated characters roll their own checks through a roll handoff.
+        """Roll for an unseated actor, a hazard or a hidden check, and read the result before you narrate it.
+        Seated characters roll their own checks, attacks and damage through a roll handoff — never roll a seated
+        character's attack or damage with roll_dice by putting the target in actor.
         """
+        _validate_roll_formula(formula)
+        if not secret:
+            _validate_public_roll_text(self.content, "actor", actor)
+            _validate_public_roll_text(self.content, "reason", reason)
+            _validate_public_roll_text(self.content, "basis", basis)
         # Rewording a private note on retry must not cause a second roll.
         key = self.key("roll_dice", [formula, actor, reason, basis, target, comparator, secret])
         async with self.write():
@@ -650,13 +702,30 @@ class TurnTools:
                 )
             ),
         ] = None,
+        entry_cue: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "Optional one-shot audible or sensory cue delivered ONLY to seats named in add_members "
+                    "(requires add_members). State only what they just heard or perceived as they entered "
+                    "(stated identity, warning, restraint or question), never earlier off-scene history, "
+                    "private whispers, clues or inferred motives. Omit when nothing audible preceded entry."
+                )
+            ),
+        ] = None,
     ) -> str:
         """Update the shared scene. The public title describes only what on-scene characters perceive.
         Use add_members and remove_members for the entrances and exits of seated characters, players and seated
         NPCs alike; presence changes alone add no heading. Unseated extras have no membership: narrate them.
+        Entering seats cannot see events from before they joined: when a preceding public call, knock or sound
+        reached them right before entry, pass what they actually heard in entry_cue (never whispers or off-scene
+        history).
         Pass place='' to clear both visual fields at once; image='' alone restores the current place's default art.
         Repeating unchanged scene fields or membership publishes no scene event or update.
         """
+        cue = entry_cue.strip() if isinstance(entry_cue, str) else ""
+        if cue and not add_members:
+            raise ValidationError("entry_cue requires add_members naming the seats entering the scene.")
         async with self.write():
             added = [await self.resolve_seat(s, "scene") for s in add_members or ()]
             removed = [await self.resolve_seat(s, "scene") for s in remove_members or ()]
@@ -677,8 +746,17 @@ class TurnTools:
                 self.game.id,
                 **kwargs,  # pyrefly: ignore[bad-argument-type]
             )
+            if cue and added:
+                await self.tables.record_entry_cue(
+                    self.game.id,
+                    [s.id for s in added],
+                    cue,
+                    client_key=self.key("entry_cue", [[s.id for s in added], cue]),
+                )
             self.visibility = await self.tables.scene_visibility(game)
         feedback = self._scene_feedback(game, [s.name for s in added], [s.name for s in removed])
+        if cue and added:
+            feedback += f" Entry cue delivered to {', '.join(s.name for s in added)}."
         if self.handoff_plan is not None and removed:
             # A seat that left cannot hold the floor this beat's handoff gave it.
             self.handoff_plan = self.handoff_plan.without({s.id for s in removed})
@@ -729,8 +807,10 @@ class TurnTools:
         ] = None,
     ) -> str:
         """Reveal a clue, handout or illustration. A module clue comes from the document that holds it: read that
-        document with read_doc, check that the fiction meets its discovery condition, then pass it as doc. Flavor
-        you improvise, such as a mood, a smell or an ordinary object, needs no doc.
+        document with read_doc, check that the fiction meets its discovery condition, then pass it as doc. Wait until
+        the character actually discovers, reads or hears the information in play (for example, let a voiced NPC speak
+        their confession before handing out a confession clue). Flavor you improvise, such as a mood, a smell or an
+        ordinary object, needs no doc.
         """
         async with self.write():
             ids = [(await self.resolve_seat(s, "clue")).id for s in seats or ()]
@@ -793,9 +873,9 @@ class TurnTools:
         next, two or three for a short discussion before your next ruling. An extra you name speaks in its own line
         when its turn comes, which you voice in a separate request; leave its words out of your narration.
         roll: every check this beat needs, in order. When the fiction matches a check the module sets, use its
-        check and target as written; set them from the rules only when the module is silent. Read each roller's
-        live attributes first. Each roller's controller, human or AI, rolls in turn, and you adjudicate all the
-        results together in your next beat.
+        check and target as written; set them from the rules only when the module is silent. Know each roller's
+        live attributes first (reusing cards already read in this session plus live_state). Each roller's controller,
+        human or AI, rolls in turn, and you adjudicate all the results together in your next beat.
         end: play has reached its agreed conclusion. Your narration is the final scene and outcome its closing
         lines, both Markdown with a blank line between beats.
         """
@@ -828,6 +908,10 @@ class TurnTools:
                 voiced = [a.name for a in plan.speakers if isinstance(a, VoiceAction)]
             elif kind == "roll":
                 specs = rolls or []
+                for spec in specs:
+                    _validate_roll_formula(spec.formula)
+                    _validate_public_roll_text(self.content, "reason", spec.reason)
+                    _validate_public_roll_text(self.content, "basis", spec.basis)
                 rollers = [await self.resolve_seat(spec.seat, "roll") for spec in specs]
                 self._require_on_scene(rollers)
                 checks = [
