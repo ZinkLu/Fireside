@@ -256,3 +256,16 @@ def test_a_turn_gathers_every_response_in_order_and_publishes_a_repeated_block_o
     assert seat.blocks == (("speech", "No."), ("action", "Turns away."), ("speech", "No."), ("action", "Leaves."))
     assert segments(seat.blocks) == seat.blocks
     assert segments((("narration", "Rain."), ("speech", "Hi."))) == (("speech", "Hi."),)
+
+
+def test_consecutive_identical_text_parts_in_one_response_are_published_once():
+    # Some streaming providers replay the same TextPart twice inside one ModelResponse; collapse consecutive duplicates
+    # without touching intentional repetition within a single TextPart.
+    seat = TurnOutput(CHARACTER)
+    line = "<action>She lowers her staff.</action>\n<speech>Stay behind me.</speech>"
+    seat.add([line, line])
+    assert seat.blocks == (("action", "She lowers her staff."), ("speech", "Stay behind me."))
+    # Distinct parts inside the same response, or deliberate repetition inside one part, stay intact.
+    seat_again = TurnOutput(CHARACTER)
+    seat_again.add(["<speech>Wait.</speech><speech>Wait.</speech>", "<action>Listens.</action>"])
+    assert seat_again.blocks == (("speech", "Wait."), ("speech", "Wait."), ("action", "Listens."))

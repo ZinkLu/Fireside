@@ -202,9 +202,14 @@ class TurnOutput:
         self._blocks: list[Block] = []
 
     def add(self, texts: Sequence[str]) -> None:
-        """Read one complete model response: the text of each of its text parts, in order."""
+        """Read one complete model response: the text of each of its text parts, in order.
+
+        Consecutive identical text parts inside a single response (an occasional provider duplication) are collapsed
+        before parsing while keeping deliberate repetition inside one text part intact.
+        """
+        unique_parts = [text for i, text in enumerate(texts) if i == 0 or text.strip() != texts[i - 1].strip()]
         earlier = set(self._blocks)
-        self._blocks.extend(block for block in public_blocks(texts, self.kinds) if block not in earlier)
+        self._blocks.extend(block for block in public_blocks(unique_parts, self.kinds) if block not in earlier)
 
     @property
     def blocks(self) -> tuple[Block, ...]:
