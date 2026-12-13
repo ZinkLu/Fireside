@@ -2,7 +2,7 @@
 
 English | [简体中文](README.zh-CN.md)
 
-![Two humans and two crystalline AI companions sit around a firelit oval table with an open blank book and unmarked dice.](assets/hero.webp)
+![Two players and two crystalline AI companions gather by a lakeside campfire. An open book and five polyhedral dice rest on a low wooden table.](assets/hero.webp)
 
 Fireside is a tabletop role-playing game (TRPG) table that runs on your own machine. An author prepares rules, worlds and modules; at the table, every seat — GM, player or standalone NPC — can be held by a human or by an AI.
 
