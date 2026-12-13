@@ -295,6 +295,24 @@ def test_the_generic_loop_carries_no_tabletop_wording():
         assert not words & TABLETOP_WORDS, module.__name__
 
 
+def test_saved_history_normalizes_only_empty_thinking_and_preserves_other_parts():
+    from pydantic_ai.messages import ThinkingPart
+
+    empty = ThinkingPart(content="", signature="one")
+    kept = ThinkingPart(content="Keep this part.")
+    mixed: list[ModelMessage] = [ModelResponse(parts=[empty, kept])]
+    assert pydantic_ai._cap_empty_thinking(mixed) is mixed
+
+    second = ThinkingPart(content="", signature="two")
+    third = ThinkingPart(content="", signature="three")
+    call = ToolCallPart("read_doc", {"path": "opening"})
+    original = ModelResponse(parts=[empty, kept, second, third, call])
+    closing, capped = pydantic_ai._cap_empty_thinking([ModelResponse(parts=[empty]), original])
+    assert list(closing.parts) == [TextPart("Done.")]
+    assert list(capped.parts) == [empty, kept, second, call]
+    assert list(original.parts) == [empty, kept, second, third, call]
+
+
 def test_model_switch_keeps_dialogue_and_tool_pairs_without_provider_artifacts():
     from fireside_agents.loops.pydantic_ai import _portable
     from pydantic_ai.messages import ThinkingPart

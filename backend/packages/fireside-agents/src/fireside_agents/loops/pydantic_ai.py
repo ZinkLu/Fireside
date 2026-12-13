@@ -170,8 +170,7 @@ def _cap_empty_thinking(messages: list[ModelMessage], *, max_empty: int = 2) -> 
     for message in messages:
         if isinstance(message, ModelResponse):
             empty_count = sum(1 for p in message.parts if isinstance(p, ThinkingPart) and not p.content)
-            has_visible = any(isinstance(p, (TextPart, ToolCallPart)) for p in message.parts)
-            if not has_visible and empty_count > 0:
+            if empty_count and empty_count == len(message.parts):
                 changed = True
                 message = replace(message, parts=[TextPart(content="Done.")])
             elif empty_count > max_empty:
