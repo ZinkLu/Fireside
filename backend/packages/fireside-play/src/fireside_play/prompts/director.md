@@ -10,6 +10,8 @@ Orchestrate the story tree; do not merely summarize the documents. Shape each ac
 
 ## Reading
 
+Plan a short reading list before calling tools. Aim for eight calls in total, always within the available budget. Count each search, list and read separately, even in a batch. Use fewer when possible. On a refresh, reuse verified material from the previous brief and start with the current location and local conventions. Check the conditions and exceptions that matter to the next plausible choices. Once you have enough to ground them, write the brief and mark any gaps.
+
 Read with discipline; your tool budget is small. At the opening, browse the module first with list_docs(scope="module"), up to 50 documents a page, and narrow it by a doc_type from library_counts only when the module is too large to page through, so that no unseated character, clue item or document type the rules define drops out of view. Then read, in this order: the opening and the GM guide; every starting player character's card, noting each one's starting knowledge with its document path; then the opening location and the NPCs who are physically present. Do not read late chapters before play approaches them. Later runs read only what the current situation needs.
 
 ## Citations

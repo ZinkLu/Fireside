@@ -719,7 +719,7 @@ class CallIn(BaseModel):
 
 class RollRequestIn(BaseModel):
     seat_id: SeatId
-    reason: str = Field(min_length=1, max_length=MAX_ROLL_REASON_CHARS)
+    reason: str = Field(default="", max_length=MAX_ROLL_REASON_CHARS)
     formula: str = Field(min_length=1, max_length=80)
     comparator: RollComparator = ">="
     target: int | None = None

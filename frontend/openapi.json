@@ -10894,8 +10894,8 @@
           "reason": {
             "type": "string",
             "maxLength": 500,
-            "minLength": 1,
-            "title": "Reason"
+            "title": "Reason",
+            "default": ""
           },
           "formula": {
             "type": "string",
@@ -10948,7 +10948,6 @@
         "type": "object",
         "required": [
           "seat_id",
-          "reason",
           "formula"
         ],
         "title": "RollRequestIn"

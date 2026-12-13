@@ -657,17 +657,18 @@ test("An invited player joins, rolls and receives clues from the human GM @consu
 
   await host.getByRole("button", { name: "方小满的操作" }).click();
   await host.getByRole("menuitem", { name: "请掷骰" }).click();
-  await host.getByLabel("为了什么").fill("察看门闩");
+  await expect(host.getByLabel("为了什么（可选）")).toHaveValue("");
   await host.getByLabel("骰式", { exact: true }).fill("1d8");
   await host.getByRole("button", { name: "发出请求" }).click();
-  await expect(friend.getByRole("region", { name: "轮到你掷骰" })).toBeVisible();
+  const prompt = friend.getByRole("region", { name: "轮到你掷骰" });
+  await expect(prompt.getByRole("heading")).toHaveText("检定");
   await friend.getByRole("button", { name: /^掷 / }).click();
   await Promise.all([collectRollStage(friend), collectRollStage(host)]);
-  await expect(story(friend).getByTestId("roll-result").filter({ hasText: "察看门闩" }).first()).toBeVisible();
+  await expect(story(friend).getByTestId("roll-result")).toHaveAccessibleName(/^方小满 · 结果 \d+$/);
 
   const record: GameEvents = await (await request.get(`${API}/games/${gameId}/events`)).json();
 
-  const roll = record.events.find(event => event.detail.roll?.reason === "察看门闩")?.detail.roll;
+  const roll = record.events.find(event => event.detail.roll?.reason === "")?.detail.roll;
   expect(roll?.dice).toHaveLength(1);
   await expect(story(friend).getByRole("img", { name: `D8，${String(roll?.dice[0])} 点` })).toBeVisible();
 

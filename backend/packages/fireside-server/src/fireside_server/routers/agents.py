@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 
 from fireside_models.agents import AgentRole, AgentTrace
 from fireside_models.ids import AgentTraceId, GameId, SeatId
+from fireside_play.roll_privacy import trace_call, trace_messages
 from fireside_server.container import ServerContainer
 from fireside_server.deps import agent_trace_service, current_principal, get_container, owner_only, read, seat_of
 
@@ -59,7 +60,7 @@ class AgentTraceSummaryDto(BaseModel):
             outcome=trace.outcome,
             game_id=trace.game_id,
             seat_id=trace.seat_id,
-            tool_calls=[ToolCallDto(**call.to_dict()) for call in trace.tool_calls],
+            tool_calls=[ToolCallDto(**trace_call(call.to_dict())) for call in trace.tool_calls],
             requests=trace.requests,
             tokens_in=trace.tokens_in,
             tokens_out=trace.tokens_out,
@@ -114,7 +115,7 @@ async def get_trace(
         trace = await traces.get_trace(trace_id)
     if trace.game_id is not None:
         await _not_playing(c, principal, trace.game_id)
-    messages = json.loads(trace.messages_json) if trace.messages_json else None
+    messages = trace_messages(trace.messages_json) if trace.messages_json else None
     if trace.loop == "decision_model" and isinstance(messages, dict):
         # Stored decision requests also appear in the trace viewer's message timeline, including existing traces.
         messages = [

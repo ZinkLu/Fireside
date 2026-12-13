@@ -77,7 +77,7 @@ export function CurrentGame({ summary, module, menu }: { summary: GameSummary; m
         <HeroCallout
           icon={roll ? "d10" : "book"}
           label={roll ? game.rules_name : undefined}
-          title={roll ? roll.reason : `${String(summary.events)} 条记录`}
+          title={roll ? nonEmpty(roll.reason) ?? `等待掷骰 · ${roll.formula}` : `${String(summary.events)} 条记录`}
           urgent={Boolean(roll)}
         />
       </Link>

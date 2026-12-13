@@ -47,6 +47,7 @@ from fireside_play.prompts import (
     VOICE_TASK,
 )
 from fireside_play.reading import reading_beats
+from fireside_play.roll_privacy import trace_messages
 from fireside_play.service.agent_tools import RollSpec, TurnTools, documents_by_path, private_records
 from fireside_play.service.director import DirectorService, DirectorTrigger
 from tests.support.background_jobs import BackgroundJobs
@@ -757,7 +758,9 @@ async def test_a_beat_stopped_midway_leaves_the_brief_to_its_retry(bench):
     TestProviderControl.register_responder(Purpose.gm_prep, lambda messages, seed: "## Now\nOpen at the harbor.")
     roll = {"tool_name": "roll_dice", "arguments": {"formula": "1d20", "actor": "Ferryman", "reason": "Spot the tail"}}
     stop = DomainError(ErrorCode.E_INTERRUPTED, "The server stopped mid-beat.")
-    steps: list[object] = [_handoff("speak", speakers=["Mara"]), "The harbor bell rings.", roll, stop, roll]
+    # Rewording the GM's private interpretation on retry must not roll the same check twice.
+    retry = {**roll, "arguments": {**roll["arguments"], "private_outcome": "On a miss the tail goes unnoticed."}}
+    steps: list[object] = [_handoff("speak", speakers=["Mara"]), "The harbor bell rings.", roll, stop, retry]
     steps += [_handoff("speak", speakers=["Mara"]), "The ferryman squints into the fog."]
     beats: list[dict] = []
 
@@ -908,9 +911,26 @@ async def test_catalogues_match_the_settled_tool_surface(bench):
     # Each check is the RollSpec model, defined once in the root $defs its reference names.
     assert checks["items"] == {"$ref": "#/$defs/RollSpec"}
     spec = handoff.parameters["$defs"]["RollSpec"]
-    # Every check names its roller, formula, stakes and the derivation of its modifier.
-    assert spec["required"] == ["seat", "formula", "reason", "basis"]
-    assert set(spec["properties"]) == {"seat", "formula", "reason", "basis", "target", "comparator"}
+    assert spec["required"] == ["seat", "formula", "basis"]
+    assert set(spec["properties"]) == {"seat", "formula", "reason", "private_outcome", "basis", "target", "comparator"}
+    direct = next(t for t in gm_tools.catalogue() if t.name == "roll_dice")
+    assert direct.parameters["required"] == ["formula", "actor"]
+    # An unidentified extra keeps the same public label in every field the table sees.
+    assert "name or description the players know" in direct.parameters["properties"]["actor"]["description"]
+    assert "public labels" in direct.parameters["properties"]["basis"]["description"]
+    scene = next(t for t in gm_tools.catalogue() if t.name == "update_scene")
+    removal = scene.parameters["properties"]["remove_members"]["description"]
+    assert "Removed seats miss this beat’s narration and outcome" in removal
+    assert direct.parameters["properties"]["private_outcome"] == spec["properties"]["private_outcome"]
+    formula = spec["properties"]["formula"]["description"]
+    assert direct.parameters["properties"]["formula"]["description"] == formula
+    assert "2d8kh1+2" in formula and "2d8kl1+2" in formula
+    # The public question for a seated player differs from the explanation of a GM roll.
+    for properties in (spec["properties"], direct.parameters["properties"]):
+        assert properties["reason"]["type"] == "string"
+        assert properties["reason"]["default"] == ""
+        assert "before rolling" in properties["reason"]["description"]
+        assert "hidden answer" in properties["reason"]["description"]
     # An AI seat speaks, acts or holds back in its reply text, so its one tool keeps its notebook: there is no tool to
     # pass the turn. Its notebook comes with each turn, so there is no tool to read it either.
     assert [t.name for t in seat_tools.catalogue()] == ["write_note"]
@@ -1098,6 +1118,86 @@ async def test_rolls_record_their_basis(bench):
         plain = await bench.table.request_roll(game.id, seats["Mara"].id, "Search", formula="1d6")
     assert rolled.detail.roll.basis == "WIS 10 (+0)"
     assert "basis" not in plain.detail.mechanics["requested_roll"]
+
+
+def test_rejected_roll_json_is_private_in_both_the_call_and_the_structured_retry():
+    broken = '{"private_outcome":"Hidden finding"'
+    call = {"part_kind": "tool-call", "tool_name": "roll_dice", "args": broken}
+    retry = {
+        "part_kind": "tool-return",
+        "tool_name": "roll_dice",
+        "outcome": "retried",
+        "content": [{"type": "json_invalid", "input": broken}],
+    }
+    raw = json.dumps([{"parts": [call]}, {"parts": [retry]}])
+    public = json.dumps(trace_messages(raw))
+    assert "private_outcome" not in public and "Hidden finding" not in public
+    assert "roll_dice" in public and "retried" in public
+
+
+async def test_roll_outcomes_stay_in_the_gm_conversation_across_adjudication(bench):
+    game = await bench.open(bench.me("Mara"), bench.me("Quinn"))
+    seats = await bench.seats(game.id)
+    gm, mara, quinn = seats["GM"], seats["Mara"], seats["Quinn"]
+    bench.dice.faces = [12, 5, 17]
+    direct = "The ferryman recognizes the stolen seal."
+    hidden = "There are three knocks behind the panel."
+    reason = "Listen at the door"
+    check = {"formula": "1d20", "basis": "No modifier applies.", "target": 12}
+    TestProviderControl.register_responder(
+        Purpose.gm_turn,
+        _reply(
+            {
+                "tool_name": "roll_dice",
+                "arguments": {**check, "actor": "Ferryman", "reason": "  ", "private_outcome": direct},
+            },
+            _handoff(
+                "roll",
+                rolls=[
+                    {**check, "seat": "Mara", "private_outcome": hidden},
+                    {**check, "seat": "Quinn", "reason": reason},
+                ],
+            ),
+            "The wind whistles under the door.",
+            _handoff("speak", speakers=["Mara"]),
+            "The wind dies down.",
+        ),
+    )
+
+    def public_only(payload: str) -> None:
+        for marker in ("private_outcome", direct, hidden):
+            assert marker not in payload
+
+    assert await bench.step(game.id) == "gm"
+    window = await bench.env.repos.conversation_windows.get(gm.id)
+    assert direct in window.messages_json and hidden in window.messages_json
+    for roller, expected_reason in ((mara, ""), (quinn, reason)):
+        public_only((await bench.games.game(game.id)).model_dump_json())
+        async with bench.env.read():
+            for viewer in (mara, quinn, gm, None):
+                view = await bench.games.view(game.id, viewer)
+                public_only(view.model_dump_json())
+                assert (view.pending_roll.seat_id, view.pending_roll.reason) == (roller.id, expected_reason)
+        async with bench.env.write():
+            await bench.table.roll(game.id, roller.id)
+
+    assert await bench.step(game.id) == "gm"
+    resumed = await bench.env.repos.conversation_windows.get(gm.id)
+    assert direct in resumed.messages_json and hidden in resumed.messages_json
+    # The owner sees every event, including any that might have been marked GM-only.
+    events = await bench.visible(game.id, None)
+    for event in events:
+        public_only(event.model_dump_json())
+    assert [e.text for e in events if "requested_roll" in e.detail.mechanics] == [
+        "Mara: 1d20",
+        f"Quinn: {reason} (1d20)",
+    ]
+    rolls = [e.detail.roll for e in events if e.kind == "roll"]
+    assert [(roll.actor, roll.reason, roll.value, roll.success) for roll in rolls] == [
+        ("Ferryman", "", 12, True),
+        ("Mara", "", 5, False),
+        ("Quinn", reason, 17, True),
+    ]
 
 
 async def test_runtime_attributes_follow_the_rule_schema(bench):
@@ -1672,8 +1772,9 @@ async def test_a_speak_handoff_seats_the_cast_and_voices_every_other_name_in_ord
     )
     assert reply == (
         "Bell Keeper, Mara, the harbormaster, Quinn, old lantern will take the floor in this order once your "
-        "narration is published. You voice Bell Keeper, the harbormaster, old lantern in a separate request when the "
-        "floor reaches them, so leave their words out of this narration."
+        "narration is published. You voice Bell Keeper, the harbormaster, old lantern in a separate turn. "
+        "Do not write their dialogue or actions here, even outside the tags. If you already wrote the narration, "
+        "reply only with Done. Otherwise finish this beat with the missing <narration> block."
     )
     # Nothing reaches the table before the narration.
     assert (await bench.games.game(game.id)).floor_queue == (GM,)
@@ -1856,6 +1957,8 @@ def test_the_prompts_and_tool_descriptions_keep_the_two_tiers_and_the_narration_
         "end your narration just before it and hand that character the floor first",
         "Never repeat or quote in your narration a line or action that is already published",
         "first call update_scene with add_members, then hand off to them",
+        'use handoff(kind="end") while they can still see the ending',
+        "Leave room for a wanted reply or an unfinished choice",
         "Never address seated NPCs and player characters together as one audience",
     ):
         assert rule in GM_BASE
