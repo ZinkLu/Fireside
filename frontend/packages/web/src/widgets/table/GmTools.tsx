@@ -144,7 +144,12 @@ function ToolDialog({ game, tool, close }: { game: GameDetail; tool: Exclude<Too
       {tool === "npc-lines" ? (
         <Field label="动作"><TextInput value={action} onChange={setAction} /></Field>
       ) : (
-        <Field label="原因"><TextInput value={reason} onChange={setReason} /></Field>
+        <Field
+          label={tool === "gm-rolls" ? "原因（可选）" : "原因"}
+          hint={tool === "gm-rolls" && !secret ? "在场的人都能看到，只写要判定的事。" : undefined}
+        >
+          <TextInput value={reason} onChange={setReason} />
+        </Field>
       )}
       {tool === "gm-rolls" && (
         <>

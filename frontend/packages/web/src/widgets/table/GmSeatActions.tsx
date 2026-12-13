@@ -102,8 +102,8 @@ export function RollDialog({ game, seat, onClose }: { game: GameDetail; seat: Se
   }), { onDone: onClose });
 
   return (
-    <Dialog open onClose={onClose} title={`请${seat.name}掷骰`} footer={<Button variant="primary" disabled={!formula.trim() || !reason.trim()} loading={request.isPending} onClick={() => { request.mutate(undefined); }}>发出请求</Button>}>
-      <Field label="为了什么"><TextInput autoFocus value={reason} onChange={setReason} maxLength={200} placeholder="例如：撬开侧门" /></Field>
+    <Dialog open onClose={onClose} title={`请${seat.name}掷骰`} footer={<Button variant="primary" disabled={!formula.trim()} loading={request.isPending} onClick={() => { request.mutate(undefined); }}>发出请求</Button>}>
+      <Field label="为了什么（可选）" hint="在场的人都能看到，只写要判定的事。"><TextInput autoFocus value={reason} onChange={setReason} maxLength={200} placeholder="能否撬开侧门" /></Field>
       <Field label="骰式"><TextInput value={formula} onChange={setFormula} placeholder="2d20kh1+5" /></Field>
       <Field label="门槛（可选）"><TextInput type="number" value={target} onChange={setTarget} /></Field>
       {target.trim() ? (

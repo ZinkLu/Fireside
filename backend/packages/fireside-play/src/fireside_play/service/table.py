@@ -782,7 +782,7 @@ class TableService(BaseService):
         self,
         game: Game,
         seat_id: SeatId,
-        reason: str,
+        reason: str = "",
         *,
         formula: str,
         comparator: RollComparator = ">=",
@@ -796,7 +796,7 @@ class TableService(BaseService):
             raise ValidationError("Choose an on-scene player or NPC.")
         return RollAction(
             seat_id=seat.id,
-            reason=_text(reason, MAX_ROLL_REASON_CHARS),
+            reason=_optional_text(reason, MAX_ROLL_REASON_CHARS, "Roll reason"),
             formula=formula,
             target=target,
             comparator=comparator,
@@ -807,7 +807,7 @@ class TableService(BaseService):
         self,
         game_id: GameId,
         seat_id: SeatId,
-        reason: str,
+        reason: str = "",
         *,
         formula: str,
         comparator: RollComparator = ">=",
@@ -846,11 +846,12 @@ class TableService(BaseService):
         gm = gm_seat(tuple(seats.values()))
         events = []
         for index, roll in enumerate(rolls):
+            request = f"{roll.reason} ({roll.formula})" if roll.reason else roll.formula
             events.append(
                 await self._append(
                     game,
                     "system",
-                    f"{seats[roll.seat_id].name}: {roll.reason} ({roll.formula})",
+                    f"{seats[roll.seat_id].name}: {request}",
                     vis,
                     author=gm.id,
                     key=f"{client_key}:{index}" if client_key and index else client_key,

@@ -4070,7 +4070,10 @@ export interface components {
             comparator: ">=" | "<=" | ">" | "<";
             /** Formula */
             formula: string;
-            /** Reason */
+            /**
+             * Reason
+             * @default
+             */
             reason: string;
             /** Seat Id */
             seat_id: string;

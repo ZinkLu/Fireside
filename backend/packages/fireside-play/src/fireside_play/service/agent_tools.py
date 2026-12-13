@@ -74,18 +74,49 @@ NARRATED = (
 )
 
 
+_ROLL_FORMULA = (
+    "Dice expression only. Encode the pool and modifiers from the basis. "
+    "Write the number actually rolled before d. To select dice, put the number kept after kh (highest) "
+    "or kl (lowest). A selector never adds dice. For example, to roll two and keep one, "
+    "use 2d8kh1+2 or 2d8kl1+2. Check both counts before submitting."
+)
+
+# Both roll tools keep the private outcome in the GM's saved tool call. Only the public fields cross into play.
+_DIRECT_ROLL_REASON = (
+    "Optional. The table reads this before rolling. Name the question and observable risks in the player's terms. "
+    "Keep any hidden answer, identity or finding out of the request, even when explaining success. "
+    "Leave it empty if the question itself would give something away."
+)
+_PRIVATE_OUTCOME = (
+    "For your own adjudication only. Record what the possible results mean, including any hidden findings or "
+    "consequences. After the roll, reveal only what the actual result lets the characters learn."
+)
+
+
 class RollSpec(BaseModel):
     """One check of a roll handoff, for an on-scene seated character whoever controls it."""
 
     model_config = ConfigDict(extra="forbid")
 
     seat: str = Field(description="The on-scene seated character who rolls.")
-    formula: str = Field(description="The complete dice formula, for example 2d6+1; use kh/kl for keep-high/low.")
-    reason: str = Field(description="What the check decides and what success or failure means.")
+    formula: str = Field(description=_ROLL_FORMULA)
+    reason: str = Field(
+        default="",
+        description=(
+            "Optional. The table reads this before rolling. State only what the player is attempting or trying to "
+            "learn, in terms they already know. Never preview what happens on success or failure, a hidden answer, "
+            "or anyone's reaction. Put those in private_outcome. Leave this empty if the question itself would "
+            "give something away."
+        ),
+    )
+    private_outcome: str = Field(default="", description=_PRIVATE_OUTCOME, exclude=True)
     basis: str = Field(
         description=(
-            "How the modifier was derived from the roller's live attributes and the rules, naming each situational "
-            "modifier applied and the scene fact that triggers it."
+            "Public calculation. The player sees this before rolling. Give only the mechanical calculation from "
+            "live attributes and rules, naming each situational modifier applied and the scene fact that triggers "
+            "it. Use only facts already known to the player and neutral labels for anything else. Never quote "
+            "source text, document titles, undisclosed names, identities, reactions or outcomes. Keep hidden facts "
+            "in private_outcome."
         )
     )
     target: int | None = Field(
@@ -456,18 +487,26 @@ class TurnTools:
     async def roll_dice(
         self,
         deps: TurnDeps,
-        formula: Annotated[
-            str,
-            Field(description="The complete dice formula, for example 2d6+1; use kh/kl for keep-high/low pools."),
-        ],
+        formula: Annotated[str, Field(description=_ROLL_FORMULA)],
         actor: Annotated[
             str,
-            Field(description="Who or what the roll is for, as the table reads it: an unseated extra or an effect."),
+            Field(
+                description=(
+                    "Public label for an unseated character or an effect. Use the name or description the players "
+                    "know from the scene, including on subsequent rolls. Never reveal a private name from a document "
+                    "or note."
+                )
+            ),
         ],
-        reason: Annotated[str, Field(description="What the roll decides and what success or failure means.")],
+        reason: Annotated[str, Field(description=_DIRECT_ROLL_REASON)] = "",
         basis: Annotated[
             str,
-            Field(description="How the modifier was derived from the actor's live attributes and the rules."),
+            Field(
+                description=(
+                    "Public calculation using live values and applicable rules. Refer to people by their public "
+                    "labels. Omit private names, hidden facts and document paths."
+                )
+            ),
         ] = "",
         target: Annotated[
             int | None, Field(description="The number to compare the total with, if the roll has one.")
@@ -477,10 +516,12 @@ class TurnTools:
             bool,
             Field(description="True rolls behind the screen: the table learns that you rolled, not what you rolled."),
         ] = False,
+        private_outcome: Annotated[str, Field(description=_PRIVATE_OUTCOME, exclude=True)] = "",
     ) -> str:
         """Roll for an unseated actor, damage or a hidden check, and read the result before you narrate it.
         Seated characters roll their own checks through a roll handoff.
         """
+        # Rewording a private note on retry must not cause a second roll.
         key = self.key("roll_dice", [formula, actor, reason, basis, target, comparator, secret])
         async with self.write():
             e = await self.tables.gm_roll(
@@ -601,7 +642,13 @@ class TurnTools:
         ] = None,
         remove_members: Annotated[
             list[str] | None,
-            Field(description="Seated characters who leave the scene; everyone else stays. Extras are never members."),
+            Field(
+                description=(
+                    "Seated characters who leave the scene; everyone else stays. Extras are never members. "
+                    "Removed seats miss this beat’s narration and outcome. When a departure closes play, keep its "
+                    "participants on scene and narrate the departure in the ending."
+                )
+            ),
         ] = None,
     ) -> str:
         """Update the shared scene. The public title describes only what on-scene characters perceive.
@@ -807,8 +854,9 @@ class TurnTools:
             order = f"{', '.join(names)} will take the floor in this order once your narration is published."
             if voiced:
                 order += (
-                    f" You voice {', '.join(voiced)} in a separate request when the floor reaches them, so leave "
-                    "their words out of this narration."
+                    f" You voice {', '.join(voiced)} in a separate turn. Do not write their dialogue or actions here, "
+                    "even outside the tags. If you already wrote the narration, reply only with Done. Otherwise "
+                    "finish this beat with the missing <narration> block."
                 )
             return order
         if kind == "roll":

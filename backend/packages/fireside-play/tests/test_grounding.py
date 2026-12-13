@@ -175,10 +175,16 @@ async def test_the_clue_and_roll_schemas_ask_for_a_verified_source_without_requi
     )
     spec = handoff.parameters["$defs"]["RollSpec"]
     # The target stays optional: a check no fixed number decides is still a valid request.
-    assert spec["required"] == ["seat", "formula", "reason", "basis"]
+    assert spec["required"] == ["seat", "formula", "basis"]
     check = {name: prop["description"] for name, prop in spec["properties"].items()}
     assert "the module's own target when one of its checks matches this situation" in check["target"]
     assert "naming each situational modifier applied and the scene fact that triggers it" in check["basis"]
+    direct = tools["roll_dice"].parameters
+    assert "what the player is attempting or trying to learn" in check["reason"]
+    assert "Never preview what happens on success or failure" in check["reason"]
+    assert "undisclosed names" in check["basis"] and "neutral labels" in check["basis"]
+    assert "your own adjudication only" in check["private_outcome"]
+    assert "hidden facts" in check["basis"] and "hidden facts" in direct["properties"]["basis"]["description"]
 
 
 # ---------------------------------------------------------------- clues and their audiences

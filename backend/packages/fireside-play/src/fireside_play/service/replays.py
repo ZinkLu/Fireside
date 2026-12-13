@@ -16,6 +16,7 @@ from pydantic import BaseModel
 from fireside_models.agents import AgentTrace
 from fireside_models.ids import GameId, SeatId
 from fireside_models.play import GameEvent, ReplayView, Seat
+from fireside_play.roll_privacy import trace_call, trace_messages
 from fireside_store.repos.agents import AgentTraceRepository
 from fireside_store.repos.games import (
     GameEventRepository,
@@ -60,11 +61,12 @@ def _record(value: object) -> dict[str, Any]:
 
 def _trace_record(trace: AgentTrace) -> dict[str, Any]:
     row = _record(trace)
+    row["tool_calls"] = [trace_call(call) for call in row["tool_calls"]]
     if trace.messages_json:
         try:
-            row["messages_json"] = _clean(json.loads(trace.messages_json))
+            row["messages_json"] = _clean(trace_messages(trace.messages_json))
         except ValueError:
-            row["messages_json"] = _clean(trace.messages_json)
+            row["messages_json"] = None if "private_outcome" in trace.messages_json else _clean(trace.messages_json)
     return row
 
 
