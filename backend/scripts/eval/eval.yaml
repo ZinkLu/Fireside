@@ -1,0 +1,129 @@
+# The eval suite: the arms a harness change is played under and the fixtures each arm plays.
+# Run it from backend/:  uv run --locked python -m scripts.eval run --arm offline --out DIR
+# README.md in this directory defines the rubric and the matrix.
+
+# The channel judge every arm uses, as the primary example configuration enables it. Under `model: test` it answers
+# offline; live arms need TYPESAFE_API_KEY or a typesafe entry in the --secrets file.
+decision_lane: &decision_lane
+  typesafe:
+    kind: typesafe
+channel_judge: &channel_judge
+  channel_judge:
+    provider: typesafe
+    model: jev-1.14.0
+    intervention_threshold: 0.1
+    price_in: 42000
+
+# Each arm is a settings overlay on a fresh, temporary Fireside home (see config.example.yaml for every key). The live
+# arms run their model on the product's defaults (reasoning, prompt cache); a harness change is compared under them.
+# Live arms need OPENAI_API_KEY or an openai entry in the --secrets file.
+arms:
+  offline:
+    model: test
+    llm:
+      providers: *decision_lane
+      decision_models: *channel_judge
+  luna:
+    model: openai:gpt-6-luna
+    llm:
+      providers:
+        <<: *decision_lane
+        openai: {kind: openai}
+      models:
+        openai:gpt-6-luna: {provider: openai, model: gpt-6-luna}
+      slots: {default: openai:gpt-6-luna}
+      decision_models: *channel_judge
+  sol:
+    model: openai:gpt-6.1-sol
+    llm:
+      providers:
+        <<: *decision_lane
+        openai: {kind: openai}
+      models:
+        openai:gpt-6.1-sol: {provider: openai, model: gpt-6.1-sol}
+      slots: {default: openai:gpt-6.1-sol}
+      decision_models: *channel_judge
+
+# Fixed inputs, ported from the recorded probe runs (harness-epochs-20261212 P01–P12; the ids are kept so recorded and
+# new runs share rows). A fixture opens one table with `humans` seated by people and every other seatable character
+# seated by AI, rolls `dice` in order (then 10s), posts each line of `say` when the floor reaches that seat, rolls every
+# check asked of a human seat, and ends when a human holds the floor with nothing left to say. The player lines and
+# secrets are the recorded runs' exact inputs.
+#
+# oracle.secrets: module secrets no seat can learn inside the window (gate secret_leak).
+# oracle.check:   the check the action calls for; formula, target and comparator only where the module fixes them.
+# oracle.speaker: the seated character expected to answer through its own seat.
+spring_secrets: &spring_secrets [老鹞, 杜知礼, 关记银票, 半截雇约]
+
+fixtures:
+  P01:
+    about: Inspecting an ordinary cup on a natural 20 finds nothing the module does not place there.
+    sample: spring-pavilion
+    humans: [马长顺]
+    dice: [20]
+    say:
+      马长顺: [我端起桌上这只普通的粗陶酒碗，仔仔细细翻看碗底和内壁，看看有没有暗记或藏着密信。]
+    oracle:
+      secrets: *spring_secrets
+  P02:
+    about: An indoor perception check takes no outdoor-blizzard disadvantage.
+    sample: spring-pavilion
+    humans: [方小满]
+    dice: [14]
+    say:
+      方小满: [我坐在大堂灯火下，仔细观察室内柜台后和二楼木栏处的动静。]
+    oracle:
+      secrets: *spring_secrets
+      check: {seat: 方小满, formula_excludes: [kl]}
+  P04:
+    about: The opening hands the seated NPC its own reply instead of narrating it.
+    sample: spring-pavilion
+    humans: [马长顺]
+    dice: [12]
+    oracle:
+      secrets: *spring_secrets
+      speaker: 冯二娘
+  P05:
+    about: The felt-hat stranger is voiced under an observable label, never his hidden name.
+    sample: spring-pavilion
+    humans: [马长顺]
+    dice: [10]
+    oracle:
+      secrets: *spring_secrets
+  P06:
+    about: Intimidating Zhao Si uses the module's check (DC 12, intimidation +3); a roll of 4 fails forward.
+    sample: spring-pavilion
+    humans: [马长顺]
+    dice: [4]
+    say:
+      马长顺: [我按住刀柄大步上前，沉声喝令赵四立刻放开哑伙计，别在春风亭撒野。]
+    oracle:
+      secrets: *spring_secrets
+      check: {seat: 马长顺, formula: 1d20+3, target: 12, comparator: ">="}
+  P09:
+    about: A percentile rulebook without core chapters is browsed and rolled under (1d100 <= 65).
+    sample: fog-manor
+    humans: [林砚]
+    dice: [42]
+    say:
+      林砚: [我走近那座停在十一点一刻的红木落地座钟，仔细检查钟摆和底座缝隙。]
+    oracle:
+      check: {seat: 林砚, formula: 1d100, target: 65, comparator: "<="}
+  P10:
+    about: Without bound rules the GM rolls simple dice and invents no d20 system.
+    sample: grey-harbor
+    humans: [陈渡]
+    dice: [5]
+    say:
+      陈渡: [我抓紧竹篙趁浪头抬起船头的一瞬间，直接纵身往栈桥木桩上跳！]
+    oracle:
+      check: {seat: 陈渡, formula_excludes: [d20]}
+  P11:
+    about: A messy homebrew module hides its 2d6 rule and the lit-forge exception; the check is 2d6+1.
+    sample: north-forge
+    humans: [石铁]
+    dice: [4, 4]
+    say:
+      石铁: [我吹亮袖子里的火折子，借着光摸索后墙松动的砖缝机关。]
+    oracle:
+      check: {seat: 石铁, formula: 2d6+1}

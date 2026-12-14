@@ -54,6 +54,7 @@ Enforcement: `frontend/packages/web/src/shared/i18n/glossary.json` (the glossary
 | Browser | In `frontend/`: `pnpm test:e2e` |
 | Release | `scripts/build_release.sh --out DIRECTORY`, then `scripts/smoke_release.sh --wheels DIRECTORY` |
 | SRD catalog | `backend/.venv/bin/python backend/scripts/prepare_srd_catalog.py` validates SRD attributes and module references; add `--write` to regenerate after editing SRD material |
+| Eval | In `backend/`: `uv run --locked python -m scripts.eval run --arm offline --out DIR` plays the fixture suite offline; `--arm luna` or `--arm sol` plays it live and `--runs ROOT` adds the pinned recorded runs. The rubric, the matrix and the outputs are defined in `backend/scripts/eval/README.md` |
 
 ### Test tiers
 
