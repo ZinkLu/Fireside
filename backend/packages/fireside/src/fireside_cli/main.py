@@ -198,11 +198,13 @@ def demo(
     from fireside_samples.service.installs import SampleService
 
     use_test = False
-    try:
-        _container().gateway.resolve_model(Purpose.gm_turn.value, CallContext())
-    except Exception:  # noqa: BLE001
-        typer.echo("No available provider. Using the offline test provider for this demo.")
-        use_test = True
+    container = _container()
+    if container.config.agents.loop_for("gm") == "pydantic_ai":
+        try:
+            container.gateway.resolve_model(Purpose.gm_turn.value, CallContext())
+        except Exception:  # noqa: BLE001
+            typer.echo("No available provider. Using the offline test provider for this demo.")
+            use_test = True
 
     async def body() -> SampleInstall:
         async with _started(model="test") if use_test else _started() as c:

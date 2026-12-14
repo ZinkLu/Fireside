@@ -8,10 +8,11 @@ from typing import Literal
 
 import httpx
 import pytest
+from tests.support.metered import run_metered
 from fireside_kernel.errors import ErrorCode, ProviderError
 from fireside_kernel.errors import ValidationError as DomainValidationError
 from fireside_llmkit.deepseek import DeepSeekBetaJsonSchemaTransformer
-from fireside_models.llm import CallContext, Message, Purpose
+from fireside_models.llm import CallContext, Purpose
 from fireside_llm.secrets import InMemorySecretsStore
 from fireside_llm.config import LlmConfig, ModelConfig, ModelDefaults, ProviderConfig
 from fireside_llm import _pai
@@ -145,9 +146,7 @@ async def test_deepseek_forwards_thinking_only_when_explicitly_configured(make_g
         return httpx.Response(200, json=tool_response("deepseek-flash", tool, {"speech": "Locked."}, "reply-1"))
 
     gateway = compatible_gateway(make_gateway, "https://api.deepseek.com/v1", "deepseek-flash", handler, thinking=False)
-    output, _ = await gateway.call(
-        Purpose.seat_turn, [Message(role="user", content="Check the door.")], ctx=CallContext(), output_schema=Reply
-    )
+    output, _ = await run_metered(gateway, Purpose.seat_turn, "Check the door.", ctx=CallContext(), output_model=Reply)
     assert output == Reply(speech="Locked.")
     assert bodies[0]["thinking"] == {"type": "disabled"}
     assert "max_tokens" not in bodies[0] and "max_completion_tokens" not in bodies[0]
@@ -342,11 +341,12 @@ async def test_deepseek_beta_ref_site_title_annotation_is_not_a_constraint_confl
         )
 
     gateway = compatible_gateway(make_gateway, "https://api.deepseek.com/beta", "deepseek-flash", handler)
-    output, _ = await gateway.call(
+    output, _ = await run_metered(
+        gateway,
         Purpose.seat_turn,
-        [Message(role="user", content="Answer.")],
+        "Answer.",
         ctx=CallContext(game_id="gam_1"),
-        output_schema=TitledReply,
+        output_model=TitledReply,
     )
     assert output == TitledReply(child=TitledChild(name="Mara"))
     schema = bodies[0]["tools"][0]["function"]["parameters"]
@@ -405,11 +405,12 @@ async def test_deepseek_beta_recursive_output_root_ref_stops_before_http(make_ga
 
     gateway = compatible_gateway(make_gateway, "https://api.deepseek.com/beta", "deepseek-flash", handler)
     with pytest.raises(ProviderError, match="recursive"):
-        await gateway.call(
+        await run_metered(
+            gateway,
             Purpose.seat_turn,
-            [Message(role="user", content="Answer.")],
+            "Answer.",
             ctx=CallContext(game_id="gam_1"),
-            output_schema=RecursiveReply,
+            output_model=RecursiveReply,
         )
     assert not requests
 
@@ -469,11 +470,12 @@ async def test_deepseek_beta_unsupported_array_bounds_keep_local_validation(make
         return httpx.Response(200, json=tool_response("deepseek-flash", "final_result", {"names": ["Mara"]}, "reply-1"))
 
     gateway = compatible_gateway(make_gateway, "https://api.deepseek.com/beta", "deepseek-flash", handler)
-    result, _ = await gateway.call(
+    result, _ = await run_metered(
+        gateway,
         Purpose.seat_turn,
-        [Message(role="user", content="Answer.")],
+        "Answer.",
         ctx=CallContext(game_id="gam_1"),
-        output_schema=BoundedReply,
+        output_model=BoundedReply,
     )
     assert result == BoundedReply(names=["Mara"])
     parameters = bodies[0]["tools"][0]["function"]["parameters"]
@@ -501,11 +503,12 @@ async def test_deepseek_beta_rejects_dynamic_mapping_before_http(make_gateway):
 
     gateway = compatible_gateway(make_gateway, "https://api.deepseek.com/beta", "deepseek-flash", handler)
     with pytest.raises(ProviderError, match="cannot represent this schema"):
-        await gateway.call(
+        await run_metered(
+            gateway,
             Purpose.seat_turn,
-            [Message(role="user", content="Answer.")],
+            "Answer.",
             ctx=CallContext(game_id="gam_1"),
-            output_schema=DynamicMappingReply,
+            output_model=DynamicMappingReply,
         )
     assert requests == []
 
@@ -523,11 +526,12 @@ async def test_deepseek_beta_still_rejects_multiple_structured_objects_after_one
 
     gateway = compatible_gateway(make_gateway, "https://api.deepseek.com/beta", "deepseek-flash", handler)
     with pytest.raises(ProviderError) as caught:
-        await gateway.call(
+        await run_metered(
+            gateway,
             Purpose.seat_turn,
-            [Message(role="user", content="Answer.")],
+            "Answer.",
             ctx=CallContext(game_id="gam_1"),
-            output_schema=SearchReply,
+            output_model=SearchReply,
         )
     assert caught.value.code == ErrorCode.E_MODEL_OUTPUT_INVALID
     assert len(bodies) == 2
@@ -546,11 +550,12 @@ async def test_other_compatible_hosts_keep_openai_wire_fields(make_gateway, host
         return httpx.Response(200, json=tool_response(body["model"], name, {"speech": "Okay."}, "reply-1"))
 
     gateway = compatible_gateway(make_gateway, f"https://{host}{path}", "deepseek-flash", handler)
-    result, _ = await gateway.call(
+    result, _ = await run_metered(
+        gateway,
         Purpose.seat_turn,
-        [Message(role="user", content="Answer.")],
+        "Answer.",
         ctx=CallContext(game_id="gam_1"),
-        output_schema=Reply,
+        output_model=Reply,
         max_tokens=257,
     )
 

@@ -3374,6 +3374,11 @@ export interface components {
         };
         /** PolicyOut */
         PolicyOut: {
+            /**
+             * Authoring Loop
+             * @enum {string}
+             */
+            authoring_loop: "pydantic_ai" | "codex";
             /** Max Upload Mb */
             max_upload_mb: number;
             /** Test Model */

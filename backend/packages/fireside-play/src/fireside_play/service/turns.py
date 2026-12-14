@@ -8,17 +8,15 @@ GM's tool catalogue is frozen the same way: its only game-specific part, the doc
 offer, follows from the game's snapshots. An unseated figure the AI GM names in a speak handoff is voiced by a
 single-turn fork of the GM's conversation: the same prefix with a short tail, discarded once its line is published.
 
-A seat's private notebook, the GM's included, reaches each of its turns as it stands, after the turn's prompt and in
-that turn's requests only. The seat's own notebook writes are no stage events for it, so no stale copy of the notebook
-settles into its stored conversation.
+Each seat, including the GM, receives its current private notebook after the turn prompt. The loop controls how
+long it retains this input. The seat's own notebook writes stay out of the stage events it receives.
 
 Every role publishes only what it marks as public: the GM's narration blocks, a character's speech and action blocks.
 A turn's public blocks come from every model response it completes, before, between and after its tool calls, in the
 order the model wrote them; whatever else it writes stays in its own conversation.
 
-A seat's conversation is one active window in the conversation store: loaded before its model calls and saved in
-the write that publishes the turn. A turn runs on the seat's long-lived agent when the table holds one, and on a
-fresh agent otherwise; both are built the same way.
+The loop owns conversation history. Publication advances the seat's event cursor and calls the loop's optional
+commit hook. The table can reuse a long-lived agent or open a fresh one with the same conversation key.
 """
 
 from __future__ import annotations

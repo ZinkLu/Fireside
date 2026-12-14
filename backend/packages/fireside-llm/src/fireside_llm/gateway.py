@@ -7,10 +7,9 @@ import logging
 import os
 import random
 import threading
-from collections.abc import AsyncIterable, Callable, Sequence
+from collections.abc import Sequence
 from contextlib import AbstractAsyncContextManager
 from pathlib import Path
-from typing import Any, TypeVar
 
 import httpx
 from fireside_kernel.clock import Clock, iso
@@ -19,10 +18,8 @@ from fireside_kernel.repositories import TransactionScope
 from fireside_llmkit.limiter import ProviderLimiter
 from fireside_llmkit.retry import RetryPolicy, Sleep, default_sleep
 from pydantic import BaseModel
-from pydantic_ai import Agent, ModelRetry, RunContext
-from pydantic_ai.messages import AgentStreamEvent, ModelResponse
 
-from fireside_llm._pai import MeteredModel, Metering, ModelPool, split_messages
+from fireside_llm._pai import MeteredModel, Metering, ModelPool
 from fireside_llm._pai import metered as _metered
 from fireside_llm._providers.anthropic import AnthropicAdapter
 from fireside_llm._providers.base import ProviderAdapter
@@ -38,7 +35,6 @@ from fireside_llm.models.tokens import estimate_tokens
 from fireside_llm.purposes import as_purpose
 from fireside_llm.routing import Router, RoutingPolicy
 from fireside_llm.secrets import SecretsStore
-from fireside_llm.streaming import forward_output
 from fireside_llm.testing import TestProviderControl
 from fireside_models.llm import (
     DECISION_PURPOSES,
@@ -48,30 +44,11 @@ from fireside_models.llm import (
     Message,
     ModelSpec,
     Purpose,
-    Usage,
     UsageRecord,
 )
 from fireside_store.repositories import Repositories
 
 logger = logging.getLogger(__name__)
-
-T = TypeVar("T")
-
-
-def _require_complete_text(ctx: RunContext[None], output: str) -> str:
-    """Reject an incomplete or truncated response."""
-    last = ctx.messages[-1] if ctx.messages else None
-    if isinstance(last, ModelResponse):
-        if last.finish_reason == "length":
-            raise ModelRetry(
-                "The output exceeded the length limit. Return a shorter complete answer within the same limit."
-            )
-        if last.finish_reason == "content_filter":
-            # The SDK raises ContentFilterError only on empty output. Detect partially filtered responses as well.
-            raise ProviderError(
-                ErrorCode.E_PROVIDER_REJECTED, "The provider rejected the request", reason="content_policy"
-            )
-    return output
 
 
 class AdapterRegistry:
@@ -232,50 +209,6 @@ class Gateway:
 
     def estimate_tokens(self, text: str, model_id: str | None = None) -> int:
         return estimate_tokens(text, model_id)
-
-    async def call(
-        self,
-        purpose: Purpose | str,
-        messages: Sequence[Message],
-        *,
-        ctx: CallContext,
-        output_schema: type[BaseModel] | None = None,
-        max_tokens: int | None = None,
-        temperature: float | None = None,
-        timeout_s: float | None = None,
-        on_output: Callable[[str], None] | None = None,
-    ) -> tuple[Any, Usage]:
-        """Run a text or structured request and return its accounted usage."""
-        p = self._check_purpose(purpose)
-        async with self.metered(
-            p, ctx, output_model=output_schema, max_tokens=max_tokens, temperature=temperature, timeout_s=timeout_s
-        ) as m:
-            instructions, prompt, history = split_messages(messages)
-            agent: Agent[None, Any] = Agent(
-                m.model,
-                output_type=m.output_spec(output_schema),
-                instructions=instructions,
-                capabilities=[m.capability],
-                retries={"tools": 0, "output": 1},
-                name=f"gateway.{p.value}",
-            )
-            if output_schema is None:
-                agent.output_validator(_require_complete_text)
-
-            async def observe(_: RunContext[None], events: AsyncIterable[AgentStreamEvent]) -> None:
-                if on_output is not None:
-                    await forward_output(events, on_output)
-
-            result = await agent.run(
-                prompt,
-                message_history=history or None,
-                model_settings=m.settings,
-                event_stream_handler=observe if on_output is not None else None,
-            )
-            output = result.output
-        if m.usage is None:  # Exiting the session records usage via finish().
-            raise RuntimeError("metering session closed without usage")
-        return output, m.usage
 
     def metered(
         self,

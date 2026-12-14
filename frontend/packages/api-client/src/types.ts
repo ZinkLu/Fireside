@@ -188,7 +188,7 @@ export type ProposalBefore = Schemas["BeforeState"];
 export type AuthoringCapabilities = Schemas["Capabilities"];
 
 // ───────── Agent ─────────
-export type AgentLoopName = "pydantic_ai";
+export type AgentLoopName = Schemas["PolicyOut"]["authoring_loop"];
 
 export type AgentTrace = Schemas["AgentTraceDto"];
 

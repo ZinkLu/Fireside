@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
 from typing import Literal
 
 import pytest
+from tests.support.metered import run_metered
 from fireside_kernel.errors import DomainError, ErrorCode, ValidationError
 from fireside_models.events import UsageRecorded
 from fireside_models.ids import new_usage_id
-from fireside_models.llm import CallContext, Message, Purpose, UsageQuery, UsageRecord
+from fireside_models.llm import CallContext, Purpose, UsageQuery, UsageRecord
 from fireside_llm.config import LlmConfig, ModelConfig, ModelDefaults, ProviderConfig
 from fireside_llm import _pai
 from fireside_llm.secrets import InMemorySecretsStore
@@ -60,7 +60,8 @@ class Nested(BaseModel):
     tags: tuple[str, ...] = ()
 
 
-MSGS = [Message(role="system", content="You are Mara."), Message(role="user", content="Quinn asks where the key is.")]
+INSTRUCTIONS = "You are Mara."
+PROMPT = "Quinn asks where the key is."
 
 
 def ctx(**kw):
@@ -71,13 +72,10 @@ def ctx(**kw):
 
 async def test_deterministic_and_ledger(env, make_gateway, usage_rows):
     gw = make_gateway()
-    a, ua = await gw.call(Purpose.seat_turn, MSGS, ctx=ctx())
-    b, _ = await gw.call("seat_turn", MSGS, ctx=ctx())
+    a, ua = await run_metered(gw, Purpose.seat_turn, PROMPT, instructions=INSTRUCTIONS, ctx=ctx())
+    b, _ = await run_metered(gw, "seat_turn", PROMPT, instructions=INSTRUCTIONS, ctx=ctx())
     assert a == b and isinstance(a, str) and a
-    outs = {
-        (await gw.call(Purpose.seat_turn, [Message(role="user", content=f"Prompt {i}")], ctx=ctx()))[0]
-        for i in range(12)
-    }
+    outs = {(await run_metered(gw, Purpose.seat_turn, f"Prompt {i}", ctx=ctx()))[0] for i in range(12)}
     assert len(outs) > 1
     assert ua.cost_usd_micros == 0 and ua.model == "test:default" and ua.tokens_in > 0
     rows = await usage_rows(env)
@@ -92,29 +90,33 @@ async def test_routing_hits_model_and_ledger_has_ctx(env, make_gateway, usage_ro
         slots=ModelDefaults(default="test:strong", cheap="test:default"),
     )
     gw = make_gateway(cfg)
-    _, usage = await gw.call(Purpose.gm_turn, MSGS, ctx=ctx())
+    _, usage = await run_metered(gw, Purpose.gm_turn, PROMPT, instructions=INSTRUCTIONS, ctx=ctx())
     assert usage.model == "test:strong"
     assert usage.cost_usd_micros > 0
     rec = (await usage_rows(env))[0]
     assert (rec.world_id, rec.game_id, rec.job_id, rec.seat_id) == ("wld_1", "gam_1", "job_1", "seat_1")
     assert rec.purpose == "gm_turn" and rec.model == "test:strong" and rec.provider == "test"
-    _, u2 = await gw.call(Purpose.rule_sandbox, MSGS, ctx=ctx())
+    _, u2 = await run_metered(gw, Purpose.rule_sandbox, PROMPT, instructions=INSTRUCTIONS, ctx=ctx())
     assert u2.model == "test:strong"
 
 
 async def test_structured_actor_turn(make_gateway):
     gw = make_gateway()
-    out, _ = await gw.call(Purpose.seat_turn, MSGS, ctx=ctx(), output_schema=ActorTurn)
+    out, _ = await run_metered(
+        gw, Purpose.seat_turn, PROMPT, instructions=INSTRUCTIONS, ctx=ctx(), output_model=ActorTurn
+    )
     assert isinstance(out, ActorTurn)
     assert out.speech and out.action
     assert out.structured is None and out.request_sub_channel is None and out.check_request is None
-    again, _ = await gw.call(Purpose.seat_turn, MSGS, ctx=ctx(), output_schema=ActorTurn)
+    again, _ = await run_metered(
+        gw, Purpose.seat_turn, PROMPT, instructions=INSTRUCTIONS, ctx=ctx(), output_model=ActorTurn
+    )
     assert again == out
 
 
 async def test_generic_generator_nested(make_gateway):
     gw = make_gateway()
-    out, _ = await gw.call("gm_turn", MSGS, ctx=ctx(), output_schema=Nested)
+    out, _ = await run_metered(gw, "gm_turn", PROMPT, instructions=INSTRUCTIONS, ctx=ctx(), output_model=Nested)
     assert isinstance(out, Nested)
     assert len(out.items) == 2 and out.primary.kind == "fact" and out.count == 3 and out.mode == "a"
     assert out.target_id is None and out.tags == ()
@@ -124,14 +126,18 @@ async def test_generic_generator_nested(make_gateway):
 async def test_repair_once_then_invalid(env, make_gateway, usage_rows):
     gw = make_gateway()
     TestProviderControl.invalid_output_on_call(1)
-    out, usage = await gw.call(Purpose.rule_sandbox, MSGS, ctx=ctx(), output_schema=ActorTurn)
+    out, usage = await run_metered(
+        gw, Purpose.rule_sandbox, PROMPT, instructions=INSTRUCTIONS, ctx=ctx(), output_model=ActorTurn
+    )
     assert isinstance(out, ActorTurn)
     assert (await usage_rows(env))[0].outcome == "repaired"
     TestProviderControl.reset()
     TestProviderControl.invalid_output_on_call(1, 2)
     result = None
     with pytest.raises(DomainError) as ei:
-        result = await gw.call(Purpose.rule_sandbox, MSGS, ctx=ctx(), output_schema=ActorTurn)
+        result = await run_metered(
+            gw, Purpose.rule_sandbox, PROMPT, instructions=INSTRUCTIONS, ctx=ctx(), output_model=ActorTurn
+        )
     assert result is None
     assert ei.value.code == ErrorCode.E_MODEL_OUTPUT_INVALID and ei.value.details["errors"]
     assert TestProviderControl.call_count() == 2
@@ -143,11 +149,11 @@ async def test_forbid_all_calls(make_gateway):
     gw = make_gateway()
     TestProviderControl.forbid_all_calls()
     with pytest.raises(AssertionError):
-        await gw.call(Purpose.rule_sandbox, MSGS, ctx=ctx())
+        await run_metered(gw, Purpose.rule_sandbox, PROMPT, instructions=INSTRUCTIONS, ctx=ctx())
     TestProviderControl.allow_all()
     llm_call_count.set(0)
     assert llm_call_count.get() == 0
-    await gw.call(Purpose.rule_sandbox, MSGS, ctx=ctx())
+    await run_metered(gw, Purpose.rule_sandbox, PROMPT, instructions=INSTRUCTIONS, ctx=ctx())
     assert llm_call_count.get() == 1
 
 
@@ -155,10 +161,10 @@ async def test_fail_injection_records_failed(env, make_gateway, usage_rows):
     gw = make_gateway()
     TestProviderControl.fail_on_call(1)
     with pytest.raises(DomainError) as ei:
-        await gw.call(Purpose.gm_turn, MSGS, ctx=ctx())
+        await run_metered(gw, Purpose.gm_turn, PROMPT, instructions=INSTRUCTIONS, ctx=ctx())
     assert ei.value.code == ErrorCode.E_PROVIDER_UNAVAILABLE
     TestProviderControl.fail_on_call(2, code="transient")
-    text, _ = await gw.call(Purpose.gm_turn, MSGS, ctx=ctx())
+    text, _ = await run_metered(gw, Purpose.gm_turn, PROMPT, instructions=INSTRUCTIONS, ctx=ctx())
     assert text and gw.sleeps
     assert [r.outcome for r in await usage_rows(env)].count("failed") == 1
 
@@ -167,7 +173,7 @@ async def test_cancel_recorded(env, make_gateway, usage_rows):
     gw = make_gateway()
     TestProviderControl.cancel_on_call(1)
     with pytest.raises(DomainError) as ei:
-        await gw.call(Purpose.seat_turn, MSGS, ctx=ctx())
+        await run_metered(gw, Purpose.seat_turn, PROMPT, instructions=INSTRUCTIONS, ctx=ctx())
     assert ei.value.code == ErrorCode.E_CANCELLED
     assert (await usage_rows(env))[0].outcome == "cancelled"
 
@@ -175,13 +181,10 @@ async def test_cancel_recorded(env, make_gateway, usage_rows):
 async def test_context_overflow(env, make_gateway):
     gw = make_gateway()
     with pytest.raises(DomainError) as ei:
-        await gw.call(
+        await run_metered(
+            gw,
             Purpose.rule_sandbox,
-            [
-                Message(
-                    role="user", content="x" * (4 * gw.resolve_model(Purpose.rule_sandbox, ctx()).context_window + 4)
-                )
-            ],
+            "x" * (4 * gw.resolve_model(Purpose.rule_sandbox, ctx()).context_window + 4),
             ctx=ctx(),
         )
     assert ei.value.code == ErrorCode.E_VALIDATION and ei.value.details["reason"] == "context_overflow"
@@ -292,10 +295,14 @@ async def test_replay(tmp_path, make_gateway):
         encoding="utf-8",
     )
     gw = make_gateway(LlmConfig(model="test", test={"replay_path": str(p)}))
-    assert (await gw.call(Purpose.seat_turn, MSGS, ctx=ctx()))[0] == "First recorded reply"
-    out, _ = await gw.call(Purpose.seat_turn, MSGS, ctx=ctx(), output_schema=ActorTurn)
+    assert (await run_metered(gw, Purpose.seat_turn, PROMPT, instructions=INSTRUCTIONS, ctx=ctx()))[
+        0
+    ] == "First recorded reply"
+    out, _ = await run_metered(
+        gw, Purpose.seat_turn, PROMPT, instructions=INSTRUCTIONS, ctx=ctx(), output_model=ActorTurn
+    )
     assert out.speech == "Second recorded reply"
-    third, _ = await gw.call(Purpose.seat_turn, MSGS, ctx=ctx())
+    third, _ = await run_metered(gw, Purpose.seat_turn, PROMPT, instructions=INSTRUCTIONS, ctx=ctx())
     assert third and third not in ("First recorded reply",)
 
 
@@ -307,15 +314,15 @@ async def test_env_model_switch(monkeypatch, make_gateway):
 
 async def test_keep_prompts(tmp_path, make_gateway):
     gw = make_gateway(LlmConfig(model="test", keep_prompts=True, prompts_dir=str(tmp_path)))
-    await gw.call(Purpose.rule_sandbox, MSGS, ctx=ctx())
+    await run_metered(gw, Purpose.rule_sandbox, PROMPT, instructions=INSTRUCTIONS, ctx=ctx())
     files = list((tmp_path / "gam_1").glob("*.json"))
     assert len(files) == 1 and "key" in files[0].read_text(encoding="utf-8")
 
 
 async def test_aggregate_by_purpose(env, make_gateway):
     gw = make_gateway()
-    await gw.call(Purpose.rule_sandbox, MSGS, ctx=ctx())
-    await gw.call(Purpose.seat_turn, MSGS, ctx=ctx())
+    await run_metered(gw, Purpose.rule_sandbox, PROMPT, instructions=INSTRUCTIONS, ctx=ctx())
+    await run_metered(gw, Purpose.seat_turn, PROMPT, instructions=INSTRUCTIONS, ctx=ctx())
     agg = await gw.ledger.aggregate(UsageQuery(game_id="gam_1"))
     assert agg.calls == 2
     assert {p.purpose for p in agg.by_purpose} == {"rule_sandbox", "seat_turn"}
@@ -345,7 +352,7 @@ async def test_call_on_read_path(env, make_gateway, usage_rows):
     gw = make_gateway()
     async with env.read() as u:
         await u.worlds.list()
-        await gw.call(Purpose.rule_sandbox, MSGS, ctx=ctx())
+        await run_metered(gw, Purpose.rule_sandbox, PROMPT, instructions=INSTRUCTIONS, ctx=ctx())
     assert len(await usage_rows(env)) == 1
 
 
@@ -353,7 +360,7 @@ async def test_model_call_inside_write_transaction_is_refused(env, make_gateway)
     gw = make_gateway()
     async with env.write():
         with pytest.raises(RuntimeError, match="write transaction"):
-            await gw.call(Purpose.rule_sandbox, MSGS, ctx=ctx())
+            await run_metered(gw, Purpose.rule_sandbox, PROMPT, instructions=INSTRUCTIONS, ctx=ctx())
 
 
 class Thought(BaseModel):
@@ -363,9 +370,13 @@ class Thought(BaseModel):
 async def test_call_streams_cumulative_output_when_asked(env, make_gateway):
     gw = make_gateway()
     seen: list[str] = []
-    out, _ = await gw.call(Purpose.gm_turn, MSGS, ctx=ctx(), output_schema=Thought, on_output=seen.append)
+    out, _ = await run_metered(
+        gw, Purpose.gm_turn, PROMPT, instructions=INSTRUCTIONS, ctx=ctx(), output_model=Thought, on_output=seen.append
+    )
     assert len(seen) >= 2 and all(later.startswith(earlier) for earlier, later in zip(seen, seen[1:], strict=False))
     assert Thought.model_validate_json(seen[-1]) == out
     plain: list[str] = []
-    text, _ = await gw.call(Purpose.seat_turn, MSGS, ctx=ctx(), on_output=plain.append)
+    text, _ = await run_metered(
+        gw, Purpose.seat_turn, PROMPT, instructions=INSTRUCTIONS, ctx=ctx(), on_output=plain.append
+    )
     assert plain and plain[-1] == text

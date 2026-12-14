@@ -56,6 +56,10 @@ class AgentHost:
             if template.model and not ctx.model_override
             else ctx
         )
+        if (template.loop or self.config.loop) == "codex":
+            from fireside_agents.loops.codex import codex_model
+
+            return codex_model(self.gateway, purpose, over)
         return self.gateway.resolve_model(purpose, over)
 
     async def template(self, role: AgentRole) -> AgentTemplate:

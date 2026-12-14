@@ -1,4 +1,4 @@
-"""Explicit provider truncation uses Gateway.call's existing single output repair."""
+"""Provider finish reasons and accounting in a metered session."""
 
 from __future__ import annotations
 
@@ -6,8 +6,9 @@ import json
 
 import httpx
 import pytest
+from tests.support.metered import run_metered
 from fireside_kernel.errors import ErrorCode, ProviderError
-from fireside_models.llm import CallContext, Message, UsageQuery
+from fireside_models.llm import CallContext, UsageQuery
 from fireside_llm.secrets import InMemorySecretsStore
 from fireside_llm.config import LlmConfig
 from fireside_llm.gateway import build_gateway
@@ -15,13 +16,12 @@ from fireside_store.orm.session import close_current_session
 from fireside_store.orm.transaction import transaction_scope
 from tests.support.env import make_env
 from pydantic import BaseModel
-from pydantic_ai import Agent, capture_run_messages
-from pydantic_ai.messages import ModelResponse, RetryFeedbackPart, is_retry
+from pydantic_ai import Agent
 
 SHORT = "Mara pushed the bowl half"
 FULL = "Mara pushed the bowl half an inch across the table."
 CTX = CallContext(job_id="job_truncation")
-MESSAGES = [Message(role="user", content="Summarize the action.")]
+PROMPT = "Summarize the action."
 MISSING = object()
 
 
@@ -118,41 +118,11 @@ async def rows(env):
         return await repos.usage.list(UsageQuery(job_id=CTX.job_id), limit=100)
 
 
-async def test_length_repairs_once_with_same_limit_and_one_ledger(text_gateway, text_env):
-    gateway, requests = text_gateway([completion(SHORT, "length"), completion(FULL)])
-    with capture_run_messages() as messages:
-        result, usage = await gateway.call("rule_sandbox", MESSAGES, ctx=CTX, max_tokens=600)
-    assert result == FULL
-    assert [request["max_tokens"] for request in requests] == [600, 600]
-    assert [m.finish_reason for m in messages if isinstance(m, ModelResponse)] == ["length", "stop"]
-    retries = [part for message in messages for part in message.parts if is_retry(part)]
-    assert (
-        len(retries) == 1
-        and isinstance(retries[0], RetryFeedbackPart)
-        and "shorter complete answer" in retries[0].model_response()
-    )
-    assert usage.tokens_in == 200 and usage.tokens_out == 1200
-    ledger = await rows(text_env)
-    assert len(ledger) == 1 and ledger[0].outcome == "repaired"
-    assert (ledger[0].tokens_in, ledger[0].tokens_out) == (200, 1200)
-
-
-async def test_repeated_length_fails_after_one_repair_and_keeps_usage(text_gateway, text_env):
-    gateway, requests = text_gateway([completion(SHORT, "length"), completion(SHORT, "length")])
-    with pytest.raises(ProviderError) as caught:
-        await gateway.call("rule_sandbox", MESSAGES, ctx=CTX, max_tokens=600)
-    assert caught.value.code == ErrorCode.E_MODEL_OUTPUT_INVALID
-    assert len(requests) == 2
-    ledger = await rows(text_env)
-    assert len(ledger) == 1 and ledger[0].outcome == "failed"
-    assert (ledger[0].tokens_in, ledger[0].tokens_out) == (200, 1200)
-
-
 @pytest.mark.parametrize("reason", ["stop", None, MISSING], ids=["stop", "null", "missing"])
 async def test_only_explicit_length_is_rejected_and_text_is_unchanged(text_gateway, text_env, reason):
     text = f"  {SHORT}\n"
     gateway, requests = text_gateway([completion(text, reason)])
-    result, usage = await gateway.call("rule_sandbox", MESSAGES, ctx=CTX, max_tokens=600)
+    result, usage = await run_metered(gateway, "rule_sandbox", PROMPT, ctx=CTX, max_tokens=600)
     assert result == text and len(requests) == 1
     assert usage.tokens_out == 600  # Reaching the requested limit alone is not a truncation signal.
     assert (await rows(text_env))[0].outcome == "ok"
@@ -160,7 +130,7 @@ async def test_only_explicit_length_is_rejected_and_text_is_unchanged(text_gatew
 
 async def test_unknown_finish_reason_is_not_treated_as_length_truncation(text_gateway, text_env):
     gateway, requests = text_gateway([completion(SHORT, "vendor_future_reason")])
-    result, _ = await gateway.call("rule_sandbox", MESSAGES, ctx=CTX, max_tokens=600)
+    result, _ = await run_metered(gateway, "rule_sandbox", PROMPT, ctx=CTX, max_tokens=600)
     assert result == SHORT and len(requests) == 1
     assert (await rows(text_env))[0].outcome == "ok"
 
@@ -168,17 +138,8 @@ async def test_unknown_finish_reason_is_not_treated_as_length_truncation(text_ga
 async def test_empty_length_keeps_sdk_failure_behavior(text_gateway, text_env):
     gateway, requests = text_gateway([completion("", "length")])
     with pytest.raises(ProviderError) as caught:
-        await gateway.call("rule_sandbox", MESSAGES, ctx=CTX, max_tokens=600)
+        await run_metered(gateway, "rule_sandbox", PROMPT, ctx=CTX, max_tokens=600)
     assert caught.value.code == ErrorCode.E_MODEL_OUTPUT_INVALID and len(requests) == 1
-    assert (await rows(text_env))[0].outcome == "failed"
-
-
-async def test_content_filter_partial_text_is_not_success(text_gateway, text_env):
-    gateway, requests = text_gateway([completion(SHORT, "content_filter")])
-    with pytest.raises(ProviderError) as caught:
-        await gateway.call("rule_sandbox", MESSAGES, ctx=CTX, max_tokens=600)
-    assert caught.value.code == ErrorCode.E_PROVIDER_REJECTED
-    assert caught.value.details["reason"] == "content_policy" and len(requests) == 1
     assert (await rows(text_env))[0].outcome == "failed"
 
 
@@ -189,7 +150,7 @@ class Reply(BaseModel):
 @pytest.mark.parametrize("reason", ["tool_calls", "length"])
 async def test_valid_structured_output_keeps_existing_behavior(text_gateway, text_env, reason):
     gateway, requests = text_gateway([completion(FULL, reason, structured=True)])
-    result, _ = await gateway.call("rule_sandbox", MESSAGES, ctx=CTX, output_schema=Reply, max_tokens=600)
+    result, _ = await run_metered(gateway, "rule_sandbox", PROMPT, ctx=CTX, output_model=Reply, max_tokens=600)
     assert result == Reply(text=FULL) and len(requests) == 1
     assert requests[0]["tools"][0]["function"]["strict"] is True
     assert (await rows(text_env))[0].outcome == "ok"

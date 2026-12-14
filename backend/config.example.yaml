@@ -204,7 +204,7 @@ media:
   integrity_sample: 20              # stored blobs `fireside doctor` verifies per run; 0 verifies none
 
 agents:
-  loop: pydantic_ai
+  loop: pydantic_ai                 # or codex with a local Codex login and a declared OpenAI model
   roles:
     # Every role template takes the keys below. The four roles are gm, player, npc and authoring_assistant; a role
     # left out runs on its built-in prompt, its own harness defaults and the default slot.
@@ -215,10 +215,9 @@ agents:
       spill: true                     # long tool results are stored and a preview reaches the model
       spill_over_chars: 8000
       spill_preview_chars: 1000
-      compact: true                   # summarize the history in the background as it nears the context window
+      compact: true                   # pydantic_ai only, Codex manages its own context
       compact_target_fraction: 0.70   # of the model's context window
       compact_trigger_tokens: null    # an absolute trigger too; whichever is lower fires first
-      compact_keep_tool_pairs: 3      # retained for compatibility with older role configurations
       compact_keep_messages: 8        # recent messages kept verbatim through a summary
     player:
       model: openai:gpt-6.1-sol

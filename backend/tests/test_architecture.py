@@ -378,7 +378,11 @@ def test_agents_sdk_imports_confined_to_loop_impls():
     bad = [
         f"{_rel(f)}: {module}"
         for f, module in _imports(_files("fireside_agents"))
-        if module in ("claude_agent_sdk", "openai_codex")
+        if _matches(module, {"claude_agent_sdk"})
+        or (
+            _matches(module, {"openai_codex", "codex_cli_bin"})
+            and f != MEMBERS["fireside_agents"] / "src/fireside_agents/loops/codex.py"
+        )
     ]
     assert not bad, "\n".join(bad)
 

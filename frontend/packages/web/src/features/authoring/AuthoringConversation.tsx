@@ -63,7 +63,7 @@ export function AuthoringEngine() {
   const offline = policy.data?.test_model ?? false;
 
   return <div className={authoringStyles["authoring-engine"]}>
-    <AgentEngineBadge loop="pydantic_ai" />
+    {policy.data ? <AgentEngineBadge loop={policy.data.authoring_loop} /> : null}
     <div className={authoringStyles["authoring-engine-details"]}><small>由服务端 YAML 配置</small></div>
     {offline ? <Banner tone="warning">当前为离线测试模式，只返回固定示例，不能正常对话。请在 YAML 中声明真实服务、模型与默认槽位，移除测试模式配置并重启服务。</Banner> : null}
     {policy.isError ? <Banner tone="danger">{errorText(policy.error)}<Button onClick={() => { void policy.refetch(); }}>重新检查</Button></Banner> : null}

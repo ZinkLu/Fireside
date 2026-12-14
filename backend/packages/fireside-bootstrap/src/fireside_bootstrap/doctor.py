@@ -26,6 +26,7 @@ class DoctorCheck:
 
 #: Suggested remedy for an unavailable agent loop.
 _LOOP_FIX = {
+    "codex": "Install Codex CLI and run codex login as the Fireside user",
     "pydantic_ai": "Configure an API key or use FIRESIDE_MODEL=test",
 }
 
@@ -69,6 +70,35 @@ async def _document_index_check(c: Container) -> DoctorCheck:
     return DoctorCheck("document_index", False, detail, fix)
 
 
+def _provider_checks(c: Container) -> list[DoctorCheck]:
+    """HTTP credentials are separate from a signed-in CLI's agent runs."""
+    from fireside_models.agents import ROLES
+
+    out = []
+    test_mode = c.config.llm.test_mode
+    codex_only = all(c.config.agents.loop_for(role) == "codex" for role in ROLES)
+    for name, provider in c.config.llm.providers.items():
+        has_key = provider.kind == "openai_compatible" or c.secrets.has(name)
+        if name == "openai" and codex_only and not has_key and not test_mode:
+            out.append(
+                DoctorCheck(
+                    "provider:openai",
+                    True,
+                    "No HTTP API key. Codex uses its own login. An OpenAI channel judge requires a key.",
+                )
+            )
+            continue
+        out.append(
+            DoctorCheck(
+                f"provider:{name}",
+                has_key or test_mode,
+                "test model" if test_mode else ("key present" if has_key else "no key"),
+                None if has_key else "Configure an API key or use FIRESIDE_MODEL=test",
+            )
+        )
+    return out
+
+
 async def run_checks(c: Container, *, static_dir: Path | None) -> list[DoctorCheck]:
     """Run every check. The host reports the frontend build directory it serves, if any."""
     out: list[DoctorCheck] = []
@@ -90,17 +120,7 @@ async def run_checks(c: Container, *, static_dir: Path | None) -> list[DoctorChe
         out.append(DoctorCheck("secrets_file", mode & 0o077 == 0, oct(mode), "chmod 600 secrets.yaml"))
     else:
         out.append(DoctorCheck("secrets_file", True, "absent (keys may come from env)"))
-    test_mode = c.config.llm.test_mode
-    for name, provider in c.config.llm.providers.items():
-        has_key = provider.kind == "openai_compatible" or c.secrets.has(name)
-        out.append(
-            DoctorCheck(
-                f"provider:{name}",
-                has_key or test_mode,
-                "test model" if test_mode else ("key present" if has_key else "no key"),
-                None if has_key else "Configure an API key or use FIRESIDE_MODEL=test",
-            )
-        )
+    out.extend(_provider_checks(c))
     if not pending:
         out.extend(await _agent_loop_checks(c))
         out.append(await _document_index_check(c))
