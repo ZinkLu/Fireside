@@ -45,4 +45,6 @@ async def control(body: FaultControl) -> dict[str, bool]:
     return {"ok": True}
 
 
-uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
+# Playwright reuses an API connection after UI interactions. Keep it open for the full 45-second test
+# so a game read after joining a seat cannot race Uvicorn's five-second idle timeout.
+uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning", timeout_keep_alive=60)
