@@ -202,7 +202,7 @@ export {
 
 export { GameList, GameRow, ModuleCard, ModuleGrid, type GameRowProps, type ModuleCardCoverImage, type ModuleCardProps } from "./components/LobbyCards";
 
-export { ProceduralCover, type ProceduralCoverProps, type ProceduralCoverVariant } from "./components/ProceduralCover";
+export { ProceduralCover, type ProceduralCoverProps, type ProceduralCoverVariant } from "./components/ProceduralCover.tsx";
 
 export { type ProceduralCoverStyle } from "./components/proceduralCover";
 

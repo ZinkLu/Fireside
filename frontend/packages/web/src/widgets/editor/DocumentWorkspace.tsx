@@ -28,7 +28,7 @@ import { useAction } from "@/entities/mutations";
 import { forgetDocumentDrafts, useDocumentDraftIds, documentDraftKey } from "@/features/documentDrafts";
 import { readLastDocument, rememberDocument } from "./workspacePosition";
 import { firstReadableDocument, resolveRuleDefaultDocumentId, resolveRuleInitialDocument, ruleVersionPositionKey } from "./workspaceCover";
-import { WorkspaceCover } from "./WorkspaceCover";
+import { WorkspaceCover } from "./WorkspaceCover.tsx";
 import { QueryState } from "@/entities/queries";
 import { errorText } from "@/shared/i18n/errors";
 import { APP_MODULES } from "@/entities/navigation";

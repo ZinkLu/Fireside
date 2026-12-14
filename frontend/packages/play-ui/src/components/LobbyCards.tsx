@@ -1,5 +1,5 @@
 import { useState, type CSSProperties, type ReactNode } from "react";
-import { ProceduralCover } from "./ProceduralCover";
+import { ProceduralCover } from "./ProceduralCover.tsx";
 import { shouldShowCoverImage } from "./proceduralCover";
 
 interface StaggerStyle extends CSSProperties {

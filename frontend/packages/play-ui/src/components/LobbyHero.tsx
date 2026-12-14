@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Icon, type IconName } from "@fireside/ui";
-import { ProceduralCover } from "./ProceduralCover";
+import { ProceduralCover } from "./ProceduralCover.tsx";
 
 export interface HeroBlockProps {
   title: ReactNode;
