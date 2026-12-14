@@ -19,6 +19,7 @@ const packageDependencies = {
 
 const relativeFile = path => relative(root, path);
 const sources = globSync("packages/*/src/**/*.{ts,tsx,mjs,css}", { cwd: root }).sort();
+const sourceFiles = new Set(sources);
 const packagesOf = path => path.split("/")[1];
 
 function edges(file, text) {
@@ -59,7 +60,11 @@ function targetFile(file, path) {
 
   if (!base) return;
 
-  return [base, base + ".ts", base + ".tsx", resolve(base, "index.ts")].find(candidate => existsSync(candidate) && /\.(?:tsx?|css|mjs)$/.test(candidate));
+  return [base, base + ".ts", base + ".tsx", resolve(base, "index.ts")].find(candidate => {
+    const rel = relativeFile(candidate);
+
+    return (sourceFiles.has(rel) || (!rel.includes("/src/") && existsSync(candidate))) && /\.(?:tsx?|css|mjs)$/.test(candidate);
+  });
 }
 
 export function audit() {

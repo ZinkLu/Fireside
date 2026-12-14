@@ -11,7 +11,7 @@ import {
 import { useMemo, useRef, type ReactNode, type RefObject } from "react";
 import { gameViewKey } from "@/shared/api/qk";
 import { QueryState } from "@/entities/queries";
-import { EndedDockBar, EndedSummary } from "./EndedSummary";
+import { EndedDockBar, EndedSummary } from "./EndedSummary.tsx";
 import { stageImageUrl } from "@/entities/media";
 import { immersiveFocus, isFocus, offStage, type ImmersiveFocus } from "./immersiveStory";
 import { SceneBackdrop } from "./SceneArt";

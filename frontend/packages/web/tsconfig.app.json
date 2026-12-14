@@ -13,6 +13,10 @@
       ]
     }
   },
+  "files": [
+    "src/widgets/editor/WorkspaceCover.tsx",
+    "src/widgets/table/EndedSummary.tsx"
+  ],
   "include": [
     "src"
   ]
