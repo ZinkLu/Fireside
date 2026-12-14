@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 from fireside_files.blobs import LocalFsBlobStore
+from fireside_files.blobs_s3 import S3BlobStore
 from fireside_files.probes import PillowImageProbe, SimpleAudioProbe
 from fireside_ioc import ApplicationContainer
 from fireside_kernel.clock import Clock, SystemClock
@@ -57,9 +58,7 @@ class Container(ApplicationContainer):
         self.gateway = cast("Gateway", ov.get(Gateway)) or build_gateway(
             config.llm, repos=self.repos, transaction=transaction_scope, clock=self.clock, secrets=self.secrets
         )
-        self.blobs = LocalFsBlobStore(
-            Path(config.storage.blobs_dir or self.home / "blobs"), clean_tmp=False, initialize=not read_only
-        )
+        self.blobs = self._build_blobs(read_only=read_only)
         self.image_probe = PillowImageProbe()
         self.audio_probe = SimpleAudioProbe()
 
@@ -67,6 +66,25 @@ class Container(ApplicationContainer):
         for proto, instance in ov.items():
             self.bind_instance(proto, instance)
         logger.info("container constructed home=%s db=%s", self.home, self.db_path)
+
+    def _build_blobs(self, *, read_only: bool) -> LocalFsBlobStore | S3BlobStore:
+        """The workspace's single blob backend: local disk, or S3-compatible object storage."""
+        root = Path(self.config.storage.blobs_dir or self.home / "blobs")
+        if self.config.storage.backend != "s3":
+            return LocalFsBlobStore(root, clean_tmp=False, initialize=not read_only)
+        s3 = self.config.storage.s3
+        fallback = LocalFsBlobStore(root, clean_tmp=False, initialize=False) if s3.fallback_local else None
+        return S3BlobStore(
+            bucket=s3.bucket or "",
+            endpoint_url=s3.endpoint_url,
+            region=s3.region,
+            prefix=s3.prefix,
+            access_key_id=s3.access_key_id,
+            secret_access_key=s3.secret_access_key,
+            force_path_style=s3.force_path_style,
+            public_base_url=s3.public_base_url,
+            fallback=fallback,
+        )
 
     def _install_bindings(self) -> None:
         """Install repositories, infrastructure and application services."""

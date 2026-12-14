@@ -7,6 +7,7 @@ import logging
 import re
 from collections.abc import Iterable
 from dataclasses import field
+from typing import Protocol, runtime_checkable
 
 from fireside_ioc import BaseService
 from fireside_kernel.blobs import BlobRef, BlobStore
@@ -29,6 +30,13 @@ from fireside_store.repos.media import MediaAssetRepository
 logger = logging.getLogger(__name__)
 
 _DIGEST = re.compile(r"^[0-9a-f]{64}$")
+
+
+@runtime_checkable
+class PublicRenditions(Protocol):
+    """A blob store that can deliver renditions from a public bucket or CDN beside the backend route."""
+
+    def public_url(self, ref: BlobRef, variant: str) -> str | None: ...
 
 
 def _crop_box(spec: VariantSpec) -> tuple[int, int, int, int] | None:
@@ -67,6 +75,8 @@ class MediaImageService(BaseService):
     _rendering: dict[tuple[str, str], asyncio.Task[bytes]] = field(default_factory=dict, init=False, repr=False)
     #: In-memory WebP renditions for bundled images served before installation without mutating workspace blobs.
     _bundled_rendered: dict[tuple[str, str], bytes] = field(default_factory=dict, init=False, repr=False)
+    #: Renditions confirmed present in the store for public delivery; the digest makes them immutable.
+    _public_ready: set[tuple[str, str]] = field(default_factory=set, init=False, repr=False)
 
     async def _bundled(self, key: str) -> BundledImage | None:
         if not self.container.is_bound(BundledImages):
@@ -134,6 +144,30 @@ class MediaImageService(BaseService):
             task.add_done_callback(_forget)
         # A cancelled request must not cancel the encode that other requests are waiting for.
         return await asyncio.shield(task)
+
+    async def public_redirect(self, key: str, spec: VariantSpec) -> str | None:
+        """The public object URL to redirect a rendition request to, or None to serve bytes from the backend.
+
+        Only a stored original can be delivered publicly: bundled images served before installation stay on the
+        backend path. The rendition is built into the store once; later requests redirect without touching it.
+        """
+        store = self.blobs
+        if not isinstance(store, PublicRenditions):
+            return None
+        url = store.public_url(BlobRef(key), spec.name)
+        if url is None:
+            return None
+        slot = (key, spec.name)
+        if slot not in self._public_ready:
+            ref = BlobRef(key)
+            if not await asyncio.to_thread(store.exists, ref):
+                return None
+            # Materialize the rendition into the bucket even when a local fallback answered the read, so the
+            # public URL never points at an object only the backend can see. Identical bytes overwrite harmlessly.
+            data = await self.render(key, spec)
+            await asyncio.to_thread(store.put_derived, ref, spec.name, data, "image/webp")
+            self._public_ready.add(slot)
+        return url
 
     async def views(self, asset_ids: Iterable[str]) -> dict[str, ImageView]:
         """Describe the image assets among these ids, keyed by asset id."""

@@ -60,6 +60,8 @@ class LocalFsBlobStore:
 
     def clear_tmp(self) -> int:
         """Remove interrupted uploads while holding the writer lock."""
+        if not self._tmp.is_dir():
+            return 0
         cleared = 0
         for leftover in self._tmp.iterdir():
             try:
@@ -200,6 +202,15 @@ class LocalFsBlobStore:
             return p.read_bytes()
         except FileNotFoundError:
             return None
+
+    def iter_derived(self) -> Iterator[tuple[BlobRef, str]]:
+        """Enumerate stored renditions as (digest, variant) pairs, in sorted order."""
+        for ref_dir in sorted(self._derived.iterdir()) if self._derived.exists() else []:
+            if not ref_dir.is_dir() or not _HEX64.match(ref_dir.name):
+                continue
+            for variant in sorted(ref_dir.iterdir()):
+                if variant.is_file() and _VARIANT.match(variant.name):
+                    yield BlobRef(ref_dir.name), variant.name
 
     def clear_derived(self) -> None:
         shutil.rmtree(self._derived, ignore_errors=True)

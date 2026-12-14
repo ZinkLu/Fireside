@@ -86,9 +86,14 @@ STANDALONE_LIBRARIES = {
     "fireside_calc": {"pydantic", "pydantic_monty"},
 }
 #: The file library's dependencies, as _declared_dependencies names them, and the import name of each: the kernel's
-#: errors and blob contract, and Pillow. No ORM, shared models, services or business modules, so files stay apart from
-#: the media asset workflow.
-FILES_DEPENDENCIES = {"fireside_kernel": "fireside_kernel", "pillow": "PIL"}
+#: errors and blob contract, Pillow, and boto3/botocore for the S3-compatible blob backend. No ORM, shared models,
+#: services or business modules, so files stay apart from the media asset workflow.
+FILES_DEPENDENCIES = {
+    "fireside_kernel": "fireside_kernel",
+    "pillow": "PIL",
+    "boto3": "boto3",
+    "botocore": "botocore",
+}
 #: The provider plumbing's dependencies, as _declared_dependencies names them, and the import names each provides: the
 #: kernel's redaction, httpx for plain endpoint calls, httpx2 under the SDK clients, Pydantic for the catalog records,
 #: and pydantic-ai with the Anthropic and OpenAI SDKs of its extras.
@@ -583,7 +588,7 @@ def test_standalone_libraries_import_only_their_declared_dependencies():
     assert not bad, heading + "\n".join(bad)
 
 
-def test_files_library_depends_only_on_kernel_and_pillow():
+def test_files_library_depends_only_on_kernel_pillow_and_boto3():
     assert _files("fireside_files"), "No fireside_files sources found"
     bad = []
     if (declared := _declared_dependencies("fireside_files")) != set(FILES_DEPENDENCIES):
@@ -593,7 +598,7 @@ def test_files_library_depends_only_on_kernel_and_pillow():
         head = module.split(".")[0]
         if head not in allowed and head not in sys.stdlib_module_names:
             bad.append(f"{_rel(f)}: {module}")
-    heading = "fireside_files builds only on the standard library, fireside_kernel and Pillow:\n"
+    heading = "fireside_files builds only on the standard library, fireside_kernel, Pillow and boto3/botocore:\n"
     assert not bad, heading + "\n".join(bad)
 
 

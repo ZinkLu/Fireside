@@ -1,12 +1,14 @@
 [project]
 name = "fireside-files"
 version = "0.2.0"
-description = "Content-addressed local file storage and image and audio inspection"
+description = "Content-addressed local and S3-compatible file storage and image and audio inspection"
 license = "Apache-2.0"
 requires-python = ">=3.12"
 dependencies = [
     "fireside-kernel",
     "pillow>=11.0.0",
+    "boto3>=1.36.0",
+    "botocore>=1.36.0",
 ]
 
 [tool.uv.sources]
