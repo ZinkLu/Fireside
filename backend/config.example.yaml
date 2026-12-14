@@ -63,6 +63,17 @@ storage:
   db_path: null                   # SQLite file; defaults to <home>/fireside.db
   blobs_dir: null                 # media blobs; defaults to <home>/blobs
   auto_migrate: true              # migrate the schema on start; the CLI turns it off for commands that must not
+  backend: local                  # media blob backend: local disk, or s3 for S3-compatible object storage
+  s3:
+    bucket: null                  # required when backend is s3; holds originals and WebP renditions
+    endpoint_url: null            # null uses AWS S3; R2: https://<account>.r2.cloudflarestorage.com; MinIO: http://host:9000
+    region: us-east-1             # signing region; Cloudflare R2 uses auto
+    prefix: ""                    # optional key prefix inside the bucket, e.g. fireside/
+    force_path_style: false       # path-style addressing; self-hosted MinIO usually needs true
+    public_base_url: null         # public bucket or CDN base; when set, rendition requests redirect there (302)
+    access_key_id: null           # prefer FIRESIDE_STORAGE__S3__ACCESS_KEY_ID; else the standard AWS chain; never commit
+    secret_access_key: null       # prefer FIRESIDE_STORAGE__S3__SECRET_ACCESS_KEY; else the standard AWS chain; never commit
+    fallback_local: true          # reads fall back to blobs_dir until backfilled; fireside media migrate-s3 copies them
 
 debug:
   keep_prompts: false             # turn on llm.keep_prompts from here; it is the same switch

@@ -6,7 +6,7 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Depends, File, Form, Query, Request, Response, UploadFile
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fireside_kernel.errors import ErrorCode, PreconditionFailed
 from pydantic import BaseModel, Field
 
@@ -214,6 +214,7 @@ def _etag_matches(header: str | None, etag: str) -> bool:
     response_class=Response,
     responses={
         200: {"content": {"image/webp": {}}, "description": "The WebP rendition"},
+        302: {"description": "Redirect to the public bucket or CDN holding this immutable rendition"},
         304: {"description": "The client already holds this rendition"},
     },
 )
@@ -239,5 +240,8 @@ async def media_image(
     }
     if _etag_matches(request.headers.get("if-none-match"), headers["ETag"]):
         return Response(status_code=304, headers=headers)
+    redirect = await images.public_redirect(key, spec)
+    if redirect is not None:
+        return RedirectResponse(redirect, status_code=302, headers=headers)
     data = await images.render(key, spec)
     return Response(content=data, media_type="image/webp", headers=headers)

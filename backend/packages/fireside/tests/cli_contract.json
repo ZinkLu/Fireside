@@ -483,6 +483,13 @@
                 "hidden": false
               }
             ]
+          },
+          "migrate-s3": {
+            "help": "Backfill local media blobs into the configured S3 bucket, verifying every copied object.\n\nRequires storage.backend: s3. Idempotent: objects already present with the same size are skipped. Run it\nbefore turning storage.s3.fallback_local off; until then reads fall back to the local blobs directory.",
+            "short_help": null,
+            "hidden": false,
+            "no_args_is_help": false,
+            "params": []
           }
         }
       },

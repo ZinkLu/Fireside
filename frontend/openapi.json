@@ -5258,6 +5258,9 @@
               "image/webp": {}
             }
           },
+          "302": {
+            "description": "Redirect to the public bucket or CDN holding this immutable rendition"
+          },
           "304": {
             "description": "The client already holds this rendition"
           },

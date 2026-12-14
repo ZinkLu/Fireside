@@ -53,11 +53,11 @@ RULES='
 ^backend/packages/fireside-(play|access)/;tests/test_game_routes.py tests/test_game_recap_routes.py tests/test_realtime.py tests/test_access_routes.py tests/test_server_guards.py;e2e/play.spec.ts e2e/experience.spec.ts e2e/responsive-workspaces.spec.ts
 ^backend/(packages/fireside-(authoring|agents|llm)|libs/fireside-llmkit)/;tests/test_authoring.py tests/test_authoring_defaults.py tests/test_authoring_merge.py tests/test_authoring_replies.py tests/test_authoring_search.py tests/test_model_catalog_api.py tests/test_yaml_config.py;e2e/assistant.spec.ts
 ^backend/(libs/fireside-docs|packages/fireside-editor)/;tests/test_authoring.py tests/test_authoring_merge.py tests/test_worlds_routes.py tests/test_document_collab.py;e2e/entry-editing.spec.ts e2e/assistant.spec.ts
-^backend/libs/fireside-files/;tests/test_workspace_backup.py tests/test_doctor.py tests/test_server_guards.py;
+^backend/libs/fireside-files/;tests/test_workspace_backup.py tests/test_doctor.py tests/test_server_guards.py tests/test_storage_s3.py tests/test_storage_s3_live.py;
 ^backend/libs/fireside-websearch/;tests/test_authoring_search.py;
 ^backend/libs/fireside-dice/;tests/test_game_routes.py;e2e/play.spec.ts e2e/experience.spec.ts e2e/experience-layout.spec.ts e2e/responsive-workspaces.spec.ts
 ^backend/libs/fireside-calc/;tests/test_rules_restart.py;e2e/play.spec.ts e2e/authoring.spec.ts e2e/desktop-boundary.spec.ts
-^backend/packages/fireside-(store|editor|authoring|samples|media)/;tests/test_workspace_backup.py tests/test_world_overlays.py tests/test_original_sample.py tests/test_sample_folders.py tests/test_worlds_routes.py tests/test_modules_routes.py tests/test_rules_restart.py tests/test_doctor.py tests/test_document_index_lifecycle.py tests/test_document_collab.py;e2e/authoring.spec.ts e2e/entry-editing.spec.ts e2e/workspace-state.spec.ts e2e/workspace-layout.spec.ts e2e/table-artwork.spec.ts
+^backend/packages/fireside-(store|editor|authoring|samples|media)/;tests/test_workspace_backup.py tests/test_world_overlays.py tests/test_original_sample.py tests/test_sample_folders.py tests/test_worlds_routes.py tests/test_modules_routes.py tests/test_rules_restart.py tests/test_doctor.py tests/test_document_index_lifecycle.py tests/test_document_collab.py tests/test_storage_s3.py;e2e/authoring.spec.ts e2e/entry-editing.spec.ts e2e/workspace-state.spec.ts e2e/workspace-layout.spec.ts e2e/table-artwork.spec.ts
 ^backend/packages/fireside-samples/;;e2e/module-cover.spec.ts e2e/stage-framing.spec.ts
 ^scripts/dev\.sh$;tests/test_dev_script.py;
 ^frontend/(package\.json|pnpm-lock\.yaml|playwright\.config\.ts)$;;all

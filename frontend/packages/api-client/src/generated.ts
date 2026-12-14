@@ -6742,6 +6742,13 @@ export interface operations {
                     "image/webp": unknown;
                 };
             };
+            /** @description Redirect to the public bucket or CDN holding this immutable rendition */
+            302: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description The client already holds this rendition */
             304: {
                 headers: {

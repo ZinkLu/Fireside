@@ -106,6 +106,15 @@ async def run_checks(c: Container, *, static_dir: Path | None) -> list[DoctorChe
         out.append(await _document_index_check(c))
     free = shutil.disk_usage(next(path for path in (c.home, *c.home.parents) if path.exists())).free
     out.append(DoctorCheck("disk_free", free >= 500 * 1024 * 1024, f"{free // (1024 * 1024)} MB"))
+    storage = c.config.storage
+    if storage.backend == "s3":
+        detail = (
+            f"s3 bucket={storage.s3.bucket} endpoint={storage.s3.endpoint_url or 'aws'}"
+            f" fallback_local={storage.s3.fallback_local}"
+        )
+    else:
+        detail = f"local {storage.blobs_dir or c.home / 'blobs'}"
+    out.append(DoctorCheck("storage", True, detail))
     try:
         from fireside_media.service.gc import MediaGcService
 

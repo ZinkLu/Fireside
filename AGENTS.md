@@ -16,7 +16,7 @@ This is the main technical document for Fireside; [backend/AGENTS.md](backend/AG
 - `backend/` is a virtual uv workspace. The 13 product distributions live under `packages/` and the eight business-free libraries under `libs/`. Each member has its own `pyproject.toml`, `src/` and `tests/`. Paths beginning with `fireside_` below are relative to the owning member's `src/`.
 - Install the `fireside` distribution for the CLI (`fireside_cli`), HTTP/WebSocket server (`fireside_server`) and their dependencies. Both hosts use the composition root in `fireside_bootstrap`.
 - `fireside_authoring` owns worlds, rules, modules and the authoring assistant. `fireside_editor` owns document collaboration and body persistence. Bootstrap binds the editor's projection hook to the workshop's link resolution and rule refresh.
-- Business services reach storage through the concrete repositories in `fireside_store`. Store owns the SQLite migrations in `fireside_store/schema/versions/` and persists the shared data types from `fireside_models`.
+- Business services reach storage through the concrete repositories in `fireside_store`. Store owns the SQLite migrations in `fireside_store/schema/versions/` and persists the shared data types from `fireside_models`. Media blobs sit behind the kernel's `BlobStore` seam: `LocalFsBlobStore` on disk by default, or `S3BlobStore` (`storage.backend: s3`) for any S3-compatible endpoint (AWS S3, Cloudflare R2, MinIO), with the same content-addressed keys in the bucket.
 - Model calls happen outside write transactions. Integration tests and the architecture gate live in `backend/tests/`. The [backend guide](backend/AGENTS.md) describes the package graph, toolchain and test layout.
 
 ### Frontend
@@ -143,6 +143,7 @@ Replay and maintenance CLI, run against a workspace:
 fireside --home /path/to/workspace game export GAME_ID --view public --out public.json
 fireside --home /path/to/workspace module export VERSION_ID --out module.zip
 fireside --home /path/to/workspace media check
+fireside --home /path/to/workspace media migrate-s3   # backfill local blobs into the configured S3 bucket
 fireside --home /path/to/workspace index rebuild
 fireside --home /path/to/workspace doctor
 ```
@@ -154,6 +155,7 @@ fireside --home /path/to/workspace doctor
 - The model selected in `llm.slots.default` must support native tools. Every official `openai:` model uses the Responses API for every purpose and every `llm.thinking` setting. Its requests use `store=false` and replay the local history, encrypted reasoning included. `llm.thinking: false` sends the least reasoning the model accepts: `low` on `gpt-6.1-sol` and `gpt-6-astra`, `none` on `gpt-6-luna`. Every `openai_compatible:*` endpoint uses Chat Completions, even when it serves an OpenAI model name. A failed request is never resent through the other API.
 - For an authorized live tool check, set `FIRESIDE_SMOKE_OPENAI_KEY` and run `uv run --locked python scripts/smoke_openai_tools.py MODEL` from `backend/` once for each of `gpt-6.1-sol`, `gpt-6-astra` and `gpt-6-luna`. Each invocation goes through the Responses API with the provider's default reasoning and allows one request to execute the probe tool. It prints the adapter, the response ID, the request count and the tokens. An explicit setting can be checked separately with `--thinking on` or `--thinking off`.
 - Secrets go in environment variables or a local `secrets.yaml` with mode `0600`. Never commit them.
+- Media blob storage is chosen with `storage.backend: local | s3`. The S3 backend takes `storage.s3.bucket`, `endpoint_url` (null for AWS), `region`, `prefix`, `force_path_style` (MinIO) and optional `public_base_url`; with a public base, immutable WebP renditions answer `302` to the bucket or CDN while originals stay owner-only behind the backend. Credentials come from `FIRESIDE_STORAGE__S3__ACCESS_KEY_ID` / `FIRESIDE_STORAGE__S3__SECRET_ACCESS_KEY`, then YAML, then the standard AWS chain, and are registered for redaction. Switching an existing workspace: configure the bucket, run `fireside media migrate-s3` (idempotent, verifies every copied object), then set `storage.s3.fallback_local: false` to retire the local path; until then reads fall back to `blobs_dir`.
 
 ## Local material: `.data/`
 

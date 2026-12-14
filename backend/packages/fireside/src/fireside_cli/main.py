@@ -481,6 +481,40 @@ def media_check() -> None:
     _out([x.model_dump() for x in _run(body())])
 
 
+@media_app.command("migrate-s3")
+def media_migrate_s3() -> None:
+    """Backfill local media blobs into the configured S3 bucket, verifying every copied object.
+
+    Requires storage.backend: s3. Idempotent: objects already present with the same size are skipped. Run it
+    before turning storage.s3.fallback_local off; until then reads fall back to the local blobs directory.
+    """
+    from fireside_bootstrap.blob_migration import BackfillReport, migrate_blobs_to_s3
+
+    cfg = _settings()
+    if cfg.storage.backend != "s3":
+        typer.echo("storage.backend is not s3; configure the bucket before migrating", err=True)
+        raise typer.Exit(EXIT_USAGE)
+
+    async def body() -> BackfillReport:
+        async with _started(read_only=True) as c:
+            return await migrate_blobs_to_s3(c)
+
+    report = _run(body())
+    _out(
+        {
+            "scanned": report.scanned,
+            "copied": report.copied,
+            "skipped": report.skipped,
+            "bytes_copied": report.bytes_copied,
+            "derived_copied": report.derived_copied,
+            "derived_skipped": report.derived_skipped,
+            "failures": [{"ref": ref, "reason": reason} for ref, reason in report.failures],
+        }
+    )
+    if not report.ok:
+        raise typer.Exit(EXIT_FAILURE)
+
+
 @index_app.command("rebuild")
 def index_rebuild(
     full: bool = typer.Option(False, "--full", help="Empty the index and index every stored snapshot again"),
