@@ -18,15 +18,47 @@ You open the lobby, pick a sample module or one of your own, and choose AI GM or
 
 Hand your seat to an AI mid-game, or take one back from it — the new controller inherits the seat's full context. Pause and resume, and when the story ends, export the replay from the public view, a single seat's view, or the host's view.
 
+![The Story Table in Spring Pavilion. The GM sees the cast, a traveller speaking by the hearth and the scene controls.](assets/story-table.png)
+
 ## Run it locally
 
-Local development uses CPython 3.13, uv, Node and pnpm. From the repository root, start the offline service and the frontend:
+Install CPython 3.13, uv, Node and pnpm. Run the commands below from the repository root. Your workspace defaults to `~/.fireside`. Open the address printed by the development server, install a sample module in the lobby and choose your seats.
+
+### Play with your Codex login
+
+For personal play, install the [Codex CLI](https://developers.openai.com/codex/cli/) on your PATH and run `codex login` with a ChatGPT subscription that includes Codex. If you're already signed in, check with `codex login status`. You can play without a separate API key.
+
+Create `~/.fireside/config.yaml` with the following settings, or merge them into your configuration. Remove any `model: test` override. Choose a model available to your login, replacing all three occurrences of `gpt-6.1-sol` if needed.
+
+```yaml
+agents:
+  loop: codex
+llm:
+  providers:
+    openai: {kind: openai}
+  models:
+    openai:gpt-6.1-sol: {provider: openai, model: gpt-6.1-sol, tools: true}
+  slots:
+    default: openai:gpt-6.1-sol
+```
+
+Run `scripts/dev.sh`. The GM, Director, AI seats, workshop assistant and rule sandbox use Codex. Codex keeps seat conversations in its own local history. If you share the machine or have a global Codex `AGENTS.md`, set `CODEX_HOME` to a clean, private directory before login and keep it set when starting Fireside.
+
+### Try the offline demo
+
+With the default `pydantic_ai` engine, try the interface using scripted replies.
 
 ```bash
 FIRESIDE_MODEL=test scripts/dev.sh
 ```
 
-Open the frontend address printed in the terminal, install a sample module from the lobby and arrange the seats. For real play, copy [backend/config.example.yaml](backend/config.example.yaml) into your workspace, explicitly declare each provider and model, and set `llm.slots.default`. Credentials come from provider environment variables or the existing `secrets.yaml` file (mode `0600`), never the committed example. The example makes TypeSafe's Jev decision model the channel judge (`channel_judge`), which decides whether the GM takes the floor before the next queued speaker. Each judged turn sends a small public projection of the table to TypeSafe: the turn's text, the on-scene character names and the queue, the current scene with its latest public events, the adventure's title, lobby card text and rules title, and the game's GM persona. It needs `TYPESAFE_API_KEY`. Without the key at startup, or without `llm.decision_models`, the server picks a text model to judge instead: the fast model (`llm.slots.cheap`), else the main model (`llm.slots.default`). That model receives the same projection through its own provider, answers the same question, and reports its own uncalibrated scores. If Jev is picked but fails while you play, the GM takes the floor; no other model judges that turn. Your workspace lives in `~/.fireside` by default; there is no frontend Settings or database configuration fallback.
+### Private deployments and other providers
+
+Use [backend/config.example.yaml](backend/config.example.yaml) to configure provider endpoints, models and the default slot. Set `agents.roles.<role>.loop` to override the engine for one role. For HTTP providers, supply credentials through provider environment variables or `secrets.yaml` (mode `0600`). Codex runs under the server user's own CLI login. Keep personal credentials off shared servers.
+
+The **channel judge** decides when the GM should interrupt a speaking queue. It always uses a separate provider. The example selects TypeSafe Jev with `TYPESAFE_API_KEY`. Without that key or configuration at startup it selects the cheap text model, then the default if no cheap model is set. With only a Codex login, the judge lacks an API key and the GM takes the floor when a ruling is needed. A failing judge never switches providers mid-game.
+
+The judge receives the current turn, on-scene cast, queue, scene and recent public events, adventure title, lobby card text, rules title and GM persona. A text model reports self-assessed scores.
 
 ## Credits
 

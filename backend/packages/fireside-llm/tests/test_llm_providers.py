@@ -6,17 +6,19 @@ import json
 
 import httpx
 import pytest
+from tests.support.metered import run_metered
 from fireside_kernel.errors import DomainError, ErrorCode
 from fireside_llm._pai import MeteredModel, prompt_cache_key
 from fireside_models.ids import new_game_id, new_seat_id
-from fireside_models.llm import CallContext, Message, Purpose
+from fireside_models.llm import CallContext, Purpose
 from fireside_llm.secrets import InMemorySecretsStore
 from fireside_llm.config import LlmConfig, ModelConfig, ModelDefaults, ProviderConfig, RetryConfig
 from pydantic import BaseModel
 
 from tests.support.openai_responses import responses_reply
 
-MSGS = [Message(role="system", content="You are the narrator."), Message(role="user", content="Describe the tavern.")]
+INSTRUCTIONS = "You are the narrator."
+PROMPT = "Describe the tavern."
 CTX = CallContext(game_id="gam_1", job_id="job_1")
 
 
@@ -210,14 +212,14 @@ async def test_anthropic_ping_and_call(env, make_gateway, usage_rows):
     gw = make_gateway(anthropic_config(), secrets=secrets, transport=anthropic_server(calls))
     av = gw.adapters("anthropic").ping()
     assert av.ok
-    text, usage = await gw.call(Purpose.gm_turn, MSGS, ctx=CTX)
+    text, usage = await run_metered(gw, Purpose.gm_turn, PROMPT, instructions=INSTRUCTIONS, ctx=CTX)
     assert text == "The fog is thick." and usage.model == "anthropic:claude-sonnet-5-5"
     assert usage.cost_usd_micros == 50 * 2 + 10 * 10  # 2$/10$ per 1M
     body = json.loads(calls[-1].content)
     assert system_text(body) == "You are the narrator." and body["model"] == "claude-sonnet-5-5"
     assert body.get("thinking") is None
     assert "cache_control" not in json.dumps(body)
-    out, _ = await gw.call(Purpose.seat_turn, MSGS, ctx=CTX, output_schema=Out)
+    out, _ = await run_metered(gw, Purpose.seat_turn, PROMPT, instructions=INSTRUCTIONS, ctx=CTX, output_model=Out)
     assert out == Out(speech="Hello")
     assert (await usage_rows(env))[0].provider == "anthropic"
 
@@ -228,11 +230,11 @@ async def test_missing_key_unavailable(make_gateway):
     config.slots.default = ""
     gw = make_gateway(config, secrets=InMemorySecretsStore(), transport=anthropic_server([]))
     with pytest.raises(DomainError) as ei:
-        await gw.call(Purpose.gm_turn, MSGS, ctx=CTX)
+        await run_metered(gw, Purpose.gm_turn, PROMPT, instructions=INSTRUCTIONS, ctx=CTX)
     assert ei.value.code == ErrorCode.E_PROVIDER_UNAVAILABLE and ei.value.details["reason"] == "no_default_model"
     gw.router.set_defaults(ModelDefaults(default="anthropic:claude-sonnet-5-5"))
     with pytest.raises(DomainError) as ei:
-        await gw.call(Purpose.gm_turn, MSGS, ctx=CTX)
+        await run_metered(gw, Purpose.gm_turn, PROMPT, instructions=INSTRUCTIONS, ctx=CTX)
     assert ei.value.code == ErrorCode.E_PROVIDER_UNAVAILABLE and ei.value.details["reason"] == "missing_key"
     av = gw.adapters("anthropic").ping()
     assert not av.ok and av.detail == "missing_key"
@@ -252,7 +254,7 @@ async def test_openai_json_schema(make_gateway):
         secrets=InMemorySecretsStore({"openai": "sk-openai-abcdefgh"}),
         transport=httpx.MockTransport(handler),
     )
-    out, usage = await gw.call(Purpose.seat_turn, MSGS, ctx=CTX, output_schema=Out)
+    out, usage = await run_metered(gw, Purpose.seat_turn, PROMPT, instructions=INSTRUCTIONS, ctx=CTX, output_model=Out)
     assert out.speech == "OK" and usage.tokens_in == 120
     assert seen[0]["text"]["format"]["type"] == "json_schema"
     # Provider defaults first: omit the output limit, the reasoning effort and prompt_cache_key by default.
@@ -281,7 +283,9 @@ async def test_openai_compatible_explicit_models_and_offline(env, make_gateway, 
     local = {s.id: s for s in gw.catalog.specs() if s.local}
     assert set(local) == {"ollama:qwen2.5:7b", "ollama:llama3:8b"}
     assert all(s.price_in == 0 and s.local for s in local.values())
-    out, usage = await gw.call(Purpose.rule_sandbox, MSGS, ctx=CTX, output_schema=Out)
+    out, usage = await run_metered(
+        gw, Purpose.rule_sandbox, PROMPT, instructions=INSTRUCTIONS, ctx=CTX, output_model=Out
+    )
     assert out.speech == "Local reply" and usage.cost_usd_micros == 0 and usage.model == "ollama:qwen2.5:7b"
     sent = json.dumps(state["bodies"][0]["messages"], ensure_ascii=False)
     assert "speech" in sent and "schema" in sent.lower()
@@ -289,7 +293,7 @@ async def test_openai_compatible_explicit_models_and_offline(env, make_gateway, 
     assert "tools" not in state["bodies"][0]
     state["down"] = True
     with pytest.raises(DomainError) as ei:
-        await gw.call(Purpose.rule_sandbox, MSGS, ctx=CTX)
+        await run_metered(gw, Purpose.rule_sandbox, PROMPT, instructions=INSTRUCTIONS, ctx=CTX)
     assert ei.value.code == ErrorCode.E_PROVIDER_UNAVAILABLE
     assert ei.value.details["reason"] == "unreachable" and ei.value.details["provider"] == "openai_compatible:ollama"
     await gw.catalog.refresh_availability()
@@ -315,7 +319,7 @@ async def test_429_backoff_then_rejected(env, make_gateway, usage_rows):
     )
     t0 = env.clock.now()
     with pytest.raises(DomainError) as ei:
-        await gw.call(Purpose.gm_turn, MSGS, ctx=CTX)
+        await run_metered(gw, Purpose.gm_turn, PROMPT, instructions=INSTRUCTIONS, ctx=CTX)
     assert ei.value.code == ErrorCode.E_PROVIDER_REJECTED and ei.value.details["status"] == 429
     assert len(hits) == 4 and sleeps == [1.0, 2.0, 4.0]
     assert (env.clock.now() - t0).total_seconds() == 7.0
@@ -341,7 +345,7 @@ async def test_backoff_releases_concurrency_slot(env, make_gateway):
         sleep=lambda s: slot_free.append(not gw.limiter._sem("anthropic").locked()),
     )
     gw.limiter.set_limit("anthropic", 1)
-    text, _ = await gw.call(Purpose.gm_turn, MSGS, ctx=CTX)
+    text, _ = await run_metered(gw, Purpose.gm_turn, PROMPT, instructions=INSTRUCTIONS, ctx=CTX)
     assert text == "ok"
     assert slot_free == [True]
 
@@ -364,7 +368,7 @@ async def test_http_timeout_leaves_room_to_retry(env, make_gateway, usage_rows):
         transport=httpx.MockTransport(handler),
         sleep=lambda s: (sleeps.append(s), env.clock.tick(s)),
     )
-    text, _ = await gw.call(Purpose.gm_turn, MSGS, ctx=CTX, timeout_s=0.5)
+    text, _ = await run_metered(gw, Purpose.gm_turn, PROMPT, instructions=INSTRUCTIONS, ctx=CTX, timeout_s=0.5)
     assert text == "ok" and len(hits) == 2 and sleeps == [1.0]
     assert (await usage_rows(env))[0].outcome == "ok"
 
@@ -382,7 +386,7 @@ async def test_compatible_endpoint_does_not_send_env_org_headers(env, make_gatew
     cfg = compatible_config("thirdparty", "https://thirdparty.example/v1", "m1", retry=RetryConfig(jitter=0))
     gw = make_gateway(cfg, transport=httpx.MockTransport(handler))
     ctx = CallContext(game_id="gam_1", job_id="job_1", model_override="thirdparty:m1")
-    await gw.call(Purpose.rule_sandbox, MSGS, ctx=ctx, output_schema=Out)
+    await run_metered(gw, Purpose.rule_sandbox, PROMPT, instructions=INSTRUCTIONS, ctx=ctx, output_model=Out)
     assert seen
     for headers in seen:
         assert "openai-organization" not in headers and "openai-project" not in headers
@@ -403,7 +407,7 @@ async def test_compatible_endpoint_without_key_omits_authorization_and_surfaces_
     gw = make_gateway(cfg, transport=httpx.MockTransport(handler))
     ctx = CallContext(game_id="gam_1", model_override="remote:m1")
     with pytest.raises(DomainError) as caught:
-        await gw.call(Purpose.gm_turn, MSGS, ctx=ctx)
+        await run_metered(gw, Purpose.gm_turn, PROMPT, instructions=INSTRUCTIONS, ctx=ctx)
     assert caught.value.code == ErrorCode.E_PROVIDER_REJECTED and caught.value.details["status"] == 401
     assert seen_headers and "authorization" not in seen_headers[0]
 
@@ -428,7 +432,7 @@ async def test_retry_after_honored_and_capped(make_gateway):
         transport=httpx.MockTransport(handler),
         sleep=sleeps.append,
     )
-    text, _ = await gw.call(Purpose.gm_turn, MSGS, ctx=CTX)
+    text, _ = await run_metered(gw, Purpose.gm_turn, PROMPT, instructions=INSTRUCTIONS, ctx=CTX)
     assert text == "ok" and sleeps == [7.0, 30.0]
 
 
@@ -446,7 +450,7 @@ async def test_rejected_no_retry_and_redacted(make_gateway):
         sleep=sleeps.append,
     )
     with pytest.raises(DomainError) as ei:
-        await gw.call(Purpose.gm_turn, MSGS, ctx=CTX)
+        await run_metered(gw, Purpose.gm_turn, PROMPT, instructions=INSTRUCTIONS, ctx=CTX)
     assert ei.value.code == ErrorCode.E_PROVIDER_REJECTED and not sleeps
     assert key not in json.dumps(ei.value.details, ensure_ascii=False)
 
@@ -526,11 +530,13 @@ async def test_anthropic_caches_static_instructions_tools_and_table_history_only
         secrets=InMemorySecretsStore({"anthropic": "sk-ant-secret-123456"}),
         transport=anthropic_server(calls),
     )
-    _, usage = await gateway.call(
+    _, usage = await run_metered(
+        gateway,
         Purpose.gm_turn,
-        MSGS,
+        PROMPT,
+        instructions=INSTRUCTIONS,
         ctx=CallContext(game_id="gam_one", seat_id="seat_one", model_override="openai:gpt-4.1-mini"),
-        output_schema=Out,
+        output_model=Out,
     )
     assert usage.model == "anthropic:claude-sonnet-5-5"
     body = json.loads(calls[-1].content)

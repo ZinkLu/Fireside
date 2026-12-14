@@ -6,18 +6,15 @@ import asyncio
 
 import httpx
 import pytest
+from tests.support.metered import run_metered
 from fireside_llm._pai import METERING_OBSERVER, MeteredModel, Metering, get_current_metering
 from fireside_llm.config import LlmConfig, ModelConfig, ModelDefaults, ProviderConfig
 from fireside_llm.secrets import InMemorySecretsStore
 from fireside_llm.testing import TestProviderControl
-from fireside_models.llm import CallContext, Message, Purpose
+from fireside_models.llm import CallContext, Purpose
 from fireside_llmkit import pool as pool_module
 
 CTX = CallContext(game_id="gam_scope", seat_id="seat_gm")
-
-
-def _messages(prompt: str) -> list[Message]:
-    return [Message(role="system", content="You are the narrator."), Message(role="user", content=prompt)]
 
 
 def _holds_metering(obj: object) -> bool:
@@ -59,14 +56,14 @@ async def test_concurrent_calls_on_one_shared_model_are_each_metered_on_their_ow
     gateway = make_gateway()
     TestProviderControl.register_responder(Purpose.gm_turn, lambda messages, seed: "Short.")
     TestProviderControl.register_responder(Purpose.gm_prep, lambda messages, seed: "A much longer reply. " * 40)
-    beat, prep = _messages("The bell tolls."), _messages("Plan the next scene in detail. " * 30)
+    beat, prep = "The bell tolls.", "Plan the next scene in detail. " * 30
     alone = [
-        (await gateway.call(Purpose.gm_turn, beat, ctx=CTX))[1],
-        (await gateway.call(Purpose.gm_prep, prep, ctx=CTX))[1],
+        (await run_metered(gateway, Purpose.gm_turn, beat, ctx=CTX))[1],
+        (await run_metered(gateway, Purpose.gm_prep, prep, ctx=CTX))[1],
     ]
     TestProviderControl.latency(50)
     together = await asyncio.gather(
-        gateway.call(Purpose.gm_turn, beat, ctx=CTX), gateway.call(Purpose.gm_prep, prep, ctx=CTX)
+        run_metered(gateway, Purpose.gm_turn, beat, ctx=CTX), run_metered(gateway, Purpose.gm_prep, prep, ctx=CTX)
     )
     assert [(u.tokens_in, u.tokens_out) for _, u in together] == [(u.tokens_in, u.tokens_out) for u in alone]
     assert alone[0].tokens_out < alone[1].tokens_out
@@ -120,7 +117,7 @@ async def test_provider_clients_are_pooled_across_calls_and_replaced_when_the_ke
     secrets = InMemorySecretsStore({"local": "key-one"})
     gateway = make_gateway(_compatible(), secrets=secrets, transport=httpx.MockTransport(respond))
     for purpose in (Purpose.gm_turn, Purpose.seat_turn, Purpose.gm_turn):
-        text, _ = await gateway.call(purpose, _messages("Hello."), ctx=CTX)
+        text, _ = await run_metered(gateway, purpose, "Hello.", ctx=CTX)
         assert text == "Hi."
     # Three calls of two purposes went through one client and one model.
     assert len(built) == 1 and keys == ["Bearer key-one"] * 3
@@ -138,7 +135,7 @@ async def test_provider_clients_are_pooled_across_calls_and_replaced_when_the_ke
 
     monkeypatch.setattr(gateway.models.http, "_retire", retire_now)
     secrets.set("local", "key-two")
-    await gateway.call(Purpose.gm_turn, _messages("Hello again."), ctx=CTX)
+    await run_metered(gateway, Purpose.gm_turn, "Hello again.", ctx=CTX)
     second = gateway.models.http.current("openai_compatible:local")
     assert second is not None and second.client is not first.client and len(built) == 2
     assert keys[-1] == "Bearer key-two" and gateway.model(gateway.resolve_model(Purpose.gm_turn, CTX)) is not model
@@ -157,7 +154,7 @@ async def test_provider_clients_are_pooled_across_calls_and_replaced_when_the_ke
         return _chat_reply(request)
 
     gateway.adapters.transport = httpx.MockTransport(respond_swapped)
-    await gateway.call(Purpose.gm_turn, _messages("Hello once more."), ctx=CTX)
+    await run_metered(gateway, Purpose.gm_turn, "Hello once more.", ctx=CTX)
     third = gateway.models.http.current("openai_compatible:local")
     assert third is not None and third.client is not second.client and len(built) == 3
     assert swapped == ["/v1/chat/completions"] and len(keys) == 4
@@ -178,5 +175,5 @@ async def test_a_missing_key_fails_the_call_before_any_client_is_built(make_gate
     )
     gateway = make_gateway(config, transport=httpx.MockTransport(_chat_reply))
     with pytest.raises(Exception, match="Configure the provider credential"):
-        await gateway.call(Purpose.gm_turn, _messages("Hello."), ctx=CTX)
+        await run_metered(gateway, Purpose.gm_turn, "Hello.", ctx=CTX)
     assert built == []

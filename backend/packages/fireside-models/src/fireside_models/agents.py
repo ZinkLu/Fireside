@@ -14,11 +14,10 @@ from fireside_models.ids import AgentTraceId, GameId, SeatId
 logger = logging.getLogger(__name__)
 
 AgentRole = Literal["gm", "player", "npc", "authoring_assistant"]
-ROLES: Final[tuple[str, ...]] = get_args(AgentRole)
+ROLES: Final[tuple[AgentRole, ...]] = get_args(AgentRole)
 TraceOutcome = Literal["ok", "failed", "cancelled"]
 
-# Loop identifiers are checked against the implementation registry on import.
-LoopName = Literal["pydantic_ai"]
+LoopName = Literal["pydantic_ai", "codex"]
 
 
 class ConversationWindow(FrozenModel):
@@ -48,8 +47,6 @@ class HarnessSettings(BaseModel):
         le=10_000_000,
         description="Absolute history size in tokens that also triggers compaction; the lower threshold wins",
     )
-    # Older role configurations include this setting for the former in-run tool-result tier.
-    compact_keep_tool_pairs: int = Field(3, ge=0, le=50, description="Legacy in-run tool-result retention setting")
     compact_keep_messages: int = Field(
         8, ge=2, le=100, description="Recent messages to preserve verbatim during summarization"
     )
@@ -138,15 +135,6 @@ class LoopStatus(FrozenModel):
     detail: str = ""
 
 
-class LoopInfo(FrozenModel):
-    "Metadata for a registered engine."
-
-    name: str
-    title: str
-    description: str
-    module: str
-
-
 __all__ = [
     "ROLES",
     "AgentRole",
@@ -158,5 +146,4 @@ __all__ = [
     "TraceOutcome",
     "LoopAuth",
     "LoopStatus",
-    "LoopInfo",
 ]

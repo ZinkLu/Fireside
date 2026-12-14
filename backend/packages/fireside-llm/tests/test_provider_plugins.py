@@ -8,10 +8,11 @@ import textwrap
 
 import httpx
 import pytest
+from tests.support.metered import run_metered
 from fireside_llm.config import LlmConfig, ModelConfig, ProviderConfig, RetryConfig
 from fireside_llm.providers import ProviderPlugin, discover_provider_plugins
 from fireside_llm.secrets import InMemorySecretsStore
-from fireside_models.llm import CallContext, Message, Purpose
+from fireside_models.llm import CallContext, Purpose
 
 MODULE = "acme_fireside_plugin"
 
@@ -91,7 +92,8 @@ ENTRY_POINTS = {
     """,
 }
 
-MSGS = [Message(role="system", content="You are the narrator."), Message(role="user", content="Describe the hall.")]
+INSTRUCTIONS = "You are the narrator."
+PROMPT = "Describe the hall."
 
 
 @pytest.fixture
@@ -147,7 +149,9 @@ async def test_plugin_model_is_routed_metered_and_retried(installed_plugin, env,
     assert "acme" in gateway.adapters.providers() and "acme-lazy" not in gateway.adapters.providers()
     assert {"acme", "acme-lazy"} <= set(gateway.adapters.plugins)
 
-    text, usage = await gateway.call(Purpose.gm_turn, MSGS, ctx=CallContext(game_id="gam_1"))
+    text, usage = await run_metered(
+        gateway, Purpose.gm_turn, PROMPT, instructions=INSTRUCTIONS, ctx=CallContext(game_id="gam_1")
+    )
 
     assert text == "echo" and gateway.sleeps == [2.0]
     assert (usage.model, usage.tokens_in, usage.tokens_out, usage.cost_usd_micros) == ("acme:echo", 1000, 200, 6000)
@@ -161,6 +165,8 @@ async def test_plugin_model_is_routed_metered_and_retried(installed_plugin, env,
     assert ("model", context, "acme:echo") in seen
     assert [entry for entry in seen if entry[0] == "request"] == [("request", "gm_turn")] * 2
     # A later call reuses the plugin's model; its requests answer for that call.
-    text, _ = await gateway.call(Purpose.gm_prep, MSGS, ctx=CallContext(game_id="gam_1"))
+    text, _ = await run_metered(
+        gateway, Purpose.gm_prep, PROMPT, instructions=INSTRUCTIONS, ctx=CallContext(game_id="gam_1")
+    )
     assert text == "echo" and [entry[0] for entry in seen].count("model") == 1
     assert seen[-1] == ("request", "gm_prep")

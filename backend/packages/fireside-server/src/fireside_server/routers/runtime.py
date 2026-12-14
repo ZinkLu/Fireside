@@ -8,6 +8,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
 
+from fireside_models.agents import LoopName
 from fireside_models.ids import GameId, SeatId, WorldId
 from fireside_models.llm import UsageQuery, UsageRecord
 from fireside_server.container import ServerContainer
@@ -18,6 +19,7 @@ router = APIRouter(tags=["runtime"], dependencies=[Depends(owner_only)])
 
 
 class PolicyOut(BaseModel):
+    authoring_loop: LoopName
     test_model: bool
     max_upload_mb: float
 
@@ -30,7 +32,11 @@ async def models(c: ServerContainer = Depends(get_container)) -> list[dict[str, 
 
 @router.get("/runtime/policy", operation_id="runtime_policy")
 async def policy(c: ServerContainer = Depends(get_container)) -> PolicyOut:
-    return PolicyOut(test_model=c.config.llm.test_mode, max_upload_mb=c.config.media.max_upload_mb)
+    return PolicyOut(
+        authoring_loop=c.config.agents.loop_for("authoring_assistant"),
+        test_model=c.config.llm.test_mode,
+        max_upload_mb=c.config.media.max_upload_mb,
+    )
 
 
 @router.get("/usage", operation_id="runtime_usage")

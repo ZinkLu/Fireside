@@ -198,17 +198,6 @@ def _flatten_response_part(part: object) -> Message | None:
     return None
 
 
-def split_messages(messages: Sequence[Message]) -> tuple[str | None, str | None, list[ModelMessage]]:
-    """Separate system instructions, the latest prompt and prior history."""
-    system = [m.content for m in messages if m.role == "system"]
-    rest = [m for m in messages if m.role != "system"]
-    prompt: str | None = None
-    if rest and rest[-1].role == "user":
-        prompt = rest[-1].content
-        rest = rest[:-1]
-    return ("\n\n".join(system) or None), prompt, native_history(rest)
-
-
 def native_history(messages: Sequence[Message]) -> list[ModelMessage]:
     """Project prior conversation turns into their native model roles."""
     history: list[ModelMessage] = []
@@ -907,5 +896,4 @@ __all__ = [
     "metered",
     "output_spec",
     "prompt_cache_key",
-    "split_messages",
 ]

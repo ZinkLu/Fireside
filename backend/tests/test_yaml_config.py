@@ -384,7 +384,7 @@ def test_config_rejects_removed_agent_loop(tmp_path):
     with pytest.raises(ValidationError) as caught:
         load_settings([source], home=tmp_path)
     detail = str(caught.value.details)
-    assert "agents.loop" in detail and "antigravity" in detail and "Unknown agent loop" in detail
+    assert "agents.loop" in detail and "pydantic_ai" in detail and "codex" in detail
 
 
 def test_operational_configuration_routes_are_deleted(client):

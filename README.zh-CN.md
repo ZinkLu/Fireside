@@ -18,15 +18,47 @@
 
 游戏中途可以把座位交给 AI，也可以从 AI 手中接回——新的控制者继承该座位的全部上下文。可以暂停和继续；故事结束后，可按公开视角、单个座位视角或房主视角导出回放。
 
+![《春风亭·雪夜刀》的故事牌桌。GM 可以看到在场人物、炉边说话的旅人和场景控制。](assets/story-table.png)
+
 ## 在本地运行
 
-本地开发使用 CPython 3.13、uv、Node 与 pnpm。在仓库根目录启动离线服务与前端：
+安装 CPython 3.13、uv、Node 与 pnpm。以下命令都在仓库根目录运行，工作区默认为 `~/.fireside`。启动后打开终端显示的前端地址，在大厅安装示例模组并安排座位。
+
+### 使用 Codex 登录开局
+
+个人游玩时，安装 [Codex CLI](https://developers.openai.com/codex/cli/) 并确保能在终端执行 `codex`。运行 `codex login`，用包含 Codex 的 ChatGPT 订阅登录。已登录可用 `codex login status` 确认。无需单独申请 API 密钥就能开局。
+
+创建 `~/.fireside/config.yaml` 并填入以下内容，或将这些设置合并到已有配置中。移除 `model: test` 覆盖项。选择当前账号可用的模型，如需更换，请一起替换三处 `gpt-6.1-sol`。
+
+```yaml
+agents:
+  loop: codex
+llm:
+  providers:
+    openai: {kind: openai}
+  models:
+    openai:gpt-6.1-sol: {provider: openai, model: gpt-6.1-sol, tools: true}
+  slots:
+    default: openai:gpt-6.1-sol
+```
+
+运行 `scripts/dev.sh`。GM、导演、AI 座位、工坊助手和规则沙盒都会使用 Codex。座位对话保存在 Codex 自己的本地历史中。多人共用电脑或配置了全局 Codex `AGENTS.md` 时，请在登录前将 `CODEX_HOME` 设为干净的私有目录，启动炉边时保留这一设置。
+
+### 离线体验
+
+使用默认的 `pydantic_ai` 引擎和固定回复体验界面。
 
 ```bash
 FIRESIDE_MODEL=test scripts/dev.sh
 ```
 
-打开终端显示的前端地址，在大厅安装示例模组并安排座位。真实试玩请把 [backend/config.example.yaml](backend/config.example.yaml) 复制到工作区，显式声明每个服务与模型，并设置 `llm.slots.default`。密钥来自服务对应的环境变量或现有的 `secrets.yaml` 文件（权限 `0600`），不要写入提交的示例。示例以 TypeSafe 的 Jev 决策模型作为频道裁判（`channel_judge`），由它判断 GM 是否在下一位排队发言者之前接过发言权。每次裁判都会把牌桌的一份精简公开投影发送给 TypeSafe：这一轮发言的文本、在场角色名与发言队列、当前场景及其最近的公开事件、模组的标题、大厅卡片文字和规则标题，以及本局的 GM 人设。它需要 `TYPESAFE_API_KEY`。启动时没有该密钥或没有 `llm.decision_models` 时，服务会改选一个文本模型来裁判：优先用快速模型（`llm.slots.cheap`），没有则用主模型（`llm.slots.default`）。该模型通过它自己的服务收到同样的投影，回答同一个问题，并给出它自评、未经校准的分数。如果选中的是 Jev 而它在游戏中出错，GM 接过发言权；这一轮不会改由其他模型裁判。工作区默认位于 `~/.fireside`；前端没有设置页，也不会回退读取数据库配置。
+### 私有部署与其他服务
+
+参照 [backend/config.example.yaml](backend/config.example.yaml) 配置服务端点、模型和默认槽位。可用 `agents.roles.<role>.loop` 为单个角色指定引擎。HTTP 服务密钥通过对应的环境变量或 `secrets.yaml`（权限 `0600`）提供。Codex 使用运行服务的系统用户自己的 CLI 登录。请勿将个人凭据放到共享服务器上。
+
+**频道裁判**决定 GM 何时打断发言队列，始终使用独立的服务。示例配置使用 TypeSafe Jev，需要 `TYPESAFE_API_KEY`。启动时缺少该密钥或未配置决策模型，就选择快速文本模型，未设置快速模型则选择默认模型。如果只有 Codex 登录，裁判缺少 API 密钥，遇到需要裁判的情况时由 GM 接过发言权。裁判调用失败时不会临时切换服务。
+
+裁判收到的内容包括本轮发言、在场角色、发言队列、场景和最近的公开事件、模组标题、大厅卡片文字、规则标题及 GM 人设。文本模型给出的分数是自评结果。
 
 ## 致谢
 

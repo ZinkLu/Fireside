@@ -1,7 +1,7 @@
 import authoringStyles from "./authoring.module.css";
 import type { AgentLoopName } from "@fireside/api-client";
 
-const NAMES: Record<AgentLoopName, string> = { pydantic_ai: "Pydantic AI" };
+const NAMES: Record<AgentLoopName, string> = { pydantic_ai: "Pydantic AI", codex: "Codex" };
 
 /** Small engine marks stay legible in both the drawer and the session list. */
 export function AgentEngineBadge({ loop }: { loop: AgentLoopName }) {

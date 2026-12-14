@@ -10087,6 +10087,14 @@
       },
       "PolicyOut": {
         "properties": {
+          "authoring_loop": {
+            "type": "string",
+            "enum": [
+              "pydantic_ai",
+              "codex"
+            ],
+            "title": "Authoring Loop"
+          },
           "test_model": {
             "type": "boolean",
             "title": "Test Model"
@@ -10098,6 +10106,7 @@
         },
         "type": "object",
         "required": [
+          "authoring_loop",
           "test_model",
           "max_upload_mb"
         ],

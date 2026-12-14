@@ -51,6 +51,10 @@ class Router:
         )
 
     def resolve(self, purpose: Purpose | str, ctx: CallContext) -> ModelSpec:
+        return self.pick(self.selected_id(purpose, ctx))
+
+    def selected_id(self, purpose: Purpose | str, ctx: CallContext) -> str:
+        """Apply model precedence independently of the credentials used by a particular runtime."""
         p = as_purpose(purpose)
         if p in DECISION_PURPOSES:
             # Checked before any forced model: a decision purpose is answered only through Gateway.decide, whose
@@ -59,32 +63,28 @@ class Router:
                 f"{p.value} is answered only through the gateway's decision route and has no text model",
                 {"purpose": p.value, "key": f"llm.decision_models.{p.value}"},
             )
-        if self.policy.force_model:
-            return self.pick(self.policy.force_model)
-        if ctx.model_override:
-            return self.pick(ctx.model_override)
-        purpose_model = self.policy.purposes.get(p)
-        if purpose_model:
-            return self.pick(purpose_model)
-        spec = self._slot(ModelSlot.default)
-        logger.debug("resolve %s → %s", p, spec.id)
-        return spec
+        return (
+            self.policy.force_model
+            or ctx.model_override
+            or self.policy.purposes.get(p)
+            or self._slot_id(ModelSlot.default)
+        )
 
     def effective_defaults(self) -> ModelDefaults:
         out: dict[str, str] = {}
         for slot in (ModelSlot.default, ModelSlot.cheap):
             try:
-                out[slot.value] = self._slot(slot).id
+                out[slot.value] = self.pick(self._slot_id(slot)).id
             except ProviderError:
                 out[slot.value] = ""
         return ModelDefaults.model_validate(out)
 
-    def _slot(self, slot: ModelSlot) -> ModelSpec:
+    def _slot_id(self, slot: ModelSlot) -> str:
         configured = getattr(self.policy.defaults, slot.value)
         if configured:
-            return self.pick(configured)
+            return configured
         if slot == ModelSlot.cheap and self.policy.defaults.default:
-            return self.pick(self.policy.defaults.default)
+            return self.policy.defaults.default
         raise _unavailable("", None, "no_default_model", slot=slot.value, key=f"llm.slots.{slot.value}")
 
     def pick(self, model_id: str) -> ModelSpec:

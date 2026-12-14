@@ -8,6 +8,7 @@ import json
 
 import httpx
 import pytest
+from tests.support.metered import run_metered
 from fireside_kernel.errors import ErrorCode, ProviderError, ValidationError
 from fireside_llmkit.sdk import openai_model
 from pydantic import BaseModel
@@ -18,7 +19,7 @@ from pydantic_ai.providers.openai import OpenAIProvider
 from fireside_llm import _pai
 from fireside_llm.config import LlmConfig, ModelConfig, ModelDefaults, ProviderConfig
 from fireside_llm.secrets import InMemorySecretsStore
-from fireside_models.llm import DECISION_PURPOSES, CallContext, Message, Purpose
+from fireside_models.llm import DECISION_PURPOSES, CallContext, Purpose
 from tests.support.openai_responses import REASONING_EFFORT, THINKING, THINKING_IDS, function_call, responses_reply
 
 
@@ -99,11 +100,12 @@ async def test_responses_streams_native_output_and_meters_cached_input(make_gate
         transport=httpx.MockTransport(reply),
     )
     chunks = []
-    out, usage = await gw.call(
+    out, usage = await run_metered(
+        gw,
         Purpose.rule_sandbox,
-        [Message(role="user", content="Rule.")],
+        "Rule.",
         ctx=CallContext(),
-        output_schema=Ruling,
+        output_model=Ruling,
         max_tokens=256,
         on_output=chunks.append,
     )
@@ -210,7 +212,7 @@ async def test_responses_rejection_stays_on_responses_and_surfaces_the_redacted_
         official_config(), secrets=InMemorySecretsStore({"openai": key}), transport=httpx.MockTransport(reject)
     )
     with pytest.raises(ProviderError, match=code) as caught:
-        await gw.call(Purpose.gm_turn, [Message(role="user", content="Begin.")], ctx=CallContext())
+        await run_metered(gw, Purpose.gm_turn, "Begin.", ctx=CallContext())
     assert paths == ["/v1/responses"] and gw.sleeps == []
     assert caught.value.code == ErrorCode.E_PROVIDER_REJECTED and caught.value.details["status"] == status
     assert key not in caught.value.message and key not in caught.value.details["provider_message"]
@@ -226,7 +228,7 @@ async def test_a_compatible_endpoint_failure_stays_on_chat_completions(make_gate
 
     gw = compatible_gateway(make_gateway, "gpt-6.1-sol", fail)
     with pytest.raises(ProviderError) as caught:
-        await gw.call(Purpose.gm_turn, [Message(role="user", content="Begin.")], ctx=CallContext())
+        await run_metered(gw, Purpose.gm_turn, "Begin.", ctx=CallContext())
     retries = gw.retry_policy.max_retries if transient else 0
     assert paths == ["/v1/chat/completions"] * (1 + retries) and len(gw.sleeps) == retries
     details = caught.value.details
@@ -259,9 +261,7 @@ async def test_rejection_after_a_stream_opens_preserves_the_cause_and_does_not_r
     )
     chunks = []
     with pytest.raises(ProviderError, match="Check the requested tool") as caught:
-        await gw.call(
-            Purpose.gm_turn, [Message(role="user", content="Begin.")], ctx=CallContext(), on_output=chunks.append
-        )
+        await run_metered(gw, Purpose.gm_turn, "Begin.", ctx=CallContext(), on_output=chunks.append)
     assert chunks and caught.value.code == ErrorCode.E_PROVIDER_REJECTED
     assert paths == ["/v1/responses"] and not gw.sleeps
 
