@@ -238,7 +238,7 @@ async def test_no_ai_seat_receives_what_the_gm_prepares_from(bench, monkeypatch)
     async with bench.env.read():
         game = await bench.games.game(game.id)
         content = (await bench.games.version(game)).content
-        frozen = await bench.turns.gm_instructions(game, content, list(seats.values()))
+        frozen = await bench.turns.narrator_instructions(game, content, list(seats.values()))
     # The material is really there for the GM: its frozen reference holds the premise and the bound rules, and the
     # brief and the notes sit on the table.
     reference = frozen_reference(frozen)
@@ -251,7 +251,7 @@ async def test_no_ai_seat_receives_what_the_gm_prepares_from(bench, monkeypatch)
         raise AssertionError("An AI seat's instructions read the GM's frozen reference.")
 
     monkeypatch.setattr(TurnService, "reference", compile_for_gm)
-    monkeypatch.setattr(TurnService, "gm_instructions", compile_for_gm)
+    monkeypatch.setattr(TurnService, "narrator_instructions", compile_for_gm)
     seen = _seat_requests()
     async with bench.env.write():
         await bench.table.set_scene(game.id, add_members=[seats["Oren"].id])

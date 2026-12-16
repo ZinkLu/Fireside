@@ -1,11 +1,11 @@
 """Read an AI turn's public output: the blocks it marks with protocol tags, parsed as they stream.
 
-Every AI role that speaks on the main stage marks what the table may read. The front-stage GM writes its narration in
-`<narration>...</narration>`. An AI seat, and a figure the GM voices, writes `<speech>...</speech>` for what the
-character says aloud and `<action>...</action>` for what it visibly does, interleaved in the order things happen. Only
-the content of a block the role may write is public. Everything else the model writes, before, between and after its
-blocks and its tool calls, is private working text that no draft, event or replay shows, and the tags never reach the
-table either: a block's content is clean Markdown.
+Every AI role that speaks on the main stage marks what the table may read. The front-stage Narrator writes its narration
+in `<narration>...</narration>`. An AI seat, and a figure the Narrator voices, writes `<speech>...</speech>` for what
+the character says aloud and `<action>...</action>` for what it visibly does, interleaved in the order things happen.
+Only the content of a block the role may write is public. Everything else the model writes, before, between and after
+its blocks and its tool calls, is private working text that no draft, event or replay shows, and the tags never reach
+the table either: a block's content is clean Markdown.
 
 The parser reads one text part of one model response, chunk by chunk, and holds back only a trailing fragment that may
 still grow into a tag. Every view of it is therefore clean, its blocks only ever grow, and any split of the same text
@@ -17,7 +17,7 @@ Malformed output is read as follows:
 - Every protocol tag ends the open block. Only a complete opening tag begins a new one, so a block whose closing tag is
   missing ends where the next tag stands, and the last one ends with its text part.
 - A closing tag ends the open block whichever kind it names; with no block open it is stray and dropped.
-- The content of a block of a kind the role may not write, such as a GM's `<speech>` or a seat's `<narration>`, is
+- The content of a block of a kind the role may not write, such as a Narrator's `<speech>` or a seat's `<narration>`, is
   dropped together with its tags.
 - Whatever a tag holds between its name and its ">" (whitespace, line breaks, attributes) is dropped with it, and a
   self-closing tag is dropped whole.
@@ -37,7 +37,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Final, Literal
 
-#: The kinds of public block: the GM's narration, a character's speech and action.
+#: The kinds of public block: the Narrator's narration, a character's speech and action.
 BlockKind = Literal["narration", "speech", "action"]
 #: One public block: its kind and its clean Markdown content.
 Block = tuple[BlockKind, str]
@@ -46,7 +46,7 @@ SegmentKind = Literal["speech", "action"]
 #: One block of a character's line: speech or action and its clean Markdown content.
 Segment = tuple[SegmentKind, str]
 
-#: What the front-stage GM publishes: its narration.
+#: What the front-stage Narrator publishes: its narration.
 NARRATION: Final[frozenset[BlockKind]] = frozenset({"narration"})
 #: What a character publishes, an AI seat or a figure the GM voices: what it says and what it does.
 CHARACTER: Final[frozenset[BlockKind]] = frozenset({"speech", "action"})

@@ -1,7 +1,7 @@
 """Deterministic table responses for the offline provider.
 
 Like a real model's, each offline reply carries a working note outside its tags, which the table never shows: only
-the content of the GM's narration blocks and a character's speech and action blocks is public.
+the content of the Narrator's narration blocks and a character's speech and action blocks is public.
 """
 
 import json
@@ -10,21 +10,21 @@ from collections.abc import Sequence
 from fireside_llm.testing import TestProviderControl
 from fireside_models.llm import DecisionRequest, Message, Purpose
 
-#: The offline GM's beat: a private note, then its narration in the tag the table publishes.
-GM_NARRATION = (
+#: The offline Narrator's beat: a private note, then its narration in the tag the table publishes.
+NARRATOR_NARRATION = (
     "Checking who holds the floor before I narrate.\n"
     "<narration>The passage opens ahead.\n\nCold air drifts up from below. What do you examine first?</narration>"
 )
-#: An unseated figure's line, as a voice fork of the GM's session answers in a character's tags.
+#: An unseated figure's line, as a voice fork of the Narrator's session answers in a character's tags.
 VOICE_REPLY = (
     "The figure only knows the path.\n"
     "<action>Looks up from the shadows.</action>\n<speech>You are not the first to come this way.</speech>"
 )
 
 
-def _gm(messages: Sequence[Message], seed: int) -> str:
+def _narrator(messages: Sequence[Message], seed: int) -> str:
     try:
-        # A beat's prompt comes first; the GM's notebook, when it holds text, follows it as my_note.
+        # A beat's prompt comes first; the host's notebook, when it holds text, follows it as my_note.
         beat, _ = json.JSONDecoder().raw_decode(messages[-1].content)
     except ValueError:
         beat = None
@@ -33,11 +33,11 @@ def _gm(messages: Sequence[Message], seed: int) -> str:
         seats = [s["name"] for s in scene.get("on_scene", ()) if isinstance(s, dict) and "name" in s]
         if seats:
             return json.dumps({"tool_name": "handoff", "arguments": {"kind": "speak", "speakers": seats}})
-    return GM_NARRATION
+    return NARRATOR_NARRATION
 
 
 def _continue_queue(request: DecisionRequest) -> dict[str, object]:
-    """The channel judge's offline decision model: the characters are still talking, so the queue goes on."""
+    """The Judge's offline decision model: the characters are still talking, so the queue goes on."""
     return {
         "model": "default",
         "answers": {
@@ -53,7 +53,7 @@ def _continue_queue(request: DecisionRequest) -> dict[str, object]:
 
 
 def _llm_continue_queue(messages: Sequence[Message], seed: int) -> str:
-    """The channel judge's offline language model, when it judges in a decision model's place: the queue goes on.
+    """The Judge's offline language model, when it judges in a decision model's place: the queue goes on.
 
     It answers with its choice and a reason only, leaving the self-assessed scores out.
     """
@@ -77,6 +77,6 @@ def install() -> None:
     }
     for purpose, reply in replies.items():
         TestProviderControl.register_responder(purpose, lambda messages, seed, text=reply: text)
-    TestProviderControl.register_responder(Purpose.gm_turn, _gm)
+    TestProviderControl.register_responder(Purpose.gm_turn, _narrator)
     TestProviderControl.register_decision_responder(Purpose.channel_judge.value, _continue_queue)
     TestProviderControl.register_responder(Purpose.channel_judge, _llm_continue_queue)

@@ -41,9 +41,9 @@ export function DraftLine({
 }
 
 export interface ThinkingCueProps {
-  /** Character name currently generating; ignored when gm is true. */
+  /** Character name currently generating; ignored when gm is true (the Narrator is generating). */
   name?: string;
-  /** Whether the GM is generating. */
+  /** Whether the World Interpreter's Narrator is generating on the host seat. */
   gm?: boolean;
   /** Optional explicit status text override. */
   label?: string;
@@ -51,7 +51,7 @@ export interface ThinkingCueProps {
   variant?: "feed" | "inline";
 }
 
-/** Unified writing/waiting cue shown while an AI seat or GM prepares its next beat. */
+/** Unified writing/waiting cue shown while an AI seat or the Narrator prepares its next beat. */
 export function ThinkingCue({
   name = "",
   gm = false,
@@ -69,7 +69,7 @@ export function ThinkingCue({
     );
   }
 
-  const text = label ?? (gm ? "GM 正在铺陈" : `${name}正在落笔`);
+  const text = label ?? (gm ? "旁白正在铺陈" : `${name}正在落笔`);
 
   return (
     <p className="fs-thinking fs-thinking--line" role="status">

@@ -1,6 +1,6 @@
-"""Assemble the system instructions of the front-stage GM and the backstage Director from explicit blocks.
+"""Assemble the system instructions of the World Interpreter's Narrator and Director from explicit blocks.
 
-Each block has its own tag. The engine kernel, frozen reference and GM persona come first, followed by the owner's
+Each block has its own tag. The engine kernel, frozen reference and persona come first, followed by the owner's
 preferences when supplied. The same parts always give the same text, byte for byte, so a game's prompt prefix stays
 cached for as long as its parts stay the same.
 
@@ -54,11 +54,11 @@ def rule_attribute_keys(rules: RuleSnapshot) -> dict[str, list[str]]:
 class PromptAssembler:
     """The parts of one role's system instructions, assembled into tagged blocks in a fixed order."""
 
-    #: The role's kernel: the shared GM kernel followed by the front-stage or the Director part.
+    #: The role's kernel: the shared World Interpreter kernel followed by the Narrator or the Director part.
     engine_kernel: str
     #: The game's frozen reference, which never changes during play.
     frozen_reference: str
-    #: The GM persona the front stage and the Director share.
+    #: The persona the Narrator and Director share.
     gm_persona: str
     #: The owner's own instructions for the role, the weakest block.
     user_preferences: str = ""

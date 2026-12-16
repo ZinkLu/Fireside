@@ -85,7 +85,7 @@ function Lobby({ versionId, lobby }: { versionId: string; lobby: LobbyData }) {
   const [choices, setChoices] = useState<SeatChoice[]>(() => defaultSeatChoices(seats));
   const picking = useLocation().hash === "#seats";
   const [clientKey] = useState(() => crypto.randomUUID());
-  const [gmPersona, setGmPersona] = useState("");
+  const [hostPersona, setHostPersona] = useState("");
   const [editingPersona, setEditingPersona] = useState(false);
 
   const { gmEntry, playerEntries, pickEntries } = useMemo(() => {
@@ -159,7 +159,7 @@ function Lobby({ versionId, lobby }: { versionId: string; lobby: LobbyData }) {
   const start = useAction(() => openGame(client, versionId, {
       title: moduleTitle.trim(),
       client_key: clientKey,
-      gm_persona: gmPersona,
+      gm_persona: hostPersona,
       seats: seatPlans(choices).map((s) => ({
         ...s,
         model_id: null,
@@ -215,7 +215,7 @@ function Lobby({ versionId, lobby }: { versionId: string; lobby: LobbyData }) {
 
   const launchMeta = [
     gmOccupant === "ai" ? "AI 主持" : "",
-    gmPersona ? "自定 GM 风格" : "",
+    hostPersona ? "自定主持风格" : "",
     aiPlayerCount > 0 ? `${String(aiPlayerCount)} ${companionUnit}` : "",
     openPlayerCount > 0 ? `${String(openPlayerCount)} 位留给朋友` : "",
   ].filter(Boolean).join(" · ");
@@ -307,7 +307,7 @@ function Lobby({ versionId, lobby }: { versionId: string; lobby: LobbyData }) {
             noteIcon="quill"
             note={focused.role === "gm" ? (
               <>
-                {gmPersona ? "这一局用你写的 GM 风格" : "沿用默认的 GM 风格"}{" "}
+                {hostPersona ? "这一局用你写的主持风格" : "沿用默认的主持风格"}{" "}
                 <Button variant="ghost" size="sm" onClick={() => { setEditingPersona(true); }}>调整风格</Button>
               </>
             ) : undefined}
@@ -350,8 +350,8 @@ function Lobby({ versionId, lobby }: { versionId: string; lobby: LobbyData }) {
       </CharacterSelect>
       {editingPersona ? (
         <GmPersonaDialog
-          persona={gmPersona}
-          onSave={(next) => { setGmPersona(next); setEditingPersona(false); }}
+          persona={hostPersona}
+          onSave={(next) => { setHostPersona(next); setEditingPersona(false); }}
           onClose={() => { setEditingPersona(false); }}
         />
       ) : null}

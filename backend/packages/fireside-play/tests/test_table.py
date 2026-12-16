@@ -12,7 +12,7 @@ from tests.support.background_jobs import BackgroundJobs
 from fireside_agents.config import AgentRoleConfig, AgentsConfig
 from fireside_agents.templates import ConfigTemplateSource
 from fireside_play.calculator import run_calculation
-from fireside_play.prompts import GM_BASE
+from fireside_play.prompts import NARRATOR_BASE
 from fireside_play.dice import parse_formula, roll_check
 from tests.support.env import SECRET
 from tests.support.public_output import narration
@@ -51,7 +51,7 @@ def test_the_documented_calculation_examples_run_as_written():
     tool = inspect.getdoc(TurnTools.calculate)
     # The contract is Python that reads docs and keeps changes through set_doc; in-place edits and the apply protocol
     # are retired, and so is the shared state.
-    assert "apply" not in tool and "apply list" not in GM_BASE
+    assert "apply" not in tool and "apply list" not in NARRATOR_BASE
     tool_flat = " ".join((tool or "").split())
     for phrase in (
         "for reading",
@@ -70,11 +70,11 @@ def test_the_documented_calculation_examples_run_as_written():
         assert phrase in tool_flat, phrase
     for retired in ("state", "in place", "del ", "secret"):
         assert retired not in tool_flat, retired
-    assert "Never use random in calculate" in GM_BASE and "player's behalf" in GM_BASE
-    assert "with set_doc in calculate" in GM_BASE and "shared state" not in GM_BASE
+    assert "Never use random in calculate" in NARRATOR_BASE and "player's behalf" in NARRATOR_BASE
+    assert "with set_doc in calculate" in NARRATOR_BASE and "shared state" not in NARRATOR_BASE
     # How to write the code is the tool's own manual; the GM's kernel only says to make lasting changes with it.
     for manual in ("docs[", "state[", "committed_edits", "plain Python"):
-        assert manual not in GM_BASE, manual
+        assert manual not in NARRATOR_BASE, manual
     example = "set_doc('Mara', 'hp', docs['Mara']['hp'] - 5)"
     assert example in tool_flat
     assert run_calculation(example, docs={"Mara": {"hp": 10}}).edits == (CalcEdit(doc="Mara", key="hp", value=5),)

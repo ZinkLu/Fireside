@@ -460,7 +460,7 @@ async def test_a_rulebook_without_an_overview_is_browsed_by_chapter_and_an_extra
     seats = await bench.seats(game.id)
     async with env.read():
         content = (await bench.games.version(game)).content
-        gm = frozen_reference(await bench.turns.gm_instructions(game, content, list(seats.values())))
+        gm = frozen_reference(await bench.turns.narrator_instructions(game, content, list(seats.values())))
     # No chapter is core, so even the front-stage GM holds no core rules: its reference counts the chapters only.
     assert "core_rules" not in gm
     assert gm["library_counts"] == {
@@ -666,7 +666,7 @@ async def test_the_frozen_reference_names_the_cast_and_counts_the_library_and_ne
     async with bench.env.read():
         content = (await bench.games.version(game)).content
         reference = await bench.turns.reference(game, content, seats)
-        instructions = await bench.turns.gm_instructions(game, content, seats)
+        instructions = await bench.turns.narrator_instructions(game, content, seats)
     listed = json.loads(reference)
     assert list(listed) == ["adventure", "premise", "seated_cast", "library_counts", "core_rules"]
     assert listed["adventure"] == "The Midnight Letter"
@@ -702,7 +702,7 @@ async def test_the_frozen_reference_names_the_cast_and_counts_the_library_and_ne
         game = await bench.games.game(game.id)
         seats = list((await bench.seats(game.id)).values())
         assert await bench.turns.reference(game, content, seats) == reference
-        assert await bench.turns.gm_instructions(game, content, seats) == instructions
+        assert await bench.turns.narrator_instructions(game, content, seats) == instructions
     # Reading by reference does not depend on the index either.
     assert (await table.read("Harbor Lore/Sea Serpent"))["attributes"] == {"hp": 30}
     assert await table.found("lantern") == {
@@ -716,7 +716,7 @@ async def test_the_director_reads_the_gms_reference_without_the_core_rules(bench
     game, seats = table.game, list(table.seats.values())
     async with bench.env.read():
         content = (await bench.games.version(game)).content
-        gm = frozen_reference(await bench.turns.gm_instructions(game, content, seats))
+        gm = frozen_reference(await bench.turns.narrator_instructions(game, content, seats))
         director = frozen_reference(await bench.turns.director_instructions(game, content, seats))
     # The front-stage GM rules at the table with the core rules at hand; the Director reads a chapter when it needs one.
     assert gm["core_rules"] == (

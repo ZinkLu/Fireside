@@ -81,16 +81,16 @@ PROMPT_CACHE_KEY_CHARS = 32
 
 
 #: Purposes whose requests extend another purpose's prompt prefix byte for byte, and so share its cache namespace:
-#: a voice fork resends the front-stage GM's instructions, tools and history before its own short tail.
+#: a voice fork resends the Narrator's instructions, tools and history before its own short tail.
 SHARED_CACHE_NAMESPACES: Final[Mapping[Purpose, Purpose]] = {Purpose.gm_voice: Purpose.gm_turn}
 
 
 def prompt_cache_key(ctx: CallContext, purpose: Purpose) -> str:
     """The OpenAI prompt-cache key of one seat's calls for one purpose.
 
-    The front-stage GM, the backstage Director, the channel judge and compaction all call for the GM seat, each with
-    its own instructions and tools, so each purpose keeps a cache namespace of its own. A voice fork shares the
-    front-stage GM's, whose prefix it repeats.
+    The World Interpreter's Narrator, Director, Judge and compaction all call under the host seat, each with its own
+    instructions and tools, so each purpose keeps a cache namespace of its own. A voice fork shares the Narrator's,
+    whose prefix it repeats.
     """
     namespace = SHARED_CACHE_NAMESPACES.get(purpose, purpose)
     scope = f"{ctx.game_id}:{ctx.seat_id}:{namespace.value}"

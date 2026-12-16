@@ -40,7 +40,7 @@ from fireside_models.module import ModuleContent
 from fireside_models.play import Game, Occupant, Seat, SeatPlan
 from fireside_authoring.avatars import AvatarFiles
 from fireside_play import offline
-from fireside_play.prompts import DIRECTOR_BASE, GM_BASE
+from fireside_play.prompts import DIRECTOR_BASE, NARRATOR_BASE
 from fireside_play.service.agent_tools import ToolRole, TurnTools, documents_by_path
 from fireside_play.service.director import DirectorService
 from fireside_play.service.games import GameService
@@ -217,7 +217,7 @@ async def test_an_adventure_that_binds_no_world_keeps_the_library_it_installed_o
         with pytest.raises(ValidationError, match=f"No document of this game matches '{LIBRARY_ONLY}'"):
             await tools.read_doc(deps, LIBRARY_ONLY)
     # Both prompts say to trust those counts rather than look for an absent source.
-    for prompt in (GM_BASE, DIRECTOR_BASE):
+    for prompt in (NARRATOR_BASE, DIRECTOR_BASE):
         assert (
             "library_counts lists exactly which sources are bound, the module, its worlds and its rules, with how many "
             "documents of each doc_type they hold, so never look for a source that is absent." in prompt
@@ -307,7 +307,7 @@ async def test_the_gm_reads_a_players_card_before_ruling_on_what_the_character_k
     tools, deps = await table.tools(game.id, "gm")
     assert claim in json.loads(await tools.read_doc(deps, path))["body"]
     assert "Do not treat an unread character card as proof of what a character does not know; read it first." in (
-        GM_BASE
+        NARRATOR_BASE
     )
     assert "every starting player character's card, noting each one's starting knowledge with its document path" in (
         DIRECTOR_BASE

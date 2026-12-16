@@ -76,8 +76,8 @@ test("Reduced motion keeps hearth and GM waiting static and skips the launch cur
   });
   await page.goto(url);
 
-  // Live working frames may still name backstage preparation; every GM waiting cue stays static.
-  const waiting = page.getByRole("status").filter({ hasText: /GM 正在(铺陈|构思|幕后准备)/ });
+  // Live working frames may still name backstage preparation; every World Interpreter waiting cue stays static.
+  const waiting = page.getByRole("status").filter({ hasText: /(旁白正在(铺陈|构思)|幕后正在准备)/ });
   await expect(waiting).toBeVisible();
   await expect(waiting.locator("[data-icon='quill']")).toHaveCSS("animation-name", "none");
   await expect(waiting.getByTestId("thinking-rule")).toHaveCSS("animation-name", "none");

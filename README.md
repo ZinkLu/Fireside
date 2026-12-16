@@ -4,17 +4,17 @@ English | [简体中文](README.zh-CN.md)
 
 ![Two players and two crystalline AI companions gather by a lakeside campfire. An open book and five polyhedral dice rest on a low wooden table.](assets/hero.webp)
 
-Fireside is a tabletop role-playing game (TRPG) table that runs on your own machine. An author prepares rules, worlds and modules; at the table, every seat — GM, player or standalone NPC — can be held by a human or by an AI.
+Fireside is a tabletop role-playing game (TRPG) table that runs on your own machine. An author prepares rules, worlds and modules; at the table, a human GM can host the session or hand hosting to Fireside's **World Interpreter** (composed of a front-stage **Narrator**, a backstage **Director** and a floor **Judge**), while every player and standalone NPC seat can be held by a human or by an AI.
 
 ## Who it is for
 
-- **Groups who want to play tonight.** Short a GM or a player? Let an AI take the empty seat and keep going.
+- **Groups who want to play tonight.** Short a GM or a player? Let the World Interpreter host or let an AI take an empty seat and keep going.
 - **Authors and GMs.** Build rules, worlds and modules in the workshop, try them with AI players, then run them for friends.
-- **Solo players who want a real table.** Fireside is not a one-on-one chat and not a murder-mystery script with a single fixed truth. Stories grow out of play, driven by a GM, and every seat has its own knowledge boundary.
+- **Solo players who want a real table.** Fireside is not a one-on-one chat and not a murder-mystery script with a single fixed truth. Stories grow out of play, run by a human GM or the World Interpreter, and every seat has its own knowledge boundary.
 
 ## What a session feels like
 
-You open the lobby, pick a sample module or one of your own, and choose AI GM or human GM. You invite friends to their seats and let AI fill the rest. The GM sets the scene, calls on players, asks for rolls and reveals clues; each seat sees only what its character knows, keeps a free notebook, and can send private messages to the GM. Out-of-character chat lives in its own panel, so the table can talk even while the game is paused.
+You open the lobby, pick a sample module or one of your own, and choose AI hosting (the World Interpreter) or a human GM. You invite friends to their seats and let AI fill the rest. The host — whether the Narrator or a human GM — sets the scene, calls on players, asks for rolls and reveals clues; each seat sees only what its character knows, keeps a free notebook, and can send private messages to the host. Out-of-character chat lives in its own panel, so the table can talk even while the game is paused.
 
 Hand your seat to an AI mid-game, or take one back from it — the new controller inherits the seat's full context. Pause and resume, and when the story ends, export the replay from the public view, a single seat's view, or the host's view.
 
@@ -42,7 +42,7 @@ llm:
     default: openai:gpt-6.1-sol
 ```
 
-Run `scripts/dev.sh`. The GM, Director, AI seats, workshop assistant and rule sandbox use Codex. Codex keeps seat conversations in its own local history. If you share the machine or have a global Codex `AGENTS.md`, set `CODEX_HOME` to a clean, private directory before login and keep it set when starting Fireside.
+Run `scripts/dev.sh`. The World Interpreter's Narrator and Director, AI seats, workshop assistant and rule sandbox use Codex. Codex keeps seat conversations in its own local history. If you share the machine or have a global Codex `AGENTS.md`, set `CODEX_HOME` to a clean, private directory before login and keep it set when starting Fireside.
 
 ### Try the offline demo
 
@@ -56,9 +56,9 @@ FIRESIDE_MODEL=test scripts/dev.sh
 
 Use [backend/config.example.yaml](backend/config.example.yaml) to configure provider endpoints, models and the default slot. Set `agents.roles.<role>.loop` to override the engine for one role. For HTTP providers, supply credentials through provider environment variables or `secrets.yaml` (mode `0600`). Codex runs under the server user's own CLI login. Keep personal credentials off shared servers.
 
-The **channel judge** decides when the GM should interrupt a speaking queue. It always uses a separate provider. The example selects TypeSafe Jev with `TYPESAFE_API_KEY`. Without that key or configuration at startup it selects the cheap text model, then the default if no cheap model is set. With only a Codex login, the judge lacks an API key and the GM takes the floor when a ruling is needed. A failing judge never switches providers mid-game.
+The World Interpreter's **Judge** (the channel judge) decides when the Narrator should interrupt a speaking queue. It always uses a separate provider. The example selects TypeSafe Jev with `TYPESAFE_API_KEY`. Without that key or configuration at startup it selects the cheap text model, then the default if no cheap model is set. With only a Codex login, the Judge lacks an API key and the Narrator takes the floor when a ruling is needed. A failing Judge never switches providers mid-game.
 
-The judge receives the current turn, on-scene cast, queue, scene and recent public events, adventure title, lobby card text, rules title and GM persona. A text model reports self-assessed scores.
+The Judge receives the current turn, on-scene cast, queue, scene and recent public events, adventure title, lobby card text, rules title and the Narrator's persona. A text model reports self-assessed scores.
 
 ## Credits
 

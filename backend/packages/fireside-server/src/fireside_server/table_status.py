@@ -134,7 +134,7 @@ class TableStatus:
     def backstage(self, gm_id: SeatId, *, preparing: bool, error: str | None) -> None:
         """The Director started or stopped preparing while the main stage is idle: only the GM side learns it.
 
-        The frame repeats the GM's current error, so the GM's view of the last turn stays as it was.
+        The frame repeats the Narrator's current error, so the host view of the last turn stays as it was.
         """
         phase = "preparing" if preparing else None
         self._frame({"busy": False, "seat_id": None, "error": error, "phase": phase}, {gm_id})

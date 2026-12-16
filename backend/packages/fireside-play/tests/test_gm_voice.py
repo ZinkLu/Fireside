@@ -18,7 +18,7 @@ from fireside_models.play import GmAction, RollAction, SpeakAction, Step, VoiceA
 from fireside_models.world import TreeNode
 from fireside_authoring.service.modules import ModuleService
 from fireside_play.offline import VOICE_REPLY
-from fireside_play.prompts import DEFAULT_GM_PERSONA, DIRECTOR_BASE, GM_BASE, RULE_MODES, VOICE_TASK
+from fireside_play.prompts import DEFAULT_GM_PERSONA, DIRECTOR_BASE, NARRATOR_BASE, RULE_MODES, VOICE_TASK
 from fireside_play.service.agent_tools import documents_by_path
 from fireside_authoring.service.entities import EntityService
 from fireside_authoring.service.worlds import WorldService
@@ -340,7 +340,7 @@ async def test_the_owners_gm_prompt_ends_the_beat_and_its_fork_and_never_reaches
     assert list(gm) == ["engine_kernel", "frozen_reference", "gm_persona", "user_preferences"]
     # This game binds no rules, so the front stage's kernel closes with the freeform rule mode.
     assert (gm["engine_kernel"], gm["user_preferences"]) == (
-        f"{GM_BASE}\n\n{RULE_MODES['freeform']}",
+        f"{NARRATOR_BASE}\n\n{RULE_MODES['freeform']}",
         "Keep every scene short.",
     )
     assert fork.info.instructions.endswith("<user_preferences>\nKeep every scene short.\n</user_preferences>")

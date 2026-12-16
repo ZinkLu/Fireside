@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { purposeLabel } from "./purposes.ts";
 
-test("Table purposes that share the GM role read differently", () => {
+test("World Interpreter purposes that share the host seat read differently", () => {
   const labels = ["gm_turn", "gm_voice", "gm_prep", "channel_judge", "seat_turn", "compact"].map(purposeLabel);
 
-  assert.deepEqual(labels, ["GM 回应", "GM 代 NPC 发言", "幕后准备", "发言队列判断", "AI 座位发言", "上下文压缩"]);
+  assert.deepEqual(labels, ["旁白回应", "旁白代演 NPC", "幕后准备", "裁判队列裁决", "AI 座位发言", "上下文压缩"]);
   assert.equal(new Set(labels).size, labels.length);
 });
 

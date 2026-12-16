@@ -234,11 +234,11 @@ class Purpose(StrEnum):
     authoring_chat = "authoring_chat"
     authoring_generate = "authoring_generate"
     rule_sandbox = "rule_sandbox"
-    gm_turn = "gm_turn"  # One AI GM turn.
-    gm_voice = "gm_voice"  # One unseated figure's line, voiced by a discarded fork of the AI GM's session.
+    gm_turn = "gm_turn"  # One World Interpreter Narrator beat.
+    gm_voice = "gm_voice"  # One unseated figure's line, voiced by a discarded fork of the Narrator's session.
     gm_prep = "gm_prep"  # One backstage Director run: opening preparation and later brief refreshes.
     seat_turn = "seat_turn"  # One AI player or NPC turn.
-    channel_judge = "channel_judge"  # Decide whether the GM takes the floor in a speaking queue; a decision model only.
+    channel_judge = "channel_judge"  # World Interpreter Judge: decide whether the Narrator steps into a speaking queue.
     compact = "compact"  # Summarize a seat's agent session in the background; it uses the seat's turn model.
 
 

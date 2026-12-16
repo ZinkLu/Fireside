@@ -2496,7 +2496,7 @@ export interface components {
             client_key?: string | null;
             /**
              * Gm Persona
-             * @description How the GM speaks and runs the table, fixed for the whole game; empty uses the default.
+             * @description How the World Interpreter (Narrator and Director) speaks and paces the table, fixed for the whole game; empty uses the default.
              * @default
              */
             gm_persona: string;

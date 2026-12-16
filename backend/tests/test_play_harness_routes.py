@@ -25,7 +25,7 @@ from fireside_play.service.director import DirectorService, DirectorTrigger
 from fireside_play.service.replays import ReplayService
 from fireside_samples.play import load_play_sample
 from fireside_server.app import create_app
-from fireside_server.game_room import MaxAiSteps, MaxGmBeats, StepGuards, step_guards
+from fireside_server.game_room import MaxAiSteps, MaxNarratorBeats, StepGuards, step_guards
 from fireside_server.table_status import public_audience
 from fireside_store.orm.session import close_current_session
 from fireside_store.orm.transaction import transaction_scope
@@ -232,7 +232,7 @@ def test_step_guards_cap_ai_turns_at_every_table_and_gm_beats_only_where_nobody_
     for table in ([ai_gm, quinn, oren], [gm, quinn, oren], [ai_gm]):
         cap, beats = step_guards(4, table).guards
         assert isinstance(cap, MaxAiSteps) and cap.limit == 4
-        assert isinstance(beats, MaxGmBeats) and beats.limit == 1
+        assert isinstance(beats, MaxNarratorBeats) and beats.limit == 1
 
     played_table = [ai_gm, mara, oren]
     played = step_guards(4, played_table)

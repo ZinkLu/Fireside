@@ -63,11 +63,11 @@ function seatById(seats: readonly DockSeatInfo[], id: string | null | undefined)
  * feed animated dots. Backstage preparation runs before the opening and again whenever the brief is refreshed.
  */
 export function workingLabel(worker: Pick<DockSeatInfo, "role" | "name"> | undefined, phase: string | null | undefined): string {
-  if (phase === "preparing") return "GM 正在幕后准备";
+  if (phase === "preparing") return "幕后正在准备";
 
   if (!worker) return "正在推进这一局";
 
-  if (worker.role === "gm") return phase === "thinking" ? "GM 正在构思" : "GM 正在铺陈";
+  if (worker.role === "gm") return phase === "thinking" ? "旁白正在构思" : "旁白正在铺陈";
 
   return phase === "thinking" ? `${worker.name}正在斟酌` : `${worker.name}正在落笔`;
 }
@@ -106,7 +106,7 @@ export function resolveTableDock({
   const compactPlaybackNotice = hasLocalWork && draftProtected;
 
   const gmSeat = game.seats.find((seat) => seat.role === "gm");
-  const gmIsAi = gmSeat?.occupant_kind === "ai";
+  const usesWorldInterpreter = gmSeat?.occupant_kind === "ai";
   const headSpeaker = seatById(game.seats, game.pending_speakers[0]);
   const rollSeat = seatById(game.seats, game.pending_roll_seat_id);
 
@@ -115,7 +115,7 @@ export function resolveTableDock({
 
   const hasAiStep = rollSeat?.occupant_kind === "ai"
     || headSpeaker?.occupant_kind === "ai"
-    || (!headSpeaker && gmIsAi);
+    || (!headSpeaker && usesWorldInterpreter);
 
   const canServerContinue = live
     && !hasLocalWork
@@ -151,7 +151,7 @@ export function resolveTableDock({
 
     if (!statusMessage && playerCanAdvance) {
       statusMessage = "故事在等下一步";
-    } else if (!statusMessage && canPost && !myTurn && !gmIsAi && !game.busy && !game.pending_roll_seat_id) {
+    } else if (!statusMessage && canPost && !myTurn && !usesWorldInterpreter && !game.busy && !game.pending_roll_seat_id) {
       statusMessage = "等 GM 叙述";
     }
 
@@ -160,7 +160,7 @@ export function resolveTableDock({
         statusMessage = `${workingLabel(seatById(game.seats, game.working_seat_id), game.working_phase)}…`;
       } else if (blockedByHumanSpeaker && headSpeaker) {
         statusMessage = `等${headSpeaker.name}开口`;
-      } else if (!gmIsAi) {
+      } else if (!usesWorldInterpreter) {
         statusMessage = "等 GM 叙述";
       } else {
         statusMessage = "等待下一轮";

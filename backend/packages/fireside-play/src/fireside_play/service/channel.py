@@ -1,19 +1,20 @@
-"""The channel judge: after a seat speaks while others wait, decide whether the GM takes the floor first.
+"""The World Interpreter Judge (`channel_judge`): decide whether the Narrator takes the floor before queued speakers.
 
-The judge is a gate between two queued floor actions, not an entry of the floor queue. It asks one typed Choice,
+The Judge is a gate between two queued floor actions, not an entry of the floor queue. It asks one typed Choice,
 ``floor``, through ``Gateway.decide``, whose route the gateway chose once at assembly: the decision model of
 ``llm.decision_models.channel_judge`` (TypeSafe's Jev) when it is configured and its credential is set, otherwise a
 language model, the fast model, else the main model. A decision model answers with a probability for each option and a
 confidence; a language model answers with its choice and, optionally, self-assessed scores and a short reason. With a
-configured threshold, an intervention probability strictly above it gives the GM the floor and one at or below it lets
-the queue go on; without a decision-model block, or without a probability, the choice decides. ``judge_reason`` gives
-the GM the answer as advisory evidence: the GM decides from the full context what the turn needs. A failed judge, or a
-configuration with nothing to judge, hands the floor to the GM with that stated; a failing decision model is never
-answered by a language model instead. Only ``apply_judgment`` changes the floor, after the call has returned.
+configured threshold, an intervention probability strictly above it gives the Narrator the floor and one at or below it
+lets the queue go on; without a decision-model block, or without a probability, the choice decides. ``judge_reason``
+gives the Narrator the answer as advisory evidence: the Narrator decides from the full context what the turn needs. A
+failed Judge, or a configuration with nothing to judge, hands the floor to the Narrator with that stated; a failing
+decision model is never answered by a language model instead. Only ``apply_judgment`` changes the floor, after the call
+has returned.
 
-The judge reads a small public projection of the table and nothing else: the game's public profile, the GM persona the
-game froze when it opened, the current scene with the latest public stage events before the turn, the seated cast on
-scene, the turn itself, and the typed queue.
+The Judge reads a small public projection of the table and nothing else: the game's public profile, the shared persona
+the game froze when it opened, the current scene with the latest public stage events before the turn, the seated cast
+on scene, the turn itself, and the typed queue.
 """
 
 from __future__ import annotations
@@ -56,8 +57,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-#: The one question the judge answers, by either route. gm_intervene is offered first: a decision model leans toward a
-#: choice's first option, and a lean toward an intervention reaches the GM, who decides what the turn needs.
+#: The one question the Judge answers, by either route. gm_intervene is offered first: a decision model leans toward a
+#: choice's first option, and a lean toward an intervention reaches the Narrator, who decides what the turn needs.
 FLOOR_QUESTION = DecisionQuestion(
     instructions=(
         "speaker has just taken turn. Must the Game Master take the floor before next acts? Weigh turn against "
@@ -233,7 +234,7 @@ def game_profile(content: ModuleContent, rules_title: str | None) -> dict[str, s
     """The game's public profile: the adventure's title, its lobby card text and the rules it plays by.
 
     The card text is the excerpt every player reads in the lobby (at most 140 characters), or for a version without a
-    card the same excerpt of its public introduction. The GM premise and the module's other documents are not public.
+    card the same excerpt of its public introduction. The host premise and the module's other documents are not public.
     """
     card = content.front_page_card
     return {
@@ -255,7 +256,7 @@ def decision_context(
 
     `recent` holds the public stage events before the turn; the latest `RECENT_EVENTS` of them show the table's
     progress. The seated cast on scene tells a seated character from an unseated extra the turn may address, and the
-    queue shows who still acts before the GM's next beat, the unseated figures the GM voices included.
+    queue shows who still acts before the Narrator's next beat, the unseated figures the Narrator voices included.
     """
     by_id = {s.id: s for s in seats}
     speaker = by_id.get(turn[0].author_seat_id) if turn and turn[0].author_seat_id else None
@@ -318,7 +319,7 @@ class ChannelService(BaseService):
         return game_profile(content, title)
 
     async def _decide(self, context: dict[str, object], ctx: CallContext) -> JudgeDecision:
-        """Ask the gateway's decision route and apply the threshold; a failure, or no route, reaches the GM."""
+        """Ask the gateway's decision route and apply the threshold; a failure, or no route, reaches the Narrator."""
         gateway = self.agent_host.gateway
         route = gateway.decision_route(Purpose.channel_judge)
         trace_id = new_agent_trace_id()
@@ -332,7 +333,7 @@ class ChannelService(BaseService):
         failure: BaseException | None = None
         try:
             if route is None:
-                # Nothing can judge: every judged turn goes to the GM.
+                # Nothing can judge: every judged turn goes to the Narrator.
                 logger.warning("nothing can judge the channel of %s", ctx.game_id)
                 failure = ValidationError(
                     "No decision model or language model is configured for channel_judge",
@@ -341,7 +342,7 @@ class ChannelService(BaseService):
                 decision = JudgeDecision(decision="gm_intervene", reason=NOT_CONFIGURED)
                 return decision
             try:
-                # The route was chosen at assembly: a failure here reaches the GM and is never answered by another.
+                # The route was chosen at assembly: a failure here reaches the Narrator and never switches routes.
                 result = await gateway.decide(Purpose.channel_judge, request, ctx=ctx)
             except Exception as exc:
                 if _cancelled(exc):

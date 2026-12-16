@@ -1,19 +1,20 @@
 """Prepare, play and persist a seat's incremental agent conversation.
 
 Instructions are a frozen prefix that stays byte-identical for the whole game so providers can cache it; everything
-that changes during play travels in the per-turn prompt. The GM's and the Director's instructions are assembled from
-tagged blocks: their engine kernel, the frozen reference, the GM persona and, for the front stage, the owner's
-preferences for the GM role. The front stage's kernel closes with the rule mode its game's bound rules call for. The
-GM's tool catalogue is frozen the same way: its only game-specific part, the document types search_docs and list_docs
-offer, follows from the game's snapshots. An unseated figure the AI GM names in a speak handoff is voiced by a
-single-turn fork of the GM's conversation: the same prefix with a short tail, discarded once its line is published.
+that changes during play travels in the per-turn prompt. The World Interpreter's Narrator and Director instructions are
+assembled from tagged blocks: their engine kernel, the frozen reference, the shared persona and, for the front stage,
+the owner's preferences for the `gm` role. The Narrator's kernel closes with the rule mode its game's bound rules call
+for. The Narrator's tool catalogue is frozen the same way: its only game-specific part, the document types search_docs
+and list_docs offer, follows from the game's snapshots. An unseated figure the Narrator names in a speak handoff is
+voiced by a single-turn fork of the Narrator's conversation: the same prefix with a short tail, discarded once its line
+is published.
 
-Each seat, including the GM, receives its current private notebook after the turn prompt. The loop controls how
-long it retains this input. The seat's own notebook writes stay out of the stage events it receives.
+Each seat, including the Narrator's host seat, receives its current private notebook after the turn prompt. The loop
+controls how long it retains this input. The seat's own notebook writes stay out of the stage events it receives.
 
-Every role publishes only what it marks as public: the GM's narration blocks, a character's speech and action blocks.
-A turn's public blocks come from every model response it completes, before, between and after its tool calls, in the
-order the model wrote them; whatever else it writes stays in its own conversation.
+Every role publishes only what it marks as public: the Narrator's narration blocks, a character's speech and action
+blocks. A turn's public blocks come from every model response it completes, before, between and after its tool calls,
+in the order the model wrote them; whatever else it writes stays in its own conversation.
 
 The loop owns conversation history. Publication advances the seat's event cursor and calls the loop's optional
 commit hook. The table can reuse a long-lived agent or open a fresh one with the same conversation key.
@@ -44,7 +45,7 @@ from fireside_play.overlay import Library, module_docs
 from fireside_play.prompts import (
     DEFAULT_GM_PERSONA,
     DIRECTOR_BASE,
-    GM_BASE,
+    NARRATOR_BASE,
     SEAT_BASE,
     SEAT_POSTURES,
     VOICE_TASK,
@@ -64,7 +65,7 @@ if TYPE_CHECKING:
 class DraftSink(Protocol):
     """Receives the live draft of the turn in flight: whose it is, what it shows, its text and who may see it.
 
-    A voice fork's draft also names the unseated figure the GM voices; every other draft leaves it out.
+    A voice fork's draft also names the unseated figure the Narrator voices; every other draft leaves it out.
     """
 
     def __call__(
@@ -73,7 +74,7 @@ class DraftSink(Protocol):
 
 
 def gm_persona(game: Game) -> str:
-    """The persona a game's GM speaks with, the front stage and the Director alike: the one chosen when the game
+    """The persona a game's World Interpreter speaks with, Narrator and Director alike: the one chosen when the game
     opened, else the default. Neither changes during play, so neither does any prefix that holds it."""
     return game.gm_persona or DEFAULT_GM_PERSONA
 
@@ -103,7 +104,7 @@ def is_director_note(event: GameEvent) -> bool:
 
 
 def is_director_brief(event: GameEvent) -> bool:
-    """The GM-only note that carries a brief the Director has just written."""
+    """The host-only (`gm_only`) note that carries a brief the Director has just written."""
     return event.kind == "note" and event.detail.mechanics.get("document") == "director_brief"
 
 
@@ -120,15 +121,15 @@ def stage_events(events: Sequence[GameEvent]) -> list[GameEvent]:
 def stage_input(events: Sequence[GameEvent], seat_id: SeatId) -> list[GameEvent]:
     """The main-stage events a seat's turn reads: every stage event except the seat's own notebook writes.
 
-    A notebook write is a note the seat authored, whether its AI wrote it or, for the GM, a human at the GM desk. The
-    notebook as it stands follows the turn's prompt as my_note instead, so no stale copy settles into the stored
+    A notebook write is a note the seat authored, whether its AI wrote it or, for the host seat, a human at the GM desk.
+    The notebook as it stands follows the turn's prompt as my_note instead, so no stale copy settles into the stored
     conversation.
     """
     return [e for e in stage_events(events) if not (e.kind == "note" and e.author_seat_id == seat_id)]
 
 
 def scene_view(game: Game, seats: Sequence[Seat], content: ModuleContent) -> dict[str, object]:
-    """The shared scene with the seated characters on and off it, as the GM sees it."""
+    """The shared scene with the seated characters on and off it, as the host sees it."""
     place = content.play_entity(game.scene.place) if game.scene.place is not None else None
 
     def entry(s: Seat) -> dict[str, str]:
@@ -159,7 +160,7 @@ class TurnService(BaseService):
     async def reference(
         self, game: Game, content: ModuleContent, seats: Sequence[Seat], *, front_stage: bool = True
     ) -> str:
-        """The frozen adventure reference of the front-stage GM or, without the rules' own part, the backstage
+        """The frozen adventure reference of the front-stage Narrator or, without the rules' own part, the backstage
         Director."""
         return await self._reference(game, content, seats, await self._rules(game), front_stage=front_stage)
 
@@ -205,18 +206,19 @@ class TurnService(BaseService):
                 reference["rule_attribute_keys"] = keys
         return json.dumps(reference, ensure_ascii=False)
 
-    async def gm_instructions(
+    async def narrator_instructions(
         self, game: Game, content: ModuleContent, seats: Sequence[Seat], *, preferences: str = ""
     ) -> str:
-        """The front-stage GM's frozen instructions, the same for every beat and voice fork of the game.
+        """The front-stage Narrator's frozen instructions, the same for every beat and voice fork of the game.
 
-        M1-GM is the engine kernel, closed by the rule mode the game's bound rules call for; the frozen reference
-        carries what that mode rules from; `preferences` are the owner's own instructions for the GM role, the weakest
-        block. Both the mode and the reference follow from the same rule snapshot, read once, and no model is asked.
+        `NARRATOR_BASE` is the engine kernel, closed by the rule mode the game's bound rules call for; the frozen
+        reference carries what that mode rules from; `preferences` are the owner's own instructions for the `gm` role,
+        the weakest block. Both the mode and the reference follow from the same rule snapshot, read once, and no model
+        is asked.
         """
         snapshot = await self._rules(game)
         return PromptAssembler(
-            engine_kernel=GM_BASE,
+            engine_kernel=NARRATOR_BASE,
             frozen_reference=await self._reference(game, content, seats, snapshot, front_stage=True),
             gm_persona=gm_persona(game),
             user_preferences=preferences,
@@ -224,9 +226,9 @@ class TurnService(BaseService):
         ).assemble()
 
     async def director_instructions(self, game: Game, content: ModuleContent, seats: Sequence[Seat]) -> str:
-        """The backstage Director's frozen instructions: M1-Director, the reference without the rules' own part and
-        the GM persona it shares with the front stage. The rule mode and the owner's preferences for the GM role are
-        the front stage's own."""
+        """The backstage Director's frozen instructions: `DIRECTOR_BASE`, the reference without the rules' own part and
+        the persona it shares with the Narrator. The rule mode and the owner's preferences for the `gm` role are the
+        Narrator's own."""
         return PromptAssembler(
             engine_kernel=DIRECTOR_BASE,
             frozen_reference=await self.reference(game, content, seats, front_stage=False),
@@ -240,9 +242,9 @@ class TurnService(BaseService):
         Every seat shares the base. The posture follows the seat's role: a player character is a companion of the
         human players, a seated NPC an independent figure with its own aims. The introduction is the module version's
         title and its front page as every player reads it in the lobby (a version that predates front pages shows its
-        old lobby text); an empty part is left out. Nothing GM-only goes in: not the GM premise, the module's other
-        documents, the Director's brief or the bound rules. The version, the seat's role and the card frozen on the
-        seat at opening never change, so the text stays byte-identical for the whole game.
+        old lobby text); an empty part is left out. Nothing host-only goes in: not the module premise, the module's
+        other documents, the Director's brief or the bound rules. The version, the seat's role and the card frozen on
+        the seat at opening never change, so the text stays byte-identical for the whole game.
         """
         adventure = {"title": content.title, "introduction": project_images_for_play(content.introduction)}
         character = {
@@ -257,10 +259,10 @@ class TurnService(BaseService):
         sections.append(f"Character reference\n{json.dumps(character, ensure_ascii=False)}")
         return "\n\n".join(sections)
 
-    async def _gm_prompt(
+    async def _narrator_prompt(
         self,
         game: Game,
-        gm: Seat,
+        host_seat: Seat,
         seats: Sequence[Seat],
         content: ModuleContent,
         fresh: Sequence[GameEvent],
@@ -282,7 +284,7 @@ class TurnService(BaseService):
             delta["judge_reason"] = game.channel.judge_reason
         if brief is not None:
             delta["director_brief_update"] = project_images_for_play(brief.text)
-        delta["events"] = [event_message(e, names) for e in stage_input(fresh, gm.id)]
+        delta["events"] = [event_message(e, names) for e in stage_input(fresh, host_seat.id)]
         return json.dumps(delta, ensure_ascii=False)
 
     async def _voice_prompt(
@@ -320,8 +322,8 @@ class TurnService(BaseService):
 
         Its last turn received everything up to the session's input_seq and committed its own events before its
         last_synced_seq. What other writers committed between the two, while that turn ran, is new, and so is every
-        later event, the seat's own included: a GM's voiced lines and what an interrupted attempt at this turn already
-        committed. The seat's own events from a turn it saved never come back to it.
+        later event, the seat's own included: a Narrator's voiced lines and what an interrupted attempt at this turn
+        already committed. The seat's own events from a turn it saved never come back to it.
         """
         if session is None:
             fresh = list(await self.table_service.game_events.visible(game_id, seat_id))
@@ -331,7 +333,7 @@ class TurnService(BaseService):
         return fresh, max(session.last_synced_seq, events[-1].seq if events else 0)
 
     async def _pending_brief(self, game_id: GameId, gm_id: SeatId, after_seq: int) -> GameEvent | None:
-        """The latest Director brief the GM's conversation has not received; it supersedes any earlier one."""
+        """The latest Director brief the Narrator's conversation has not received; it supersedes any earlier one."""
         briefs = await self.table_service.game_events.visible(
             game_id, gm_id, after_seq=after_seq, kinds=("note",), where=is_director_brief, limit=1
         )
@@ -370,12 +372,12 @@ class TurnService(BaseService):
 
     @staticmethod
     def _my_note(seat: Seat, live_state: dict[str, object] | None = None) -> str:
-        """The seat's notebook (and, for the front-stage GM, changed runtime live_state) sent after its turn's prompt.
+        """The seat's notebook (and, for the Narrator, changed runtime live_state) sent after its turn's prompt.
 
-        An AI seat's turn and the front-stage GM's beat send it alike, whoever wrote the notebook last: the seat's AI
-        or, for the GM, a human at the GM desk. It goes with this turn's requests only, behind a cache point. The
+        An AI seat's turn and a Narrator beat send it alike, whoever wrote the notebook last: the seat's AI or, for
+        the host seat, a human at the GM desk. It goes with this turn's requests only, behind a cache point. The
         stored session keeps the turn's prompt without it, so every turn reads one fresh copy and the next turn's
-        cached prefix still reaches the end of this prompt. A voice fork sends none: it repeats the GM's stored
+        cached prefix still reaches the end of this prompt. A voice fork sends none: it repeats the Narrator's stored
         conversation and adds only its own tail.
         """
         payload: dict[str, object] = {}
@@ -396,7 +398,7 @@ class TurnService(BaseService):
         seat = await self.game_service.seat(game_id, seat_id)
         if not seat.is_ai:
             raise ValidationError("The seat has a human controller.")
-        gm = seat.role == "gm"
+        is_narrator = seat.role == "gm"
         seats = await self.table_service.seats.for_game(game_id)
         session = await self.seat_turn_cursors.get(seat_id)
         cursor = session.last_synced_seq if session else 0
@@ -413,45 +415,47 @@ class TurnService(BaseService):
             cursor,
             visibility,
             await self.table_service.game_events.last_seq(game_id),
-            # Only the GM's catalogue searches the frozen material by document type.
-            doc_types=await self.rule_tool_service.doc_type_keys(game, content) if gm else (),
+            # Only the Narrator's catalogue searches the frozen material by document type.
+            doc_types=await self.rule_tool_service.doc_type_keys(game, content) if is_narrator else (),
         )
         ctx = CallContext(game_id=game_id, seat_id=seat_id, model_override=seat.model_id)
-        instance = await self.agent_host.instance(seat.role, (Purpose.gm_turn if gm else Purpose.seat_turn).value)
-        # The GM role's template prompt is placed as the instructions' preferences block rather than appended.
+        instance = await self.agent_host.instance(
+            seat.role, (Purpose.gm_turn if is_narrator else Purpose.seat_turn).value
+        )
+        # The `gm` role template prompt is placed as the instructions' preferences block rather than appended.
         instructions = (
-            await self.gm_instructions(game, content, seats, preferences=instance.template.system_prompt)
-            if gm
+            await self.narrator_instructions(game, content, seats, preferences=instance.template.system_prompt)
+            if is_narrator
             else self._seat_instructions(seat, content)
         )
         fresh, horizon = await self._fresh(game_id, seat.id, session)
-        brief = await self._pending_brief(game_id, seat.id, briefed) if gm else None
+        brief = await self._pending_brief(game_id, seat.id, briefed) if is_narrator else None
         prompt = (
-            await self._gm_prompt(game, seat, seats, content, fresh, session, brief)
-            if gm
+            await self._narrator_prompt(game, seat, seats, content, fresh, session, brief)
+            if is_narrator
             else await self._seat_prompt(game, seat, seats, content, fresh)
         )
         # A seat's draft reaches exactly the audience its events will: the scene while it is present, otherwise only
-        # the GM and itself. The GM's narration follows the scene as its tools change it.
+        # the host seat and itself. The Narrator's narration follows the scene as its tools change it.
         seat_audience = (
             visibility
-            if gm or seat.on_scene
+            if is_narrator or seat.on_scene
             else EventVisibility(kind="seats", seat_ids=tuple(dict.fromkeys((gm_seat(seats).id, seat.id))))
         )
-        output = TurnOutput(NARRATION if gm else CHARACTER)
+        output = TurnOutput(NARRATION if is_narrator else CHARACTER)
         draft = LiveDraft(output.kinds)
 
         def stream(part: TextPartKey, text: str) -> None:
             if on_draft is not None and (current := draft.update(part, text)) is not None:
-                on_draft(seat_id, current.field, current.text, tools.visibility if gm else seat_audience)
+                on_draft(seat_id, current.field, current.text, tools.visibility if is_narrator else seat_audience)
 
         async def check_beat() -> str | None:
             return await tools.check_beat(narrated=bool(output.blocks))
 
-        gm_live_state: dict[str, object] | None = None
-        if gm:
+        narrator_live_state: dict[str, object] | None = None
+        if is_narrator:
             rows = await self.table_service.game_state.for_game(game_id)
-            gm_live_state = dict(live_state_by_doc(content, seats, rows)) or None
+            narrator_live_state = dict(live_state_by_doc(content, seats, rows)) or None
 
         result = await instance.run(
             prompt=prompt,
@@ -460,11 +464,11 @@ class TurnService(BaseService):
             ctx=ctx,
             tools=tools.catalogue(),
             max_tool_calls=self.config.max_tool_calls,
-            completion_check=check_beat if gm else None,
+            completion_check=check_beat if is_narrator else None,
             on_text=stream if on_draft is not None else None,
             on_response=output.add,
-            append_template_prompt=not gm,
-            ephemeral_prompt=self._my_note(seat, gm_live_state),
+            append_template_prompt=not is_narrator,
+            ephemeral_prompt=self._my_note(seat, narrator_live_state),
             agent=agent if agent is not None else instance.loop.agent(Conversation(key=seat.id)),
         )
         async with tools.write():
@@ -486,16 +490,16 @@ class TurnService(BaseService):
     async def voice(
         self, game_id: GameId, *, on_draft: DraftSink | None = None, agent: LoopAgent | None = None
     ) -> None:
-        """Voice the unseated figure at the head of the floor queue in a single-turn fork of the AI GM's session.
+        """Voice the unseated figure at the head of the floor queue in a single-turn fork of the Narrator's session.
 
-        The fork sends the GM's frozen instructions, its tool catalogue and its stored history unchanged, so the
-        provider's cached prefix serves it under the GM's own cache key, and adds a short tail scoped to this figure:
-        the stage events since the GM's horizon, any Director brief its conversation has not received, the figure's
-        character card when it has one, and the task. The tools stay advertised but cannot run. Its speech and action
-        blocks are read like an AI seat's and published as the GM's speech and action, labelled with the figure, and
-        the fork is then discarded: the GM's session, its event horizon and its brief watermark stay as they were, so
-        the GM's next beat reads the figure's line as an ordinary stage event. The fork runs on `agent`, the GM's
-        long-lived agent, when one is given.
+        The fork sends the Narrator's frozen instructions, its tool catalogue and its stored history unchanged, so the
+        provider's cached prefix serves it under the Narrator's own cache key, and adds a short tail scoped to this
+        figure: the stage events since the Narrator's horizon, any Director brief its conversation has not received,
+        the figure's character card when it has one, and the task. The tools stay advertised but cannot run. Its
+        speech and action blocks are read like an AI seat's and published as host-authored speech and action, labelled
+        with the figure, and the fork is then discarded: the Narrator's session, its event horizon and its brief
+        watermark stay as they were, so the Narrator's next beat reads the figure's line as an ordinary stage event.
+        The fork runs on `agent`, the Narrator's long-lived agent, when one is given.
         """
         game = await self.game_service.game(game_id)
         voice = game.floor_head
@@ -524,7 +528,9 @@ class TurnService(BaseService):
         )
         ctx = CallContext(game_id=game_id, seat_id=gm.id, model_override=gm.model_id)
         instance = await self.agent_host.instance(gm.role, Purpose.gm_voice.value)
-        instructions = await self.gm_instructions(game, content, seats, preferences=instance.template.system_prompt)
+        instructions = await self.narrator_instructions(
+            game, content, seats, preferences=instance.template.system_prompt
+        )
         fresh, _ = await self._fresh(game_id, gm.id, session)
         brief = await self._pending_brief(game_id, gm.id, session.brief_seq if session else 0)
         prompt = await self._voice_prompt(game, seats, content, voice, fresh, brief)
@@ -555,19 +561,19 @@ class TurnService(BaseService):
             if current.status != "active":
                 return
             if current.floor_head != voice:
-                raise DomainError(ErrorCode.E_INTERRUPTED, "The floor moved on while the GM voiced this figure.")
+                raise DomainError(ErrorCode.E_INTERRUPTED, "The floor moved on while the Narrator voiced this figure.")
             await self.table_service.post_voice(
                 game_id, voice, segments(output.blocks), client_key=f"voice:{gm.id}:{start_seq}"
             )
 
     async def _publish(self, tools: TurnTools, blocks: Sequence[Block]) -> None:
-        """Publish the turn's public blocks. A GM beat's handoff takes effect in the same write, after its narration.
+        """Publish the turn's public blocks. A Narrator beat's handoff takes effect in the same write, after narration.
 
-        A GM beat's narration blocks become one narration event, a blank line apart, so the reader takes them beat by
-        beat in the order they were written. An AI seat's blocks become its speech and action events in the order it
-        wrote them; a turn with nothing to publish keeps the character silent, as a human's pass does, so the scene
-        still sees the turn. A seat whose floor moved on while it wrote, as when a human GM asked for a roll first,
-        publishes nothing: the turn is superseded like a voice fork's.
+        A Narrator beat's narration blocks become one narration event, a blank line apart, so the reader takes them
+        beat by beat in the order they were written. An AI seat's blocks become its speech and action events in the
+        order it wrote them; a turn with nothing to publish keeps the character silent, as a human's pass does, so the
+        scene still sees the turn. A seat whose floor moved on while it wrote, as when a human GM asked for a roll
+        first, publishes nothing: the turn is superseded like a voice fork's.
 
         The text is published in the write that saves the turn's session, so a retry never finds it and it carries no
         idempotency key: a key could only ever match an earlier turn's events and swallow this one's.
@@ -579,7 +585,7 @@ class TurnService(BaseService):
         if tools.seat.role == "gm":
             narration = "\n\n".join(text for _, text in blocks)
             if not narration:
-                raise ValidationError("The GM's beat wrote no <narration> block, so it has nothing to publish.")
+                raise ValidationError("The Narrator's beat wrote no <narration> block, so it has nothing to publish.")
             handoff = tools.handoff_plan
             closing_vis: EventVisibility | None = None
             if handoff is not None and handoff.kind == "end":

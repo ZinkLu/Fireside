@@ -154,7 +154,7 @@ export interface SeatChoice {
   occupant: SeatOccupant;
 }
 
-/** Default to an AI GM and a human in the first player seat. With no player seats, the human runs the game. */
+/** Default to World Interpreter hosting and a human in the first player seat. With no player seats, the human runs the game. */
 export function defaultSeatChoices(seats: readonly Pick<LobbySeat, "entity_id" | "role">[]): SeatChoice[] {
   const mine = seats.find((seat) => seat.role === "player")?.entity_id ?? null;
 

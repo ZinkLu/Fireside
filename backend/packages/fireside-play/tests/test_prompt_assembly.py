@@ -1,9 +1,9 @@
-"""The GM's and the Director's instructions: one shared kernel, a delta for each side, assembled in tagged blocks.
+"""The World Interpreter's Narrator and Director instructions: one shared kernel, a delta for each side, in tagged blocks.
 
-The front-stage GM's engine kernel is the shared kernel followed by its own part, and so is the backstage Director's;
-an AI seat keeps a prompt of its own. The assembler writes the kernel, the frozen reference, the GM persona and the
-owner's optional preferences in that order, each in its own block, and closes the front stage's kernel with the rule
-mode of its game. The default persona carries the five traits both sides share.
+The front-stage Narrator's engine kernel is the shared kernel followed by its own part, and so is the backstage
+Director's; an AI seat keeps a prompt of its own. The assembler writes the kernel, the frozen reference, the shared
+persona and the owner's optional preferences in that order, each in its own block, and closes the front stage's kernel
+with the rule mode of its game. The default persona carries the five traits both sides share.
 """
 
 from __future__ import annotations
@@ -18,9 +18,9 @@ from fireside_play.prompts import (
     DEFAULT_GM_PERSONA,
     DIRECTOR,
     DIRECTOR_BASE,
-    GM_BASE,
-    GM_FRONT,
-    GM_SHARED,
+    NARRATOR_BASE,
+    NARRATOR_FRONT,
+    WORLD_INTERPRETER_SHARED,
     RULE_MODES,
     SEAT_BASE,
     SEAT_POSTURES,
@@ -98,16 +98,18 @@ def _assembled(**given) -> str:
 
 
 def test_the_gm_and_the_director_compose_one_shared_kernel_with_a_part_of_their_own():
-    assert GM_BASE == f"{GM_SHARED}\n\n{GM_FRONT}"
-    assert DIRECTOR_BASE == f"{GM_SHARED}\n\n{DIRECTOR}"
+    assert NARRATOR_BASE == f"{WORLD_INTERPRETER_SHARED}\n\n{NARRATOR_FRONT}"
+    assert DIRECTOR_BASE == f"{WORLD_INTERPRETER_SHARED}\n\n{DIRECTOR}"
     # Each shared contract is stated once, in the kernel, so the two sides cannot drift apart on it.
     for contract in SHARED_CONTRACTS:
-        assert GM_SHARED.count(contract) == 1, contract
-        assert contract not in GM_FRONT and contract not in DIRECTOR, contract
-    assert not set(_paragraphs(GM_SHARED)) & set(_paragraphs(GM_FRONT) + _paragraphs(DIRECTOR))
+        assert WORLD_INTERPRETER_SHARED.count(contract) == 1, contract
+        assert contract not in NARRATOR_FRONT and contract not in DIRECTOR, contract
+    assert not set(_paragraphs(WORLD_INTERPRETER_SHARED)) & set(_paragraphs(NARRATOR_FRONT) + _paragraphs(DIRECTOR))
     # The kernel speaks to both sides; each part says which side it is.
-    assert GM_SHARED.startswith("# Role & Precedence\n\nYou are the Game Master of a tabletop roleplaying adventure")
-    assert GM_FRONT.startswith("# Front Stage\n\nHere you are the front-stage GM.")
+    assert WORLD_INTERPRETER_SHARED.startswith(
+        "# Role & Precedence\n\nYou are the Game Master of a tabletop roleplaying adventure"
+    )
+    assert NARRATOR_FRONT.startswith("# Front Stage\n\nHere you are the front-stage GM.")
     assert DIRECTOR.startswith("# Backstage Director\n\nHere you are the backstage Director.")
     # The Director browses the whole module rather than one document type.
     assert 'list_docs(scope="module")' in DIRECTOR and 'doc_type="text"' not in DIRECTOR_BASE
@@ -116,10 +118,12 @@ def test_the_gm_and_the_director_compose_one_shared_kernel_with_a_part_of_their_
 def test_each_kernel_is_layered_in_explicit_sections():
     # M1-GM: the role and precedence, the hard invariants and the operational protocols both sides keep, then the
     # front stage's own invariants, protocols and presentation contract.
-    assert _headings(GM_BASE) == SHARED_SECTIONS + FRONT_SECTIONS
+    assert _headings(NARRATOR_BASE) == SHARED_SECTIONS + FRONT_SECTIONS
     # M1-Director: the same shared sections, then how the Director orchestrates, reads, cites and writes the brief.
     assert _headings(DIRECTOR_BASE) == SHARED_SECTIONS + DIRECTOR_SECTIONS
-    shared = dict(zip(SHARED_SECTIONS, re.split(r"^# .*$", GM_SHARED, flags=re.MULTILINE)[1:], strict=True))
+    shared = dict(
+        zip(SHARED_SECTIONS, re.split(r"^# .*$", WORLD_INTERPRETER_SHARED, flags=re.MULTILINE)[1:], strict=True)
+    )
     # The output language is a hard invariant of both sides, and the precedence of the blocks is part of the role.
     assert "write in Simplified Chinese" in shared["# Hard Invariants"]
     assert "engine_kernel prevails over gm_persona" in shared["# Role & Precedence"]
@@ -129,14 +133,14 @@ def test_each_kernel_is_layered_in_explicit_sections():
 def test_the_kernel_ranks_the_blocks_the_assembler_writes():
     assert BLOCKS == ("engine_kernel", "frozen_reference", "gm_persona", "user_preferences")
     for name in BLOCKS:
-        assert name in GM_SHARED, name
+        assert name in WORLD_INTERPRETER_SHARED, name
     # The retired names of the old layout are gone from both kernels.
     for retired in ("directory", "available_doc_types", "available_sources", "Frozen adventure reference"):
-        assert retired not in GM_BASE and retired not in DIRECTOR_BASE, retired
+        assert retired not in NARRATOR_BASE and retired not in DIRECTOR_BASE, retired
 
 
 def test_an_ai_seat_keeps_a_prompt_of_its_own():
-    assert not set(_paragraphs(GM_SHARED)) & set(_paragraphs(SEAT_BASE))
+    assert not set(_paragraphs(WORLD_INTERPRETER_SHARED)) & set(_paragraphs(SEAT_BASE))
     for name in BLOCKS:
         assert name not in SEAT_BASE, name
 
@@ -175,7 +179,7 @@ def test_an_ai_seat_holds_back_with_an_observable_beat_and_has_no_way_to_pass():
         in _flat(SEAT_POSTURES["npc"])
     )
     # The GM chooses whom a beat calls on, and answers a silence by moving the situation on.
-    front = _flat(GM_FRONT)
+    front = _flat(NARRATOR_FRONT)
     for rule in (
         "name an AI-controlled seat among the speakers only when the beat calls for that character to react or to act "
         "on its own, never every seat on scene by habit.",
@@ -277,7 +281,7 @@ def test_each_rule_mode_says_where_rulings_come_from():
 
 
 def test_the_kernels_and_the_default_persona_assume_no_rule_system():
-    for text in (GM_BASE, DIRECTOR_BASE, DEFAULT_GM_PERSONA, RULE_MODES["core"], RULE_MODES["browse"]):
+    for text in (NARRATOR_BASE, DIRECTOR_BASE, DEFAULT_GM_PERSONA, RULE_MODES["core"], RULE_MODES["browse"]):
         assert SYSTEM_SPECIFIC.search(text) is None, SYSTEM_SPECIFIC.search(text)
     # The freeform mode names a d20 only to forbid inventing one.
     assert [m.group() for m in SYSTEM_SPECIFIC.finditer(RULE_MODES["freeform"])] == ["d20", "difficulty class"]
@@ -287,7 +291,7 @@ def test_the_kernels_and_the_default_persona_assume_no_rule_system():
         "otherwise rule as the rule mode below says.",
         "Apply a situational modifier only when its condition holds in the current scene",
     ):
-        assert rule in GM_BASE, rule
+        assert rule in NARRATOR_BASE, rule
 
 
 # ---------------------------------------------------------------- the persona and the presentation contract
@@ -324,8 +328,8 @@ def test_the_default_persona_has_five_traits_for_the_two_sides():
 
 def test_the_kernel_keeps_the_presentation_contract_and_leaves_the_cadence_to_the_persona():
     for count in ("2 to 4", "sentences", "beats per turn"):
-        assert count not in GM_BASE and count not in DIRECTOR_BASE, count
-    presentation = GM_FRONT.split("## Presentation Contract", 1)[1]
+        assert count not in NARRATOR_BASE and count not in DIRECTOR_BASE, count
+    presentation = NARRATOR_FRONT.split("## Presentation Contract", 1)[1]
     for rule in (
         "separate it into reading beats with blank lines",
         "A quotation or a list stays one block.",
@@ -334,7 +338,7 @@ def test_the_kernel_keeps_the_presentation_contract_and_leaves_the_cadence_to_th
     ):
         assert rule in presentation, rule
     # The front stage holds its persona in every beat; the Director plans from it.
-    assert "gm_persona is your voice: hold it in every beat." in GM_FRONT
+    assert "gm_persona is your voice: hold it in every beat." in NARRATOR_FRONT
 
 
 # ---------------------------------------------------------------- the Director
@@ -365,11 +369,11 @@ def test_the_director_orchestrates_branches_from_the_persona_and_keeps_its_guard
         "for itself." in director
     )
     # The front stage keeps the carried guardrails and clocks in force.
-    assert "Its persistent module guardrails and core clocks hold in every scene." in GM_FRONT
+    assert "Its persistent module guardrails and core clocks hold in every scene." in NARRATOR_FRONT
 
 
 def test_the_gm_and_director_orient_the_table_on_the_opening_beat():
-    front = _flat(GM_FRONT)
+    front = _flat(NARRATOR_FRONT)
     for rule in (
         'When beat is "Open the adventure.", respect how the module stages its opening; by default, unless the module '
         "deliberately opens another way, orient the table with a brief opening before play moves on",

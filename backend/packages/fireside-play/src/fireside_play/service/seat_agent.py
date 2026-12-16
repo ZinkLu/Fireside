@@ -10,7 +10,7 @@ from fireside_kernel.errors import DomainError, ErrorCode
 
 from fireside_agents.loop import Conversation, LoopAgent, Spawn
 from fireside_models.ids import GameId, SeatId
-from fireside_play.prompts import GM_COMPACTION_FOCUS, SEAT_COMPACTION_FOCUS
+from fireside_play.prompts import NARRATOR_COMPACTION_FOCUS, SEAT_COMPACTION_FOCUS
 from fireside_play.service.agent_tools import private_records
 from fireside_play.service.turns import DraftSink, TurnService
 
@@ -42,7 +42,7 @@ class SeatAgent:
             raise DomainError(ErrorCode.E_INTERRUPTED, "The seat agent has closed.")
         if self._agent is None:
             seat = await self._turns.game_service.seat(self.game_id, self.seat_id)
-            focus = GM_COMPACTION_FOCUS if seat.role == "gm" else SEAT_COMPACTION_FOCUS
+            focus = NARRATOR_COMPACTION_FOCUS if seat.role == "gm" else SEAT_COMPACTION_FOCUS
             agent = await self._turns.agent_host.agent(
                 seat.role,
                 Conversation(

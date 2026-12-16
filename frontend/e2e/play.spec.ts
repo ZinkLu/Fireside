@@ -18,7 +18,7 @@ interface GameSeats {
 const story = (page: Page) => page.getByRole("region", { name: "这一局的记录" });
 const seatRow = (page: Page, name: string) => page.getByRole("list", { name: "座位列表", exact: true }).getByTestId("seat-card").filter({ hasText: name });
 const presentSection = (page: Page) => page.getByTestId("panel-section").filter({ has: page.getByRole("heading", { name: "在场", exact: true }) });
-const personaSection = (page: Page, scope: Page | Locator = page) => scope.getByTestId("panel-section").filter({ has: page.getByRole("heading", { name: "GM 风格", exact: true }) });
+const personaSection = (page: Page, scope: Page | Locator = page) => scope.getByTestId("panel-section").filter({ has: page.getByRole("heading", { name: "主持风格", exact: true }) });
 
 /** The persona chosen when the game opened, shown with no way to change it. */
 async function expectFixedPersona(section: Locator, persona: string) {
@@ -372,7 +372,7 @@ test("Install a sample to play with AI, write a note and whisper to the GM", asy
   const sheet = page.getByRole("region", { name: "方小满的人物文档" });
   await sheet.getByText("人物小传", { exact: true }).click();
   await expect(sheet.getByText(/你是南边县城镖局出身/)).toBeVisible();
-  // The AI GM calls on the cast; read the opening beats once this seat holds the floor.
+  // The Narrator calls on the cast; read the opening beats once this seat holds the floor.
   const gameId = page.url().split("/").at(-1)!;
   await awaitFloor(request, gameId, "方小满");
   await readToLatest(page, gameId);
@@ -479,15 +479,15 @@ test("A GM persona chosen in the lobby is fixed for the game: the seated owner r
   const errors = watchErrors(host);
   await host.goto(`/play/new/${versionId}#seats`);
   await host.getByRole("button", { name: "查看 GM", exact: true }).click();
-  await expect(host.getByText("沿用默认的 GM 风格")).toBeVisible();
+  await expect(host.getByText("沿用默认的主持风格")).toBeVisible();
   await host.getByRole("button", { name: "调整风格" }).click();
-  const lobbyPersona = host.getByRole("dialog", { name: "GM 风格" });
+  const lobbyPersona = host.getByRole("dialog", { name: "主持风格" });
   await expect(lobbyPersona.getByText(/开局后这一局就一直用它，不能再改。/)).toBeVisible();
   await lobbyPersona.getByLabel("风格说明").fill("冷峻简洁，多写风雪声。");
   await lobbyPersona.getByRole("button", { name: "确定" }).click();
   await expect(lobbyPersona).toHaveCount(0);
-  await expect(host.getByText("这一局用你写的 GM 风格")).toBeVisible();
-  await expect(host.getByText(/自定 GM 风格/)).toBeVisible();
+  await expect(host.getByText("这一局用你写的主持风格")).toBeVisible();
+  await expect(host.getByText(/自定主持风格/)).toBeVisible();
 
   for (const [seat, choice] of [["马长顺", "由我扮演"], ["方小满", "留给朋友"]] as const) {
     await host.getByRole("button", { name: `查看 ${seat}`, exact: true }).click();
@@ -583,8 +583,8 @@ test("The trace list names the purpose of every AI call", async ({ page, request
   await page.getByRole("button", { name: "调用记录" }).click();
   const traces = page.getByRole("dialog", { name: "调用记录" });
 
-  // GM turns, Director runs and AI seats all run as agents, but each call says what it was for.
-  for (const label of ["GM 回应", "幕后准备", "AI 座位发言"]) {
+  // Narrator beats, Director runs and AI seats all run as agents, but each call says what it was for.
+  for (const label of ["旁白回应", "幕后准备", "AI 座位发言"]) {
     await expect(traces.getByText(label, { exact: true }).first()).toBeVisible();
   }
 
@@ -826,7 +826,7 @@ test("Players and an observing owner count only present scene members @consumer"
     await player.getByLabel("你的名字").fill("同局玩家");
     await player.getByRole("button", { name: "加入对局" }).click();
     await player.waitForURL(new RegExp(`/play/${gameId}$`));
-    // The AI GM's opening reaches this seat's floor; read its beats so the composer returns.
+    // The Narrator's opening reaches this seat's floor; read its beats so the composer returns.
     await awaitFloor(request, gameId, "方小满");
     await readToLatest(player, gameId);
     await expect(player.getByRole("textbox", { name: "方小满说" })).toBeVisible();

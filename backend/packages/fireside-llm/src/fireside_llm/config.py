@@ -127,7 +127,7 @@ class DecisionModelConfig(BaseModel):
 
 
 class DecisionModelsConfig(BaseModel):
-    """Purposes that a decision model answers. Only the channel judge has one."""
+    """Purposes that a decision model answers. Only the World Interpreter Judge (`channel_judge`) has one."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -259,8 +259,8 @@ class LlmConfig(BaseModel):
         return self
 
     def decision_model(self, purpose: Purpose) -> DecisionModelConfig | None:
-        """The decision model configured for this purpose, or None: a channel judge without one is answered by the
-        cheap slot's language model, or hands every judged turn to the GM when there is none."""
+        """The decision model configured for this purpose, or None: a Judge (`channel_judge`) without one is answered
+        by the cheap slot's language model, or hands every judged turn to the Narrator when there is none."""
         return self.decision_models.channel_judge if purpose == Purpose.channel_judge else None
 
     @property

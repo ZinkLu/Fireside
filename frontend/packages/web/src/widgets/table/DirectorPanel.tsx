@@ -34,12 +34,12 @@ export function DirectorRequestDialog({ game, onClose }: { game: GameDetail; onC
   );
 }
 
-/** The one GM voice the table and its backstage share, chosen in the lobby and fixed once the game opens. */
+/** The shared World Interpreter persona (Narrator and Director), chosen in the lobby and fixed once the game opens. */
 export function GmPersonaSection({ game }: { game: GameDetail }) {
   const persona = game.gm_persona?.trim() ?? "";
 
   return (
-    <PanelSection title="GM 风格" meta="开局时定下">
+    <PanelSection title="主持风格" meta="开局时定下">
       {persona ? (
         <div className="fs-note-card"><MarkdownText text={persona} /></div>
       ) : (

@@ -151,19 +151,19 @@ llm:
     compact: openai:gpt-6-luna
     # channel_judge takes no model here: the decision model below answers it, or the fast model in its place.
 
-  # The channel judge's decision model. After a seat speaks while others wait, TypeSafe's Jev answers one
-  # typed Choice, intervene or continue, with a probability for each and a confidence. An intervention
-  # probability strictly above intervention_threshold gives the GM the floor at once, with Jev's model,
+  # The World Interpreter Judge's (`channel_judge`) decision model. After a seat speaks while others wait, TypeSafe's
+  # Jev answers one typed Choice, intervene or continue, with a probability for each and a confidence. An intervention
+  # probability strictly above intervention_threshold gives the Narrator the floor at once, with Jev's model,
   # probability, confidence and the threshold as advisory evidence; at or below it the floor queue goes on.
-  # The judge is chosen once, at startup: Jev when this block is present and TYPESAFE_API_KEY is set;
+  # The Judge is chosen once, at startup: Jev when this block is present and TYPESAFE_API_KEY is set;
   # otherwise the fast model (slots.cheap, else slots.default) answers the same question in Jev's place, with
   # self-assessed scores that are not calibrated like Jev's, held to this threshold while the block is present
   # and decided by its choice once it is removed. If Jev fails while you play (rejected, timed out, overloaded
-  # after retries or a malformed answer), that judged turn hands the floor to the GM with that stated; no
-  # other model judges it. The judge receives a small public projection of the table: the adventure's title,
-  # lobby card text and rules title; the game's GM persona; the current scene and its latest public stage
-  # events; the seated characters on scene; the speaker's turn; and the queued actions (table speech and
-  # character names; no clue, note, whisper, Director brief, GM premise, module document or off-scene
+  # after retries or a malformed answer), that judged turn hands the floor to the Narrator with that stated; no
+  # other model judges it. The Judge receives a small public projection of the table: the adventure's title,
+  # lobby card text and rules title; the World Interpreter's persona (`gm_persona`); the current scene and its latest
+  # public stage events; the seated characters on scene; the speaker's turn; and the queued actions (table speech and
+  # character names; no clue, note, whisper, Director brief, module premise, module document or off-scene
   # character). Every value is explicit; none has a default.
   decision_models:
     channel_judge:
@@ -173,8 +173,8 @@ llm:
                                     # sample of this one-question request (35 synthetic and sample-module turns,
                                     # English and Chinese; the turns nearest the threshold asked three times),
                                     # on-scene dialogue scored at most 0.03, speech to a queued voice 0.04 to
-                                    # 0.15, and every turn that needed the GM 0.16 or more. An intervention only
-                                    # hands the GM the floor, so the threshold leans low. A sample, not a
+                                    # 0.15, and every turn that needed the Narrator 0.16 or more. An intervention only
+                                    # hands the Narrator the floor, so the threshold leans low. A sample, not a
                                     # calibration: tune it on your own tables.
       price_in: 42000               # optional; USD micros per million input tokens ($0.042/Mtok), output is free.
                                     # Omitted, the cost is recorded as unknown
@@ -250,15 +250,15 @@ authoring:
     timeout_s: 15
 
 play:
-  # One AI turn (a GM beat or a seat turn). Deliberately generous so a beat that reads, rolls and calculates still
+  # One AI turn (a Narrator beat or a seat turn). Deliberately generous so a beat that reads, rolls and calculates still
   # reaches its handoff, which counts like any other call; the run's model requests stay at this budget + 3.
   max_tool_calls: 64
   # The backstage Director's tool calls per run, and requests at this budget + 3. It reads the module within this
-  # budget: raise it if briefs come back thin, since a 12-call opening reads only the opening, the GM guide, the
+  # budget: raise it if briefs come back thin, since a 12-call opening reads only the opening, the host guide, the
   # starting cards and the NPCs present.
   director_max_tool_calls: 12
-  # Consecutive AI turns in one kick. Rolls and channel judgments are not turns; a table where nobody human plays a
-  # character also stops after one GM beat.
+  # Consecutive AI turns in one kick. Rolls and Judge rulings are not turns; a table where nobody human plays a
+  # character also stops after one Narrator beat.
   max_ai_steps: 6
   # Main-stage events (narration, speech, action, roll) after which the Director refreshes its brief.
   director_period_events: 40

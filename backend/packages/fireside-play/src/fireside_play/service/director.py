@@ -1,4 +1,4 @@
-"""The backstage Director: the GM's other side, which reads ahead and keeps the director brief.
+"""The backstage Director: the World Interpreter's backstage side, which reads ahead and keeps the director brief.
 
 It shares the GM persona, uses only read-only tools and writes nothing but the brief, so it can run beside the table.
 With a human GM the brief is advice and the table state stays untouched.
