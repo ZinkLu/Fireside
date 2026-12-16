@@ -1,18 +1,18 @@
-"""The AI runtime of each table in play: one room per game, its main stage and its backstage Director in their lanes.
+"""The World Interpreter runtime of each table in play: one room per game, its main stage and Director in their lanes.
 
 The main stage advances deterministically, one bounded round per explicit trigger. A kick follows the head of the
 floor queue until a human holds it or a step guard stops the round. Every table has the hard cap on AI turns, the
-lines the GM voices for unseated figures included; a table where nobody human plays a character also stops after one
-GM beat, and a voiced line is not a beat.
+lines the Narrator voices for unseated figures included; a table where nobody human plays a character also stops after
+one Narrator beat, and a voiced line is not a beat.
 
 The backstage Director runs in a lane of its own, which committed game events wake: it looks for guidance that is
 due and refreshes the brief, and looks again for whatever arrived while it worked. It is the only place a Director
-runs. An AI GM's opening beat waits for the Director's opening run in that lane, while a human GM's table prepares its
-opening brief in the background. A changed controller or model reaches the room as a seat change: a turn in flight
+runs. The Narrator's opening beat waits for the Director's opening run in that lane, while a human GM's table prepares
+its opening brief in the background. A changed controller or model reaches the room as a seat change: a turn in flight
 for that seat stops and its step plays again on the new state. Pausing the table cancels every lane at once.
 
-Each AI seat that plays gets a long-lived seat agent, reused by every later turn of the seat and, for the GM, by the
-lines it voices. The agent compacts its own conversation in the background, on the server's task runner; the room
+Each AI seat that plays gets a long-lived seat agent, reused by every later turn of the seat and, for the Narrator, by
+the lines it voices. The agent compacts its own conversation in the background, on the server's task runner; the room
 only closes it, when the seat changes and when the room closes.
 
 A room lives while anyone watches its table. A viewer subscribing to the table over the realtime socket opens it, as
@@ -61,14 +61,14 @@ class StepGuard(Protocol):
     def record(self, kind: StepKind) -> None: ...
 
 
-#: The steps in which a model authors the story: GM beats, AI seat turns and the lines the GM voices for unseated
-#: figures. Rolls the room resolves for AI seats and channel judgments only move the floor queue forward and cannot
-#: repeat without such a turn, so no guard holds them back.
+#: The steps in which a model authors the story: Narrator beats, AI seat turns and the lines the Narrator voices for
+#: unseated figures. Rolls the room resolves for AI seats and Judge rulings only move the floor queue forward and
+#: cannot repeat without such a turn, so no guard holds them back.
 _TURNS: frozenset[StepKind] = frozenset({"gm", "seat", "voice"})
 
 
 class MaxAiSteps:
-    """The hard runaway cap: at most `limit` AI turns in one kick, GM beats, seat turns and voiced lines alike."""
+    """The hard runaway cap: at most `limit` AI turns in one kick, Narrator beats, seat turns and voiced lines alike."""
 
     def __init__(self, limit: int) -> None:
         self.limit = limit
@@ -81,12 +81,12 @@ class MaxAiSteps:
         self.steps += kind in _TURNS
 
 
-class MaxGmBeats:
-    """At most `limit` GM beats in one kick, so a table nobody plays at advances one beat per trigger.
+class MaxNarratorBeats:
+    """At most `limit` Narrator beats in one kick, so a table nobody plays at advances one beat per trigger.
 
     A roll the room resolves for an AI seat earns the beat that adjudicates it: an AI seat's check never stalls
-    until someone asks the table to continue. A line the GM voices for an unseated figure is part of the beat that
-    named it, not a beat of its own.
+    until someone asks the table to continue. A line the Narrator voices for an unseated figure is part of the beat
+    that named it, not a beat of its own.
     """
 
     def __init__(self, limit: int = 1) -> None:
@@ -121,12 +121,12 @@ def step_guards(max_ai_steps: int, seats: Sequence[Seat]) -> StepGuards:
     """The guards of one kick, chosen from who sits at the table when it starts.
 
     The AI step cap is always on. A table with a human-controlled character needs nothing more: the round runs
-    on through GM beats and AI seats until a human holds the floor. An all-AI table has nobody to stop for, so
-    it also gets one GM beat per kick and waits to be asked to continue.
+    on through Narrator beats and AI seats until a human holds the floor. An all-AI table has nobody to stop for, so
+    it also gets one Narrator beat per kick and waits to be asked to continue.
     """
     guards: list[StepGuard] = [MaxAiSteps(max_ai_steps)]
     if all(seat.is_ai for seat in seats if seat.role != "gm"):
-        guards.append(MaxGmBeats(1))
+        guards.append(MaxNarratorBeats(1))
     return StepGuards(guards)
 
 
@@ -166,7 +166,7 @@ class GameRoom:
         self.directing = False
         #: Whether the main stage has announced that it stopped; a kick or a new round clears it.
         self._settled = True
-        #: Set while an AI GM's opening beat waits for the Director's opening run, which only the main stage starts.
+        #: Set while the Narrator's opening beat waits for the Director's opening run, which only the main stage starts.
         self._opening = False
         self._gm_id: SeatId | None = None
         self._unsubscribe: list[Unsubscribe] = []
@@ -359,7 +359,7 @@ class GameRoom:
         return self._runner.submit("compaction", run, ref_id=self.game_id).task
 
     async def await_opening(self, gm_id: SeatId) -> None:
-        """Hold the AI GM's opening beat until the Director has prepared the brief it opens from.
+        """Hold the Narrator's opening beat until the Director has prepared the brief it opens from.
 
         The opening run is the Director lane's like every other: this starts it, or joins the run already in progress,
         and waits until the lane is idle. A failed opening run does not hold the beat back; the Director retries it in
@@ -416,12 +416,12 @@ class GameRoom:
             gm = gm_seat(await self._c.repos.seats.for_game(self.game_id))
             if trigger.reason == "open":
                 if gm.is_ai and not self._opening and not await self._narrated():
-                    # An AI GM opens from this run's brief, so its first beat starts the run and waits for it.
+                    # The Narrator opens from this run's brief, so its first beat starts the run and waits for it.
                     return
                 self._opening = False
             self._gm_id = gm.id
             self.directing = True
-            # On an idle table only the GM side learns that the Director prepares; the main stage tells its own.
+            # On an idle table only the host side learns that the Director prepares; the main stage tells its own.
             if not self.busy:
                 self.status.backstage(gm.id, preparing=True, error=self.error)
             try:
@@ -580,7 +580,7 @@ __all__ = [
     "GameRoom",
     "GameRoomRegistry",
     "MaxAiSteps",
-    "MaxGmBeats",
+    "MaxNarratorBeats",
     "StepGuard",
     "StepGuards",
     "step_guards",

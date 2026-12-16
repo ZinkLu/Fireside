@@ -328,7 +328,7 @@ export interface Page<T> {
 }
 
 // Realtime frames
-/** What a live draft shows: GM narration, or the speech or action of an AI seat or of a figure the GM voices. */
+/** What a live draft shows: Narrator narration, or the speech or action of an AI seat or of a figure the Narrator voices. */
 export type GameDraftField = "narration" | "speech" | "action";
 
 export interface GameDraft {
@@ -336,7 +336,7 @@ export interface GameDraft {
   field: GameDraftField;
   /** The first reading beat of the reply the seat is writing, as clean Markdown; never a tag or a later beat. */
   text: string;
-  /** The unseated figure an AI GM is voicing in this line, under the GM's seat; absent for a seat's own turn. */
+  /** The unseated figure the Narrator is voicing in this line, under the host seat; absent for a seat's own turn. */
   voice?: string;
   /** The module character that figure is, whose portrait shows with the line; null for an improvised figure. */
   doc?: string | null;

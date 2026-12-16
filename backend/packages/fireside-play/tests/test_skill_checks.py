@@ -24,7 +24,7 @@ from fireside_models.play import Game, Occupant, Seat, SeatPlan
 from fireside_models.rule import resolve_rule_schema
 from fireside_models.world import CharacterMeta
 from fireside_authoring.service.modules import ModuleService
-from fireside_play.prompts import DIRECTOR_BASE, GM_BASE
+from fireside_play.prompts import DIRECTOR_BASE, NARRATOR_BASE
 from fireside_play.service.agent_tools import TurnTools
 from fireside_authoring.service.rules import RuleService, parse_rule_folder
 from fireside_samples.play import load_play_sample, load_rule_folder
@@ -178,7 +178,7 @@ async def test_the_gm_holds_both_paths_of_the_bound_rules_before_it_reads_anythi
     seats = list(trail.seats.values())
     async with bench.env.read():
         content = (await bench.games.version(trail.game)).content
-        gm = await bench.turns.gm_instructions(trail.game, content, seats)
+        gm = await bench.turns.narrator_instructions(trail.game, content, seats)
         director = await bench.turns.director_instructions(trail.game, content, seats)
     for instructions in (gm, director):
         # The cards themselves are read on demand: the reference names them, with their seats, and holds no values.
@@ -188,7 +188,7 @@ async def test_the_gm_holds_both_paths_of_the_bound_rules_before_it_reads_anythi
     # The front-stage GM rules at the table, so it holds the core rules; the Director reads a chapter when it needs one.
     assert step in frozen_reference(gm)["core_rules"]
     assert "core_rules" not in frozen_reference(director)
-    assert DIRECTOR_BASE in director and GM_BASE in gm
+    assert DIRECTOR_BASE in director and NARRATOR_BASE in gm
 
 
 async def test_read_doc_returns_a_sparse_card_whole_with_its_live_values_and_no_invented_total(bench):

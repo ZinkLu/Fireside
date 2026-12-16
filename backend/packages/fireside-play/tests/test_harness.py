@@ -41,8 +41,8 @@ from fireside_authoring.service.modules import ModuleService
 from fireside_play.config import PlayConfig
 from fireside_play.prompts import (
     DIRECTOR_BASE,
-    GM_BASE,
-    GM_COMPACTION_FOCUS,
+    NARRATOR_BASE,
+    NARRATOR_COMPACTION_FOCUS,
     SEAT_COMPACTION_FOCUS,
     VOICE_TASK,
 )
@@ -546,7 +546,7 @@ async def test_director_opens_ai_games_and_writes_only_the_brief(bench):
     TestProviderControl.register_responder(Purpose.gm_prep, prep)
     before = await bench.games.game(game.id)
     content = (await bench.games.version(before)).content
-    frozen = await bench.turns.gm_instructions(before, content, list(seats.values()))
+    frozen = await bench.turns.narrator_instructions(before, content, list(seats.values()))
     await director.run(game.id, trigger)
     after = await bench.games.game(game.id)
     assert after.director_brief == "## Now\nOpen at the harbor."
@@ -560,7 +560,7 @@ async def test_director_opens_ai_games_and_writes_only_the_brief(bench):
         assert note.id not in {e.id for e in await bench.visible(game.id, seat.id)}
     assert await director.due(game.id) is None
     # The refreshed brief reaches the GM as a turn delta, never through its frozen instructions.
-    assert await bench.turns.gm_instructions(after, content, list(seats.values())) == frozen
+    assert await bench.turns.narrator_instructions(after, content, list(seats.values())) == frozen
     prompts = []
 
     def gm_turn(messages, seed):
@@ -992,7 +992,7 @@ async def test_search_and_listing_cover_only_bound_material_and_the_reference_co
         with pytest.raises(ValidationError, match="available_doc_types are: character, text") as refused:
             await tools.search_docs(deps, "harbor", retired)
         assert refused.value.details == {"available_doc_types": ["character", "text"]}
-    reference = frozen_reference(await bench.turns.gm_instructions(game, content, list(seats.values())))
+    reference = frozen_reference(await bench.turns.narrator_instructions(game, content, list(seats.values())))
     # Only the module is bound: no world or rule scope is counted, not even as empty, and nothing is core.
     assert reference["library_counts"] == {"module": {"doc_types": {"character": 3, "text": 2}}}
     assert "core_rules" not in reference
@@ -2056,9 +2056,9 @@ async def test_an_off_scene_seated_npc_stays_hidden_from_the_players_until_it_en
 
 
 def test_the_prompts_and_tool_descriptions_keep_the_two_tiers_and_the_narration_boundary():
-    for prompt in (GM_BASE, DIRECTOR_BASE):
+    for prompt in (NARRATOR_BASE, DIRECTOR_BASE):
         assert "npc_speak" not in prompt
-    for prompt in (GM_BASE, DIRECTOR_BASE, VOICE_TASK):
+    for prompt in (NARRATOR_BASE, DIRECTOR_BASE, VOICE_TASK):
         assert "act_as" not in prompt and "seats=[" not in prompt
     for rule in (
         "You voice extras yourself, through the same speak handoff that gives seated characters the floor",
@@ -2075,7 +2075,7 @@ def test_the_prompts_and_tool_descriptions_keep_the_two_tiers_and_the_narration_
         "Leave room for a wanted reply or an unfinished choice",
         "Never address seated NPCs and player characters together as one audience",
     ):
-        assert rule in GM_BASE
+        assert rule in NARRATOR_BASE
     assert "name who should be brought on scene now, who should leave and who stays away" in DIRECTOR_BASE
     assert "off-scene seats stay hidden from the players" in DIRECTOR_BASE
     assert "never as something they have already said or done" in DIRECTOR_BASE
@@ -2090,7 +2090,7 @@ def test_the_prompts_and_tool_descriptions_keep_the_two_tiers_and_the_narration_
         "let the seated characters react in their own turns",
         "Never invent a roll, a conflict or a major turn of events just because the floor came back to you.",
     ):
-        assert rule in GM_BASE
+        assert rule in NARRATOR_BASE
     # The voice tail asks for one figure's tagged line and nothing a beat does.
     for rule in (
         "This is a voice request, not a beat.",
@@ -2587,17 +2587,19 @@ async def _summary(repos, seat_id) -> str:
 
 def _assert_role_focus(request: str, *, gm: bool) -> None:
     """The summary request carries the focus of its role and not the other one."""
-    own, other = (GM_COMPACTION_FOCUS, SEAT_COMPACTION_FOCUS) if gm else (SEAT_COMPACTION_FOCUS, GM_COMPACTION_FOCUS)
+    own, other = (
+        (NARRATOR_COMPACTION_FOCUS, SEAT_COMPACTION_FOCUS) if gm else (SEAT_COMPACTION_FOCUS, NARRATOR_COMPACTION_FOCUS)
+    )
     assert request.startswith(SUMMARY_OPENING) and own in request and other not in request
 
 
 def test_the_gm_and_seat_compaction_focus_keep_what_each_role_needs():
-    assert GM_COMPACTION_FOCUS != SEAT_COMPACTION_FOCUS
-    for focus in (GM_COMPACTION_FOCUS, SEAT_COMPACTION_FOCUS):
+    assert NARRATOR_COMPACTION_FOCUS != SEAT_COMPACTION_FOCUS
+    for focus in (NARRATOR_COMPACTION_FOCUS, SEAT_COMPACTION_FOCUS):
         # Both write in the table's language and leave the records restored after the summary to that restoration.
         assert "Simplified Chinese" in focus and "verbatim" in focus and focus.count("\n## ") == 4
     # Only the GM's records hold the Director brief; a seat keeps its own first-person memory.
-    assert "Director brief" in GM_COMPACTION_FOCUS and "Director" not in SEAT_COMPACTION_FOCUS
+    assert "Director brief" in NARRATOR_COMPACTION_FOCUS and "Director" not in SEAT_COMPACTION_FOCUS
     assert "first person" in SEAT_COMPACTION_FOCUS
 
 

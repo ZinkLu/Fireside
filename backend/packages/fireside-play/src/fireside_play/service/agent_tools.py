@@ -1,4 +1,4 @@
-"""Converged tool catalogues for the front-stage GM, the backstage Director and AI seats."""
+"""Converged tool catalogues for the World Interpreter's Narrator and Director, and for AI seats."""
 
 from __future__ import annotations
 
@@ -32,10 +32,10 @@ ToolRole = Literal["gm", "director", "seat"]
 HandoffKind = Literal["speak", "roll", "end"]
 #: What a tool wants a seated character for: scene membership, a check or a private clue.
 SeatUse = Literal["scene", "roll", "clue"]
-#: Who a speak handoff gives the floor to: a seated character, or an unseated figure the GM voices in turn.
+#: Who a speak handoff gives the floor to: a seated character, or an unseated figure the Narrator voices in turn.
 Speaker = SpeakAction | VoiceAction
 
-#: What the GM does instead when the name it passed belongs to an extra, which has no seat.
+#: What the Narrator does instead when the name it passed belongs to an extra, which has no seat.
 _EXTRA_RECOVERY: dict[SeatUse, str] = {
     "scene": (
         "Leave it out of add_members and remove_members: narrate its entrance or exit, and name it in a speak "
@@ -50,7 +50,7 @@ _EXTRA_RECOVERY: dict[SeatUse, str] = {
     ),
 }
 
-#: The completion check's request for a handoff the GM's beat still owes.
+#: The completion check's request for a handoff the Narrator's beat still owes.
 HANDOFF_DUE = (
     "Call handoff once before you finish. Use kind speak with exactly the speakers whose words or decisions are due, "
     "in the established order, seated characters and the extras you voice alike; for an individual turn, name only "
@@ -83,7 +83,7 @@ _ROLL_FORMULA = (
     "use 2d8kh1+2 or 2d8kl1+2. Check both counts before submitting."
 )
 
-# Both roll tools keep the private outcome in the GM's saved tool call. Only the public fields cross into play.
+# Both roll tools keep the private outcome in the Narrator's saved tool call. Only the public fields cross into play.
 _DIRECT_ROLL_REASON = (
     "Optional. The table reads this before rolling. State only what the character or effect is attempting, "
     "using names and facts already known in the scene. Never preview what happens on success or failure, "
@@ -173,7 +173,7 @@ class RollSpec(BaseModel):
 
 @dataclass(frozen=True)
 class Handoff:
-    """Who holds the floor after a GM beat; it takes effect together with the beat's narration."""
+    """Who holds the floor after a Narrator beat; it takes effect together with the beat's narration."""
 
     kind: HandoffKind
     speakers: tuple[Speaker, ...] = ()
@@ -268,7 +268,7 @@ class TurnTools:
         self.start_seq = start_seq
         self.cursor = cursor
         self.occurrences: Counter[str] = Counter()
-        #: The GM beat's one handoff, declared by the tool and applied when the narration is published.
+        #: The Narrator beat's one handoff, declared by the tool and applied when the narration is published.
         self.handoff_plan: Handoff | None = None
         #: Scene visibility when the beat began, preserved for closing narration/outcome if the beat ends play.
         self.start_visibility = visibility
@@ -951,7 +951,7 @@ class TurnTools:
         return "The game ends once your closing narration is published; the outcome follows it as the last lines."
 
     async def check_beat(self, *, narrated: bool) -> str | None:
-        """Ask for what the GM's beat still lacks when it is about to finish: its public narration, and its handoff
+        """Ask for what the Narrator's beat still lacks when it is about to finish: its public narration and handoff
         while seats could act.
 
         `narrated` tells whether the beat has written a <narration> block yet. Every block it wrote is published, so

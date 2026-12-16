@@ -23,7 +23,7 @@ from fireside_models.media import MediaAsset, MediaProvenance
 from fireside_models.play import Game, Seat
 from fireside_models.world import CharacterMeta
 from fireside_authoring.service.modules import ModuleService
-from fireside_play.prompts import DIRECTOR_BASE, GM_BASE, RULE_MODES
+from fireside_play.prompts import DIRECTOR_BASE, NARRATOR_BASE, RULE_MODES
 from fireside_play.service.agent_tools import TurnTools
 from fireside_play.service.replays import ReplayService
 from fireside_authoring.service.entities import EntityService
@@ -83,7 +83,7 @@ def test_the_gm_improvises_flavor_freely_and_takes_every_canonical_fact_from_its
         "Give discoveries with give_clue, and a finding only one character could make to that character alone.",
         "Public narration may use a private fact only after its holder has disclosed it in the scene.",
     ):
-        assert rule in GM_BASE
+        assert rule in NARRATOR_BASE
 
 
 def test_the_gm_checks_each_qualifier_against_the_scene_and_prefers_the_checks_the_module_sets():
@@ -101,15 +101,15 @@ def test_the_gm_checks_each_qualifier_against_the_scene_and_prefers_the_checks_t
         "checking its trigger against the current scene, and when a line lacks its trigger or exact wording, read "
         "its ref with read_doc before you rule, or find the rule with search_docs when it cites none.",
     ):
-        assert rule in GM_BASE
+        assert rule in NARRATOR_BASE
     # A recorded total is used once and an untrained skill gains nothing, in words no one rule system owns. Both
     # derive a modifier from bound rules, so they belong to the rule modes of a game that binds a rulebook.
     for mode in ("core", "browse"):
         assert "A recorded total already includes its bonuses, so use it as it stands;" in RULE_MODES[mode]
         assert "adding a bonus only where the character qualifies for it, such as a trained skill." in RULE_MODES[mode]
-    assert "recorded total" not in GM_BASE + RULE_MODES["freeform"]
+    assert "recorded total" not in NARRATOR_BASE + RULE_MODES["freeform"]
     for retired in ("proficiency", "Investigation", "INT 10", "DEX", "Dexterity"):
-        assert retired not in GM_BASE
+        assert retired not in NARRATOR_BASE
 
 
 def test_the_director_brief_indexes_each_conditional_rule_with_its_exact_trigger_and_source():

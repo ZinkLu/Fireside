@@ -239,12 +239,12 @@ async def test_play_model_projection_strips_images_across_all_nine_entry_points(
         await gm_tools.read_doc(deps, "rule:Combat/Flanking")
 
     # 5 & 6. premise + core_rules in the frozen GM instructions
-    gm_instructions = await turns.gm_instructions(game, content, list(seats.values()))
-    assert "[image: Premise Storm]" in gm_instructions
-    assert "[image: Dice Chart]" in gm_instructions
-    assert "med_premise01" not in gm_instructions
-    assert "med_rule01" not in gm_instructions
-    assert "secret.example" not in gm_instructions
+    narrator_instructions = await turns.narrator_instructions(game, content, list(seats.values()))
+    assert "[image: Premise Storm]" in narrator_instructions
+    assert "[image: Dice Chart]" in narrator_instructions
+    assert "med_premise01" not in narrator_instructions
+    assert "med_rule01" not in narrator_instructions
+    assert "secret.example" not in narrator_instructions
 
     # 7. AI seat document in the frozen seat instructions
     mara_instructions = turns._seat_instructions(seats["Mara"], content)

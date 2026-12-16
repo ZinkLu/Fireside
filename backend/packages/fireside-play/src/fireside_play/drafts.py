@@ -1,10 +1,10 @@
 """The live draft of an AI turn: the first reading beat of its public output while the model is still writing it.
 
 A draft never runs ahead of the reader and never shows what the turn will not publish. It shows the first beat of the
-turn's first public block, the GM's narration or an AI seat's or voiced figure's speech or action, and holds there once
-that beat is settled; the rest of the turn reaches the table only as committed events, which the reader takes one beat
-at a time. Text outside the blocks the role may write never shows. Drafts are presentation only and never touch table
-state.
+turn's first public block, the Narrator's narration or an AI seat's or voiced figure's speech or action, and holds
+there once that beat is settled; the rest of the turn reaches the table only as committed events, which the reader takes
+one beat at a time. Text outside the blocks the role may write never shows. Drafts are presentation only and never touch
+table state.
 """
 
 from __future__ import annotations

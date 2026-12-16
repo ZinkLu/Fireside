@@ -154,7 +154,7 @@ def seated_speaker_hint(seat: Seat) -> str:
     )
 
 
-#: The channel judge rules between two queued actions; until it has, the next seat cannot take its turn.
+#: The Judge rules between two queued actions; until it has, the next seat cannot take its turn.
 JUDGING = "The GM is deciding whether to step in first. Try again in a moment."
 #: Events that change the live inputs a calculation reads (document attributes, shared state, or rolls).
 _CALCULATION_INPUT_KINDS: tuple[EventKind, ...] = ("state", "roll")
@@ -463,7 +463,7 @@ class TableService(BaseService):
             for index, (kind, body) in enumerate(bodies)
         ]
         rest = game.waiting[1:]
-        # Others still wait: an AI GM's channel judge rules on this turn before the next action, whoever owes it.
+        # Others still wait: on a World Interpreter table the Judge rules on this turn before the next action.
         unjudged = events[0].seq if rest and gm.is_ai else 0
         await self._save(_with_floor(game, rest, game.channel.model_copy(update={"unjudged_seq": unjudged})))
         return tuple(events)
@@ -502,7 +502,7 @@ class TableService(BaseService):
         """Publish the line of the unseated figure at the head of the floor queue, then move the floor on once.
 
         The GM voices the figure, so each segment becomes a GM event in the order written, labelled with the figure's
-        name and its character document. The GM's own voice is never judged, so no channel judgment follows it, and a
+        name and its character document. The Narrator's own voice is never judged, so no Judge ruling follows it, and a
         figure with nothing to say simply yields the floor. With a client key, segment i is stored under
         `{client_key}:{i}`, so a retried line returns the events it already published.
         """
@@ -751,8 +751,8 @@ class TableService(BaseService):
     async def queue_speakers(self, game_id: GameId, speakers: Sequence[SpeakAction | VoiceAction]) -> Game:
         """Give the floor to these speakers in order, after any roll still owed.
 
-        Seats speak for themselves; an AI GM voices each unseated figure in turn. They replace the speakers and
-        figures still queued, and a queue suspended by the channel judge is closed.
+        Seats speak for themselves; the Narrator voices each unseated figure in turn. They replace the speakers and
+        figures still queued, and a queue suspended by the Judge is closed.
         """
         game = await self._active(game_id)
         queued = await self.validate_speakers(game, speakers)
@@ -761,7 +761,7 @@ class TableService(BaseService):
         return await self._save(_with_floor(game, (*rolls, *queued), channel))
 
     async def apply_judgment(self, game_id: GameId, *, turn_seq: int, intervene: bool, reason: str) -> Game:
-        """Record the channel judge's ruling on the seat turn that began at `turn_seq`.
+        """Record the Judge's ruling on the seat turn that began at `turn_seq`.
 
         Either the next queued action proceeds, or an intervention suspends every waiting action and gives the
         GM the floor. A ruling on a turn the floor has already moved past is dropped.
@@ -835,7 +835,7 @@ class TableService(BaseService):
         """
         game = await self._active(game_id)
         seats = {seat.id: seat for seat in await self.seats.for_game(game.id)}
-        # A check validated earlier in a GM beat is applied with its narration; its roller must still be on scene.
+        # A check validated earlier in a Narrator beat is applied with its narration; its roller must still be on scene.
         present = {seat.id for seat in seats.values() if seat.role != "gm" and seat.on_scene}
         if not rolls or any(roll.seat_id not in present for roll in rolls):
             raise ValidationError("Choose an on-scene player or NPC.")
@@ -1046,7 +1046,7 @@ class TableService(BaseService):
     async def write_director_brief(self, game_id: GameId, brief: str, *, through_seq: int) -> GameEvent | None:
         """Store the backstage Director's brief and notify the GM desk with a GM-only delta.
 
-        Only the Director writes the brief. Its notification has no author so the front-stage GM receives it as
+        Only the Director writes the brief. Its notification has no author so the front-stage Narrator receives it as
         new input on its next turn.
         """
         game = await self.game_service.game(game_id)
@@ -1115,7 +1115,7 @@ class TableService(BaseService):
 
         The value is validated against the rule's property schema; null clears the runtime override. A seat's
         document stays private to that seat and the GM, and every other document to the GM. A value set by hand at
-        the GM desk has no author, so an AI GM's session reads it as new input on its next beat.
+        the GM desk has no author, so the Narrator's session reads it as new input on its next beat.
         """
         game = await self._active(game_id)
         snapshot = await self.rule_snapshots.get(game.rule_snapshot_id) if game.rule_snapshot_id else None
@@ -1290,7 +1290,7 @@ class TableService(BaseService):
         )
 
     async def end(self, game_id: GameId, *, outcome: str = "", visibility: EventVisibility | None = None) -> Game:
-        """End play and empty the floor queue. An outcome is published to the scene as the GM's closing narration,
+        """End play and empty the floor queue. An outcome is published to the scene as the closing narration,
         so the story feed and the transcript show it; without one a system notice records the end."""
         game = await self._active(game_id)
         gm = gm_seat(await self.seats.for_game(game_id))

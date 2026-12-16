@@ -84,7 +84,7 @@ def _provider_checks(c: Container) -> list[DoctorCheck]:
                 DoctorCheck(
                     "provider:openai",
                     True,
-                    "No HTTP API key. Codex uses its own login. An OpenAI channel judge requires a key.",
+                    "No HTTP API key. Codex uses its own login. An OpenAI Judge (`channel_judge`) requires a key.",
                 )
             )
             continue

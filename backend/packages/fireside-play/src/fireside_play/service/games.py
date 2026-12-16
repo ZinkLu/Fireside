@@ -105,10 +105,11 @@ def gm_seat(seats: Sequence[Seat]) -> Seat:
 
 
 def judgment_due(game: Game, gm: Seat) -> bool:
-    """Whether the channel judge must rule on the last spoken turn before the next queued action proceeds.
+    """Whether the Judge must rule on the last spoken turn before the next queued action proceeds.
 
-    Only an AI GM's table is judged, only after a seat spoke, and only while actions still wait behind the turn: an
-    unseated figure queued next is judged for like a seat, so a turn addressed to it can run straight on to its line.
+    Only a World Interpreter table is judged, only after a seat spoke, and only while actions still wait behind the
+    turn: an unseated figure queued next is judged for like a seat, so a turn addressed to it can run straight on to
+    its line.
     """
     return gm.is_ai and game.channel.unjudged_seq > 0 and not isinstance(game.floor_head, GmAction)
 
@@ -542,9 +543,9 @@ class GameService(BaseService):
         """The next deterministic main-stage step, read off the head of the floor queue.
 
         Nothing is due while the game is over or paused, or while a human holds the head: a human seat owes the
-        action, or a human GM holds the floor. With the GM sentinel at the head an AI GM takes its beat. After a
-        seat spoke while others still wait, the channel judge rules before the next action, whoever owes it. An AI
-        GM then voices an unseated figure at the head, and an AI seat rolls or speaks.
+        action, or a human GM holds the floor. With the `gm` sentinel at the head the Narrator takes its beat. After a
+        seat spoke while others still wait, the Judge rules before the next action, whoever owes it. The Narrator then
+        voices an unseated figure at the head, and an AI seat rolls or speaks.
         """
         game = await self.game(game_id)
         head = game.floor_head
@@ -557,7 +558,7 @@ class GameService(BaseService):
         if judgment_due(game, gm):
             return Step(kind="judge", seat_id=gm.id)
         if isinstance(head, VoiceAction):
-            # Only an AI GM forks its session to voice the figure; a human GM holds the floor and calls on others.
+            # Only the Narrator forks its session to voice the figure; a human GM holds the floor and calls on others.
             return Step(kind="voice", seat_id=gm.id) if gm.is_ai else Step()
         seat = next((s for s in seats if s.id == head.seat_id), None)
         if seat is None or not seat.is_ai:

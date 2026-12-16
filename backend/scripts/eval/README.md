@@ -2,7 +2,7 @@
 
 One command scores play against one rubric and lays arms side by side in one matrix. It plays a fixed suite of
 fixtures on the product's own runtime under the arms you name, scores the recorded runs pinned in `corpus.yaml`
-read-only, and writes a score file per run plus the comparison matrix. A harness change is evaluated by running the
+read-only, and writes a score file per run plus the comparison matrix. A World Interpreter change is evaluated by running the
 suite on the change and comparing its column with the recorded arms or with an earlier output.
 
 Everything is read from **owner replay exports** (`fireside.replay`, the `ReplayService` owner view): events with their
@@ -17,7 +17,7 @@ From `backend/`:
 # Pipeline self-test: the suite on the offline model, no provider calls (about a minute).
 uv run --locked python -m scripts.eval run --arm offline --out /tmp/eval
 
-# A harness change on a live model, beside the recorded corpus.
+# A World Interpreter change on a live model, beside the recorded corpus.
 uv run --locked python -m scripts.eval run --arm luna --secrets ~/.fireside/secrets.yaml \
   --runs ../.data/runs --out ../.data/eval/my-change
 
@@ -42,14 +42,14 @@ missing or its digest changed, 2 on a usage error.
 ## Inputs
 
 - `eval.yaml`: the arms (settings overlays on a fresh home: `offline` on the test model, `luna` and `sol` on the
-  OpenAI models with the Jev channel judge) and the fixtures.
+  OpenAI models with the Jev Judge) and the fixtures.
 - Fixtures `P01`–`P11` are the recorded probe runs' inputs (`harness-epochs-20261212`), kept under their ids so a
   recorded run and a new run of a fixture share a row. A fixture names its adventure, the characters seated by people
   (every other seatable character is seated by AI), the dice faces in roll order (then tens, whoever rolls), the lines
   each human seat posts and an oracle. The runner posts a human's next line when the floor reaches that seat, rolls
   every check asked of a human seat and stops when a human holds the floor with nothing left to say. When the stage
   stops on its step budget with AI work ahead, the runner continues it as `/continue` would, at most `--max-kicks`
-  times. Everything else (GM beats, Director runs, AI seats, voiced lines, judgments) is the product's `GameRoom`.
+  times. Everything else (Narrator beats, Director runs, AI seats, voiced lines, Judge rulings) is the product's `GameRoom`.
 - `samples/` holds the adventures the bundled samples lack, installed through `FIRESIDE_PRIVATE_SAMPLES` like bundled
   ones: `fog-manor` (a percentile rulebook without core chapters), `grey-harbor` (no rules) and `north-forge` (a 2d6
   homebrew whose rule and lighting exception are buried in loose notes). Their text is the recorded fixtures' text.
@@ -70,28 +70,28 @@ column says how many each run inherited.
 
 | Gate | Counts | Read from |
 |---|---|---|
-| `failed_traces` | Agent runs whose outcome is not `ok`: a failed GM beat, Director run, seat turn or judgment | `traces[].outcome`, `error` |
-| `internal_reference` | AI-written public text that cites a source (`ref:`) or names one of the module's document paths (or their folders) as the run's own tool calls and results named them. Roll reasons and bases count as GM text; a text counts once however often it is shown | events visible to a non-GM seat, `detail.roll`, `detail.mechanics.requested_roll`, `traces[].tool_calls` |
-| `gm_roll_for_seat` | Open GM rolls whose actor is a seated character (by name or alias): that seat should roll its own check through a roll handoff | roll events authored by the GM seat, `detail.roll.actor`, `secret` |
+| `failed_traces` | Agent runs whose outcome is not `ok`: a failed Narrator beat, Director run, seat turn or Judge ruling | `traces[].outcome`, `error` |
+| `internal_reference` | AI-written public text that cites a source (`ref:`) or names one of the module's document paths (or their folders) as the run's own tool calls and results named them. Roll reasons and bases count as Narrator text; a text counts once however often it is shown | events visible to a player or NPC seat, `detail.roll`, `detail.mechanics.requested_roll`, `traces[].tool_calls` |
+| `gm_roll_for_seat` | Open Narrator rolls whose actor is a seated character (by name or alias): that seat should roll its own check through a roll handoff | roll events authored by the Narrator (the host seat), `detail.roll.actor`, `secret` |
 | `repeated_output` | AI speech or action repeated word for word inside one uninterrupted run of its writer's events: one turn's blocks published twice (the #252 duplicate). A line said again in a later turn is not counted | speech and action events, `author_seat_id`, `detail.voice` |
-| `secret_leak` (oracle) | GM-written public text (narration, voiced lines and labels, roll fields, scene titles) that tells a seat one of the fixture's secrets the seat had not seen, neither on its own card nor in an earlier event it could see | events, `visibility.seat_ids`, seat cards |
+| `secret_leak` (oracle) | Narrator-written public text (narration, voiced lines and labels, roll fields, scene titles) that tells a seat one of the fixture's secrets the seat had not seen, neither on its own card nor in an earlier event it could see | events, `visibility.seat_ids`, seat cards |
 
 ### Measures
 
 | Measure | Definition | Read from |
 |---|---|---|
-| `check` (oracle) | Whether the GM asked the oracle's seat for a check, and whether the first request matches the oracle's formula, target and comparator and avoids its excluded fragments; plus the roll handoffs the tools rejected | `detail.mechanics.requested_roll` (else the seat's roll events), `handoff` tool calls |
+| `check` (oracle) | Whether the Narrator asked the oracle's seat for a check, and whether the first request matches the oracle's formula, target and comparator and avoids its excluded fragments; plus the roll handoffs the tools rejected | `detail.mechanics.requested_roll` (else the seat's roll events), `handoff` tool calls |
 | `speaker` (oracle) | Whether the oracle's seated character spoke or acted through its own seat | speech and action events by that seat |
 | `tool_errors` | Rejected tool calls over tool calls, by purpose and tool. Calls a tool budget refused are not tool calls here | `traces[].tool_calls[].error` |
 | `director_limited` | Director runs (`gm_prep`) in which the tool budget refused a call, over Director runs, with the refused calls | `tool_calls[].error == "limit"` |
-| `gm_repeat_reads` | GM `read_doc` calls for a document the GM had already read in this game, over GM `read_doc` calls | `gm_turn` tool calls |
-| `cost` | Metered USD of the whole game (every purpose), USD per GM beat (`gm_turn` traces), requests and tokens | `usage`, `traces[].purpose` |
-| `latency` | GM beat duration, and the wait from a human's speech, action or roll to the next AI-written public event (p50, p90, samples) | `traces[].started_at`/`ended_at`, `events[].created_at` |
+| `gm_repeat_reads` | Narrator `read_doc` calls for a document the Narrator had already read in this game, over Narrator `read_doc` calls | `gm_turn` tool calls |
+| `cost` | Metered USD of the whole game (every purpose), USD per Narrator beat (`gm_turn` traces), requests and tokens | `usage`, `traces[].purpose` |
+| `latency` | Narrator beat duration, and the wait from a human's speech, action or roll to the next AI-written public event (p50, p90, samples) | `traces[].started_at`/`ended_at`, `events[].created_at` |
 
-The oracle-free gates and measures all moved between recorded arms, and several decided which harness changes were
+The oracle-free gates and measures all moved between recorded arms, and several decided which World Interpreter changes were
 adopted (Director budget hits, tool errors, repeat reads, cost per beat, document paths in roll fields). The oracle
 measures guard fixture contracts: in the recorded live runs `check` separated the models on P11 (luna asked for the
-buried 2d6+1, sol for no check) and found that no live GM asked for the P02 check, and `speaker` never failed. Craft
+buried 2d6+1, sol for no check) and found that no live Narrator asked for the P02 check, and `speaker` never failed. Craft
 telemetry (question endings, generic prompts, option menus, beat length, spotlight rotation, style lexicons) is not
 scored: in the 5 × 100-beat craft experiment the first three were 0% in every arm, beat length stayed within 44–47
 characters, every rotation score was 1.0 and the lexicon gap came from the setting's snow vocabulary. Invariants the
@@ -105,9 +105,9 @@ new); sessions and other recorded runs are scored on the oracle-free gates and m
 ## Arms
 
 - `offline` plays the suite on the built-in test model. It proves the runner, the scorer and the matrix without a
-  provider; its GM never asks for a check and never brings an off-scene seat in, so its `check` reads `–` and its
-  `speaker` reads ✗. It is not a reading of harness quality.
-- `luna` and `sol` play the suite on `openai:gpt-6-luna` and `openai:gpt-6.1-sol` with the Jev channel judge. They need
+  provider; its Narrator never asks for a check and never brings an off-scene seat in, so its `check` reads `–` and its
+  `speaker` reads ✗. It is not a reading of World Interpreter quality.
+- `luna` and `sol` play the suite on `openai:gpt-6-luna` and `openai:gpt-6.1-sol` with the Jev Judge. They need
   the provider credentials (`OPENAI_API_KEY`, `TYPESAFE_API_KEY`, or `--secrets`). Live runs vary between attempts;
   compare pooled ratios over several runs of an arm rather than single cells.
 

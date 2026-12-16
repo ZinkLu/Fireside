@@ -22,7 +22,7 @@ from fireside_llm.testing import TestProviderControl
 from fireside_models.llm import Purpose
 from fireside_models.play import Game, Occupant, SeatPlan
 from fireside_authoring.service.modules import ModuleService
-from fireside_play.prompts import DEFAULT_GM_PERSONA, DIRECTOR_BASE, GM_BASE, RULE_MODES, RuleMode
+from fireside_play.prompts import DEFAULT_GM_PERSONA, DIRECTOR_BASE, NARRATOR_BASE, RULE_MODES, RuleMode
 from fireside_play.service.agent_tools import TurnTools, private_records
 from fireside_play.service.director import DirectorService
 from fireside_authoring.service.rules import RuleService, parse_rule_folder
@@ -100,7 +100,7 @@ async def _instructions(bench, game: Game) -> tuple[str, str]:
     seats = list((await bench.seats(game.id)).values())
     async with bench.env.read():
         content = (await bench.games.version(game)).content
-        gm = await bench.turns.gm_instructions(game, content, seats)
+        gm = await bench.turns.narrator_instructions(game, content, seats)
         director = await bench.turns.director_instructions(game, content, seats)
     return gm, director
 
@@ -157,7 +157,7 @@ async def test_the_rule_mode_closes_the_front_stage_kernel_and_adds_only_what_it
     assert wire == []
     front, back = blocks(gm), blocks(director)
     assert list(front) == list(back) == ["engine_kernel", "frozen_reference", "gm_persona"]
-    assert front["engine_kernel"] == f"{GM_BASE}\n\n{RULE_MODES[mode]}"
+    assert front["engine_kernel"] == f"{NARRATOR_BASE}\n\n{RULE_MODES[mode]}"
     # Only the front stage adjudicates: the Director's kernel has no rule mode and its reference none of the rules.
     assert back["engine_kernel"] == DIRECTOR_BASE and "## Rule Mode" not in director
     reference = frozen_reference(gm)
@@ -295,7 +295,7 @@ async def test_the_kernel_leaves_each_tools_manual_to_its_schema(bench):
     assert len(tools) == 10
     manuals = {tool.name: " ".join([tool.description, *_descriptions(dict(tool.parameters))]) for tool in tools}
     cross_tool = [_words(rule) for rule in CROSS_TOOL_RULES]
-    for kernel in (GM_BASE, DIRECTOR_BASE):
+    for kernel in (NARRATOR_BASE, DIRECTOR_BASE):
         words, runs = _words(kernel), _runs(kernel)
         for name, manual in manuals.items():
             # No sentence or clause of a tool's own description or parameters is repeated in the kernel.
@@ -324,4 +324,4 @@ async def test_the_kernel_leaves_each_tools_manual_to_its_schema(bench):
         "write the final scene as your narration",
         "In initiative",
     ):
-        assert retired.casefold() not in f"{GM_BASE}\n{DIRECTOR_BASE}".casefold(), retired
+        assert retired.casefold() not in f"{NARRATOR_BASE}\n{DIRECTOR_BASE}".casefold(), retired

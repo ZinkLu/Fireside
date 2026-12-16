@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { resolveTableDock, workingLabel } from "./tableDock.ts";
 
-const AI_GM_SEATS = [
+const WORLD_INTERPRETER_SEATS = [
   { id: "gm", role: "gm", name: "GM", occupant_kind: "ai" },
   { id: "p1", role: "player", name: "方小满", occupant_kind: "human" },
   { id: "p2", role: "player", name: "冯二娘", occupant_kind: "ai" },
@@ -24,7 +24,7 @@ const baseGame = {
   me_role: "player",
   pending_speakers: [],
   pending_roll_seat_id: null,
-  seats: AI_GM_SEATS,
+  seats: WORLD_INTERPRETER_SEATS,
 };
 
 test("unread local beats switch dock to full playback card unless typing protection is active", () => {
@@ -158,7 +158,7 @@ test("spectator receives clickable advance when AI is idle and quiet status whil
   });
 
   assert.equal(spectatorBusy.spectatorCanAdvance, false);
-  assert.equal(spectatorBusy.statusMessage, "GM 正在铺陈…");
+  assert.equal(spectatorBusy.statusMessage, "旁白正在铺陈…");
 
   // The working phase tells backstage preparation and thinking apart from arriving text.
   const phaseCopy = (working_seat_id, working_phase) => resolveTableDock({
@@ -168,9 +168,9 @@ test("spectator receives clickable advance when AI is idle and quiet status whil
     hasComposerDraft: false,
   }).statusMessage;
 
-  assert.equal(phaseCopy("gm", "preparing"), "GM 正在幕后准备…");
-  assert.equal(phaseCopy("gm", "thinking"), "GM 正在构思…");
-  assert.equal(phaseCopy("gm", "narrating"), "GM 正在铺陈…");
+  assert.equal(phaseCopy("gm", "preparing"), "幕后正在准备…");
+  assert.equal(phaseCopy("gm", "thinking"), "旁白正在构思…");
+  assert.equal(phaseCopy("gm", "narrating"), "旁白正在铺陈…");
   assert.equal(phaseCopy("p2", "thinking"), "冯二娘正在斟酌…");
   assert.equal(phaseCopy("p2", "narrating"), "冯二娘正在落笔…");
 
@@ -238,18 +238,18 @@ test("paused and queued waiting states surface quiet status copy and error retry
 });
 
 test("backstage preparation reads the same before the opening and when the Director refreshes mid-game", () => {
-  const gm = AI_GM_SEATS[0];
-  const player = AI_GM_SEATS[2];
+  const hostSeat = WORLD_INTERPRETER_SEATS[0];
+  const player = WORLD_INTERPRETER_SEATS[2];
 
-  // The AI GM's opening waits for the brief; a later refresh reports the same phase, possibly without a worker.
-  for (const worker of [gm, undefined]) {
-    assert.equal(workingLabel(worker, "preparing"), "GM 正在幕后准备");
+  // The Narrator's opening waits for the brief; a later refresh reports the same phase, possibly without a worker.
+  for (const worker of [hostSeat, undefined]) {
+    assert.equal(workingLabel(worker, "preparing"), "幕后正在准备");
     assert.doesNotMatch(workingLabel(worker, "preparing"), /开场/);
   }
 
   // The feed's thinking cue and the dock share these labels; only the dock adds an ellipsis.
-  assert.equal(workingLabel(gm, "thinking"), "GM 正在构思");
-  assert.equal(workingLabel(gm, "narrating"), "GM 正在铺陈");
+  assert.equal(workingLabel(hostSeat, "thinking"), "旁白正在构思");
+  assert.equal(workingLabel(hostSeat, "narrating"), "旁白正在铺陈");
   assert.equal(workingLabel(player, "thinking"), "冯二娘正在斟酌");
   assert.equal(workingLabel(player, "narrating"), "冯二娘正在落笔");
   assert.equal(workingLabel(undefined, "thinking"), "正在推进这一局");

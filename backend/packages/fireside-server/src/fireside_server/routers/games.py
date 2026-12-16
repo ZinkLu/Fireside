@@ -186,7 +186,7 @@ async def _detail(c: ServerContainer, games: GameService, game_id: GameId, princ
         # Players only learn that a turn they could see failed, and only through sanitized copy.
         failed = c.rooms.failed_seat(game_id)
         error = PUBLIC_TURN_ERROR if (c.rooms.error(game_id) and failed is not None and failed in known) else None
-    # Backstage preparation while the main stage is idle is shown to the GM side only.
+    # Backstage preparation while the main stage is idle is shown to the host side only.
     phase = active.phase if active else (after.phase if privileged else None)
     return extended(
         GameDetail,
@@ -208,7 +208,7 @@ async def _kicked(c: ServerContainer, games: GameService, game_id: GameId, table
 async def _floor_turn(c: ServerContainer, game_id: GameId) -> AsyncGenerator[None, None]:
     """A seat's speak or pass at the head of the floor queue.
 
-    While the channel judge still owes its ruling the seat is turned away. The worker normally rules at once;
+    While the Judge still owes its ruling the seat is turned away. The worker normally rules at once;
     kicking it here lets a ruling that was interrupted, for example by a restart, finish before the seat retries.
     """
     try:
@@ -276,7 +276,10 @@ class GameIn(BaseModel):
     gm_persona: str = Field(
         default="",
         max_length=MAX_GM_PERSONA_CHARS,
-        description="How the GM speaks and runs the table, fixed for the whole game; empty uses the default.",
+        description=(
+            "How the World Interpreter (Narrator and Director) speaks and paces the table, fixed for the whole game; "
+            "empty uses the default."
+        ),
     )
     client_key: str | None = Field(default=None, max_length=64, description="Idempotency key for game creation.")
 

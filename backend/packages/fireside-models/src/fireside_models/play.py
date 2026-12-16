@@ -119,7 +119,7 @@ class RollAction(FrozenModel):
 
 
 class VoiceAction(FrozenModel):
-    """An unseated figure's turn to speak, which an AI GM voices in a single forked turn of its own session.
+    """An unseated figure's turn to speak, which the Narrator voices in a single forked turn of its own session.
 
     `name` is the speaker label everyone on scene reads; `doc` is the module character document the name matched
     uniquely, which supplies the portrait, and None for an improvised figure.
@@ -156,9 +156,9 @@ class Scene(FrozenModel):
 class ChannelState(FrozenModel):
     """Deterministic orchestration bookkeeping for the main stage."""
 
-    #: First event of the seat turn the channel judge must rule on before the next queued action; 0 when none is due.
+    #: First event of the seat turn the Judge must rule on before the next queued action; 0 when none is due.
     unjudged_seq: int = 0
-    #: Waiting actions suspended when the judge handed the floor back to the GM.
+    #: Waiting actions suspended when the Judge handed the floor back to the Narrator.
     paused_queue: tuple[WaitingAction, ...] = ()
     judge_reason: str = ""
     #: Last event sequence the backstage Director has accounted for.
@@ -180,9 +180,9 @@ class Game(FrozenModel):
     floor_queue: tuple[FloorAction, ...] = Field(
         default_factory=lambda data: () if data.get("status") == "ended" else (GmAction(),)
     )
-    #: Written only by the backstage Director; the front-stage GM reads it.
+    #: Written only by the backstage Director; the front-stage Narrator reads it.
     director_brief: str = ""
-    #: The one GM voice shared by the front-stage GM and the backstage Director, fixed when the game opens.
+    #: The World Interpreter persona shared by the Narrator and Director, fixed when the game opens.
     gm_persona: str = ""
     channel: ChannelState = ChannelState()
     client_key: str | None = None
@@ -317,7 +317,7 @@ class SeatTurnCursor(FrozenModel):
     #: ran, are still new to the conversation even before last_synced_seq.
     input_seq: int
     #: Director briefs up to this sequence number have reached the conversation. Briefs travel outside the stage
-    #: events, so one written during a GM beat still reaches the next beat after the horizon has moved past it.
+    #: events, so one written during a Narrator beat still reaches the next beat after the horizon has moved past it.
     brief_seq: int = 0
 
 
@@ -342,7 +342,7 @@ class SeatPlan(FrozenModel):
     model_id: str | None = None
 
 
-#: The next main-stage step: an AI seat's roll, the channel judge, an AI GM's beat, an AI seat's turn, or an AI GM
+#: The next main-stage step: an AI seat's roll, the Judge, a Narrator beat, an AI seat's turn, or the Narrator
 #: voicing the unseated figure at the head of the floor queue.
 StepKind = Literal["none", "roll", "judge", "gm", "seat", "voice"]
 
@@ -432,7 +432,7 @@ class GmDesk(FrozenModel):
     seats: tuple[SeatDetail, ...]
     documents: tuple[DocumentState, ...] = ()
     threads: tuple[WhisperThread, ...]
-    #: The front-stage GM scratchpad.
+    #: The host scratchpad shared by the Narrator and the human GM desk.
     notes: str = ""
     #: The backstage Director's brief, read-only at the table.
     director_brief: str = ""
@@ -454,15 +454,15 @@ class GameView(FrozenModel):
     images: dict[EntityId | MediaAssetId, ImageView]
     #: The roll at the head of the floor queue; rolls queued behind it appear one at a time as each is fulfilled.
     pending_roll: PendingRoll | None
-    #: The seats queued to speak, in order. Empty while the channel judge still decides whether the GM steps in, and
-    #: while the GM voices an unseated figure at the head of the queue: no seat holds the floor then.
+    #: The seats queued to speak, in order. Empty while the Judge still decides whether the Narrator steps in, and
+    #: while the Narrator voices an unseated figure at the head of the queue: no seat holds the floor then.
     pending_speakers: tuple[SeatId, ...]
     seats: tuple[SeatPublic, ...]
     my_seat_id: SeatId | None
     me: SeatDetail | None
     gm: GmDesk | None
-    #: The persona shared by the front-stage GM and the backstage Director, fixed when the game opens and read-only
-    #: here. Only the GM and the workspace owner, from any seat, see it; it is null for everyone else.
+    #: The persona shared by the Narrator and Director, fixed when the game opens and read-only here. Only the host
+    #: seat and the workspace owner, from any seat, see it; it is null for everyone else.
     gm_persona: str | None
     last_seq: int
     last_read_seq: int

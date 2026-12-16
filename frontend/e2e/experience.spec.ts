@@ -135,7 +135,7 @@ test("The latest cue counts discrete records, returns to the bottom and resets @
 test("Speech and action with paired punctuation do not get a second wrapper @smoke", async ({ page, request }) => {
   const versionId = await sampleVersion(request);
   const url = await openGame(page, versionId, { "方小满": "me" });
-  // The AI GM opens and calls on the cast; read the opening beats once this seat holds the floor.
+  // The Narrator opens and calls on the cast; read the opening beats once this seat holds the floor.
   const gameId = url.split("/").at(-1)!;
   await awaitFloor(request, gameId, "方小满");
   await readToLatest(page, gameId);
