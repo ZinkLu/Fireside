@@ -11,7 +11,7 @@ dependencies = [
     "fireside-store",
     "httpx>=0.27.0",
     "pydantic>=2.9.0",
-    "pydantic-ai-slim>=2.71.0",
+    "pydantic-ai-slim>=2.84.0",
     "pyyaml>=6.0",
 ]
 
