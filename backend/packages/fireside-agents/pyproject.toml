@@ -11,8 +11,8 @@ dependencies = [
     "fireside-models",
     "fireside-store",
     "pydantic>=2.9.0",
-    "pydantic-ai-slim>=2.71.0",
-    "pydantic-ai-harness==0.71.0",
+    "pydantic-ai-slim>=2.84.0",
+    "pydantic-ai-harness==1.0.0",
     "pydantic-core",
 ]
 

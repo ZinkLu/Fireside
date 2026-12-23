@@ -96,7 +96,6 @@ class AsyncCompaction:
             history,
             model=meter.model,
             conversation_id=f"{settings.name}.compaction",
-            tokenizer=estimate_tokens,
         )
         if compacted != history and self._conversation.private_records:
             records = await self._conversation.private_records()
