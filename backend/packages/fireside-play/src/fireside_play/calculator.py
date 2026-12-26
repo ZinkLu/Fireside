@@ -4,9 +4,10 @@ runtime values it asks the table to change."""
 from collections.abc import Mapping, Sequence
 
 from fireside_calc import CalculationError, evaluate, json_value
+from fireside_dice import DiceError, parse_formula
 from pydantic import JsonValue
 
-from fireside_models.play import CalcEdit, CalcResult
+from fireside_models.play import CalcEdit, CalcResult, RollOutcome
 from fireside_models.rule import RuleSnapshot
 from fireside_models.world import Entity
 from fireside_play.live import checked_attribute
@@ -22,6 +23,23 @@ def set_doc(doc, key, value):
 """
 
 
+def _kept(roll: RollOutcome) -> list[int] | None:
+    """Replay the selectors on recorded faces. Older events may lack a complete pool."""
+    try:
+        terms = parse_formula(roll.formula)
+    except DiceError:
+        return None
+    if sum(t.count for t in terms if t.sides) != len(roll.dice):
+        return None
+    kept: list[int] = []
+    start = 0
+    for term in terms:
+        if term.sides:
+            kept.extend(term.select(roll.dice[start : start + term.count]))
+            start += term.count
+    return kept
+
+
 def run_calculation(
     code: str,
     *,
@@ -29,6 +47,7 @@ def run_calculation(
     refs: Mapping[str, Entity] | None = None,
     snapshot: RuleSnapshot | None = None,
     rolls: Sequence[int] = (),
+    roll_details: Sequence[RollOutcome] = (),
     reason: str = "",
 ) -> CalcResult:
     """Run code over docs and rolls, and report the edits its set_doc calls recorded, in the order it made them.
@@ -54,7 +73,19 @@ def run_calculation(
         return (field, True, saved) if saved is not None else (field, field in frozen, frozen.get(field))
 
     try:
-        value = evaluate(code, {"docs": documents, "rolls": list(rolls)}, {"_record": record}, setup=_SET_DOC)
+        details = [
+            {
+                "formula": r.formula,
+                "total": r.value,
+                "faces": list(r.dice),
+                "kept": _kept(r),
+                "actor": r.actor,
+                "secret": r.secret,
+            }
+            for r in roll_details
+        ]
+        inputs = {"docs": documents, "rolls": list(rolls), "roll_details": details}
+        value = evaluate(code, inputs, {"_record": record}, setup=_SET_DOC)
     except CalculationError as exc:
         return CalcResult(code=code, reason=reason, error=str(exc)[:500])
     return CalcResult(code=code, reason=reason, result=value, edits=tuple(edits))

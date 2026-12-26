@@ -82,6 +82,15 @@ def json_value(value: object, subject: str) -> JsonValue:
     return checked
 
 
+def _result_lists(value: object) -> object:
+    """Normalize returned tuples only. Host function arguments still use strict JSON validation."""
+    if isinstance(value, (tuple, list)):
+        return [_result_lists(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _result_lists(item) for key, item in value.items()}
+    return value
+
+
 def evaluate(
     code: str,
     inputs: Mapping[str, object] | None = None,
@@ -124,7 +133,7 @@ def evaluate(
             )
             if value is None:
                 value = session.feed_run("result")
-        return json_value(value, "The value")
+        return json_value(_result_lists(value), "The value")
     except CalculationError:
         raise
     except MontyError as exc:

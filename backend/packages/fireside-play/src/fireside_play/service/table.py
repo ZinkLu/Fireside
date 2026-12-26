@@ -1209,13 +1209,15 @@ class TableService(BaseService):
         content = (await self.game_service.version(game)).content
         refs = module_doc_refs(content)
         snapshot = await self.rule_snapshots.get(game.rule_snapshot_id) if game.rule_snapshot_id else None
+        rolls = [e.detail.roll for e in events if e.detail.roll]
         calc = await asyncio.to_thread(
             run_calculation,
             code,
             docs=calculation_docs(refs, rows),
             refs=refs,
             snapshot=snapshot,
-            rolls=[e.detail.roll.value for e in events if e.detail.roll],
+            rolls=[roll.value for roll in rolls],
+            roll_details=rolls,
             reason=clean_reason,
         )
         if calc.error:
