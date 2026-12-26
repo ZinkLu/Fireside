@@ -59,9 +59,10 @@ def parse():
     for name, help_text in [
         ("check", "Import a draft into a temporary, empty home"),
         ("pack", "Check, then save the exact tested ZIP"),
+        ("verify-zip", "Import an existing module archive unchanged into a temporary, empty home"),
     ]:
         cmd = subs.add_parser(name, help=help_text)
-        cmd.add_argument("folder", type=Path)
+        cmd.add_argument("archive" if name == "verify-zip" else "folder", type=Path)
         cmd.add_argument("--strict", action="store_true", help="Treat link and attribute warnings as errors")
         if name == "pack":
             cmd.add_argument("--out", required=True, type=Path)
@@ -156,6 +157,15 @@ async def run(args):
 
     if args.command == "init":
         return init(args)
+    if args.command == "verify-zip":
+        from fireside_authoring.service.packages import MAX_PACKAGE_BYTES
+
+        archive = args.archive.expanduser()
+        if archive.suffix.lower() != ".zip" or not archive.is_file():
+            raise ValueError("Choose an existing .zip file")
+        with archive.open("rb") as source:
+            data = source.read(MAX_PACKAGE_BYTES + 1)
+        return await verify(data, args.strict)
     if args.command in ("pack", "check"):
         data = await assemble(args.folder.expanduser().resolve(), args.home)
         result = await verify(data, args.strict)
