@@ -669,7 +669,7 @@ class TableService(BaseService):
         `members`, when given, is exactly the set of character seats present; `add_members` and `remove_members`
         then change presence incrementally. A seat that leaves loses the floor actions it still owed, queued or
         suspended. A scene heading event is appended only when the title, time, place or image actually changed,
-        never for a pure entrance or exit. An unchanged scene and membership publish no update.
+        while a pure entrance or exit records a GM-only system event. A no-op publishes no update.
         """
         game = await self._active(game_id)
         if client_key and await self.game_events.by_client_key(game.id, client_key):
@@ -684,10 +684,11 @@ class TableService(BaseService):
             raise ValidationError("A seat cannot both enter and leave the scene.")
         present = set(members) if members is not None else {s.id for s in seats if s.role != "gm" and s.on_scene}
         present = (present | set(add_members)) - set(remove_members)
-        presence_changed = False
+        entered: list[str] = []
+        left: list[str] = []
         for s in seats:
             if s.role != "gm" and (s.id in present) != s.on_scene:
-                presence_changed = True
+                (entered if s.id in present else left).append(s.name)
                 await self.seats.save(
                     s.model_copy(update={"on_scene": s.id in present, "updated_at": self.clock.now()})
                 )
@@ -709,7 +710,7 @@ class TableService(BaseService):
             )
         changed = scene != game.scene
         updated = _with_floor(game.model_copy(update={"scene": scene}), waiting, channel)
-        if updated == game and not presence_changed:
+        if updated == game and not (entered or left):
             return game
         game = await self._save(updated)
         heading = ", ".join(x for x in (scene.title, scene.time) if x)
@@ -727,6 +728,13 @@ class TableService(BaseService):
                     scene_time=scene.time or None,
                 ),
                 key=client_key,
+            )
+        elif entered or left:
+            changes = [
+                f"{label}: {', '.join(names)}" for label, names in (("Entered", entered), ("Left", left)) if names
+            ]
+            await self._append(
+                game, "system", ". ".join(changes), await self._private(game), author=gm.id, key=client_key
             )
         return game
 
@@ -1200,10 +1208,13 @@ class TableService(BaseService):
         rows = await self.game_state.for_game(game_id)
         content = (await self.game_service.version(game)).content
         refs = module_doc_refs(content)
+        snapshot = await self.rule_snapshots.get(game.rule_snapshot_id) if game.rule_snapshot_id else None
         calc = await asyncio.to_thread(
             run_calculation,
             code,
             docs=calculation_docs(refs, rows),
+            refs=refs,
+            snapshot=snapshot,
             rolls=[e.detail.roll.value for e in events if e.detail.roll],
             reason=clean_reason,
         )

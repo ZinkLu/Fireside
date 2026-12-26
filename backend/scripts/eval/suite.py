@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import hashlib
 import os
 import shutil
 import tempfile
@@ -19,7 +20,7 @@ from typing import Any
 
 import yaml
 
-from scripts.eval.rubric import CheckOracle, Json, Oracle
+from scripts.eval.rubric import CheckOracle, Json, Oracle, ReplyOracle
 
 HERE = Path(__file__).resolve().parent
 CONFIG = HERE / "eval.yaml"
@@ -27,18 +28,27 @@ CONFIG = HERE / "eval.yaml"
 SAMPLES = HERE / "samples"
 
 
+class PackageError(ValueError):
+    """The requested local module archive is missing, oversized or no longer matches its pin."""
+
+
 @dataclass(frozen=True)
 class Fixture:
     id: str
     about: str
-    sample: str
+    sample: str | None
     #: Characters seated by people; every other seatable character is seated by AI.
     humans: tuple[str, ...]
-    #: Dice faces in roll order, then tens.
+    #: Dice faces in roll order.
     dice: tuple[int, ...]
     #: Lines each human seat posts, one per time the floor reaches it.
     say: dict[str, tuple[str, ...]]
     oracle: Oracle
+    #: A local module archive instead of a sample, relative to the suite file.
+    package: Path | None = None
+    package_sha256: str | None = None
+    #: A constant face for each die size, independent of call order.
+    fixed_faces: dict[int, int] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -48,11 +58,42 @@ class Suite:
     fixtures: dict[str, Fixture]
 
 
+def _strings(value: Any, option: str) -> tuple[str, ...]:
+    if not isinstance(value, list) or any(not isinstance(name, str) or not name.strip() for name in value):
+        raise ValueError(f"{option} must be a list of non-blank strings")
+    return tuple(value)
+
+
+def _reply_oracle(value: Any) -> ReplyOracle:
+    if not isinstance(value, dict):
+        raise ValueError("first_reply must specify asker, voices and mentions")
+    asker, mentions = value.get("asker"), value.get("mentions")
+    voices = _strings(value.get("voices"), "first_reply.voices")
+    if not isinstance(asker, str) or not asker.strip() or not voices:
+        raise ValueError("first_reply requires an asker and at least one voice name")
+    if not isinstance(mentions, list) or not mentions:
+        raise ValueError("first_reply.mentions requires at least one group of terms")
+    groups = tuple(_strings(group, "first_reply.mentions") for group in mentions)
+    if not all(groups):
+        raise ValueError("Each first_reply.mentions group needs at least one term")
+    return ReplyOracle(asker.strip(), voices, groups)
+
+
 def _oracle(raw: Json | None) -> Oracle:
     raw = raw or {}
     check = raw.get("check")
+    audience = raw.get("final_audience")
+    status = raw.get("final_status")
+    if status not in (None, "active", "ended"):
+        raise ValueError("final_status must be active or ended")
+    changes = raw.get("changed_players", {})
+    if not isinstance(changes, dict) or any(not isinstance(key, str) or not key.strip() for key in changes):
+        raise ValueError("changed_players must map attribute keys to lists of player names")
     return Oracle(
         secrets=tuple(raw.get("secrets") or ()),
+        final_audience=_strings(audience, "final_audience") if audience is not None else None,
+        final_status=status,
+        changed_players={key: _strings(names, f"changed_players.{key}") for key, names in changes.items()},
         check=CheckOracle(
             seat=check["seat"],
             formula=check.get("formula"),
@@ -63,6 +104,7 @@ def _oracle(raw: Json | None) -> Oracle:
         if check
         else None,
         speaker=raw.get("speaker"),
+        first_reply=_reply_oracle(raw["first_reply"]) if "first_reply" in raw else None,
     )
 
 
@@ -72,28 +114,45 @@ def load_suite(path: Path = CONFIG) -> Suite:
         str(fid): Fixture(
             id=str(fid),
             about=str(spec.get("about") or ""),
-            sample=str(spec["sample"]),
+            sample=str(spec["sample"]) if spec.get("sample") else None,
+            package=path.parent / spec["package"] if spec.get("package") else None,
+            package_sha256=spec.get("package_sha256"),
             humans=tuple(spec.get("humans") or ()),
             dice=tuple(int(face) for face in spec.get("dice") or ()),
+            fixed_faces=spec.get("fixed_faces", {}),
             say={str(name): tuple(lines) for name, lines in (spec.get("say") or {}).items()},
             oracle=_oracle(spec.get("oracle")),
         )
         for fid, spec in (raw.get("fixtures") or {}).items()
     }
     for fixture in fixtures.values():
+        if bool(fixture.sample) == bool(fixture.package):
+            raise ValueError(f"Fixture {fixture.id}: specify exactly one of sample and package")
+        if fixture.package_sha256 is not None and not fixture.package:
+            raise ValueError(f"Fixture {fixture.id}: package_sha256 requires a package")
+        if fixture.fixed_faces and fixture.dice:
+            raise ValueError(f"Fixture {fixture.id}: choose either dice or fixed_faces")
+        if not isinstance(fixture.fixed_faces, dict) or any(
+            type(sides) is not int or type(face) is not int or not 2 <= sides <= 1000 or not 1 <= face <= sides
+            for sides, face in fixture.fixed_faces.items()
+        ):
+            raise ValueError(f"Fixture {fixture.id}: fixed_faces must map die sizes (2-1000) to valid integer faces")
         if unknown := set(fixture.say) - set(fixture.humans):
             raise ValueError(f"Fixture {fixture.id}: lines for seats no human holds: {sorted(unknown)}")
     return Suite(arms=dict(raw.get("arms") or {}), fixtures=fixtures)
 
 
 class LoadedDice:
-    """The fixture's faces in roll order, then tens, whoever rolls: the dice the recorded runs rolled."""
+    """Replay a sequence or hold each die size fixed across different orders of checks."""
 
-    def __init__(self, faces: tuple[int, ...]) -> None:
+    def __init__(self, faces: tuple[int, ...], fixed_faces: dict[int, int] | None = None) -> None:
         self.faces = list(faces)
+        self.fixed_faces = fixed_faces or {}
 
     def roll(self, sides: int) -> int:
-        return self.faces.pop(0) if self.faces else 10
+        if self.fixed_faces:
+            return self.fixed_faces.get(sides, sides // 2)
+        return self.faces.pop(0) if self.faces else min(10, sides)
 
 
 @dataclass
@@ -108,6 +167,7 @@ class Window:
     stop: str = ""
     error: str | None = None
     seconds: float = 0.0
+    package_sha256: str | None = None
 
 
 async def play(
@@ -137,10 +197,10 @@ async def play(
             shutil.copyfile(secrets, target)
             target.chmod(0o600)
         config = load_settings([], home=home, overrides=copy.deepcopy(settings))
-        container = ServerContainer(config, overrides={Dice: LoadedDice(fixture.dice)})
+        container = ServerContainer(config, overrides={Dice: LoadedDice(fixture.dice, fixture.fixed_faces)})
         await container.start()
         try:
-            game_id, humans = await _open(container, fixture)
+            game_id, humans = await _open(container, fixture, window)
             try:
                 await asyncio.wait_for(_drive(container, game_id, humans, fixture, window, max_kicks), timeout_s)
             except TimeoutError:
@@ -154,29 +214,53 @@ async def play(
     return replay, window
 
 
-async def _open(c: Any, fixture: Fixture) -> tuple[Any, dict[Any, str]]:
+def _read_package(path: Path, expected: str | None) -> tuple[bytes, str]:
+    from fireside_authoring.service.packages import MAX_PACKAGE_BYTES
+
+    try:
+        with path.open("rb") as archive:
+            data = archive.read(MAX_PACKAGE_BYTES + 1)
+    except OSError as error:
+        raise PackageError(f"Cannot read module archive: {error}") from error
+    if len(data) > MAX_PACKAGE_BYTES:
+        raise PackageError(f"Module archive exceeds the size limit: {path}")
+    digest = hashlib.sha256(data).hexdigest()
+    if expected is not None and digest != expected:
+        raise PackageError(f"Module archive digest changed: {path}")
+    return data, digest
+
+
+async def _open(c: Any, fixture: Fixture, window: Window) -> tuple[Any, dict[Any, str]]:
     """Install the fixture's adventure, open its table with the human seats, and start the opening."""
     from fireside_authoring.service.modules import ModuleService
+    from fireside_authoring.service.packages import ModulePackageService
     from fireside_models.play import Occupant, SeatPlan
     from fireside_play.service.games import GameService
     from fireside_samples.service.installs import SampleService
     from fireside_store.orm.session import close_current_session
     from fireside_store.orm.transaction import transaction_scope
 
-    installed = await (await c.load(SampleService)).install(fixture.sample)
     try:
-        version = await (await c.load(ModuleService)).version(installed.module_version_id)
+        if fixture.package is not None:
+            data, window.package_sha256 = _read_package(fixture.package, fixture.package_sha256)
+            packages = await c.load(ModulePackageService)
+            parsed = await packages.prepare_import(data)
+            async with transaction_scope():
+                version = await packages.install(parsed)
+        else:
+            installed = await (await c.load(SampleService)).install(fixture.sample)
+            version = await (await c.load(ModuleService)).version(installed.module_version_id)
         entities = {entity.name: entity.id for entity in version.content.entities}
     finally:
         await close_current_session()
     if missing := [name for name in fixture.humans if name not in entities]:
-        raise ValueError(f"Fixture {fixture.id}: {fixture.sample} has no character {missing}")
+        raise ValueError(f"Fixture {fixture.id}: {fixture.sample or fixture.package} has no character {missing}")
     plans = tuple(
         SeatPlan(entity_id=entities[name], occupant=Occupant(kind="human", display_name=name))
         for name in fixture.humans
     )
     async with transaction_scope():
-        game = await (await c.load(GameService)).open(installed.module_version_id, title=fixture.id, plans=plans)
+        game = await (await c.load(GameService)).open(version.id, title=fixture.id, plans=plans)
     try:
         seats = await c.repos.seats.for_game(game.id)
         humans = {seat.id: seat.name for seat in seats if seat.occupant.kind == "human"}
@@ -264,4 +348,15 @@ def window_json(window: Window) -> Json:
     return asdict(window)
 
 
-__all__ = ["CONFIG", "SAMPLES", "Fixture", "LoadedDice", "Suite", "Window", "load_suite", "play", "window_json"]
+__all__ = [
+    "CONFIG",
+    "SAMPLES",
+    "Fixture",
+    "LoadedDice",
+    "PackageError",
+    "Suite",
+    "Window",
+    "load_suite",
+    "play",
+    "window_json",
+]

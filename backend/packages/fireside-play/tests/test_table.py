@@ -57,7 +57,8 @@ def test_the_documented_calculation_examples_run_as_written():
         "for reading",
         "Changing docs or rolls directly keeps nothing",
         "call set_doc(doc, key, value) for every change to keep",
-        "set_doc does not change docs",
+        "set_doc updates docs immediately",
+        "undeclared runtime attributes",
         "None clears the runtime value back to the frozen attribute",
         "either all of them are committed or none is",
         "totals of past rolls, oldest first",
@@ -475,7 +476,7 @@ async def test_compaction_restores_private_records_to_their_own_seat(bench):
         session = await bench.env.repos.conversation_windows.get(seat.id)
         restored = ModelMessagesTypeAdapter.validate_json(session.messages_json)
         summaries[seat.name] = next(p.content for m in restored for p in m.parts if isinstance(p, CompactionPart))
-    assert "private bell number is 712" in summaries["Mara"] and "ferryman" in summaries["Mara"]
+    assert "private bell number is 712" in summaries["Mara"] and "ferryman" not in summaries["Mara"]
     assert "compass points to the mill" in summaries["Quinn"]
     assert "712" not in summaries["Quinn"] and "ferryman" not in summaries["Quinn"]
     assert "compass points to the mill" not in summaries["Mara"]
@@ -566,7 +567,7 @@ async def test_gm_retries_missing_handoff_and_only_selected_initiative_seat_acts
     [
         (
             "set_doc('Mara', 'spell_slots', '2/4'); docs['Mara'].get('spell_slots')",
-            None,
+            "2/4",
             (CalcEdit(doc="Mara", key="spell_slots", value="2/4"),),
         ),
         (

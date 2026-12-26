@@ -657,6 +657,16 @@ async def test_director_refreshes_after_scene_changes_and_periodically(bench, mo
     assert trigger is not None and trigger.reason == "scene"
     await director.run(game.id, trigger)
     assert await director.due(game.id) is None
+    assert PlayConfig().director_period_events == 40
+    async with bench.env.write():
+        await bench.table.set_scene(game.id, time="Dawn")
+    assert await director.due(game.id) is None
+    async with bench.env.write():
+        await bench.table.set_scene(game.id, place="Tavern")
+        await bench.table.set_scene(game.id, time="Noon")
+    trigger = await director.due(game.id)
+    assert trigger and trigger.reason == "scene"
+    await director.run(game.id, trigger)
     monkeypatch.setattr(director, "config", PlayConfig(director_period_events=5))
     async with bench.env.write():
         for line in ("One.", "Two.", "Three.", "Four."):
@@ -942,7 +952,7 @@ async def test_catalogues_match_the_settled_tool_surface(bench):
     assert give_clue.parameters.get("required", []) == []
 
 
-async def test_a_seats_private_records_hold_only_its_own_notebook_and_the_clues_it_can_see(bench):
+async def test_a_seats_private_records_hold_only_the_clues_it_can_see(bench):
     game = await bench.open()
     seats = await bench.seats(game.id)
     gm, mara, quinn = seats["GM"], seats["Mara"], seats["Quinn"]
@@ -956,12 +966,11 @@ async def test_a_seats_private_records_hold_only_its_own_notebook_and_the_clues_
         await bench.table.write_director_brief(game.id, "## Now\nThe mill burns.", through_seq=0)
     fresh = await bench.open()
     quinn_fresh = (await bench.seats(fresh.id))["Quinn"]
-    # What compaction restores beside a seat's summary: its notebook and its clues, never another seat's or the GM's.
+    # Only the clues need restoring. The notebook travels with the next turn.
     async with bench.env.read():
         seen = json.loads(await private_records(bench.table, mara.game_id, mara.id))
         empty = await private_records(bench.table, quinn_fresh.game_id, quinn_fresh.id)
     assert seen == {
-        "notebook": "Mara suspects the ferryman.",
         "clues": [
             {"to": "scene", "title": "Harbor chart", "text": "The coves."},
             {"to": ["Mara"], "title": "Letter", "text": "Meet at midnight."},
@@ -1081,11 +1090,24 @@ async def test_update_scene_changes_presence_incrementally(bench):
     on_scene = {n: s.on_scene for n, s in (await bench.seats(game.id)).items()}
     assert on_scene == {"GM": True, "Mara": True, "Quinn": True, "Oren": True}
     # A pure entrance adds no heading.
-    assert len(await bench.visible(game.id, None)) == events
-    assert "left: Mara" in await tools.update_scene(deps, title="Belfry", remove_members=["Mara"])
+    (anchor,) = (await bench.visible(game.id, None))[events:]
+    assert (anchor.kind, anchor.text, anchor.visibility.kind) == ("system", "Entered: Oren", "gm_only")
+    assert all(not anchor.visibility.visible_to(seats[n].id) for n in ("Mara", "Quinn", "Oren"))
+    await tools.update_scene(deps, add_members=["Oren"])
+    assert len(await bench.visible(game.id, None)) == events + 1
+    receipt = await tools.update_scene(deps, title="Belfry", remove_members=["Mara"])
+    assert "left: Mara" in receipt and "miss narration until they rejoin" in receipt
+    assert 'on_scene: ["Quinn", "Oren"], off_scene: ["Mara"]' in receipt
+    unchanged = await tools.update_scene(deps, title="Belfry")
+    assert 'off_scene: ["Mara"]' in unchanged and "miss narration" not in unchanged
     on_scene = {n: s.on_scene for n, s in (await bench.seats(game.id)).items()}
     assert on_scene == {"GM": True, "Mara": False, "Quinn": True, "Oren": True}
-    assert [e.text for e in await bench.visible(game.id, None) if e.kind == "scene"] == ["Belfry"]
+    (heading,) = (await bench.visible(game.id, None))[events + 1 :]
+    assert (heading.kind, heading.text) == ("scene", "Belfry")
+    await tools.update_scene(deps, remove_members=["Quinn"])
+    (exit_event,) = (await bench.visible(game.id, None))[events + 2 :]
+    assert (exit_event.kind, exit_event.text, exit_event.visibility.kind) == ("system", "Left: Quinn", "gm_only")
+    assert exit_event.author_seat_id == seats["GM"].id
     with pytest.raises(ValidationError):
         await tools.update_scene(deps, add_members=["Quinn"], remove_members=["Quinn"])
 
@@ -1185,14 +1207,16 @@ async def test_rolls_record_their_basis(bench):
     deps = _deps(game.id, seats["GM"].id)
     hidden = json.loads(await tools.roll_dice(deps, "1d20+2", "Sentry", "Spot", basis="WIS 14 (+2)", target=12))
     assert hidden["basis"] == "WIS 14 (+2)"
-    await tools.handoff(
+    receipt = await tools.handoff(
         deps,
         "roll",
         rolls=[
-            RollSpec(seat="Quinn", formula="1d20+1", reason="Climb", basis="STR 12 (+1)", target=10),
+            RollSpec(seat="Quinn", formula="1d20+1", reason="Climb", basis="STR 12 (+1)", target=10, comparator="<="),
             RollSpec(seat="Mara", formula="1d20", reason="Listen", basis="WIS 10 (+0)"),
         ],
     )
+    assert "Quinn (formula: 1d20+1, comparator: <=, target: 10)" in receipt
+    assert "Mara (formula: 1d20, comparator: >=, target: ungraded)" in receipt
     async with bench.env.write():
         requests = await bench.table.request_rolls(game.id, tools.handoff_plan.rolls)
         climbed = await bench.table.roll(game.id, seats["Quinn"].id)
@@ -1426,8 +1450,8 @@ async def _since(bench, game, seq):
     ("code", "result", "saved_hp"),
     [
         ("docs['Cap']['hp'] = 1\ndocs['Mara']['hp']", 1, 27),
-        ("set_doc('Cap', 'hp', 1)\ndocs['Mara']['hp']", 27, 1),
-        ("docs['Cap']['hp'] = 1\nset_doc('Mara', 'hp', 5)\ndocs['Cap']['hp']", 1, 5),
+        ("set_doc('Cap', 'hp', 1)\ndocs['Mara']['hp']", 1, 1),
+        ("docs['Cap']['hp'] = 1\nset_doc('Mara', 'hp', 5)\ndocs['Cap']['hp']", 5, 5),
     ],
     ids=["direct-mutation", "set-doc", "mixed"],
 )
@@ -1495,9 +1519,9 @@ async def test_calculate_changes_one_document_through_any_of_its_aliases(bench):
             "Hits",
         )
     )
-    # Every reference names the one document, and the calls commit in order; docs keeps the value it started with.
+    # Every reference names the one document, and the calls commit in order. The last write is visible immediately.
     assert reply == {
-        "result": 10,
+        "result": 5,
         "note": CALCULATION_RESULT_NOTE,
         "committed_edits": [
             {"doc": "Mara", "key": "hp", "previous": 10, "value": 7},
@@ -1520,7 +1544,8 @@ async def test_set_doc_with_none_clears_an_attribute_back_to_the_frozen_value(be
         # Deleting or nulling an attribute of docs is local to the calculation, so it clears nothing.
         kept = json.loads(await tools.calculate(deps, f"docs[{ref!r}]['hp'] = None\ndocs['Mara'].pop('hp')", "Heal"))
         assert kept == {"result": None, "committed_edits": [], "note": CALCULATION_RESULT_NOTE}
-        cleared = json.loads(await tools.calculate(deps, f"set_doc({ref!r}, 'hp', None)", "Heal"))
+        cleared = json.loads(await tools.calculate(deps, f"set_doc({ref!r}, 'hp', None)\ndocs['Mara']['hp']", "Heal"))
+        assert cleared["result"] == 10
         assert cleared["committed_edits"] == [
             {"doc": "Mara", "key": "hp", "previous": 4, "value": 10, "cleared": True}
         ], ref
@@ -2071,7 +2096,13 @@ def test_the_prompts_and_tool_descriptions_keep_the_two_tiers_and_the_narration_
         "end your narration just before it and hand that character the floor first",
         "Never repeat or quote in your narration a line or action that is already published",
         "first call update_scene with add_members, then hand off to them",
+        "A promise to do something later leaves that step to the speaker",
+        "Keep the resulting situation in place until someone changes it",
+        "Update only the inventories of characters who actually took, received or gave up an item",
+        "An offer or reservation leaves possession unchanged",
         'use handoff(kind="end") while they can still see the ending',
+        "They can accept failure or leave a question unresolved",
+        "Keep playing through a temporary pause, a pending decision or a request to continue",
         "Leave room for a wanted reply or an unfinished choice",
         "Never address seated NPCs and player characters together as one audience",
     ):
@@ -2598,7 +2629,7 @@ def test_the_gm_and_seat_compaction_focus_keep_what_each_role_needs():
     for focus in (NARRATOR_COMPACTION_FOCUS, SEAT_COMPACTION_FOCUS):
         # Both write in the table's language and leave the records restored after the summary to that restoration.
         assert "Simplified Chinese" in focus and "verbatim" in focus and focus.count("\n## ") == 4
-    # Only the GM's records hold the Director brief; a seat keeps its own first-person memory.
+    # Only the GM's focus mentions the Director brief.
     assert "Director brief" in NARRATOR_COMPACTION_FOCUS and "Director" not in SEAT_COMPACTION_FOCUS
     assert "first person" in SEAT_COMPACTION_FOCUS
 
@@ -2610,7 +2641,7 @@ async def test_background_compaction_summarizes_the_gm_and_a_seat_with_their_own
     async with bench.env.write():
         await bench.table.call_on(game.id, [mara.id])
         await bench.table.reveal(game.id, seats=[mara.id], title="Cipher", text="The private bell number is 712.")
-    # The GM's beat follows the Director's opening brief, which the GM's records then hold.
+    # The GM's beat follows the Director's opening brief, which stays out of the summary.
     assert [await bench.step(game.id) for _ in range(2)] == ["seat", "gm"]
     requests: list[str] = []
 
@@ -2633,7 +2664,90 @@ async def test_background_compaction_summarizes_the_gm_and_a_seat_with_their_own
     _assert_role_focus(seat_request, gm=False)
     # Each summary is followed by its own seat's current records, verbatim.
     async with bench.env.read() as repos:
-        for seat, held in ((gm, "director_brief"), (mara, "The private bell number is 712.")):
+        for seat in (gm, mara):
             records = await private_records(bench.table, seat.game_id, seat.id)
-            assert held in records
+            assert set(json.loads(records)) == {"clues"} and "The private bell number is 712." in records
             assert await _summary(repos, seat.id) == f"The bell rang twice.\n\nCurrent private records\n{records}"
+
+
+async def test_seated_open_rolls_require_a_handoff_even_by_alias(bench):
+    game, seats, tools, deps = await _aliased_game(bench)
+    for actor in ("Mara", "cap", "Captain Mara", seats["Mara"].id, "Quinn"):
+        with pytest.raises(ValidationError, match="handoff"):
+            await tools.roll_dice(deps, "1d6", actor)
+    await tools.roll_dice(deps, "1d6", "Cap", secret=True)
+    await tools.roll_dice(deps, "1d6", "Mara's shadow")
+    assert len([e for e in await bench.visible(game.id, None) if e.kind == "roll"]) == 2
+
+
+async def test_runtime_attributes_are_readable_until_cleared(bench):
+    _, _, tools, deps = await _aliased_game(bench)
+    reply = json.loads(
+        await tools.calculate(
+            deps,
+            """
+set_doc('Cap', 'coins', 12)
+set_doc('Mara', 'coins', docs['Captain Mara']['coins'] - 2)
+set_doc('Tavern', 'tax_paid', True)
+set_doc('Tavern', 'tax_paid', None)
+[docs['Cap']['coins'], 'tax_paid' in docs['Tavern']]
+""",
+            "Tax",
+        )
+    )
+    assert reply["result"] == [10, False]
+    assert len(reply["committed_edits"]) == 4
+
+
+@pytest.mark.parametrize("updated", [False, True], ids=["already-read", "new-brief"])
+async def test_first_beat_after_a_splice_restores_only_current_records(bench, updated):
+    game = await bench.open(bench.me())
+    gm = (await bench.seats(game.id))["GM"]
+    traces = _Traces()
+    bench.turns.agent_host.traces = traces
+    await bench.turns.run(game.id, gm.id)
+    await _inflate(bench, gm.id)
+    async with bench.env.write():
+        await bench.table.write_note(game.id, gm.id, "Old notebook.")
+        await bench.table.write_director_brief(game.id, "Plan A.", through_seq=0)
+    # The brief is inside the tail that the harness will keep. It has already been
+    # delivered, so without a refresh the unchanged plan would never be sent again.
+    bench.turns.agent_host.templates = _Templates(
+        HarnessSettings(compact_trigger_tokens=1_000, compact_keep_messages=8)
+    )
+    TestProviderControl.register_responder(Purpose.compact, lambda messages, seed: "The bell rang.")
+    jobs = BackgroundJobs()
+    await bench.take_turn(gm, jobs)
+    before = await bench.windows.load(gm.id)
+    assert "Plan A." in before.messages_json
+    cursor = await bench.env.repos.seat_turn_cursors.get(gm.id)
+    await jobs.finish()
+    assert await bench.env.repos.seat_turn_cursors.get(gm.id) == cursor
+    after = await bench.windows.load(gm.id)
+    assert await _summary(bench.env.repos, gm.id) == "The bell rang."
+    assert "Plan A." not in after.messages_json and "Old notebook." not in after.messages_json
+    async with bench.env.write():
+        await bench.table.write_note(game.id, gm.id, "New notebook.")
+        if updated:
+            await bench.table.write_director_brief(game.id, "Plan B.", through_seq=0)
+    traces.recorded.clear()
+    for _ in range(2):
+        await bench.turns.run(game.id, gm.id)
+    first, second = [trace for trace in traces.recorded if trace.purpose == Purpose.gm_turn]
+    expected = "Plan B." if updated else "Plan A."
+    for trace in (first, second):
+        assert trace.messages_json.count(expected) == 1
+        assert "Old notebook." not in trace.messages_json
+        if updated:
+            assert "Plan A." not in trace.messages_json
+        prompts = [
+            p.content
+            for m in ModelMessagesTypeAdapter.validate_json(trace.messages_json)
+            for p in m.parts
+            if isinstance(p, UserPromptPart)
+        ]
+        prompt, _, ephemeral = prompts[-1]
+        assert json.loads(ephemeral) == {"my_note": "New notebook."}
+        assert json.loads(prompt).get("director_brief_update") == (expected if trace is first else None)
+    saved = await bench.windows.load(gm.id)
+    assert saved.messages_json.count(expected) == 1 and "New notebook." not in saved.messages_json

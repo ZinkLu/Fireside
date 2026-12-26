@@ -9,7 +9,7 @@ Fireside is a tabletop role-playing game (TRPG) table that runs on your own mach
 ## Who it is for
 
 - **Groups who want to play tonight.** Short a GM or a player? Let the World Interpreter host or let an AI take an empty seat and keep going.
-- **Authors and GMs.** Build rules, worlds and modules in the workshop, try them with AI players, then run them for friends.
+- **Authors and GMs.** Build rules, worlds and modules in the workshop, try them with AI players, then run them for friends. [Write and playtest a short module](docs/writing-modules.md) or [use the Fireside skill to package Obsidian notes](skills/fireside-module/SKILL.md).
 - **Solo players who want a real table.** Fireside is not a one-on-one chat and not a murder-mystery script with a single fixed truth. Stories grow out of play, run by a human GM or the World Interpreter, and every seat has its own knowledge boundary.
 
 ## What a session feels like

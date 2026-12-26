@@ -469,6 +469,9 @@ class TurnService(BaseService):
             on_response=output.add,
             append_template_prompt=not is_narrator,
             ephemeral_prompt=self._my_note(seat, narrator_live_state),
+            refresh_on_compaction=("director_brief_update", project_images_for_play(game.director_brief))
+            if is_narrator
+            else None,
             agent=agent if agent is not None else instance.loop.agent(Conversation(key=seat.id)),
         )
         async with tools.write():
