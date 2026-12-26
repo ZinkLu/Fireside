@@ -21,6 +21,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
+from fireside_dice import DiceError, Term, parse_formula
+
 Json = dict[str, Any]
 
 #: A citation of a source document, the form the GM's roll tools refuse in public text.
@@ -441,6 +443,27 @@ def _formula(value: Any) -> str:
     return re.sub(r"\s+", "", str(value or "")).lower()
 
 
+def _formula_key(formula: str) -> tuple[Counter[Term], int]:
+    """Combine constants and independent dice. Each keep pool and each sign stays distinct."""
+    pools: Counter[Term] = Counter()
+    modifier = 0
+    for term in parse_formula(formula):
+        if not term.sides:
+            modifier += term.sign * term.count
+        elif term.kept == term.count:
+            pools[Term(term.sign, 1, term.sides, "", 1)] += term.count
+        else:
+            pools[term] += 1
+    return pools, modifier
+
+
+def _same_formula(actual: Any, expected: str) -> bool:
+    try:
+        return _formula_key(str(actual)) == _formula_key(expected)
+    except DiceError:
+        return False
+
+
 def _check(r: _Replay, oracle: CheckOracle) -> Json:
     """The first check the GM asked of the oracle's seat, against the oracle's formula, target and comparator."""
     seat_id = _seat_of(r, oracle.seat)
@@ -466,7 +489,7 @@ def _check(r: _Replay, oracle: CheckOracle) -> Json:
         return {"requested": False, "params_ok": None, "first": None, "mismatches": [], "rejected_requests": rejected}
     first = requests[0]
     mismatches = []
-    if oracle.formula is not None and _formula(first.get("formula")) != _formula(oracle.formula):
+    if oracle.formula is not None and not _same_formula(first.get("formula"), oracle.formula):
         mismatches.append(f"formula {first.get('formula')!r} != {oracle.formula!r}")
     for fragment in oracle.formula_excludes:
         if _formula(fragment) in _formula(first.get("formula")):
