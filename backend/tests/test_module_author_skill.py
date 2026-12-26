@@ -82,6 +82,9 @@ async def test_bind_custom_rule_and_world(tmp_path: Path) -> None:
         assert packed["rule_snapshot"] == system["snapshot"]
         assert packed["worlds"] == [hits["world"] | {"documents": 2}]
         assert packed["sha256"] == hashlib.sha256(out.read_bytes()).hexdigest()
+        verified = command(tmp_path / "absent", "verify-zip", out, "--strict")
+        assert verified == {k: v for k, v in packed.items() if k != "zip"}
+        assert not (tmp_path / "absent").exists()
         with ZipFile(out) as z:
             assert {".fireside/rule.json", ".fireside/worlds.json"} <= set(z.namelist())
             z.extractall(tmp_path / "export")
@@ -135,3 +138,20 @@ def test_do_not_export_invalid_or_outside_notes(tmp_path: Path) -> None:
     note.symlink_to(tmp_path / "private.md")
     command(tmp_path, "pack", folder, "--out", out, error="Symlink")
     assert not out.exists()
+
+
+def test_verify_existing_archive_checks_warnings_without_repacking(tmp_path: Path) -> None:
+    home, folder, archive = tmp_path / "absent", tmp_path / "Draft", tmp_path / "draft.zip"
+    command(home, "init", folder)
+    (folder / "Visitor.md").write_text("Ask [[missing witness]].")
+    packed = command(home, "pack", folder, "--out", archive)
+    original = archive.read_bytes()
+    checked = command(home, "verify-zip", archive)
+    assert checked["warnings"] == packed["warnings"]
+    assert checked["sha256"] == hashlib.sha256(original).hexdigest()
+    command(home, "verify-zip", archive, "--strict", error="[[missing witness]]")
+    assert archive.read_bytes() == original
+    archive.write_bytes(b"broken")
+    command(home, "verify-zip", archive, "--strict", error="Invalid module archive")
+    command(home, "verify-zip", folder, error="existing .zip file")
+    assert not home.exists()

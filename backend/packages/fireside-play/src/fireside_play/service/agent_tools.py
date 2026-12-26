@@ -78,7 +78,8 @@ NARRATED = (
 
 _ROLL_FORMULA = (
     "Dice expression only. Encode the pool and modifiers from the basis. "
-    "Write the number actually rolled before d. To select dice, put the number kept after kh (highest) "
+    "Write the number actually rolled before d. Use dF for Fudge dice (-1, 0, +1). "
+    "To select dice, put the number kept after kh (highest) "
     "or kl (lowest). A selector never adds dice. For example, to roll two and keep one, "
     "use 2d8kh1+2 or 2d8kl1+2. Check both counts before submitting."
 )
@@ -604,9 +605,10 @@ class TurnTools:
         reason: Annotated[str, Field(description="What the calculation works out or changes, for the record.")],
     ) -> str:
         """Run Python over the live table. docs[ref] holds the live attributes of a module document, for reading; its
-        path, unique name and aliases all name one dict. rolls holds the totals of past rolls, oldest first. Changing
-        docs or rolls directly keeps nothing: call set_doc(doc, key, value) for every change to keep, where doc is a
-        ref in docs, for example set_doc('Mara', 'hp', docs['Mara']['hp'] - 5). set_doc updates docs immediately.
+        path, unique name and aliases all name one dict. rolls holds the totals of past rolls, oldest first.
+        Each roll_details entry has faces, kept, total and formula in the same order. Return a JSON-serializable value.
+        Changing docs or rolls directly keeps nothing: call set_doc(doc, key, value) for every change to keep, where
+        doc is a ref in docs, e.g. set_doc('Mara', 'hp', docs['Mara']['hp'] - 5). set_doc updates docs immediately.
         Any module document, including a character, can take undeclared runtime attributes such as coins,
         tax_paid or progress. None clears the runtime value back to the frozen attribute. At the end, every set_doc
         change is checked against the rule's attribute types, and either all of them are committed or none is. Pure

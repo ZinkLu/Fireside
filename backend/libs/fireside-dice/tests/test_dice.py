@@ -1,16 +1,18 @@
 import re
 import secrets
+from collections import Counter
+from itertools import product
 
 import pytest
-from fireside_dice import DiceError, Roll, SystemDice, Term, parse_formula, roll
+from fireside_dice import DiceError, DieSize, Roll, SystemDice, Term, parse_formula, roll
 
 
 class ScriptedDice:
     def __init__(self, *faces: int) -> None:
         self.faces = list(faces)
-        self.sides: list[int] = []
+        self.sides: list[DieSize] = []
 
-    def roll(self, sides: int) -> int:
+    def roll(self, sides: DieSize) -> int:
         self.sides.append(sides)
         return self.faces.pop(0)
 
@@ -84,3 +86,36 @@ def test_system_dice_are_uniform_draws_from_secrets(monkeypatch):
     assert {dice.roll(4) for _ in range(500)} == {1, 2, 3, 4}
     monkeypatch.setattr(secrets, "randbelow", lambda bound: bound - 1)
     assert dice.roll(20) == 20
+
+
+def test_all_81_fudge_outcomes(monkeypatch):
+    totals = Counter()
+    for faces in product((-1, 0, 1), repeat=4):
+        draws = iter(faces)
+
+        def draw(bound):
+            assert bound == 3
+            return next(draws) + 1
+
+        monkeypatch.setattr(secrets, "randbelow", draw)
+        result = roll(SystemDice(), "4dF")
+        assert result == Roll(sum(faces), faces, None)
+        totals[result.value] += 1
+    assert [totals[i] for i in range(-4, 5)] == [1, 4, 10, 16, 19, 16, 10, 4, 1]
+
+
+def test_fudge_pools_keep_faces_and_do_not_alias_d3():
+    dice = ScriptedDice(-1, 0, 1, 1, 3, 0, -1)
+    result = roll(dice, "4DfKH2 + d3 - 2dFkl1 - 2", target=4)
+    assert dice.sides == ["F"] * 4 + [3, "F", "F"]
+    assert result == Roll(4, (-1, 0, 1, 1, 3, 0, -1), True)
+    assert roll(ScriptedDice(-1, 0), "2dF-1").value == -2
+    assert roll(ScriptedDice(0), "df").faces == (0,)
+
+
+@pytest.mark.parametrize("formula", ["0dF", "dFF", "1dF2", "Fd6", "dFkh0", "dFkl2", "dF+dX", "dF+100d6"])
+def test_bad_fudge_notation_rolls_nothing(formula):
+    dice = ScriptedDice()
+    with pytest.raises(DiceError):
+        roll(dice, formula)
+    assert not dice.sides
