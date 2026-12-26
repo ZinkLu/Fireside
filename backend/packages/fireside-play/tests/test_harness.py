@@ -2096,7 +2096,13 @@ def test_the_prompts_and_tool_descriptions_keep_the_two_tiers_and_the_narration_
         "end your narration just before it and hand that character the floor first",
         "Never repeat or quote in your narration a line or action that is already published",
         "first call update_scene with add_members, then hand off to them",
+        "A promise to do something later leaves that step to the speaker",
+        "Keep the resulting situation in place until someone changes it",
+        "Update only the inventories of characters who actually took, received or gave up an item",
+        "An offer or reservation leaves possession unchanged",
         'use handoff(kind="end") while they can still see the ending',
+        "They can accept failure or leave a question unresolved",
+        "Keep playing through a temporary pause, a pending decision or a request to continue",
         "Leave room for a wanted reply or an unfinished choice",
         "Never address seated NPCs and player characters together as one audience",
     ):

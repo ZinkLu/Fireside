@@ -1,0 +1,4 @@
+interface:
+  display_name: "Fireside Module Author"
+  short_description: "Write Obsidian adventures and export playable Fireside ZIPs"
+  default_prompt: "Use $fireside-module to write an adventure in my Obsidian folder, check my Fireside rules and worlds, and produce a tested module ZIP."
