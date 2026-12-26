@@ -57,3 +57,40 @@ Check an early visit and a later one. A refusal, gesture, scene title or roll de
 Distinguish personal observation from a later report. A keeper who never opened a letter can repeat the address a traveler read aloud and name the traveler as the source. Give the witness that transition when it matters. Play the exchange twice, once with a silent reader and once with the words spoken. Check the public narration between the private finding and the next reply as well as the reply itself.
 
 Put a lasting change by the procedure that uses it again. Record who holds an item, what was merely offered, what payment covers, what renews an obligation and how an absent character can rejoin. Test a promise and the completed action separately. Have a witness recall the past, then ask about the present. At the end, show the consequences of what was actually learned. A party can accept an unresolved result. A pause or a new player-chosen objective can keep the game going.
+
+### Check the whole disclosure window
+
+Before the trigger, review everything from the opening through the failed attempt and the next voiced reply. Include scene titles, gestures, handouts, roll labels, reason, basis and target. Keep hidden consequences in private host instructions. Check each audience again after a private success, up to actual sharing.
+
+- **Before** — “You find no false bottom or dispatch. The keeper denies seeing a courier.”
+- **After** — “Dry grit sticks to your fingers. The drawer catches on the left rail.” The keeper says, “I swept this desk at dawn.”
+- **Host only** — Lifting the rail exposes the recess. Reading the dispatch identifies the courier. Until each trigger, use only local observations, even in denials.
+
+Link every named witness to a real note by exact basename, such as `[[Keeper]]` for `Keeper.md`. Never leave an NPC name as a lookup hint without a link. Never invent paths from headings such as `GM手册／洞口` or `GM手册「从车尾向前」`. Link `[[GM手册]]` and describe the action separately. For an unseated voice, write the smallest useful card.
+
+```markdown
+---
+type: character
+---
+I swept the desk at dawn. I can demonstrate the jam if asked. I left before the mail came.
+```
+
+If Rowan reads privately, deliver the address to Rowan alone. Hand the floor to Rowan to decide what to share. After Rowan actually speaks to Kai, hand the floor to Kai. Neither the host nor the keeper speaks for a seat.
+
+### Track simultaneous changes
+
+Put the initial values, triggers and cues together on a linked note. Here `[[Gate]]` holds `cycle`, `time`, `alarm` and `key_holder`. Resolve each row once.
+
+| Action | Cycle and time | Alarm | Custody and visible cue |
+|---|---|---|---|
+| Ask the time or offer the key | 1 at 2/4, free | 0/2 | Rowan still holds it. Two lamps burn. |
+| Search while Kai watches | 1 at 2→3/4, one interval together | 0→1/2 only if the latch snaps | Rowan keeps it. A lamp dies. On a snap the guard turns. |
+| Kai accepts and takes it | 1 at 3/4, free | unchanged | Set `key_holder` from Rowan to Kai. Show the handover. |
+| Finish the fourth interval | Resolve cycle 1 at 4/4 first | At 2/2 the guard arrives | Last lamp dies. Stay in cycle 1 until the bell. |
+| Bell actually sounds | 1→2, time 4→0 | reset to 0 | Four lamps relight. Kai keeps the key and memories persist. |
+
+Keep later-cycle facts sealed until the reset. Check the balances again on a free question, including who can use the item.
+
+### Compare two drafts
+
+Pin one starting record **outside both ZIPs** in the same table setup. Freeze package hashes, scoring criteria, speaker order, exact player lines, pass policy, face sequence (or fixed faces by die size) and stop condition before play. Blind the labels. Compare delivered speaker/line pairs and actual rolls in the replays. Report the shared prefix, missed opportunities and unequal exposure separately. Score both drafts through the same decision before comparing full sessions.

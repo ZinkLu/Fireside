@@ -17,6 +17,7 @@ You can also run the helper directly. From the repository root, set `tool="$PWD/
 1. Run `python3 "$tool" catalog` to see saved rules and worlds. For a different workshop, add `--home "/path/to/home"` before each command. Looking something up is independent of binding it. A bound edition travels in full with its media.
 2. Save the six notes below under `"$folder"` or try a separate, playable example with `python3 "$tool" init "$folder"` in an empty folder. The default includes every non-hidden Markdown note outside the assets folder. Use the [include list](../skills/fireside-module/references/authoring.md) to keep drafts out.
 3. Run `python3 "$tool" check "$folder" --strict` as you write. When ready, run `python3 "$tool" pack "$folder" --strict --out "$HOME/adventure.fireside.zip"`. The command installs the exact archive in a temporary home before saving it. Use the workshop's module import action to play it. Keep the original notes for the next revision.
+4. To check an existing archive without rebuilding it, run `python3 "$tool" verify-zip "$HOME/adventure.fireside.zip" --strict` and compare its SHA-256 with the original.
 
 ## 1. Give the table a decision in the opening
 
