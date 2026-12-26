@@ -476,7 +476,7 @@ async def test_compaction_restores_private_records_to_their_own_seat(bench):
         session = await bench.env.repos.conversation_windows.get(seat.id)
         restored = ModelMessagesTypeAdapter.validate_json(session.messages_json)
         summaries[seat.name] = next(p.content for m in restored for p in m.parts if isinstance(p, CompactionPart))
-    assert "private bell number is 712" in summaries["Mara"] and "ferryman" in summaries["Mara"]
+    assert "private bell number is 712" in summaries["Mara"] and "ferryman" not in summaries["Mara"]
     assert "compass points to the mill" in summaries["Quinn"]
     assert "712" not in summaries["Quinn"] and "ferryman" not in summaries["Quinn"]
     assert "compass points to the mill" not in summaries["Mara"]

@@ -952,7 +952,7 @@ async def test_catalogues_match_the_settled_tool_surface(bench):
     assert give_clue.parameters.get("required", []) == []
 
 
-async def test_a_seats_private_records_hold_only_its_own_notebook_and_the_clues_it_can_see(bench):
+async def test_a_seats_private_records_hold_only_the_clues_it_can_see(bench):
     game = await bench.open()
     seats = await bench.seats(game.id)
     gm, mara, quinn = seats["GM"], seats["Mara"], seats["Quinn"]
@@ -966,12 +966,11 @@ async def test_a_seats_private_records_hold_only_its_own_notebook_and_the_clues_
         await bench.table.write_director_brief(game.id, "## Now\nThe mill burns.", through_seq=0)
     fresh = await bench.open()
     quinn_fresh = (await bench.seats(fresh.id))["Quinn"]
-    # What compaction restores beside a seat's summary: its notebook and its clues, never another seat's or the GM's.
+    # Only the clues need restoring. The notebook travels with the next turn.
     async with bench.env.read():
         seen = json.loads(await private_records(bench.table, mara.game_id, mara.id))
         empty = await private_records(bench.table, quinn_fresh.game_id, quinn_fresh.id)
     assert seen == {
-        "notebook": "Mara suspects the ferryman.",
         "clues": [
             {"to": "scene", "title": "Harbor chart", "text": "The coves."},
             {"to": ["Mara"], "title": "Letter", "text": "Meet at midnight."},
@@ -2624,7 +2623,7 @@ def test_the_gm_and_seat_compaction_focus_keep_what_each_role_needs():
     for focus in (NARRATOR_COMPACTION_FOCUS, SEAT_COMPACTION_FOCUS):
         # Both write in the table's language and leave the records restored after the summary to that restoration.
         assert "Simplified Chinese" in focus and "verbatim" in focus and focus.count("\n## ") == 4
-    # Only the GM's records hold the Director brief; a seat keeps its own first-person memory.
+    # Only the GM's focus mentions the Director brief.
     assert "Director brief" in NARRATOR_COMPACTION_FOCUS and "Director" not in SEAT_COMPACTION_FOCUS
     assert "first person" in SEAT_COMPACTION_FOCUS
 
@@ -2636,7 +2635,7 @@ async def test_background_compaction_summarizes_the_gm_and_a_seat_with_their_own
     async with bench.env.write():
         await bench.table.call_on(game.id, [mara.id])
         await bench.table.reveal(game.id, seats=[mara.id], title="Cipher", text="The private bell number is 712.")
-    # The GM's beat follows the Director's opening brief, which the GM's records then hold.
+    # The GM's beat follows the Director's opening brief, which stays out of the summary.
     assert [await bench.step(game.id) for _ in range(2)] == ["seat", "gm"]
     requests: list[str] = []
 
@@ -2659,9 +2658,9 @@ async def test_background_compaction_summarizes_the_gm_and_a_seat_with_their_own
     _assert_role_focus(seat_request, gm=False)
     # Each summary is followed by its own seat's current records, verbatim.
     async with bench.env.read() as repos:
-        for seat, held in ((gm, "director_brief"), (mara, "The private bell number is 712.")):
+        for seat in (gm, mara):
             records = await private_records(bench.table, seat.game_id, seat.id)
-            assert held in records
+            assert set(json.loads(records)) == {"clues"} and "The private bell number is 712." in records
             assert await _summary(repos, seat.id) == f"The bell rang twice.\n\nCurrent private records\n{records}"
 
 
@@ -2692,3 +2691,57 @@ set_doc('Tavern', 'tax_paid', None)
     )
     assert reply["result"] == [10, False]
     assert len(reply["committed_edits"]) == 4
+
+
+@pytest.mark.parametrize("updated", [False, True], ids=["already-read", "new-brief"])
+async def test_first_beat_after_a_splice_restores_only_current_records(bench, updated):
+    game = await bench.open(bench.me())
+    gm = (await bench.seats(game.id))["GM"]
+    traces = _Traces()
+    bench.turns.agent_host.traces = traces
+    await bench.turns.run(game.id, gm.id)
+    await _inflate(bench, gm.id)
+    async with bench.env.write():
+        await bench.table.write_note(game.id, gm.id, "Old notebook.")
+        await bench.table.write_director_brief(game.id, "Plan A.", through_seq=0)
+    # The brief is inside the tail that the harness will keep. It has already been
+    # delivered, so without a refresh the unchanged plan would never be sent again.
+    bench.turns.agent_host.templates = _Templates(
+        HarnessSettings(compact_trigger_tokens=1_000, compact_keep_messages=8)
+    )
+    TestProviderControl.register_responder(Purpose.compact, lambda messages, seed: "The bell rang.")
+    jobs = BackgroundJobs()
+    await bench.take_turn(gm, jobs)
+    before = await bench.windows.load(gm.id)
+    assert "Plan A." in before.messages_json
+    cursor = await bench.env.repos.seat_turn_cursors.get(gm.id)
+    await jobs.finish()
+    assert await bench.env.repos.seat_turn_cursors.get(gm.id) == cursor
+    after = await bench.windows.load(gm.id)
+    assert await _summary(bench.env.repos, gm.id) == "The bell rang."
+    assert "Plan A." not in after.messages_json and "Old notebook." not in after.messages_json
+    async with bench.env.write():
+        await bench.table.write_note(game.id, gm.id, "New notebook.")
+        if updated:
+            await bench.table.write_director_brief(game.id, "Plan B.", through_seq=0)
+    traces.recorded.clear()
+    for _ in range(2):
+        await bench.turns.run(game.id, gm.id)
+    first, second = [trace for trace in traces.recorded if trace.purpose == Purpose.gm_turn]
+    expected = "Plan B." if updated else "Plan A."
+    for trace in (first, second):
+        assert trace.messages_json.count(expected) == 1
+        assert "Old notebook." not in trace.messages_json
+        if updated:
+            assert "Plan A." not in trace.messages_json
+        prompts = [
+            p.content
+            for m in ModelMessagesTypeAdapter.validate_json(trace.messages_json)
+            for p in m.parts
+            if isinstance(p, UserPromptPart)
+        ]
+        prompt, _, ephemeral = prompts[-1]
+        assert json.loads(ephemeral) == {"my_note": "New notebook."}
+        assert json.loads(prompt).get("director_brief_update") == (expected if trace is first else None)
+    saved = await bench.windows.load(gm.id)
+    assert saved.messages_json.count(expected) == 1 and "New notebook." not in saved.messages_json

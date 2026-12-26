@@ -247,10 +247,9 @@ async def test_the_brief_carries_its_guardrails_and_clocks_from_run_to_run_and_t
     seen = _script_gm(_speak("Mara"), "The bell keeps ringing.")
     assert await bench.step(game.id) == "gm"
     assert json.loads(seen[0])["director_brief_update"] == brief
-    # A compacted GM conversation keeps the same brief verbatim beside its summary.
+    # The brief belongs to the beat, never to the summary's private records.
     async with bench.env.read():
-        records = json.loads(await private_records(bench.table, gm.game_id, gm.id))
-    assert records["director_brief"] == brief
+        assert not await private_records(bench.table, gm.game_id, gm.id)
 
 
 async def test_the_director_runs_on_the_shared_persona_without_the_front_stage_rules_or_preferences(bench, wire):

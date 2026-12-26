@@ -215,19 +215,8 @@ def _search_note(found: Search, doc_type: str | None) -> str:
 
 
 async def private_records(tables: TableService, game_id: GameId, seat_id: SeatId) -> str:
-    """A seat's own durable records: its notebook, the clues it can see and, for the GM, the Director brief.
-
-    Clues are the reveals visible to the seat: those laid on the scene while it was present and those given to it
-    privately, never another seat's private clue.
-    """
-    game = await tables.game_service.game(game_id)
-    holder = await tables.game_service.seat(game_id, seat_id)
+    """Only visible clues need restoring. The notebook and brief travel with the current turn."""
     names = {s.id: s.name for s in await tables.seats.for_game(game_id)}
-    records: dict[str, object] = {}
-    if holder.note:
-        records["notebook"] = project_images_for_play(holder.note)
-    if holder.role == "gm" and game.director_brief:
-        records["director_brief"] = project_images_for_play(game.director_brief)
     clues = [
         {
             "to": "scene"
@@ -236,11 +225,9 @@ async def private_records(tables: TableService, game_id: GameId, seat_id: SeatId
             "title": event.detail.knowledge_title or "",
             "text": project_images_for_play(event.text),
         }
-        for event in await tables.game_events.visible(game_id, holder.id, kinds=("reveal",))
+        for event in await tables.game_events.visible(game_id, seat_id, kinds=("reveal",))
     ]
-    if clues:
-        records["clues"] = clues
-    return json.dumps(records, ensure_ascii=False) if records else ""
+    return json.dumps({"clues": clues}, ensure_ascii=False) if clues else ""
 
 
 class TurnTools:
