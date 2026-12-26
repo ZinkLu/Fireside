@@ -461,7 +461,8 @@ class TurnTools:
     ) -> str:
         """Browse what this game can read, page by page in a fixed order: the adventure's documents as its author
         arranged them, then its bound worlds', then the chapters of its bound rules. Each item gives the ref to
-        pass to read_doc, the document's name and doc_type, and seat for a seated character. A world document the
+        pass to read_doc, the document's name and doc_type, and seat for a seated character. With scope="module"
+        it also shows a short summary where available. A world document the
         adventure rewrites appears once, as the adventure has it. total counts every document the filters keep;
         has_more says that the next page starts at offset plus limit.
         """
@@ -474,9 +475,18 @@ class TurnTools:
             for s in await self.tables.seats.for_game(self.game.id)
             if s.entity_id and s.role != "gm"
         }
+        summaries: dict[str, str] = {}
+        if scope == "module":
+            page = {item.doc_id for item in listing.items}
+            summaries = {
+                doc.id: " ".join(project_images_for_play(doc.summary).split())[:80]
+                for doc in self.content.play_entities
+                if doc.id in page and doc.summary.strip()
+            }
         items = [
             {
                 "ref": item.ref,
+                **({"summary": summaries[item.doc_id]} if item.doc_id in summaries else {}),
                 "name": item.name,
                 "doc_type": item.doc_type,
                 **({"seat": seated[item.doc_id]} if item.layer == "module" and item.doc_id in seated else {}),
@@ -570,6 +580,9 @@ class TurnTools:
         """
         _validate_roll_formula(formula)
         if not secret:
+            _, matches, _ = await self._cast_matches(actor)
+            if matches:
+                raise ValidationError(f'{actor!r} is seated. Request an open roll with handoff(kind="roll").')
             _validate_public_roll_text(self.content, "actor", actor)
             _validate_public_roll_text(self.content, "reason", reason)
             _validate_public_roll_text(self.content, "basis", basis)
@@ -606,8 +619,9 @@ class TurnTools:
         """Run Python over the live table. docs[ref] holds the live attributes of a module document, for reading; its
         path, unique name and aliases all name one dict. rolls holds the totals of past rolls, oldest first. Changing
         docs or rolls directly keeps nothing: call set_doc(doc, key, value) for every change to keep, where doc is a
-        ref in docs, for example set_doc('Mara', 'hp', docs['Mara']['hp'] - 5). set_doc does not change docs, and a
-        value of None clears the runtime value back to the frozen attribute. Once the code finishes, every set_doc
+        ref in docs, for example set_doc('Mara', 'hp', docs['Mara']['hp'] - 5). set_doc updates docs immediately.
+        Any module document, including a character, can take undeclared runtime attributes such as coins,
+        tax_paid or progress. None clears the runtime value back to the frozen attribute. At the end, every set_doc
         change is checked against the rule's attribute types, and either all of them are committed or none is. Pure
         modules such as math import normally. Never use random to roll dice or decide actions and checks on a
         player's behalf: delegate seated characters' checks via handoff(kind='roll') and use roll_dice for unseated
@@ -636,13 +650,19 @@ class TurnTools:
 
     # ---------------------------------------------------------------- the stage
 
-    def _scene_feedback(self, game: Game, entered: Sequence[str], left: Sequence[str]) -> str:
+    def _scene_feedback(self, game: Game, entered: Sequence[str], left: Sequence[str], seats: Sequence[Seat]) -> str:
         parts = []
         if entered:
             parts.append(f"entered: {', '.join(entered)}")
         if left:
             parts.append(f"left: {', '.join(left)}")
         presence = f" ({'; '.join(parts)})" if parts else ""
+        cast = [s for s in seats if s.role != "gm"]
+        on = json.dumps([s.name for s in cast if s.on_scene], ensure_ascii=False)
+        off = json.dumps([s.name for s in cast if not s.on_scene], ensure_ascii=False)
+        presence += f" on_scene: {on}, off_scene: {off}."
+        if left:
+            presence += " Removed seats miss narration until they rejoin."
         doc = self.content.play_entity(game.scene.place) if game.scene.place is not None else None
         if doc is None:
             image = "selected" if game.scene.image is not None else "none"
@@ -754,7 +774,8 @@ class TurnTools:
                     client_key=self.key("entry_cue", [[s.id for s in added], cue]),
                 )
             self.visibility = await self.tables.scene_visibility(game)
-        feedback = self._scene_feedback(game, [s.name for s in added], [s.name for s in removed])
+            seats = await self.tables.seats.for_game(game.id)
+        feedback = self._scene_feedback(game, [s.name for s in added], [s.name for s in removed], seats)
         if cue and added:
             feedback += f" Entry cue delivered to {', '.join(s.name for s in added)}."
         if self.handoff_plan is not None and removed:
@@ -927,7 +948,11 @@ class TurnTools:
                     for spec, roller in zip(specs, rollers, strict=True)
                 ]
                 plan = Handoff(kind="roll", rolls=tuple(checks))
-                names = [s.name for s in rollers]
+                names = [
+                    f"{seat.name} (formula: {check.formula}, comparator: {check.comparator}, "
+                    f"target: {check.target if check.target is not None else 'ungraded'})"
+                    for seat, check in zip(rollers, checks, strict=True)
+                ]
             else:
                 closing = (outcome or "").strip()
                 prose(closing)

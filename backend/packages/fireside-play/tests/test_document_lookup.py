@@ -176,7 +176,11 @@ async def _library_table(bench) -> Table:
         ids["Night Watch"] = (
             await entities.create_entity(world_id, name="Night Watch", body_markdown=watch, parent_id=folder.id)
         ).id
-        ids["Lantern"] = (await entities.create_entity(world_id, name="Lantern", body_markdown="Brass and glass.")).id
+        ids["Lantern"] = (
+            await entities.create_entity(
+                world_id, name="Lantern", summary="Brass and glass." + "x" * 100, body_markdown="Brass and glass."
+            )
+        ).id
         ids["Harbor Map"] = (
             await entities.create_entity(
                 world_id,
@@ -238,7 +242,7 @@ async def test_one_search_covers_the_adventure_its_worlds_and_its_rules_and_rank
         "ref": "Lantern",
         "name": "Lantern",
         "doc_type": "text",
-        "excerpt": "Brass and glass.",
+        "excerpt": "Brass and glass." + "x" * 100,
     }
     rule_combat_id = table.ids["rule:Combat"]
     assert set(rows) == {
@@ -252,7 +256,7 @@ async def test_one_search_covers_the_adventure_its_worlds_and_its_rules_and_rank
         "ref": "Harbor Lore/Sea Serpent",
         "name": "Sea Serpent",
         "doc_type": "creature",
-        "excerpt": "A coiled terror of the deep.",
+        "excerpt": "It hunts by the harbor lantern.",
     }
     assert rows["Playing the Game/D20 Tests"]["doc_type"] == rows[rule_combat_id]["doc_type"] == "rule"
     assert not any(ref.startswith(("rule:", "world:")) for ref in rows)
@@ -399,6 +403,11 @@ async def test_list_docs_pages_through_the_adventure_its_worlds_and_its_rules_in
         "total": 3,
         "has_more": False,
     }
+    page = await table.listed(scope="module")
+    assert (
+        next(row["summary"] for row in page["items"] if row["ref"] == "Lantern")
+        == ("Brass and glass." + "x" * 100)[:80]
+    )
     texts = await table.listed(doc_type="text", scope="world", offset=2, limit=3)
     assert ([item["ref"] for item in texts["items"]], texts["total"], texts["has_more"]) == (world[2:5], 17, True)
     assert [item["ref"] for item in (await table.listed(doc_type="rule"))["items"]] == rule
@@ -985,3 +994,13 @@ async def test_every_tool_parameter_is_described_and_no_tool_speaks_of_one_rule_
     clue = tools["give_clue"].parameters["properties"]
     assert "needs doc" in clue["image"]["description"] and "has_avatar" in clue["image"]["description"]
     assert "Players never see the document's own text" in clue["text"]["description"]
+
+
+async def test_a_partial_document_name_suggests_up_to_three_readable_refs(bench):
+    table = await _library_table(bench)
+    error = await table.refused("Serp")
+    assert error.details["candidates"] == [{"ref": "Harbor Lore/Sea Serpent", "doc_type": "creature"}]
+    candidates = (await table.refused("uoy")).details["candidates"]
+    assert len(candidates) == 3
+    for row in candidates:
+        assert (await table.read(row["ref"]))["name"].startswith("Buoy")

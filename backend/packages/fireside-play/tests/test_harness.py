@@ -657,6 +657,16 @@ async def test_director_refreshes_after_scene_changes_and_periodically(bench, mo
     assert trigger is not None and trigger.reason == "scene"
     await director.run(game.id, trigger)
     assert await director.due(game.id) is None
+    assert PlayConfig().director_period_events == 40
+    async with bench.env.write():
+        await bench.table.set_scene(game.id, time="Dawn")
+    assert await director.due(game.id) is None
+    async with bench.env.write():
+        await bench.table.set_scene(game.id, place="Tavern")
+        await bench.table.set_scene(game.id, time="Noon")
+    trigger = await director.due(game.id)
+    assert trigger and trigger.reason == "scene"
+    await director.run(game.id, trigger)
     monkeypatch.setattr(director, "config", PlayConfig(director_period_events=5))
     async with bench.env.write():
         for line in ("One.", "Two.", "Three.", "Four."):
@@ -1081,11 +1091,24 @@ async def test_update_scene_changes_presence_incrementally(bench):
     on_scene = {n: s.on_scene for n, s in (await bench.seats(game.id)).items()}
     assert on_scene == {"GM": True, "Mara": True, "Quinn": True, "Oren": True}
     # A pure entrance adds no heading.
-    assert len(await bench.visible(game.id, None)) == events
-    assert "left: Mara" in await tools.update_scene(deps, title="Belfry", remove_members=["Mara"])
+    (anchor,) = (await bench.visible(game.id, None))[events:]
+    assert (anchor.kind, anchor.text, anchor.visibility.kind) == ("system", "Entered: Oren", "gm_only")
+    assert all(not anchor.visibility.visible_to(seats[n].id) for n in ("Mara", "Quinn", "Oren"))
+    await tools.update_scene(deps, add_members=["Oren"])
+    assert len(await bench.visible(game.id, None)) == events + 1
+    receipt = await tools.update_scene(deps, title="Belfry", remove_members=["Mara"])
+    assert "left: Mara" in receipt and "miss narration until they rejoin" in receipt
+    assert 'on_scene: ["Quinn", "Oren"], off_scene: ["Mara"]' in receipt
+    unchanged = await tools.update_scene(deps, title="Belfry")
+    assert 'off_scene: ["Mara"]' in unchanged and "miss narration" not in unchanged
     on_scene = {n: s.on_scene for n, s in (await bench.seats(game.id)).items()}
     assert on_scene == {"GM": True, "Mara": False, "Quinn": True, "Oren": True}
-    assert [e.text for e in await bench.visible(game.id, None) if e.kind == "scene"] == ["Belfry"]
+    (heading,) = (await bench.visible(game.id, None))[events + 1 :]
+    assert (heading.kind, heading.text) == ("scene", "Belfry")
+    await tools.update_scene(deps, remove_members=["Quinn"])
+    (exit_event,) = (await bench.visible(game.id, None))[events + 2 :]
+    assert (exit_event.kind, exit_event.text, exit_event.visibility.kind) == ("system", "Left: Quinn", "gm_only")
+    assert exit_event.author_seat_id == seats["GM"].id
     with pytest.raises(ValidationError):
         await tools.update_scene(deps, add_members=["Quinn"], remove_members=["Quinn"])
 
@@ -1185,14 +1208,16 @@ async def test_rolls_record_their_basis(bench):
     deps = _deps(game.id, seats["GM"].id)
     hidden = json.loads(await tools.roll_dice(deps, "1d20+2", "Sentry", "Spot", basis="WIS 14 (+2)", target=12))
     assert hidden["basis"] == "WIS 14 (+2)"
-    await tools.handoff(
+    receipt = await tools.handoff(
         deps,
         "roll",
         rolls=[
-            RollSpec(seat="Quinn", formula="1d20+1", reason="Climb", basis="STR 12 (+1)", target=10),
+            RollSpec(seat="Quinn", formula="1d20+1", reason="Climb", basis="STR 12 (+1)", target=10, comparator="<="),
             RollSpec(seat="Mara", formula="1d20", reason="Listen", basis="WIS 10 (+0)"),
         ],
     )
+    assert "Quinn (formula: 1d20+1, comparator: <=, target: 10)" in receipt
+    assert "Mara (formula: 1d20, comparator: >=, target: ungraded)" in receipt
     async with bench.env.write():
         requests = await bench.table.request_rolls(game.id, tools.handoff_plan.rolls)
         climbed = await bench.table.roll(game.id, seats["Quinn"].id)
@@ -1426,8 +1451,8 @@ async def _since(bench, game, seq):
     ("code", "result", "saved_hp"),
     [
         ("docs['Cap']['hp'] = 1\ndocs['Mara']['hp']", 1, 27),
-        ("set_doc('Cap', 'hp', 1)\ndocs['Mara']['hp']", 27, 1),
-        ("docs['Cap']['hp'] = 1\nset_doc('Mara', 'hp', 5)\ndocs['Cap']['hp']", 1, 5),
+        ("set_doc('Cap', 'hp', 1)\ndocs['Mara']['hp']", 1, 1),
+        ("docs['Cap']['hp'] = 1\nset_doc('Mara', 'hp', 5)\ndocs['Cap']['hp']", 5, 5),
     ],
     ids=["direct-mutation", "set-doc", "mixed"],
 )
@@ -1495,9 +1520,9 @@ async def test_calculate_changes_one_document_through_any_of_its_aliases(bench):
             "Hits",
         )
     )
-    # Every reference names the one document, and the calls commit in order; docs keeps the value it started with.
+    # Every reference names the one document, and the calls commit in order. The last write is visible immediately.
     assert reply == {
-        "result": 10,
+        "result": 5,
         "note": CALCULATION_RESULT_NOTE,
         "committed_edits": [
             {"doc": "Mara", "key": "hp", "previous": 10, "value": 7},
@@ -1520,7 +1545,8 @@ async def test_set_doc_with_none_clears_an_attribute_back_to_the_frozen_value(be
         # Deleting or nulling an attribute of docs is local to the calculation, so it clears nothing.
         kept = json.loads(await tools.calculate(deps, f"docs[{ref!r}]['hp'] = None\ndocs['Mara'].pop('hp')", "Heal"))
         assert kept == {"result": None, "committed_edits": [], "note": CALCULATION_RESULT_NOTE}
-        cleared = json.loads(await tools.calculate(deps, f"set_doc({ref!r}, 'hp', None)", "Heal"))
+        cleared = json.loads(await tools.calculate(deps, f"set_doc({ref!r}, 'hp', None)\ndocs['Mara']['hp']", "Heal"))
+        assert cleared["result"] == 10
         assert cleared["committed_edits"] == [
             {"doc": "Mara", "key": "hp", "previous": 4, "value": 10, "cleared": True}
         ], ref
@@ -2637,3 +2663,32 @@ async def test_background_compaction_summarizes_the_gm_and_a_seat_with_their_own
             records = await private_records(bench.table, seat.game_id, seat.id)
             assert held in records
             assert await _summary(repos, seat.id) == f"The bell rang twice.\n\nCurrent private records\n{records}"
+
+
+async def test_seated_open_rolls_require_a_handoff_even_by_alias(bench):
+    game, seats, tools, deps = await _aliased_game(bench)
+    for actor in ("Mara", "cap", "Captain Mara", seats["Mara"].id, "Quinn"):
+        with pytest.raises(ValidationError, match="handoff"):
+            await tools.roll_dice(deps, "1d6", actor)
+    await tools.roll_dice(deps, "1d6", "Cap", secret=True)
+    await tools.roll_dice(deps, "1d6", "Mara's shadow")
+    assert len([e for e in await bench.visible(game.id, None) if e.kind == "roll"]) == 2
+
+
+async def test_runtime_attributes_are_readable_until_cleared(bench):
+    _, _, tools, deps = await _aliased_game(bench)
+    reply = json.loads(
+        await tools.calculate(
+            deps,
+            """
+set_doc('Cap', 'coins', 12)
+set_doc('Mara', 'coins', docs['Captain Mara']['coins'] - 2)
+set_doc('Tavern', 'tax_paid', True)
+set_doc('Tavern', 'tax_paid', None)
+[docs['Cap']['coins'], 'tax_paid' in docs['Tavern']]
+""",
+            "Tax",
+        )
+    )
+    assert reply["result"] == [10, False]
+    assert len(reply["committed_edits"]) == 4

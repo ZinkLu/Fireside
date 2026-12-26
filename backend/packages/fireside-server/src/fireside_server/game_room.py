@@ -1,9 +1,8 @@
 """The World Interpreter runtime of each table in play: one room per game, its main stage and Director in their lanes.
 
 The main stage advances deterministically, one bounded round per explicit trigger. A kick follows the head of the
-floor queue until a human holds it or a step guard stops the round. Every table has the hard cap on AI turns, the
-lines the Narrator voices for unseated figures included; a table where nobody human plays a character also stops after
-one Narrator beat, and a voiced line is not a beat.
+floor queue until a human holds it or a step guard stops the round. The cap counts Narrator beats and seat
+turns. A table with no human character also stops after one Narrator beat. Voices spend neither budget.
 
 The backstage Director runs in a lane of its own, which committed game events wake: it looks for guidance that is
 due and refreshes the brief, and looks again for whatever arrived while it worked. It is the only place a Director
@@ -61,14 +60,12 @@ class StepGuard(Protocol):
     def record(self, kind: StepKind) -> None: ...
 
 
-#: The steps in which a model authors the story: Narrator beats, AI seat turns and the lines the Narrator voices for
-#: unseated figures. Rolls the room resolves for AI seats and Judge rulings only move the floor queue forward and
-#: cannot repeat without such a turn, so no guard holds them back.
-_TURNS: frozenset[StepKind] = frozenset({"gm", "seat", "voice"})
+#: A voice consumes a queued line and cannot schedule another turn, just like a roll or a ruling.
+_TURNS: frozenset[StepKind] = frozenset({"gm", "seat"})
 
 
 class MaxAiSteps:
-    """The hard runaway cap: at most `limit` AI turns in one kick, Narrator beats, seat turns and voiced lines alike."""
+    """At most `limit` Narrator beats and AI seat turns in one kick."""
 
     def __init__(self, limit: int) -> None:
         self.limit = limit

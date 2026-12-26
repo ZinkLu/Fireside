@@ -20,7 +20,7 @@ from fireside_agents.host import AgentHost
 from fireside_models.ids import GameId, SeatId
 from fireside_models.llm import CallContext, Purpose
 from fireside_models.module import ModuleContent
-from fireside_models.play import GameEvent, Seat, StateItem
+from fireside_models.play import EventDetail, GameEvent, Seat, StateItem
 from fireside_play.config import PlayConfig
 from fireside_play.live import live_state_by_doc
 from fireside_play.service.agent_tools import TurnTools
@@ -90,12 +90,20 @@ class DirectorService(BaseService):
             return DirectorTrigger("open", through, requests)
         if requests:
             return DirectorTrigger("request", through, requests)
-        # The opening beat sets its own first scene; only later scene changes call for a refresh.
-        last_scene = next((e for e in reversed(since) if e.kind == "scene"), None)
-        if last_scene is not None and await events.visible(
-            game_id, None, kinds=("narration",), before_seq=last_scene.seq, limit=1
-        ):
-            return DirectorTrigger("scene", through)
+        # Ignore clock updates, including one just after the Director's last refresh. A later
+        # clock update must not hide an earlier move, and the opening sets its own first scene.
+        scenes = [e for e in since if e.kind == "scene"]
+        if scenes:
+            previous = await events.visible(game_id, None, kinds=("scene",), before_seq=scenes[0].seq, limit=1)
+            last = previous[0].detail if previous else EventDetail()
+            moved = None
+            for scene in scenes:
+                current = scene.detail
+                if (current.scene_title, current.doc, current.image) != (last.scene_title, last.doc, last.image):
+                    moved = scene
+                last = current
+            if moved and await events.visible(game_id, None, kinds=("narration",), before_seq=moved.seq, limit=1):
+                return DirectorTrigger("scene", through)
         if sum(e.kind in _STAGE_KINDS for e in since) >= self.config.director_period_events:
             return DirectorTrigger("periodic", through)
         return None
