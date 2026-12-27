@@ -16,6 +16,7 @@ from fireside_ioc import BaseService
 from fireside_agents.config import AgentRoleConfig
 from fireside_bootstrap.bindings import SERVICE_PACKAGES, register_services
 from fireside_bootstrap.config import load_settings
+from fireside_llm._pai import MeteredModel
 from fireside_llm.testing import TestProviderControl
 from fireside_models.ids import GameId, SeatId
 from fireside_models.llm import Purpose
@@ -30,6 +31,8 @@ from fireside_server.table_status import public_audience
 from fireside_store.orm.session import close_current_session
 from fireside_store.orm.transaction import transaction_scope
 from fireside_authoring.markdown.module import parse_module_files
+from pydantic_ai.messages import ModelResponse, TextPart
+from pydantic_ai.models.test import TestModel
 
 from tests.conftest import open_realtime, settle
 from tests.support import public_output
@@ -638,6 +641,35 @@ def test_drafts_stream_only_the_first_beat_of_each_ai_turn_and_working_frames_fo
     phases = [w["phase"] for w in working if w["busy"] and w["seat_id"] == gm]
     assert phases[:2] == ["thinking", "narrating"] and set(phases[2:]) <= {"thinking"}
     assert working[-1]["phase"] is None
+
+
+def test_repeated_public_parts_neither_restart_the_draft_nor_duplicate_events(tmp_path, monkeypatch):
+    line = "<action>Steps aside.</action><speech>After you.</speech>"
+    # TestModel streams each TextPart separately, one word at a time.
+    response = ModelResponse(parts=[TextPart(line + " Private note."), TextPart("Thinking. " + line)])
+    model = TestModel()
+    monkeypatch.setattr(model, "_request", lambda *_: response)
+    with _server(tmp_path, monkeypatch) as client:
+        game = _open(client, gm=True)
+        gid = game["id"]
+        base = f"{API}/games/{gid}"
+        seat = next(s["id"] for s in game["seats"] if s["role"] == "player")
+        container = client.app.state.container
+        _wait(lambda: (room := container.rooms.get(gid)) is not None and room.idle, "the opening brief")
+        monkeypatch.setattr(container.gateway.models, "model", lambda spec: MeteredModel(model))
+        with open_realtime(client) as rt:
+            rt.subscribe("game", gid)
+            assert client.post(base + "/call", json={"seat_ids": [seat]}).is_success
+            rt.until(
+                lambda m: m["type"] == "event" and m["event"] == "game.working" and not m["data"]["payload"]["busy"]
+            )
+        events = client.get(base + "/events").json()["events"]
+    drafts = [m["data"]["payload"] for m in rt.events("game.draft")]
+    assert [(d["field"], d["text"]) for d in drafts] == [("action", "Steps"), ("action", "Steps aside.")]
+    assert [(e["kind"], e["text"]) for e in events if e["author_seat_id"] == seat] == [
+        ("action", "Steps aside."),
+        ("speech", "After you."),
+    ]
 
 
 def test_the_gm_desk_steers_the_director_but_never_writes_the_brief(client):

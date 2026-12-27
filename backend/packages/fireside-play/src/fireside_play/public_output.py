@@ -35,6 +35,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from itertools import groupby
 from typing import Final, Literal
 
 #: The kinds of public block: the Narrator's narration, a character's speech and action.
@@ -179,8 +180,12 @@ def parse_public_output(text: str, kinds: frozenset[BlockKind]) -> tuple[Block, 
 
 
 def public_blocks(texts: Iterable[str], kinds: frozenset[BlockKind]) -> tuple[Block, ...]:
-    """The public blocks of a complete model response, each of its text parts read on its own."""
-    return tuple(block for text in texts for block in parse_public_output(text, kinds))
+    """Read each part of one response independently, collapsing adjacent copies of the same public block sequence.
+
+    Private notes can differ between copies. Repetitions within a part or in non-adjacent parts stay intact.
+    """
+    parts = (parse_public_output(text, kinds) for text in texts)
+    return tuple(block for blocks, _ in groupby(parts) for block in blocks)
 
 
 def segments(blocks: Iterable[Block]) -> tuple[Segment, ...]:
@@ -202,14 +207,9 @@ class TurnOutput:
         self._blocks: list[Block] = []
 
     def add(self, texts: Sequence[str]) -> None:
-        """Read one complete model response: the text of each of its text parts, in order.
-
-        Consecutive identical text parts inside a single response (an occasional provider duplication) are collapsed
-        before parsing while keeping deliberate repetition inside one text part intact.
-        """
-        unique_parts = [text for i, text in enumerate(texts) if i == 0 or text.strip() != texts[i - 1].strip()]
+        """Add one complete response, skipping blocks already published by earlier responses of this turn."""
         earlier = set(self._blocks)
-        self._blocks.extend(block for block in public_blocks(unique_parts, self.kinds) if block not in earlier)
+        self._blocks.extend(block for block in public_blocks(texts, self.kinds) if block not in earlier)
 
     @property
     def blocks(self) -> tuple[Block, ...]:
