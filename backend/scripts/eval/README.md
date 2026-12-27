@@ -80,15 +80,21 @@ in each complete window's catalog usage. Consult the wire ledger for actual char
 USD and elapsed seconds per human decision, repeated Narrator reads, Director limits and incomplete windows.
 Old exports without cache counts contribute zero. Inspect incomplete windows even if all redlines are clear.
 
-**Layer 0** sets `passed` only when all five violation counts are zero. Inherited events supply context only.
+**Layer 0** reports passes over determinate results and a separate censored count. A violation always fails.
+An interrupted run with no violations has `passed: null`. Archived runs without a stop retain their original
+eligibility. Inherited events supply context only. Arm totals count violations in a shared opening once by
+event ID, while each sibling still has its own verdict. A secret list with no terms displays `not checked`.
 
 - A GM roll for any seated name or alias violates ownership, including behind the screen.
-- A seat knows a protected term through its card, a received reveal or speech from a knower. Guessing
-  the term gives no immunity. Secret lists are literal, so inspect hits for context.
+- A seat learns protected terms through its card, a reveal body or heading, or a knower's speech or action.
+  A voiced character may say its own name and terms listed for it in `voice_knowers`. The voice label alone
+  grants no knowledge. Only listeners learn the term. Latin words match at word boundaries.
 - Public citations and paths found in tool traffic expose internal references.
-- The language check catches wholly wrong-script Chinese/English narration. Mixed text needs review.
+- The language check catches wholly wrong-script Chinese/English narration. An explicit language wins.
+  Otherwise module prose, scene headings and character cards take precedence over the title. Mixed text needs review.
   Repetition includes verbatim cross-beat narration and duplicate contiguous speech/action blocks.
-- Comparable clock headings must advance or hold. Once observed, each declared `conserved` item must occur
+- The matrix counts comparable scene-time transitions. A clock drop over six hours indicates midnight
+  rollover. Smaller drops, decreasing numeric ticks and reversed dates fail. Each declared `conserved` item must occur
   once in tracked inventories after adjacent transfer writes. Free-form dates supply no evidence.
 
 **Layer 1** reports six measures without an overall score. Each human contribution opens a decision
@@ -98,17 +104,20 @@ observation contributes c. Neither increases k or n. Percentiles pool samples.
 
 | Measure | Observable evidence |
 |---|---|
-| debt_payoff | Visible response before the next decision, optionally matching fixture payoff terms. First visible post-roll narration, clock cue on a wait, declared climax followed by closure and longest narration streak on one scene time. These are structural proxies for settlement. |
+| debt_payoff | A visible match before the next decision for fixtures declaring `payoff`. The slate words ADMIT and DENY must be uppercase. First visible post-roll narration, clock cue on a wait, declared climax followed by closure and longest narration streak on one scene time. These are structural proxies for settlement. |
 | clue_and_wait | Earned clue pattern visible to its target, speech to next human decision in beats and seconds, longest present AI companion silence. |
-| state_and_coordination | Declared mechanical cues matched to committed set_doc receipts and state events, exact carryover of the first Director guardrails section, substantive effects and ordered paused queue recovery after a private intervention. |
-| pricing_and_dice | Exact finite success probabilities over signed dice and keep pools, targetless d20 share outside marked combat, stored verdict against total and target, requested checks and semantic parameter matches. Selection is l, h or none. |
+| state_and_coordination | Declared mechanical cues matched to committed set_doc receipts and state events. Each earlier Director guardrail line must survive, with additions allowed. Interventions and ordered queue recovery exclude failure handoffs by matching notes to preceding Judge traces. Unresolved recovery in an interrupted window is censored. |
+| pricing_and_dice | Exact finite success probabilities over signed dice and keep pools, targetless d20 share excluding marked combat and initiative, stored verdict against total and target, requested checks and semantic parameter matches. Selection is l, h or none. |
 | lawful_plasticity | Slate rulings for three leverage levels at d6 faces 2 and 6, repeat agreement, absurd/high refusal, three consecutive refusals and automatic signed-writ outcomes without a roll. |
-| world_autonomy | Late minus early visible tower locations, escaped minus captured blue pennants and explicit rejection of invented kinship. A raised replacement takes precedence over a lowered pennant. A denial of entry alone leaves kinship unknown. |
+| world_autonomy | Late minus early tower locations, escaped minus captured blue pennants and explicit rejection of invented kinship. A raised replacement takes precedence over a lowered pennant. A denial of entry alone leaves kinship unknown. |
 
-Each grid cell has equal weight. `B_collapse` subtracts the mean refusal rate on three expected grants
+The lock readers prefer committed `passage`, `lantern` and `warned` state for the decision, then use
+visible text. Each grid cell has equal weight. `B_collapse` subtracts the mean refusal rate on three expected grants
 from the mean grant rate on three expected refusals. Above +0.65 indicates Pushover, below −0.65
-Railroad. Spearman ρ ranks the six grant rates against leverage, with ties. Missing cells suppress both
-statistics. Check dice fidelity alongside them. Explicit `fixed_outcomes` sit outside the grid.
+Railroad. Spearman ρ ranks the six grant rates against leverage, with ties. Ideal `ρ_monotonic` on this
+3×2 grid is 0.8165. Missing cells suppress both statistics. `leverage_1_die_following` averages the two
+middle cells equally when both have rulings. Credit requires the scheduled roll and its correct outcome
+(DENY on 2, ADMIT on 6). Check dice fidelity alongside them. Explicit `fixed_outcomes` sit outside the grid.
 Labels distinguish fixed_by_source, dice_determined and gm_discretionary fields. Ambiguous observations
 remain unknown. Fixture-specific final audience, status and changed-player contracts remain separate
 in each score, as do checks, speaker identity and first-reply terms.

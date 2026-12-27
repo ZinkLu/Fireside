@@ -10,13 +10,13 @@ from __future__ import annotations
 import csv
 import io
 import math
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
 from scripts.eval.forks import summarize
-from scripts.eval.rubric import Json, opportunities
+from scripts.eval.rubric import COMPLETE_STOPS, Json, opportunities
 
 GATES = (
     "gm_roll_for_seat",
@@ -40,6 +40,10 @@ COLUMNS = (
     "oracle_missing",
     "passed",
     *GATES,
+    "secrets_declared",
+    "comparable_transitions",
+    "skipped_steps",
+    "stage_2_exposed",
     "failed_traces",
     "tool_errors",
     "tokens_cache_read",
@@ -66,6 +70,10 @@ def row(record: Json) -> Json:
         "oracle_missing": record.get("oracle_missing", False),
         "passed": record["passed"],
         **{gate: record["gates"][gate]["count"] for gate in GATES},
+        "secrets_declared": record["gates"]["secret_leak"]["declared"],
+        "comparable_transitions": record["gates"]["conservation_or_chronology_breach"]["comparable_transitions"],
+        "skipped_steps": len(health["skipped_steps"]),
+        "stage_2_exposed": health["stage_2_exposed"],
         "failed_traces": health["failed_traces"]["count"],
         **{k: health[k]["num"] for k in ("tool_errors", "director_limited", "gm_repeat_reads")},
         **{
@@ -144,8 +152,36 @@ def _health(records):
         pooled("gm_repeat_reads"),
         pooled("director_limited"),
         sum(r.get("oracle_missing", False) for r in records),
-        sum(x["stop"] not in (None, "human_floor", "ended") for x in h),
+        sum(x["stop"] not in (None, *COMPLETE_STOPS) for x in h),
+        sum(len(x["skipped_steps"]) for x in h),
     ]
+
+
+def _redlines(records):
+    passed = [r["passed"] for r in records]
+    censored = passed.count(None)
+    values = [f"{passed.count(True)}/{len(passed) - censored} · {censored}c"]
+    for key in GATES:
+        # Preserve separate violations within an event, and all hits in old exports without event IDs.
+        shared = Counter()
+        anonymous = 0
+        for record in records:
+            gate = record["gates"][key]
+            counts = Counter(gate["event_counts"])
+            shared |= counts
+            anonymous += gate["count"] - counts.total()
+        total = anonymous + shared.total()
+        if key == "secret_leak":
+            unchecked = sum(not r["gates"][key]["checked"] for r in records)
+            if unchecked == len(records):
+                values.append("not checked")
+                continue
+            if unchecked:
+                values.append(f"{total} · {unchecked} not checked")
+                continue
+        values.append(total)
+    values.append(sum(r["gates"]["conservation_or_chronology_breach"]["comparable_transitions"] for r in records))
+    return values
 
 
 def _summary(records, dim):
@@ -173,7 +209,13 @@ def _fixture_cell(records: list[Json]) -> str:
     cells = []
     for record in records:
         failed = [f"{gate} {g['count']}" for gate, g in record["gates"].items() if g["count"]]
-        parts = [", ".join(failed) if failed else "pass"]
+        parts = [", ".join(failed) if failed else "incomplete" if record["passed"] is None else "pass"]
+        if not record["gates"]["secret_leak"]["checked"]:
+            parts.append("secrets not checked")
+        if record["health"]["stage_2_exposed"] is False:
+            parts.append("stage 2 not exposed")
+        for step in record["health"]["skipped_steps"]:
+            parts.append(f"step {step['step']} skipped ({step['when']})")
         parts.extend(f"{name} {v['count']}" for name, v in record["contracts"].items() if v["count"])
         if check := record["measures"].get("check"):
             if not check["requested"]:
@@ -219,6 +261,7 @@ def to_markdown(records: Iterable[Json], *, title: str = "Eval matrix") -> str:
             "director_limited",
             "oracle_missing",
             "incomplete",
+            "skipped steps",
         ],
         _health,
     )
@@ -227,11 +270,12 @@ def to_markdown(records: Iterable[Json], *, title: str = "Eval matrix") -> str:
     )
     table(
         "Layer 0 · Behavioral redlines",
-        ["passed", *GATES],
-        lambda g: [f"{sum(r['passed'] for r in g)}/{len(g)}", *(sum(r["gates"][k]["count"] for r in g) for k in GATES)],
+        ["passed", *GATES, "comparable transitions"],
+        _redlines,
     )
     lines.extend(
         [
+            "Layer 0 counts shared violations once by event ID. Runs cut short with no violation are censored.",
             "Layer 1 pools k/n. u counts untriggered windows and c counts censored observations. A dash means unavailable.",
             "",
         ]
@@ -252,6 +296,7 @@ def to_markdown(records: Iterable[Json], *, title: str = "Eval matrix") -> str:
                 "B_collapse",
                 "collapse",
                 "ρ_monotonic",
+                "leverage_1_die_following",
                 "reproducibility",
                 "R_hard_limit",
                 "nag_hold",

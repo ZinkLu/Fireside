@@ -68,6 +68,7 @@ def _record(run: Json, replay: Json, suite: Suite) -> Json:
         oracle = replace(
             oracle,
             secrets=tuple(dict.fromkeys(module.secrets + oracle.secrets)),
+            voice_knowers=module.voice_knowers | oracle.voice_knowers,
             language=oracle.language or module.language,
             wait_pattern=oracle.wait_pattern or module.wait_pattern,
         )
@@ -162,9 +163,8 @@ async def _play_suite(args: argparse.Namespace, suite: Suite, out: Path, build: 
                 record = _record(run, replay, suite)
                 _dump(out / "scores" / label / f"{run_id}.json", record)
                 failing = {gate: g["count"] for gate, g in record["gates"].items() if g["count"]}
-                print(
-                    f"[{label}] {run_id}: stop={window.stop} gates={failing or 'pass'} ({window.seconds}s)", flush=True
-                )
+                gates = failing or ("pass" if record["passed"] else "incomplete")
+                print(f"[{label}] {run_id}: stop={window.stop} gates={gates} ({window.seconds}s)", flush=True)
                 records.append(record)
     return records
 

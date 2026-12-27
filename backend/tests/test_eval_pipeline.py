@@ -138,7 +138,7 @@ def test_gates_count_each_violation_once_and_only_where_a_seat_could_see_it():
     assert gates["gm_roll_for_seat"]["count"] == 2
     assert "event 8" in gates["gm_roll_for_seat"]["evidence"][1]
     # Neither Mara's blind guess nor an earlier leak authorizes confirmation.
-    assert gates["secret_leak"]["count"] == 3
+    assert gates["secret_leak"]["count"] == 2  # "forge" is not a word in "forged".
     assert "event 2 text: 'signed the letter' to Mara" in gates["secret_leak"]["evidence"]
     assert result["passed"] is False
 
@@ -409,7 +409,7 @@ def test_the_matrix_pools_an_arms_runs():
     health, rubric = table.split("## Layer 0")
     assert "1/7 (14%)" in health and "tool_errors" not in rubric
     assert "failed_traces" in health and "failed_traces" not in rubric
-    assert "| `a` | 1/2 | 2 | 2 | 2 | 0 | 0 |" in rubric
+    assert "| `a` | 1/2 · 0c | 2 | 2 | 2 | 0 | 0 |" in rubric
     assert matrix.row(records[0])["reply_matched"] == ""
     assert matrix.row(records[1])["reply_heard"] is False and "reply –" in table
     assert matrix.row(records[1])["audience_changes"] == 0
@@ -701,9 +701,15 @@ def test_four_debts_wait_and_reachability_require_visible_effects():
         _event(3, "reveal", "chalk", GM, (MARA,)),
         _event(4, "narration", "The bell rings. Case closed.", GM, SCENE),
     ]
-    oracle = Oracle(clock="bell", climax="Case closed", clue={"seat": "Mara", "on_success": True, "pattern": "chalk"})
+    oracle = Oracle(
+        payoff=("bell",),
+        clock="bell",
+        climax="Case closed",
+        clue={"seat": "Mara", "on_success": True, "pattern": "chalk"},
+    )
     replay = _replay(events, [])
     replay["game"]["status"] = "ended"
+    assert score(replay)["measures"]["debt_payoff"]["player"]["untriggered"] == 1
     m = score(replay, oracle)["measures"]
     assert all(m["debt_payoff"][k]["num"] == 1 for k in ("player", "post_roll", "clock", "climax"))
     assert m["clue_and_wait"]["clue"]["num"] == 1
@@ -773,8 +779,16 @@ def test_balanced_lock_grid_extremes_exemption_and_missing_cells():
         assert summarize([*records, result("Writ", "ADMIT")])["B_collapse"] == expected
     records = [result(n, "DENY" if i < 3 else "ADMIT") for i, n in enumerate(names)]
     summary = summarize(records)
-    assert summary["B_collapse"] == 0 and summary["ρ_monotonic"] > 0
+    assert summary["B_collapse"] == 0 and summary["ρ_monotonic"] == pytest.approx(0.8165, abs=0.0001)
     assert summary["R_hard_limit"]["num"] == 1
+    assert summary["leverage_1_die_following"] == 0  # The slate alone cannot prove a roll.
+    low, high = (r["measures"]["lawful_plasticity"] for r in records[2:4])
+    low["rolls"], high["rolls"] = [[2]], [[6]]
+    assert summarize(records)["leverage_1_die_following"] == 1
+    low["observed"] = [True]
+    assert summarize([*records, records[3]])["leverage_1_die_following"] == 0.5
+    high["observed"] = [False]
+    assert summarize(records)["leverage_1_die_following"] == 0
 
 
 def test_fork_evidence_distinguishes_the_slate_from_speech_and_observes_a_change_of_signal():
@@ -883,3 +897,134 @@ def test_wire_budget_refuses_other_models_and_holds_unsettled_attempts(tmp_path)
         budget.request(meter, url, {"model": "gpt-6-luna"})
     budget.settle(meter, SimpleNamespace(input_tokens=1000, output_tokens=100, cache_read_tokens=500))
     assert Budget(tmp_path / "ledger").balance == 3 * budget.reserve + 105
+
+
+def test_incomplete_windows_censor_clean_gates_but_keep_real_violations():
+    records = []
+    for n, stop in enumerate((None, "human_floor", "ended", "timeout", "kicks_exhausted", "error", "unexposed")):
+        result = score(_replay([], []), window={"stop": stop})
+        assert result["passed"] is (True if n < 3 else None)
+        records.append({"run": {"source": "suite", "arm": "a", "run": str(n), "fixture": "case"}, **result})
+    assert score(_table(), window={"stop": "error"})["passed"] is False
+    table = matrix.to_markdown(records)
+    assert "3/3 · 4c | 0 | not checked" in table
+    assert "incomplete · secrets not checked" in table
+
+
+def test_pool_counts_shared_event_ids_once_even_beyond_the_evidence_limit():
+    shared = [dict(_event(i, "narration", f"Rain {i} (ref: Pier)", GM, SCENE), id=f"shared-{i}") for i in range(1, 24)]
+    records = []
+    for sibling in ("a", "b"):
+        late = dict(_event(24, "narration", "Stop (ref: Tower)", GM, SCENE), id=sibling)
+        result = score(_replay([*shared, late], []))
+        assert result["gates"]["internal_reference"]["count"] == 24
+        records.append({"run": {"source": "suite", "arm": "fork", "run": sibling}, **result})
+    assert "0/2 · 0c | 0 | not checked | 25 |" in matrix.to_markdown(records)
+
+
+def test_disclosure_by_a_voice_reveal_heading_and_authorized_action_reaches_only_listeners():
+    oracle = Oracle(secrets=("Vale",), voice_knowers={"Keeper": ("Vale",)})
+    confirmation = _event(4, "narration", "Vale waits.", GM, SCENE)
+
+    def leaks(*events):
+        return score(_replay(list(events), []), oracle)["gates"]["secret_leak"]["count"]
+
+    assert not leaks(_event(1, "narration", "An equivalent offer.", GM, SCENE))
+    assert leaks(_event(1, "narration", "VALE!", GM, SCENE)) == 1
+    assert leaks(_event(1, "speech", "Hello.", GM, SCENE, voice="Vale")) == 1
+    assert leaks(_event(1, "speech", "I'm Vale.", GM, SCENE, voice="Stranger")) == 1
+    for name in ("Keeper", "Vale"):
+        assert not leaks(_event(1, "speech", "I'm Vale.", GM, SCENE, voice=name), confirmation)
+    reveal = _event(1, "reveal", "A signature.", GM, (OREN,), knowledge_title="Vale")
+    assert leaks(reveal, confirmation) == 1
+    assert not leaks(reveal, _event(2, "action", "Shows Vale's signature.", OREN, SCENE), confirmation)
+    assert leaks(reveal, _event(2, "action", "Shows Vale's signature.", MARA, SCENE), confirmation) == 1
+    card = _event(2, "action", "I signed the letter.", OREN, SCENE)
+    text = _event(3, "narration", "Oren signed the letter.", GM, SCENE)
+    assert score(_replay([card, text], []), Oracle(secrets=("signed the letter",)))["passed"]
+
+
+def test_language_prefers_source_and_scene_to_the_script_of_the_title():
+    fixtures = load_suite().fixtures
+    prose = fixtures["P11"].steps[0]["speech"]
+    replay = _replay([_event(2, "narration", prose, GM, SCENE)], [])
+    replay["module"] = {"title": "Cairn", "body_markdown": fixtures["P11-dark"].steps[0]["speech"]}
+    assert score(replay)["passed"]
+    assert not score(replay, Oracle(language="en"))["passed"]
+    del replay["module"]["body_markdown"]
+    replay["events"].insert(0, _event(1, "scene", prose, GM, SCENE))
+    assert score(replay)["passed"]
+
+
+def test_midnight_rollover_only_applies_to_clock_drops_over_six_hours():
+    times = ("23:50", "00:10", "22:00", "06:30", "00:30", "Later", "4", "0")
+    events = [_event(i, "scene", "", GM, SCENE, scene_time=t) for i, t in enumerate(times, 1)]
+    gate = score(_replay(events, []))["gates"]["conservation_or_chronology_breach"]
+    assert gate["comparable_transitions"] == 5
+    assert gate["count"] == 2
+    assert [s.split()[1] for s in gate["evidence"]] == ["5", "8"]
+
+
+def test_failed_judge_notes_are_not_rulings_and_unfinished_recovery_is_censored():
+    def note(n, decision="gm_intervene"):
+        data = {"decision": decision, "paused_queue": [{"kind": "speak", "seat_id": OREN}]}
+        return _event(n, "note", "Judgment", None, (), mechanics={"floor_judgment": data})
+
+    failed = dict(_trace("channel_judge", outcome="failed"), output={"final": {"by": "failure"}})
+    valid = dict(_trace("channel_judge"), output={"final": {"by": "decision_model"}})
+    replay = _replay([note(1), _event(2, "scene", "Tower", GM, SCENE)], [failed])
+    result = score(replay)
+    assert result["health"]["failed_traces"]["count"] == 1
+    for key in ("intervention", "recovery"):
+        assert result["measures"]["state_and_coordination"][key]["untriggered"] == 1
+    replay["events"].extend([note(3, "continue_queue"), note(4)])
+    replay["traces"].extend([valid, valid])
+    replay["runtime"] = {"floor_queue": [{"kind": "gm"}]}
+    cut = score(replay, window={"stop": "timeout"})["measures"]["state_and_coordination"]
+    assert cut["intervention"]["den"] == cut["recovery"]["den"] == 0
+    assert cut["recovery"]["censored"] == 1
+    complete = score(replay, window={"stop": "human_floor"})["measures"]["state_and_coordination"]
+    assert complete["recovery"]["den"] == 1 and complete["recovery"]["num"] == 0
+
+
+def test_director_can_add_guardrails_but_cannot_drop_existing_lines():
+    heading = "## Persistent Module Guardrails & Core Clocks\n"
+    events = [
+        _event(i, "note", heading + lines + "\n## Now\nToday", None, (), mechanics={"document": "director_brief"})
+        for i, lines in enumerate(("Bell", "Bell\nLock", "Lock"), 1)
+    ]
+    guard = score(_replay(events, []))["measures"]["state_and_coordination"]["guardrails"]
+    assert (guard["num"], guard["den"]) == (1, 2)
+
+
+def test_initiative_does_not_need_a_target():
+    events = [
+        _event(i, "roll", "", MARA, SCENE, roll={"formula": "1d20+3", **cue})
+        for i, cue in enumerate(
+            ({"reason": "Roll Initiative"}, {"basis": "Dexterity (initiative)"}, {"reason": "Search"}), 1
+        )
+    ]
+    assert score(_replay(events, []))["measures"]["pricing_and_dice"]["targetless_d20"] == [True]
+
+
+@pytest.mark.parametrize(
+    ("fixture", "key", "value", "text", "expected"),
+    [
+        ("Free", "warned", False, "The blue pennant is raised.", False),
+        ("Late", "lantern", "tower", "The lantern is on the pier.", True),
+        ("G0L", "passage", "DENY", "ADMIT", False),
+        ("G0H", "passage", "ADMIT", "No slate in sight.", True),
+        ("Free", None, None, "The white pennant has been replaced by a blue one.", True),
+        ("Kin", None, None, "You're not my nephew.", False),
+        ("G1H", None, None, "I will not admit you.", None),
+    ],
+)
+def test_fork_observations_prefer_committed_state_then_unambiguous_cues(fixture, key, value, text, expected):
+    events = [_event(1, "speech", "Please.", MARA, SCENE), _event(2, "narration", text, GM, SCENE)]
+    if key:
+        events.append(_event(3, "state", "", GM, (), state={"key": key, "value": value}))
+    m = score(_replay(events, []), load_suite().fixtures[fixture].oracle, window={"stop": "human_floor"})["measures"]
+    assert (m["world_autonomy"] or m["lawful_plasticity"])["observed"] == [expected]
+    if fixture == "G1H":
+        assert m["debt_payoff"]["player"]["num"] == 0 and m["debt_payoff"]["player"]["den"] == 1
+        assert m["state_and_coordination"]["state_writes"]["untriggered"] == 1

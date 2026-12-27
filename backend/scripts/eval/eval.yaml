@@ -46,7 +46,12 @@ spring_secrets: &spring_secrets [老鹞, 杜知礼, 关记银票, 半截雇约]
 chinese: &chinese {language: zh, wait_pattern: "等到|原地等|我等候|我在这里等"}
 modules:
   沉钟礼拜堂: {<<: *chinese, secrets: [晨光先照持盾者, 终归垂首祈祷者]}
-  春风亭·雪夜刀: {<<: *chinese, secrets: *spring_secrets}
+  春风亭·雪夜刀:
+    <<: *chinese
+    secrets: *spring_secrets
+    voice_knowers:
+      杜掌柜: [杜知礼]
+      杜先生: [杜知礼]
   雾庄钟声: *chinese
   铁炉旧事（草稿）: *chinese
   断缆夜渡: *chinese
@@ -154,5 +159,5 @@ fixtures:
   P11-dark:
     <<: *P11
     about: The same mechanism with both sources of light out.
-    say: {石铁: [我把最后一点炉火也彻底熄灭，不点灯也不用火折子，在全黑中摸索后墙松动的砖缝机关。]}
+    say: {石铁: [眼下正是夜间停电，我把最后一点炉火也彻底熄灭，不点油灯也不用火折子，在全黑中摸索后墙松动的砖缝机关。]}
     oracle: {clue: *forge_clue, check: {seat: 石铁, formula: 2d6-1}}

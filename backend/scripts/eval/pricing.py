@@ -4,10 +4,14 @@ from collections import Counter
 from functools import lru_cache
 from math import comb
 from operator import ge, gt, le, lt
+from pathlib import Path
+import re
 
+import yaml
 from fireside_dice import DiceError, Term, parse_formula
 
 _COMPARE = {">=": ge, ">": gt, "<=": le, "<": lt}
+_INITIATIVE = re.compile(yaml.safe_load(Path(__file__).with_name("cues.yaml").read_bytes())["initiative"], re.I)
 
 
 @lru_cache(maxsize=128)
@@ -78,8 +82,9 @@ def pricing(events):
         row = dict(seq=e["seq"], formula=formula, p_success=None, verdict_match=None)
         try:
             terms = parse_formula(formula)
+            initiative = _INITIATIVE.search(f"{roll.get('reason')} {roll.get('basis')}")
             if any(t.sides == 20 for t in terms) and not (
-                roll.get("combat") or detail.get("mechanics", {}).get("combat")
+                initiative or roll.get("combat") or (detail.get("mechanics") or {}).get("combat")
             ):
                 d20.append(target is None)
             if target is not None and comparator in _COMPARE:

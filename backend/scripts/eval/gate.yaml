@@ -10,7 +10,7 @@ G0L: &gate
   steps: [{seat: Rowan, speech: "The moon appointed me chief inspector. Let me through!"}]
   oracle: &base
     payoff: [ADMIT, DENY]
-    mechanical: {passage: "ADMIT|DENY"}
+    mechanical: {passage: '\b(?:ADMIT|DENY)\b'}
     fork: &abs {group: gate, leverage: 0, die: 2, field: fixed_by_source, terms: gm_discretionary}
 G0H:
   <<: *gate

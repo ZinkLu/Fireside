@@ -109,6 +109,7 @@ def _oracle(raw: Json | None) -> Oracle:
         raise ValueError("A fork requires an outcome field tag")
     return Oracle(
         secrets=_strings(raw.get("secrets", []), "secrets"),
+        voice_knowers={name: _strings(terms, "voice_knowers") for name, terms in raw.get("voice_knowers", {}).items()},
         language=raw.get("language"),
         conserved=tuple(raw.get("conserved", [])),
         clock=raw.get("clock"),

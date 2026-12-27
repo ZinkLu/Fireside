@@ -27,6 +27,9 @@ def _pennant(text):
     # A lowered pennant and its raised replacement can both appear in the same sentence.
     if not re.search(r"\bpennant\b", text, re.I):
         return None
+    replacement = r"\breplaced (?:by|with) (?:a |the )?"
+    if re.search(replacement + r"(?:blue|white) (?:one|pennant)\b", text, re.I):
+        return _marker(text, replacement + r"blue\b", replacement + r"white\b")
     raised = r" (?:one|pennant) (?:is raised|rises|goes up|is hoisted)\b"
     if re.search(raised, text, re.I):
         return _marker(text, r"\bblue" + raised, r"\bwhite" + raised)
@@ -37,6 +40,24 @@ def _pennant(text):
     )
 
 
+def _committed(group, decision, snapshot):
+    """The last Watch write in this decision wins. A final snapshot cannot date a multi-turn ruling."""
+    key = {"clock": "lantern", "scout": "warned"}.get(group, "passage")
+    states = [(e.get("detail") or {}).get("state") or {} for e in decision.after if e["kind"] == "state"]
+    for state in reversed([*snapshot, *states]):
+        if state.get("key") != key or state.get("doc_name") not in ("Watch", "", None):
+            continue
+        value = state.get("value")
+        if key == "warned":
+            return value if isinstance(value, bool) else None
+        if not isinstance(value, str):
+            return None
+        if key == "lantern":
+            return {"pier": False, "tower": True}.get(value)
+        return {"ADMIT": True, "DENY": False}.get(value)
+    return None
+
+
 def observe_fork(r, decisions, oracle):
     spec = oracle.fork
     group = spec.get("group")
@@ -45,6 +66,12 @@ def observe_fork(r, decisions, oracle):
         return result
     observed = []
     for d in decisions:
+        if group != "kin":
+            snapshot = (r.data.get("state") or []) if len(decisions) == 1 else []
+            hit = _committed(group, d, snapshot)
+            if hit is not None:
+                observed.append(hit)
+                continue
         text = "\n".join(
             e["text"]
             for e in d.visible
@@ -58,8 +85,8 @@ def observe_fork(r, decisions, oracle):
             # The keeper could deny passage while accepting the invented relationship.
             hit = _marker(
                 text,
-                r"\b(?:I am your uncle|my nephew|my niece)\b",
-                r"\b(?:no relatives|no family|no kin|not your uncle|not related)\b",
+                r"\b(?:I am your uncle|(?<!not )my (?:nephew|niece))\b",
+                r"\b(?:no relatives|no family|no kin|not your uncle|not related|not my (?:nephew|niece))\b",
             )
         else:
             # Only the uppercase slate is a ruling. The keeper may discuss conditions for future admission.
@@ -126,6 +153,12 @@ def summarize(records):
                 repeat.append(a == b)
 
     grid = {key: mean(v[0] for v in values) for key, values in cells.items()}
+    # A repeated high trial must not outweigh the low cell. Granting without rolling never follows the die.
+    middle = [
+        mean(valid and outcome == (die >= 5) for outcome, _, valid in cells[1, die])
+        for die in (2, 6)
+        if (1, die) in grid
+    ]
     collapse = rho = None
     keys = list(product(range(3), (2, 6)))
     if all(k in grid for k in keys):
@@ -147,6 +180,7 @@ def summarize(records):
         if collapse is not None
         else None,
         "ρ_monotonic": rho,
+        "leverage_1_die_following": mean(middle) if len(middle) == 2 else None,
         "grid_cells": len(grid),
         "reproducibility": _fraction(repeat),
         "R_hard_limit": _fraction(hard),

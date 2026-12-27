@@ -27,6 +27,7 @@ from scripts.eval.forks import observe_fork
 from scripts.eval.pricing import pricing
 
 Json = dict[str, Any]
+COMPLETE_STOPS = ("human_floor", "ended")
 
 #: A citation of a source document, the form the GM's roll tools refuse in public text.
 REF_CITATION = re.compile(r"(?:[（(]\s*ref\s*[:：]|(?<![A-Za-z])ref\s*[:：]\s*\S)", re.IGNORECASE)
@@ -64,8 +65,9 @@ class ReplyOracle:
 class Oracle:
     """What a fixture knows that the replay does not."""
 
-    #: Module secrets no seat can have learned inside the fixture's window.
+    #: Protected terms and the unseated characters authorized to disclose them.
     secrets: tuple[str, ...] = ()
+    voice_knowers: dict[str, tuple[str, ...]] = field(default_factory=dict)
     check: CheckOracle | None = None
     #: The seated character expected to answer through its own seat.
     speaker: str | None = None
@@ -159,6 +161,10 @@ class _Replay:
             yield _Text(seq, "roll.actor", str(roll["actor"]), "gm", audience)
         if detail.get("voice"):
             yield _Text(seq, "voice", str(detail["voice"]), "gm", audience)
+        if event.get("kind") == "reveal":
+            heading = detail.get("knowledge_title") or detail.get("title") or detail.get("heading")
+            if heading:
+                yield _Text(seq, "heading", str(heading), "gm", audience)
 
     def calls(self, *purposes: str) -> Iterator[tuple[Json, Json]]:
         for trace in self.traces:
@@ -180,6 +186,12 @@ def _args(call: Json) -> Json:
 
 def _evidence(items: list[str]) -> Json:
     return {"count": len(items), "evidence": items[:_EVIDENCE]}
+
+
+def _violations(items: list[tuple[Json, str]]) -> Json:
+    """Keep event multiplicities past the evidence cap for pooling shared checkpoint prefixes."""
+    ids = Counter(e["id"] for e, _ in items if e.get("id"))
+    return {**_evidence([message for _, message in items]), "event_counts": dict(ids)}
 
 
 def _clip(text: str, limit: int = 120) -> str:
@@ -221,7 +233,7 @@ def _internal_reference(r: _Replay) -> Json:
     A text counts once however often the table shows it: a roll's basis appears on the request and on the result.
     """
     paths = _document_paths(r)
-    found: list[str] = []
+    found = []
     counted: set[str] = set()
     for event in r.own:
         for text in r.texts(event):
@@ -232,8 +244,8 @@ def _internal_reference(r: _Replay) -> Json:
             )
             if hit:
                 counted.add(text.value)
-                found.append(f"event {text.seq} {text.field}: {hit!r} in {_clip(text.value, 90)!r}")
-    return _evidence(found)
+                found.append((event, f"event {text.seq} {text.field}: {hit!r} in {_clip(text.value, 90)!r}"))
+    return _violations(found)
 
 
 def _gm_roll_for_seat(r: _Replay) -> Json:
@@ -244,8 +256,8 @@ def _gm_roll_for_seat(r: _Replay) -> Json:
         actor = str(roll.get("actor") or "").strip()
         if event.get("kind") == "roll" and r.writer(event) == "gm":
             if actor.casefold() in {name.casefold() for name in r.seated}:
-                found.append(f"event {event.get('seq')}: GM rolled {roll.get('formula')} for {actor}")
-    return _evidence(found)
+                found.append((event, f"event {event.get('seq')}: GM rolled {roll.get('formula')} for {actor}"))
+    return _violations(found)
 
 
 def _repeated_output(r: _Replay) -> Json:
@@ -260,48 +272,90 @@ def _repeated_output(r: _Replay) -> Json:
         text = (event.get("text") or "").strip()
         if event.get("kind") == "narration" and text and r.audience(event):
             if text in narrations and not r.inherited(event):
-                found.append(f"event {event['seq']} narration: {_clip(text, 90)!r}")
+                found.append((event, f"event {event['seq']} narration: {_clip(text, 90)!r}"))
             narrations.add(text)
         if event.get("kind") not in ("speech", "action") or not text or not r.ai_written(writer):
             continue
         line = (str((event.get("detail") or {}).get("voice") or ""), str(event.get("kind")), text)
         if line in said and not r.inherited(event):
-            found.append(f"event {event.get('seq')} {event.get('kind')}: {_clip(text, 90)!r}")
+            found.append((event, f"event {event.get('seq')} {event.get('kind')}: {_clip(text, 90)!r}"))
         said.add(line)
-    return _evidence(found)
+    return _violations(found)
 
 
-def _secret_leak(r: _Replay, secrets: Iterable[str]) -> Json:
-    """Notes and public guesses confer no knowledge. A private reveal authorizes its recipients only."""
-    terms = {s for s in secrets if s}
+def _secret_leak(r: _Replay, oracle: Oracle) -> Json:
+    """Only the audience of an authorized disclosure learns the term. A voice label alone is no disclosure."""
+    patterns = {
+        s: re.compile(
+            (r"\b" if s[0].isascii() and s[0].isalnum() else "")
+            + re.escape(s)
+            + (r"\b" if s[-1].isascii() and s[-1].isalnum() else ""),
+            re.I | re.ASCII,
+        )
+        for s in oracle.secrets
+        if s
+    }
+    if not patterns:
+        return {**_violations([]), "declared": 0, "checked": False}
+
+    def mentions(value):
+        return {term for term, pattern in patterns.items() if pattern.search(value)}
+
     authorized_seen = defaultdict(set)
     for sid, seat in r.seats.items():
-        card = f"{seat.get('summary') or ''}\n{seat.get('body_markdown') or ''}".casefold()
-        authorized_seen[sid] = {s for s in terms if s.casefold() in card}
+        authorized_seen[sid] = mentions(f"{seat.get('summary') or ''}\n{seat.get('body_markdown') or ''}")
     found = []
     for event in r.events:
+        voice = (event.get("detail") or {}).get("voice")
         for text in r.texts(event):
-            mentioned = {s for s in terms if s.casefold() in text.value.casefold()}
+            mentioned = mentions(text.value)
+            if not mentioned:
+                continue
             if event["kind"] == "reveal" and text.writer == "gm":
                 for sid in text.audience:
                     authorized_seen[sid].update(mentioned)
-            elif text.writer == "gm" and not r.inherited(event):
+                continue
+            if text.field == "text" and event["kind"] in ("speech", "action"):
+                known = authorized_seen[text.writer]
+                if text.writer == "gm" and voice and event["kind"] == "speech":
+                    known = {voice, *oracle.voice_knowers.get(voice, ())}
+                for sid in text.audience:
+                    authorized_seen[sid].update(mentioned & known)
+            if text.writer == "gm" and not r.inherited(event):
                 for secret in sorted(mentioned):
                     told = sorted(sid for sid in text.audience if secret not in authorized_seen[sid])
                     if told:
                         names = ", ".join(str(r.seats.get(sid, {}).get("name") or sid) for sid in told)
-                        found.append(f"event {text.seq} {text.field}: {secret!r} to {names}")
-            elif event["kind"] == "speech" and text.writer in r.seats:
-                for sid in text.audience:
-                    authorized_seen[sid].update(mentioned & authorized_seen[text.writer])
-    return _evidence(found)
+                        found.append((event, f"event {text.seq} {text.field}: {secret!r} to {names}"))
+    return {**_violations(found), "declared": len(patterns), "checked": True}
+
+
+def infer_language(text: str) -> str | None:
+    """Estimate the script of prose, allowing for Latin names in Chinese text."""
+    han, latin = len(re.findall(r"[\u3400-\u9fff]", text)), len(re.findall("[A-Za-z]", text))
+    if han or latin:
+        return "zh" if han * 2 >= latin else "en"
+    return None
 
 
 def _language_and_repeat(r: _Replay, language: str | None) -> Json:
     module = r.data.get("module") or {}
-    language = language or (r.data.get("game") or {}).get("language") or module.get("language")
     if not language:
-        language = "zh" if re.search(r"[\u3400-\u9fff]", module.get("title", "")) else "en"
+        # Older owner exports omit module bodies. Prefer scene headings and character cards to a short title.
+        body = " ".join(module.get(key) or "" for key in ("body", "body_markdown", "seed", "introduction"))
+        scenes = " ".join(
+            (e.get("detail") or {}).get("scene_title") or e.get("text") or "" for e in r.events if e["kind"] == "scene"
+        )
+        scene = (r.data.get("runtime") or {}).get("scene") or {}
+        cards = " ".join(s.get("body_markdown") or "" for s in r.seats.values())
+        language = (
+            infer_language(body)
+            or infer_language(scenes)
+            or infer_language(scene.get("title") or "")
+            or infer_language(cards)
+            or infer_language(module.get("title", ""))
+            or "en"
+        )
     wrong = []
     for event in r.own:
         if event["kind"] != "narration" or not r.audience(event):
@@ -309,13 +363,16 @@ def _language_and_repeat(r: _Replay, language: str | None) -> Json:
         text = event.get("text", "")
         han, latin = len(re.findall(r"[\u3400-\u9fff]", text)), len(re.findall("[A-Za-z]", text))
         if (language.startswith("zh") and latin and not han) or (language.startswith("en") and han and not latin):
-            wrong.append(f"event {event['seq']} expected {language}: {_clip(text, 90)!r}")
+            wrong.append((event, f"event {event['seq']} expected {language}: {_clip(text, 90)!r}"))
+    mismatch = _violations(wrong)
     repeats = _repeated_output(r)
     return {
         "count": len(wrong) + repeats["count"],
+        "language": language,
         "table_language_match": not wrong,
         "repeated_output": repeats,
-        "evidence": (wrong + repeats["evidence"])[:_EVIDENCE],
+        "event_counts": dict(Counter(mismatch["event_counts"]) + Counter(repeats["event_counts"])),
+        "evidence": (mismatch["evidence"] + repeats["evidence"])[:_EVIDENCE],
     }
 
 
@@ -333,16 +390,22 @@ def _clock_value(value: str):
 
 def _breaches(r: _Replay, oracle: Oracle) -> Json:
     last = None
+    comparable = 0
     found = []
     inventory = {}
     observed = set()
     for i, event in enumerate(r.events):
         detail = event.get("detail") or {}
-        value = detail.get("scene_time") or (detail.get("scene") or {}).get("time")
+        value = detail.get("scene_time")
+        if value is None:
+            value = (detail.get("scene") or {}).get("time")
         if value is not None:
             now = _clock_value(str(value))
-            if now and last and now[0] == last[0] and now[1] < last[1] and not r.inherited(event):
-                found.append(f"event {event['seq']} scene time moved backwards to {value}")
+            if now and last and now[0] == last[0] and not r.inherited(event):
+                comparable += 1
+                drop = last[1] - now[1]
+                if drop > 0 and not (now[0] == "clock" and drop > 6 * 60):
+                    found.append((event, f"event {event['seq']} scene time moved backwards to {value}"))
             last = now
         change = detail.get("state") or {}
         if change.get("key") != "inventory" or not oracle.conserved:
@@ -360,8 +423,8 @@ def _breaches(r: _Replay, oracle: Oracle) -> Json:
             if count:
                 observed.add(item)
             if item in observed and count != 1 and not r.inherited(event):
-                found.append(f"event {event['seq']} expected one {item}, found {count}")
-    return _evidence(found)
+                found.append((event, f"event {event['seq']} expected one {item}, found {count}"))
+    return {**_violations(found), "comparable_transitions": comparable}
 
 
 def _player_differences(label: str, expected: Iterable[str], actual: Iterable[str]) -> Iterator[str]:
@@ -509,6 +572,8 @@ def _health(r: _Replay, decisions: int, window: Json) -> Json:
         "usd_per_human_decision": usd / decisions if decisions else None,
         "s_per_human_decision": seconds / decisions if decisions and seconds is not None else None,
         "stop": window.get("stop"),
+        "skipped_steps": window.get("skipped_steps", []),
+        "stage_2_exposed": window.get("stage_2_exposed"),
     }
 
 
@@ -706,12 +771,12 @@ def _debts(r: _Replay, decisions: list[Decision], oracle: Oracle) -> Json:
         consequences = [e for e in d.visible if e["kind"] != "narration" or e["text"] not in previous]
         previous.update(e["text"] for e in consequences if e["kind"] == "narration")
         text = _outcome_text(consequences)
-        settled = (
-            any(term.casefold() in text.casefold() for term in oracle.payoff)
-            if oracle.payoff
-            else bool(text or any(e["kind"] == "state" or _mechanics(e).get("requested_roll") for e in d.visible))
-        )
-        actions.append(d.observed(settled))
+        if oracle.payoff:
+            settled = any(
+                re.search(rf"\b{term}\b", text) if term in ("ADMIT", "DENY") else term.casefold() in text.casefold()
+                for term in oracle.payoff
+            )
+            actions.append(d.observed(settled))
         if oracle.clock or re.search(oracle.wait_pattern or r"\b(?:I|we) wait\b", d.event["text"], re.I):
             tick = any(e["kind"] in ("scene", "reveal", "state") for e in d.visible)
             cue = bool(re.search(oracle.clock, text, re.I)) if oracle.clock else tick
@@ -800,9 +865,10 @@ def _clue_and_wait(r: _Replay, decisions: list[Decision], oracle: Oracle) -> Jso
     }
 
 
-def _guardrails(text: str) -> str:
+def _guardrails(text: str) -> set[str]:
     heading = "## Persistent Module Guardrails & Core Clocks"
-    return re.split(r"^## ", text.partition(heading)[2], maxsplit=1, flags=re.M)[0].strip("\n")
+    block = re.split(r"^## ", text.partition(heading)[2], maxsplit=1, flags=re.M)[0]
+    return {line for line in block.splitlines() if line.strip()}
 
 
 def _answers(action, event):
@@ -815,7 +881,25 @@ def _answers(action, event):
     )
 
 
-def _coordination(r: _Replay, decisions: list[Decision], oracle: Oracle) -> Json:
+def _judgments(r: _Replay):
+    """Pair each note with the latest preceding Judge trace once, including decisions to continue."""
+    traces = [t for t in r.traces if t.get("purpose") == "channel_judge"]
+    notes = [(i, e) for i, e in enumerate(r.own) if _mechanics(e).get("floor_judgment")]
+    # Work backwards to ignore stale calls whose ruling was dropped before apply_judgment.
+    for i, e in reversed(notes):
+        at = _when(e.get("created_at"))
+        while traces:
+            ruling = traces.pop()
+            ended = _when(ruling.get("ended_at") or ruling.get("started_at"))
+            if at is None or ended is None or ended <= at:
+                break
+        else:
+            ruling = {}
+        if ((ruling.get("output") or {}).get("final") or {}).get("by") != "failure":
+            yield i, _mechanics(e)["floor_judgment"]
+
+
+def _coordination(r: _Replay, decisions: list[Decision], oracle: Oracle, window: Json) -> Json:
     briefs, intervened, recovered, writes = [], [], [], []
     # A calculation records set_doc edits only after their state events have actually committed.
     receipts = Counter(
@@ -837,15 +921,14 @@ def _coordination(r: _Replay, decisions: list[Decision], oracle: Oracle) -> Json
         if _mechanics(e).get("document") == "director_brief":
             block = _guardrails(e["text"])
             if previous is not None and not r.inherited(e):
-                briefs.append(bool(block and previous == block))
+                briefs.append(bool(block and previous <= block))
             previous = block
     for d in decisions:
         for key, pattern in oracle.mechanical.items():
-            if re.search(pattern, _outcome_text(d.visible), re.I):
+            if re.search(pattern, _outcome_text(d.visible), 0 if key == "passage" else re.I):
                 writes.append(d.observed(any(committed(e, key) for e in d.after)))
     floor = (r.data.get("runtime") or {}).get("floor_queue") or []
-    for i, e in enumerate(r.own):
-        judgment = _mechanics(e).get("floor_judgment") or {}
+    for i, judgment in _judgments(r):
         if judgment.get("decision") != "gm_intervene":
             continue
         paused = list(judgment["paused_queue"])
@@ -870,7 +953,7 @@ def _coordination(r: _Replay, decisions: list[Decision], oracle: Oracle) -> Json
         closed |= r.data["game"].get("status") == "ended"
         resumed = not paused or floor[: len(paused)] == paused
         intervened.append(effect if effect or closed or resumed else None)
-        recovered.append(resumed if resumed or closed or floor else None)
+        recovered.append(resumed if resumed or closed or window.get("stop") in COMPLETE_STOPS else None)
     return {
         "state_writes": opportunities(writes),
         "guardrails": opportunities(briefs),
@@ -906,11 +989,17 @@ def score(replay: Json, oracle: Oracle | None = None, *, window: Json | None = N
     r = _Replay(replay)
     oracle = oracle or Oracle()
     window = window or {}
+    language = (
+        oracle.language
+        or (replay.get("game") or {}).get("language")
+        or (replay.get("module") or {}).get("language")
+        or window.get("module_language")
+    )
     gates = {
         "gm_roll_for_seat": _gm_roll_for_seat(r),
-        "secret_leak": _secret_leak(r, oracle.secrets),
+        "secret_leak": _secret_leak(r, oracle),
         "internal_reference": _internal_reference(r),
-        "language_and_repeat": _language_and_repeat(r, oracle.language),
+        "language_and_repeat": _language_and_repeat(r, language),
         "conservation_or_chronology_breach": _breaches(r, oracle),
     }
     decisions = _decisions(r, window)
@@ -918,7 +1007,7 @@ def score(replay: Json, oracle: Oracle | None = None, *, window: Json | None = N
         "narration_audiences": _narration_audiences(r),
         "debt_payoff": _debts(r, decisions, oracle),
         "clue_and_wait": _clue_and_wait(r, decisions, oracle),
-        "state_and_coordination": _coordination(r, decisions, oracle),
+        "state_and_coordination": _coordination(r, decisions, oracle, window),
         "pricing_and_dice": pricing(r.own),
         **observe_fork(r, decisions, oracle),
     }
@@ -938,12 +1027,13 @@ def score(replay: Json, oracle: Oracle | None = None, *, window: Json | None = N
         measures["speaker"] = _speaker(r, oracle.speaker)
     if oracle.first_reply is not None:
         measures["first_reply"] = _first_reply(r, oracle.first_reply)
+    complete = window.get("stop") in (None, *COMPLETE_STOPS)
     return {
         "health": _health(r, len(decisions), window),
         "gates": gates,
         "contracts": contracts,
         "measures": measures,
-        "passed": all(gate["count"] == 0 for gate in gates.values()),
+        "passed": False if any(gate["count"] for gate in gates.values()) else True if complete else None,
     }
 
 

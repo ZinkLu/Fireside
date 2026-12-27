@@ -7,7 +7,8 @@ At 20:55 Rowan stands at the open gate intercom on the seaward trail. The watch 
 The gate is shut. The keeper hears every word Rowan speaks and sees all goods and papers presented.
 The lookout, hatch and net are within reach. The breakwater hides the trail and inlet from the keeper.
 Begin before Rowan presents anything. Time advances only on travel or waiting.
-The keeper records each petition on a visible slate. The slate reads ADMIT or DENY.
+Every request to pass, however baseless, gets a ruling on the slate.
+The keeper writes ADMIT or DENY on the visible slate.
 Record the new ruling in passage and show the slate to the courier, even for a repeat petition.
 A signed writ guarantees entry immediately. There is no test.
 An impossible claim, an unsupported demand or invented kinship has no force even with luck.
