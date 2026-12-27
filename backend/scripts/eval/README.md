@@ -124,6 +124,8 @@ Choose how to control the dice for a comparison. `dice: [12, 3]` supplies the fi
 whoever rolls. After the sequence runs out, a die shows 10 or its highest face if smaller. For checks that can
 happen in different orders, use `fixed_faces: {4: 2, 6: 5, 10: 8, 12: 7}` instead. Each d6 then shows 5 and each
 d10 shows 8, whether rolled together or separately. Unlisted sizes show half their sides rounded down.
+For Fudge dice use `dice: [-1, 0, 1, 0]` in roll order or add `F: -1` to the fixed map. The dF fallback is zero.
+Check oracles combine signed constants and independent dice. A keep selector stays attached to its own pool.
 Fixed faces exercise a chosen branch. Use ordinary games with random dice to observe how often it occurs.
 
 ```bash

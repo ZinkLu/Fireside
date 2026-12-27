@@ -26,6 +26,8 @@ DOCS = {"Mara": {"hp": 10, "str": 14}}
 ROLLS = [7, 3]
 
 RESULTS = {
+    "(1, 2)": [1, 2],
+    "result = {'nested': [(1, (2, 3))]}": {"nested": [[1, [2, 3]]]},
     "1+1": 2,
     "rolls[-1] + int(docs['Mara']['hp'])": 13,
     "x = 2\ny = 3\nx * y": 6,
@@ -168,7 +170,6 @@ ERRORS = {
 
 #: Values that are not JSON; Pydantic explains why after this common prefix.
 NOT_JSON = {
-    "(1, 2)": "input was not a valid JSON value [type=invalid-json-value, input_value=(1, 2), input_type=tuple]",
     "{1, 2}": "input was not a valid JSON value [type=invalid-json-value, input_value={1, 2}, input_type=set]",
     "1j": "input was not a valid JSON value [type=invalid-json-value, input_value=1j, input_type=complex]",
     "{1: 'one'}": "Input should be a valid string [type=string_type, input_value=1, input_type=int]",
@@ -204,6 +205,8 @@ def test_rejected_code_golden():
 
 
 def test_non_json_values_are_errors():
+    assert "input_type=tuple" in calc("set_doc('Mara', 'hp', (1, 2))").error
+    assert "input_type=set" in calc("(1, {2})").error
     for code, detail in NOT_JSON.items():
         result = calc(code)
         assert result.result is None, code

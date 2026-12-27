@@ -17,6 +17,7 @@
 1. 用 `python3 "$tool" catalog` 查看已保存的规则和世界。切换工坊时，每次都在子命令前加 `--home "/工坊路径"`。查询不会自动绑定。绑定后，整个版本和它引用的媒体都会随包带走。
 2. 把下文六篇笔记存进 `"$folder"`。想试另一篇可玩的范例，可以对空文件夹运行 `python3 "$tool" init "$folder"`。默认收录素材目录外所有非隐藏的 Markdown 笔记。若有未公开的草稿，请用 [include 清单](../skills/fireside-module/references/authoring.md)指定收录范围。
 3. 写作时运行 `python3 "$tool" check "$folder" --strict`。定稿后运行 `python3 "$tool" pack "$folder" --strict --out "$HOME/adventure.fireside.zip"`。脚本先把成品试装到临时工坊，通过才保存。到工坊选择「导入模组包」就能开局，原笔记留着继续改。
+4. 要直接检验现有模组包，运行 `python3 "$tool" verify-zip "$HOME/adventure.fireside.zip" --strict`，对照原件的 SHA-256。此命令不会重新打包。
 
 ## 1. 开场就给玩家一个决定
 

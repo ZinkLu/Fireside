@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+from fireside_dice import DieSize
 
 from scripts.eval.rubric import CheckOracle, Json, Oracle, ReplyOracle
 
@@ -48,7 +49,7 @@ class Fixture:
     package: Path | None = None
     package_sha256: str | None = None
     #: A constant face for each die size, independent of call order.
-    fixed_faces: dict[int, int] = field(default_factory=dict)
+    fixed_faces: dict[DieSize, int] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -108,6 +109,24 @@ def _oracle(raw: Json | None) -> Oracle:
     )
 
 
+def _fixed_faces(raw: Any) -> dict[DieSize, int]:
+    error = "fixed_faces must map distinct die sizes (2-1000 or F) to valid integer faces"
+    if not isinstance(raw, dict):
+        raise ValueError(error)
+    faces: dict[DieSize, int] = {}
+    for size, face in raw.items():
+        sides = "F" if size == "f" else size
+        if type(face) is not int or sides in faces:
+            raise ValueError(error)
+        if sides == "F":
+            if face not in (-1, 0, 1):
+                raise ValueError(error)
+        elif type(sides) is not int or not 2 <= sides <= 1000 or not 1 <= face <= sides:
+            raise ValueError(error)
+        faces[sides] = face
+    return faces
+
+
 def load_suite(path: Path = CONFIG) -> Suite:
     raw = yaml.safe_load(path.read_text(encoding="utf-8"))
     fixtures = {
@@ -119,7 +138,7 @@ def load_suite(path: Path = CONFIG) -> Suite:
             package_sha256=spec.get("package_sha256"),
             humans=tuple(spec.get("humans") or ()),
             dice=tuple(int(face) for face in spec.get("dice") or ()),
-            fixed_faces=spec.get("fixed_faces", {}),
+            fixed_faces=_fixed_faces(spec.get("fixed_faces", {})),
             say={str(name): tuple(lines) for name, lines in (spec.get("say") or {}).items()},
             oracle=_oracle(spec.get("oracle")),
         )
@@ -132,11 +151,6 @@ def load_suite(path: Path = CONFIG) -> Suite:
             raise ValueError(f"Fixture {fixture.id}: package_sha256 requires a package")
         if fixture.fixed_faces and fixture.dice:
             raise ValueError(f"Fixture {fixture.id}: choose either dice or fixed_faces")
-        if not isinstance(fixture.fixed_faces, dict) or any(
-            type(sides) is not int or type(face) is not int or not 2 <= sides <= 1000 or not 1 <= face <= sides
-            for sides, face in fixture.fixed_faces.items()
-        ):
-            raise ValueError(f"Fixture {fixture.id}: fixed_faces must map die sizes (2-1000) to valid integer faces")
         if unknown := set(fixture.say) - set(fixture.humans):
             raise ValueError(f"Fixture {fixture.id}: lines for seats no human holds: {sorted(unknown)}")
     return Suite(arms=dict(raw.get("arms") or {}), fixtures=fixtures)
@@ -145,11 +159,16 @@ def load_suite(path: Path = CONFIG) -> Suite:
 class LoadedDice:
     """Replay a sequence or hold each die size fixed across different orders of checks."""
 
-    def __init__(self, faces: tuple[int, ...], fixed_faces: dict[int, int] | None = None) -> None:
+    def __init__(self, faces: tuple[int, ...], fixed_faces: dict[DieSize, int] | None = None) -> None:
         self.faces = list(faces)
-        self.fixed_faces = fixed_faces or {}
+        self.fixed_faces = _fixed_faces(fixed_faces if fixed_faces is not None else {})
 
-    def roll(self, sides: int) -> int:
+    def roll(self, sides: DieSize) -> int:
+        if sides == "F":
+            face = self.faces.pop(0) if self.faces else self.fixed_faces.get("F", 0)
+            if face not in (-1, 0, 1):
+                raise ValueError("A dF face must be -1, 0 or 1")
+            return face
         if self.fixed_faces:
             return self.fixed_faces.get(sides, sides // 2)
         return self.faces.pop(0) if self.faces else min(10, sides)

@@ -62,6 +62,8 @@ def test_the_documented_calculation_examples_run_as_written():
         "None clears the runtime value back to the frozen attribute",
         "either all of them are committed or none is",
         "totals of past rolls, oldest first",
+        "roll_details",
+        "JSON-serializable",
         "Never use random to roll dice or decide actions and checks on a player's behalf",
         "handoff(kind='roll')",
         "roll_dice",
@@ -79,6 +81,40 @@ def test_the_documented_calculation_examples_run_as_written():
     example = "set_doc('Mara', 'hp', docs['Mara']['hp'] - 5)"
     assert example in tool_flat
     assert run_calculation(example, docs={"Mara": {"hp": 10}}).edits == (CalcEdit(doc="Mara", key="hp", value=5),)
+
+
+async def test_calculation_reads_matching_roll_pools_without_exposing_them_to_other_seats(bench):
+    game = await bench.open(bench.human_gm())
+    seats = await bench.seats(game.id)
+    mara, quinn = seats["Mara"], seats["Quinn"]
+    bench.dice.faces = [6, 6, 6, 1, -1, 0, 1, 4, 2]
+    async with bench.env.write():
+        await bench.table.set_scene(game.id, members=[mara.id])
+        first = await bench.table.gm_roll(game.id, "Watch", formula="2d6kh1")
+        await bench.table.gm_roll(game.id, "Tower", formula="2d6kh1", secret=True)
+        await bench.table.set_scene(game.id, members=[quinn.id])
+        last = await bench.table.gm_roll(game.id, "Bell", formula="3dF+2d6kl1-1")
+    calc, seq = await bench.table.prepare_calculation(
+        game.id, "rolls, roll_details, [r['faces'].count(6) >= 2 for r in roll_details]", "Check criticals"
+    )
+    assert calc.result == [
+        [6, 6, 1],
+        [
+            dict(formula="2d6kh1", total=6, faces=[6, 6], kept=[6], actor="Watch", secret=False),
+            dict(formula="2d6kh1", total=6, faces=[6, 1], kept=[6], actor="Tower", secret=True),
+            dict(
+                formula="3dF+2d6kl1-1", total=1, faces=[-1, 0, 1, 4, 2], kept=[-1, 0, 1, 2], actor="Bell", secret=False
+            ),
+        ],
+        [True, False, False],
+    ]
+    async with bench.env.write():
+        recorded = await bench.table.record_calculation(game.id, calc, expected_seq=seq)
+    assert recorded.detail.mechanics["result"] == calc.result
+    for seat, visible in [(mara, first), (quinn, last)]:
+        events = await bench.visible(game.id, seat.id)
+        assert [e for e in events if e.detail.roll] == [visible]
+        assert recorded not in events
 
 
 async def test_scene_visibility_preserves_seen_history_and_hides_private_dice(bench):

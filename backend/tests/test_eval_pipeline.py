@@ -12,6 +12,7 @@ from pathlib import Path, PurePosixPath
 import fireside_play.offline as play_offline
 import pytest
 import yaml
+from fireside_dice import roll
 from fireside_bootstrap.config import load_settings
 from fireside_llm.testing import TestProviderControl
 from fireside_models.llm import Purpose
@@ -437,6 +438,45 @@ def test_every_arm_is_product_settings_with_the_jev_judge(tmp_path, monkeypatch)
         assert (judge.model, judge.price_in) == ("jev-1.14.0", 42000)
 
 
+@pytest.mark.parametrize(
+    ("actual", "expected", "matches"),
+    [
+        ("4d3-4", "4d3-8+4", True),
+        ("4dF+2+2", "4df+4", True),
+        ("d6+dF+1+2d6", "3d6+1+1DF", True),
+        ("2d6kh1-1+3", "2d6kh1+2", True),
+        ("2d6kh1", "2d6kl1", False),
+        ("2d6kh1+2d6kh1", "4d6kh2", False),
+        ("4d3-8", "4dF", False),
+        ("3dF+4", "4dF+4", False),
+        ("4dF+2", "4dF+4", False),
+        ("dF-dF", "2dF", False),
+        ("4dF+", "4dF", False),
+    ],
+)
+def test_check_oracle_compares_signed_pools_and_net_modifier(actual, expected, matches):
+    request = dict(REQUEST, formula=actual)
+    event = _event(1, "system", "Search", GM, SCENE, mechanics={"requested_roll": request})
+    oracle = Oracle(check=CheckOracle(seat="Mara", formula=expected))
+    check = score(_replay([event], []), oracle)["measures"]["check"]
+    assert check["params_ok"] is matches
+    assert check["first"]["formula"] == actual
+
+
+def test_fudge_schedules_accept_signed_faces_independently_of_d3(tmp_path):
+    config = tmp_path / "suite.yaml"
+    config.write_text("fixtures: {one: {sample: v, fixed_faces: {f: -1, 3: 3}}, two: {sample: v, dice: [-1, 0, 1]}}")
+    one, two = load_suite(config).fixtures.values()
+    fixed = LoadedDice(one.dice, one.fixed_faces)
+    assert roll(fixed, "2dF+d3").faces == (-1, -1, 3)
+    assert roll(LoadedDice((), {"F": 0}), "dF").value == 0
+    assert roll(LoadedDice((), {6: 4}), "df").value == 0
+    result = roll(LoadedDice(two.dice), "4dF+2")
+    assert (result.faces, result.value) == ((-1, 0, 1, 0), 2)
+    with pytest.raises(ValueError, match="dF face"):
+        roll(LoadedDice((2,)), "dF")
+
+
 def test_fixed_faces_hold_when_the_narrator_changes_roll_order(tmp_path):
     config = tmp_path / "suite.yaml"
     config.write_text("fixtures: {night: {sample: village, fixed_faces: {4: 2, 6: 5, 10: 8, 12: 7}}}")
@@ -452,6 +492,11 @@ def test_fixed_faces_hold_when_the_narrator_changes_roll_order(tmp_path):
 @pytest.mark.parametrize(
     "spec",
     [
+        "fixed_faces: {F: 2}",
+        "fixed_faces: {f: -2}",
+        "fixed_faces: {F: true}",
+        "fixed_faces: {F: 0, f: 1}",
+        "fixed_faces: {3: 0}",
         "fixed_faces: {4: 5}",
         "fixed_faces: {6: true}",
         "fixed_faces: [4, 2]",

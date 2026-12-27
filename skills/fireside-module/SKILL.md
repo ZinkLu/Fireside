@@ -3,7 +3,7 @@ name: fireside-module
 description: Write, revise, review or package a Fireside tabletop adventure from an Obsidian folder or Markdown notes. Use for module authoring, querying the user's local Fireside rules and worlds, linking world material, and producing an import-tested .fireside.zip.
 ---
 
-# Fireside module author
+# Fireside module author v2
 
 Deliver the playable adventure in the user's language, the editable module folder and the tested ZIP when requested. For a lookup or review alone, stay within that request. Use the user's chosen vault and Fireside home. A folder of Markdown notes works without Obsidian running.
 
@@ -28,7 +28,7 @@ python3 "$tool" query --world "$world_id" --doc "$document_id"
 
 ## Write in the vault
 
-Read [the authoring contract](references/authoring.md) for manifest fields, seat cards, protected information and scene design. See [sources and media](references/sources.md) when using rules, worlds, per-module edits, illustrations or an existing export.
+Read [the authoring contract](references/authoring.md) for manifest fields, seat cards, protected information and scene design. See [sources and media](references/sources.md) when using rules, worlds, per-module edits, illustrations or an existing export. For a new open rule pack, dice pools and resource tracking, use [rules and state](references/rules.md).
 
 1. Work in one dedicated module subfolder. Inspect any existing notes, including the front matter and the public title page. Preserve unrelated work. Never package a whole multi-project vault. Default inclusion covers all non-hidden Markdown under the chosen folder outside `assets/`. Use `include` for an explicit list when drafts coexist.
 2. For a new project, write the notes directly or use `init` to copy a playable example into a **new or empty** folder. Replace its example fiction, titles, filenames and links when writing another adventure. Flags for rule and world IDs are optional. Multiple `--library` arguments are allowed.
@@ -39,10 +39,11 @@ Read [the authoring contract](references/authoring.md) for manifest fields, seat
 python3 "$tool" init "$folder"
 python3 "$tool" check "$folder" --strict
 python3 "$tool" pack "$folder" --strict --out "$dist/adventure.fireside.zip"
+python3 "$tool" verify-zip "$dist/adventure.fireside.zip" --strict
 ```
 
 ## Verify and deliver
 
-Both `check` and `pack` install the bytes through Fireside's real importer in a disposable, empty local home using the offline model. This checks imports and the saved version. It does not play the story. Review warnings, the public excerpt, seats, dependency IDs and media count. Fix unintended warnings before shipping. If a deliberate custom field or external link is valid, document the exception and omit `--strict`. Existing ZIPs are preserved unless `--force` is explicitly chosen.
+`verify-zip` reads an existing ZIP without rebuilding it or consulting the workshop. Like `check` and `pack`, it installs the bytes through Fireside's real importer in a disposable, empty local home using the offline model. This checks imports and the saved version. It does not play the story. Review warnings, the public excerpt, seats, dependency IDs and media count. Fix unintended warnings before shipping. If a deliberate custom field or external link is valid, document the exception and omit `--strict`. Existing ZIPs are preserved unless `--force` is explicitly chosen.
 
 Give the user the paths to the editable folder and the ZIP, the bound editions, and a short test summary. Use the SHA-256 from `pack` to identify the delivered file. Each build creates a fresh archive, so an earlier `check` can have a different digest. In the workshop choose the module import action and select the ZIP. Leave installation in the user's active workspace, external sharing and any paid playtest to the user's instructions.

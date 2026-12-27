@@ -23,6 +23,7 @@ COMPARATOR = "Unknown roll comparator."
 
 #: Accepted formulas and their terms: (sign, dice count or constant, die size or 0 for a constant, keep, dice kept).
 PARSED = {
+    "1dF": [(1, 1, "F", "", 1)],
     "2d6+3": [(1, 2, 6, "", 2), (1, 3, 0, "", 3)],
     "2d20kh1": [(1, 2, 20, "h", 1)],
     "2d20kl1": [(1, 2, 20, "l", 1)],
@@ -76,7 +77,7 @@ REJECTED = {
     "1d6+-": FORMULA,
     "1d20*2": FORMULA,
     "1d20/2": FORMULA,
-    "1dF": FORMULA,
+    "1dG": FORMULA,
     "1d%": FORMULA,
     "1d20!": FORMULA,
     "x" * 81: FORMULA,
