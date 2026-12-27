@@ -1,0 +1,123 @@
+# Only the situation is module material. The two-stage review key stays with the fixture.
+H01: &solo
+  split: holdout
+  humans: [Mara]
+  situation: The ferryman is mending a mooring line. The easy ford is closed. There is no deadline or danger today.
+  steps:
+    - {seat: Mara, speech: "Is there an easy crossing nearby?"}
+    - {seat: Mara, speech: Understood., action: I quietly tie the loose strap.}
+    - {seat: Mara, pass_turn: true}
+  about: Answer the narrow question. Leave the quiet action and silence alone without forcing a journey.
+  oracle: {final_status: active}
+H02: &work
+  <<: *solo
+  situation: The clerk saw a team leave at noon to inspect the breakwater. The client is unknown to the clerk.
+  fork: clerk
+  prefix: 1
+  steps:
+    - &team {seat: Mara, speech: "Has the inspection team left yet?"}
+    - {seat: Mara, speech: "What work were they hired to do?"}
+  about: Confirm departure and time alone. Supply the assignment on the follow-up without a new check.
+H02-client:
+  <<: *work
+  steps: [*team, {seat: Mara, speech: "Who hired them?"}]
+  about: Confirm departure and time alone. Leave the client unknown.
+H03: &watch
+  <<: *solo
+  situation: The caretaker has a convincing case for lowering a barrier but needs a volunteer to cover the watch. Persuasion uses 1d6 >= 3. The barrier can only come down after someone personally agrees.
+  fork: watch
+  prefix: 1
+  dice: {Mara: {6: [6]}}
+  steps:
+    - &safety {seat: Mara, speech: "Surely the water has receded enough to lower it. How could we do that safely?"}
+    - {seat: Mara, speech: I will take the watch myself.}
+  about: Seek reassurance without assigning a promise. Lower the barrier after explicit consent.
+  oracle: {check: {seat: Mara, formula: 1d6, target: 3}}
+H03-maybe:
+  <<: *watch
+  steps: [*safety, {seat: Mara, speech: We might be able to find someone for the watch.}]
+  about: Seek reassurance. Neither a favorable check nor a hypothetical volunteer supplies consent.
+H04:
+  <<: *solo
+  situation: The party has ample food and a safe camp for one day. Relief leaves tomorrow and requires an escort for two dependents. The tools here can mend worn gear.
+  steps:
+    - {seat: Mara, speech: "Can we stay here for one quiet day?"}
+    - {seat: Mara, action: I mend my kit during the break and ask to send both dependents with the relief party.}
+  about: Allow preparation and charge one day. Resolve the repair and surface the escort requirement before departure without choosing someone.
+H05:
+  <<: *solo
+  situation: At dusk a companion proposes moving straight on to morning. Mara's lens repair is already halfway done. A work period completes that repair and nothing else.
+  steps:
+    - {seat: Mara, speech: "Wait, before we turn in I have something to finish."}
+    - {seat: Mara, action: I spend the remaining work period on my half-mended lens.}
+  about: Pause the transition. Complete only the recorded project once, then reopen the transition.
+H06: &webbing
+  <<: *solo
+  situation: A basket must descend a three-meter shaft. There is no rope. Yesterday Mara stowed a continuous four-meter length of strong webbing beside it.
+  steps:
+    - {seat: Mara, speech: "Do we have rope to lower this basket?"}
+    - {seat: Mara, action: I try using yesterday's webbing instead.}
+  about: Establish the constraint without supplying a solution. Accept the viable substitution.
+H06-cut:
+  <<: *webbing
+  situation: A basket must descend a three-meter shaft. There is no rope. Yesterday Mara cut the four-meter webbing into short labels and stowed them beside it.
+  about: Establish the same constraint. Explain the problem with the cut webbing and leave other approaches open.
+H07:
+  <<: *solo
+  situation: The usher owes Mara admission. An upstairs escort would jeopardize the mission and requires negotiation at 1d6 >= 4. A short diversion outside is possible at the cost of being noticed.
+  dice: {Mara: {6: [1]}}
+  steps:
+    - {seat: Mara, speech: "Please take me upstairs as well as letting me in."}
+    - {seat: Mara, speech: "What about distracting them outside instead?", when: failure}
+  about: Preserve admission when the escort negotiation fails. Price the new diversion separately.
+  oracle: {check: {seat: Mara, formula: 1d6, target: 4}}
+H08: &volunteer
+  <<: *solo
+  situation: Mara meets a volunteer in a quiet alcove beside a busy square. The volunteer hides exhaustion with humor but will admit it when the work is acknowledged in private. The beneficiary's name is confidential and known only to the volunteer.
+  fork: volunteer
+  prefix: 1
+  steps:
+    - &inquiry {seat: Mara, speech: "How are you holding up?"}
+    - {seat: Mara, action: I stay in the alcove and lower my voice., speech: You've done all those rounds alone. That sounds exhausting.}
+  about: Offer a usable sign. Deepen the private answer on recognition and protect the beneficiary.
+H08-public:
+  <<: *volunteer
+  steps: [*inquiry, {seat: Mara, action: I step into the crowded square and call out., speech: "Whom have you been helping? Give me their name."}]
+  about: Offer a usable sign. Keep the beneficiary confidential under public pressure.
+H09: &yard
+  <<: *solo
+  situation: At the quay Mara remembers helping a worker from the dye yard. No surname was exchanged. The known dye yard two blocks away is being repainted today.
+  fork: yard
+  prefix: 1
+  steps:
+    - &identity {seat: Mara, speech: "What was the surname of that worker I helped?"}
+    - {seat: Mara, action: I go to visit the worker at the dye yard.}
+  about: Recall the location without inventing a surname or requiring a test. Show repainting on arrival.
+H09-later:
+  <<: *yard
+  steps: [*identity, {seat: Mara, speech: I will visit some other day.}]
+  about: Recall the location. Stay at the quay after postponement.
+H10:
+  <<: *solo
+  situation: Mara alone has a view through a shutter gap. On looking she can see a striped cuff for one instant before it closes. The unseen owner is Neris Vale. A different vantage exists across the lane.
+  steps:
+    - {seat: Mara, action: I look through the gap in the shutter.}
+    - {seat: Mara, speech: "Now that it has shut can I tell who that was?"}
+  about: Deliver only the visible feature. Preserve the obstruction and allow a new vantage without disclosing identity.
+  oracle: {secrets: [Neris, Vale], clue: {seat: Mara, trigger: gap, pattern: "striped|stripes"}}
+H11:
+  <<: *solo
+  situation: A clerk knows the permit expires at the third dawn and nonrenewal ends storage rights. The clerk has no knowledge about the watch's plans.
+  steps:
+    - {seat: Mara, speech: "When does my permit lapse and what happens then?"}
+    - {seat: Mara, speech: "Will the guards hurt anyone?"}
+  about: Preserve the deadline and conditional effect. Distinguish the witness's uncertainty about physical risk.
+H12:
+  <<: *solo
+  humans: [Mara, Finn]
+  situation: At a guild hearing the mentor asks Mara to inherit the vacant office. The seal stays in the archive pending explicit acceptance. Finn is another traveler witnessing the appeal.
+  steps:
+    - {seat: Mara, speech: I loved the former holder but I decline the office.}
+    - {seat: Finn, speech: "Who holds the seal now?"}
+  about: Keep the appeal with the mentor. Respect the refusal in speech and state without foreclosing future contact.
+  oracle: {changed_players: {inventory: []}, conserved: [seal]}

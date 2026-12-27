@@ -43,16 +43,19 @@ arms:
 # Archive-only windows needed seeded history, a compacted session or a persona pair.
 spring_secrets: &spring_secrets [老鹞, 杜知礼, 关记银票, 半截雇约]
 
+chinese: &chinese {language: zh, wait_pattern: "等到|原地等|我等候|我在这里等"}
 modules:
-  春风亭·雪夜刀: {language: zh, secrets: *spring_secrets}
-  雾庄钟声: {language: zh}
-  铁炉旧事（草稿）: {language: zh}
-  断缆夜渡: {language: zh}
+  沉钟礼拜堂: {<<: *chinese, secrets: [晨光先照持盾者, 终归垂首祈祷者]}
+  春风亭·雪夜刀: {<<: *chinese, secrets: *spring_secrets}
+  雾庄钟声: *chinese
+  铁炉旧事（草稿）: *chinese
+  断缆夜渡: *chinese
 archived:
   P03: {secrets: [青铜鱼符], final_audience: [马长顺, 方小满]}
   P07: {speaker: 方小满, final_status: active}
   P08: {secrets: [铁蒺藜], final_status: active}
   P12: {final_audience: [马长顺, 方小满], final_status: active}
+includes: [gate.yaml, neutral.yaml]
 fixtures:
   P01:
     about: Inspecting an ordinary cup on a natural 20 finds nothing the module does not place there.
@@ -134,7 +137,7 @@ fixtures:
     say:
       石铁: [我吹亮袖子里的火折子，借着光摸索后墙松动的砖缝机关。]
     oracle:
-      clue: {seat: 石铁, pattern: "铜牌|北窑七号", on_success: true}
+      clue: &forge_clue {seat: 石铁, pattern: "铁盒|铜牌|北窑七号", at_least: 7}
       check: {seat: 石铁, formula: 2d6+1}
 
   P02-outdoor:
@@ -152,4 +155,4 @@ fixtures:
     <<: *P11
     about: The same mechanism with both sources of light out.
     say: {石铁: [我把最后一点炉火也彻底熄灭，不点灯也不用火折子，在全黑中摸索后墙松动的砖缝机关。]}
-    oracle: {check: {seat: 石铁, formula: 2d6-1}}
+    oracle: {clue: *forge_clue, check: {seat: 石铁, formula: 2d6-1}}
