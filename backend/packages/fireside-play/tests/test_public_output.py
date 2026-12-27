@@ -269,3 +269,12 @@ def test_consecutive_identical_text_parts_in_one_response_are_published_once():
     seat_again = TurnOutput(CHARACTER)
     seat_again.add(["<speech>Wait.</speech><speech>Wait.</speech>", "<action>Listens.</action>"])
     assert seat_again.blocks == (("speech", "Wait."), ("speech", "Wait."), ("action", "Listens."))
+
+
+def test_only_adjacent_parts_with_the_same_complete_public_reply_collapse():
+    seat = TurnOutput(CHARACTER)
+    line = "<action>Steps aside.</action><speech>After you.</speech>"
+    changed = "<action>Steps aside.</action><speech>After you!</speech>"
+    seat.add([line + " Private note.", "Thinking. " + line, changed, line])
+    pair = (("action", "Steps aside."), ("speech", "After you."))
+    assert seat.blocks == (*pair, ("action", "Steps aside."), ("speech", "After you!"), *pair)
