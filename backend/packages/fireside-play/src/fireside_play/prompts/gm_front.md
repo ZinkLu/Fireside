@@ -59,3 +59,5 @@ The lantern gutters as the door gives way. Cold air smelling of wet stone rolls 
 
 Below, something drags across the floor, then stops. Mara's light finds a trail of dark water leading into the cellar.
 </narration>
+
+In the opening, respect any limits on what to show now, including for facts the characters already know. Before handing a question to a seat, use give_clue for any private knowledge the module directs you to give that character.

@@ -31,10 +31,7 @@ from fireside_authoring.service.rules import bundled_rule_snapshot, parse_rule_f
 from tests.support.prompts import blocks, frozen_reference
 from tests.support.rulebooks import ATTRIBUTE_KEYS, rulebook
 
-OUTPUT_LANGUAGE = (
-    "Open in the adventure's language. Keep the language established by public narration for scene titles, "
-    "narration, speech and actions unless a player explicitly requests a switch."
-)
+OUTPUT_LANGUAGE = "Open in the language of the adventure's opening prose, regardless of its title."
 
 
 #: A passage of each contract the two sides share, in the kernel's order.
@@ -146,11 +143,21 @@ def test_the_kernel_ranks_the_blocks_the_assembler_writes():
 
 
 def test_seats_and_voice_forks_keep_the_public_language_and_answer_in_scope():
+    assert "from the first human_turn" in WORLD_INTERPRETER_SHARED
+    assert (
+        "translate the current scene title and any displayed time label with update_scene" in WORLD_INTERPRETER_SHARED
+    )
+    for prompt in (WORLD_INTERPRETER_SHARED, SEAT_BASE, VOICE_TASK):
+        assert "explicit play-language request" in prompt
+        assert "human_turn" in prompt
     for prompt in (SEAT_BASE, VOICE_TASK):
-        assert "language of recent public narration" in prompt
         assert "both speech and actions" in prompt
-        assert "unless a player explicitly requests a switch" in prompt
+        assert "stay in it" in prompt
     assert "Simplified Chinese" not in WORLD_INTERPRETER_SHARED + SEAT_BASE + VOICE_TASK
+    for prompt in (SEAT_BASE, VOICE_TASK):
+        assert "give the requested fact directly, then stop" in prompt
+        assert "Give the whole sequence when asked" in prompt
+    assert "use give_clue for any private knowledge the module directs you to give that character" in NARRATOR_FRONT
     assert "Answer the specific question first" in VOICE_TASK
     assert "save other facts for follow-up unless asked for a full briefing" in VOICE_TASK
 

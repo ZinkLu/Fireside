@@ -117,7 +117,7 @@ def test_every_tool_advertises_one_portable_argument_schema(label, tool):
 def test_the_public_end_handoff_keeps_the_narration_language():
     outcome = _typed("gm", "handoff", DOC_TYPES).parameters["properties"]["outcome"]
     assert "published after your final narration" in outcome["description"]
-    assert "in the language of your previous narration" in outcome["description"]
+    assert "in the current table language" in outcome["description"]
 
 
 @pytest.mark.parametrize("types", [DOC_TYPES, ("text",)], ids=["several", "one"])

@@ -877,7 +877,7 @@ class TurnTools:
             Field(
                 description=(
                     "For end: the closing lines of the story, published after your final narration. "
-                    "Keep both the outcome and your final narration in the language of your previous narration."
+                    "Keep both the outcome and your final narration in the current table language."
                 )
             ),
         ] = None,

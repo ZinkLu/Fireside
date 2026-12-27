@@ -736,6 +736,7 @@ async def test_a_brief_landing_mid_beat_reaches_the_next_beat_without_holding_th
     assert (brief.detail.mechanics, brief.visibility.kind) == ({"document": "director_brief"}, "gm_only")
     assert "director_brief_update" not in beats[1]
     assert [(e["kind"], e["text"]) for e in beats[1]["events"]] == [("system", "Mara stays silent.")]
+    assert "human_turn" not in beats[1]["events"][0]
     # None of that is stage input, so the GM's horizon still covers its own roll and narration, while the brief
     # it has not read waits behind its own watermark. The floor goes to the player as the beat handed it over.
     session = await bench.env.repos.seat_turn_cursors.get(gm.id)
@@ -749,6 +750,7 @@ async def test_a_brief_landing_mid_beat_reaches_the_next_beat_without_holding_th
     # its narration is published as a beat of its own.
     assert beats[2]["director_brief_update"] == "## Now\nThe mill burns."
     assert [(e["seq"], e["kind"]) for e in beats[2]["events"]] == [(said.seq, "speech")]
+    assert beats[2]["events"][0]["human_turn"] is True
     narrations = [e.text for e in await bench.visible(game.id, mara.id) if e.kind == "narration"]
     assert narrations == ["The harbor bell rings.", "The ferryman squints into the fog.", "A gull cries over the quay."]
     assert (await bench.env.repos.seat_turn_cursors.get(gm.id)).brief_seq == brief.seq

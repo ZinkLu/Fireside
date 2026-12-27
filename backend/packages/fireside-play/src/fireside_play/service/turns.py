@@ -97,6 +97,19 @@ def event_message(event: GameEvent, names: dict[SeatId, str]) -> dict[str, objec
     }
 
 
+def _turn_events(events: Sequence[GameEvent], seats: Sequence[Seat]) -> list[dict[str, object]]:
+    """Mark player language cues only in the stage input already visible to this actor."""
+    names = {s.id: s.name for s in seats}
+    humans = {s.id for s in seats if not s.is_ai and s.role != "gm"}
+    messages = []
+    for event in events:
+        message = event_message(event, names)
+        if event.kind in ("speech", "action") and event.visibility.kind == "scene" and event.author_seat_id in humans:
+            message["human_turn"] = True
+        messages.append(message)
+    return messages
+
+
 def is_director_note(event: GameEvent) -> bool:
     """Director briefs and requests to the Director travel outside the front-stage event stream."""
     mechanics = event.detail.mechanics
@@ -288,7 +301,7 @@ class TurnService(BaseService):
             delta["judge_reason"] = game.channel.judge_reason
         if brief is not None:
             delta["director_brief_update"] = project_images_for_play(brief.text)
-        delta["events"] = [event_message(e, names) for e in stage_input(fresh, host_seat.id)]
+        delta["events"] = _turn_events(stage_input(fresh, host_seat.id), seats)
         return json.dumps(delta, ensure_ascii=False)
 
     async def _voice_prompt(
@@ -301,11 +314,10 @@ class TurnService(BaseService):
         brief: GameEvent | None,
     ) -> str:
         """The short tail of a voice fork: who speaks, the latest public stage and brief, its card and the task."""
-        names = {s.id: s.name for s in seats}
         delta: dict[str, object] = {"voice": voice.name, "scene": scene_view(game, seats, content)}
         if brief is not None:
             delta["director_brief_update"] = project_images_for_play(brief.text)
-        delta["events"] = [event_message(e, names) for e in stage_events(fresh)]
+        delta["events"] = _turn_events(stage_events(fresh), seats)
         character = content.play_entity(voice.doc) if voice.doc is not None else None
         if character is not None:
             overlay = state_overlay(await self.table_service.game_state.for_game(game.id))
@@ -346,7 +358,6 @@ class TurnService(BaseService):
     async def _seat_prompt(
         self, game: Game, seat: Seat, seats: Sequence[Seat], content: ModuleContent, fresh: Sequence[GameEvent]
     ) -> str:
-        names = {s.id: s.name for s in seats}
         place = content.play_entity(game.scene.place) if game.scene.place is not None else None
         scene: dict[str, object] = (
             {
@@ -369,7 +380,7 @@ class TurnService(BaseService):
             {
                 "scene": scene,
                 "my_live_attributes": live_attributes(character, overlay) if character else overlay.get(seat.id, {}),
-                "events": [event_message(e, names) for e in stage_input(fresh, seat.id)],
+                "events": _turn_events(stage_input(fresh, seat.id), seats),
             },
             ensure_ascii=False,
         )
