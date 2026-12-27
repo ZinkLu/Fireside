@@ -121,12 +121,19 @@ event ID, while each sibling still has its own verdict. A secret list with no te
   narration and duplicate contiguous speech/action blocks.
 - The independent language measures record the declaration, wrapper, opening narration and first model
   response after a human turn. An explicit request in the existing opening persona takes precedence
-  over wrapper language for heading checks until a player requests a switch. The drift list identifies later mismatches by sequence, including voices
-  and AI seats. The script screen checks structured titles and displayed scene text separately from the
-  first scene onward, plus clue and Markdown headings. It reports foreign letters, Han in English and
-  Latin-only Chinese headings. These diagnostics leave the whole-window language gate intact.
+  over wrapper language for heading checks until a player requests a switch. Direct requests such as
+  “In English please” take effect even when short. Negations and incidental language names do not
+  count as requests. Inferring a switch from human prose requires 12 weighted units in the dominant
+  script. Shorter replies retain the current expectation. The drift list identifies later mismatches
+  by sequence, including voices and AI seats. The script screen checks structured titles and displayed
+  scene text separately from the first scene onward, plus clue and Markdown headings. It reports foreign
+  letters, Han in English and Latin-only Chinese headings. These diagnostics leave the whole-window
+  language gate intact.
 - The matrix prints `comparable_clock_pairs` even at zero. A zero denominator means no comparison.
-  Single timestamps may have labels. Elapsed clocks compare only within a subject, in seconds.
+  Wall times compare only when their leading label, day or part of day and AM/PM marker agree.
+  Within a half-day, 12 counts as hour zero. Trailing scenery does not identify a different clock.
+  Elapsed clocks compare only within a subject, in seconds. Countdowns are excluded because a
+  shrinking remainder can represent forward progress.
   A wall-clock drop over six hours normally indicates midnight. With `oracle.allow_documented_reset: true`,
   every backward step needs an elapsed counter returning to zero or a loop counter advancing one step
   between the readings. A forecast, a fixture flag alone and an earlier reset cannot excuse a reversal.
@@ -165,7 +172,9 @@ Set `check.targetless: true` to flag binary targets on tiered rolls. Only the ma
 from the bare d20 measure. A missing request remains unobserved.
 
 HP and declared state changes count from the opening onward. Each changed value needs a matching
-calculation receipt. Use change verbs in `mechanical` patterns so claims without a write stay visible
+calculation receipt. A repeated ruling that keeps the same value earns credit when its decision
+contains a committed edit for the claimed key. An edit count alone cannot establish that match.
+Use change verbs in `mechanical` patterns so claims without a write stay visible
 and descriptions of unchanged values do not open another obligation. `guardrails` measures literal
 carry. `brief_updates` separately checks changed blocks for additions citing Director reads, allowing
 a sourced clock to supersede an explicit statement that no clock was known.

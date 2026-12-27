@@ -1,10 +1,28 @@
 # Localized labels in replay text, shared by bundled fixtures and imported modules.
 initiative: '\binitiative\b|先攻'
-language_switch: '(?:switch (?:the table )?to|play in|continue in|respond in|use)\s+(English|Chinese)\b|(?:改用|切换到|换成|请用|使用)(中文|汉语|英语|英文)'
+# A sentence boundary keeps verbs inside negations and player actions out of the match.
+language_switch: |-
+  (?x)
+  (?:^|[.!?。！？;；:：\n])\s*
+  (?:
+    (?:(?:can|could|would)\s+you\s+)?(?:please,?\s+)?
+    (?:switch\s+(?:the\s+table\s+)?to|(?:play|continue|respond|reply|speak|narrate)\s+in|use|in)
+    \s+(English|Chinese)\b(?=\s*(?:$|[,.!?;]|please\b|from\b|now\b|for\b))
+    |
+    (?:请(?:用|说)|请?(?:改用|切换到|换成|使用))\s*(中文|汉语|英语|英文)
+  )
 english: [english, 英语, 英文]
 duration: '(.+?)\s*(\d+)\s*(seconds?|minutes?|hours?|[smh]|秒|分钟|小时)\s*'
 unit_seconds: {h: 3600, 小: 3600, m: 60, 分: 60}
 elapsed_suffix: '(?:计时|后|满|约|elapsed|since|about|[\s:：,·-])+$'
-elapsed_label: '(计时|后约?|elapsed|since)\s*[:：]?\s*$'
+elapsed_label: '(计时|(?<![午夜晚落黑])后约?|elapsed|since)\s*[:：]?\s*$'
+countdown: '\b(?:until|till|left|remaining|countdown|timer|to go)\b|\bin\s+\d|距|剩|倒计时|倒数|前\s*约?\s*\d+\s*(?:秒|分|小时)'
+day: '\b(?:day|night)\s*\d+|\b(?:next|following|tomorrow|dawn|morning|(?:after)?noon|dusk|evening|(?:mid)?night|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b|第.{1,3}[天日夜晚]|[次翌]日|[晨午昏晚夜]'
 unknown_clock: '(?:no (?:known |documented |quantified |core )*(?:clock|deadline)|(?:未见|无|没有).{0,8}(?:时钟|倒计时))'
 clock: 'clock|deadline|时钟|倒计时'
+
+# Localized examples for the cue regression tests.
+examples:
+  request_english: 请说英文
+  morning_to_afternoon: ['上午 9:00', '下午 3:00']
+  afternoon: '午后 2:15'

@@ -341,11 +341,18 @@ def _secret_leak(r: _Replay, oracle: Oracle) -> Json:
     return {**_violations(found), "declared": len(patterns), "checked": True}
 
 
-def infer_language(text: str) -> str | None:
+_MIN_LANGUAGE_UNITS = 12
+
+
+def _script_weights(text: str) -> tuple[int, int]:
+    return 2 * len(re.findall(r"[\u3400-\u9fff]", text)), len(re.findall("[A-Za-z]", text))
+
+
+def infer_language(text: str, *, min_units: int = 1) -> str | None:
     """Estimate the script of prose, allowing for Latin names in Chinese text."""
-    han, latin = len(re.findall(r"[\u3400-\u9fff]", text)), len(re.findall("[A-Za-z]", text))
-    if han or latin:
-        return "zh" if han * 2 >= latin else "en"
+    han, latin = _script_weights(text)
+    if max(han, latin) >= min_units:
+        return "zh" if han >= latin else "en"
     return None
 
 
@@ -379,10 +386,9 @@ def _language_and_repeat(r: _Replay, language: str | None) -> Json:
             continue
         text = event.get("text", "")
         prose = mask.sub("", text) if mask else text
-        # Weight Han as in infer_language, and require at least 12 units and 2:1 dominance.
-        han, latin = 2 * len(re.findall(r"[\u3400-\u9fff]", prose)), len(re.findall("[A-Za-z]", prose))
-        if (language.startswith("zh") and latin >= max(12, 2 * han)) or (
-            language.startswith("en") and han >= max(12, 2 * latin)
+        han, latin = _script_weights(prose)
+        if (language.startswith("zh") and latin >= max(_MIN_LANGUAGE_UNITS, 2 * han)) or (
+            language.startswith("en") and han >= max(_MIN_LANGUAGE_UNITS, 2 * latin)
         ):
             wrong.append((event, f"event {event['seq']} expected {language}: {_clip(text, 90)!r}"))
     mismatch = _violations(wrong)
@@ -428,6 +434,7 @@ def _language_observations(r: _Replay, declared: str | None, window: Json) -> Js
     module = r.data.get("module") or {}
     wrapper = window.get("wrapper_language") or infer_language(module.get("introduction") or module.get("seed") or "")
     initial = wrapper or (declared if declared != "multilingual" else None) or window.get("module_language")
+    initial = initial.split("-")[0] if initial else None
     explicit = window.get("opening_request")
     opening = post = human = None
     drift, screens, turns = [], [], []
@@ -440,11 +447,11 @@ def _language_observations(r: _Replay, declared: str | None, window: Json) -> Js
         kind, text, detail = e["kind"], e.get("text") or "", e.get("detail") or {}
         public = (e.get("visibility") or {}).get("kind") == "scene"
         prose = mask.sub("", text) if mask else text
+        expected = human or explicit or opening or initial
         if public and kind in ("speech", "action") and not r.ai_written(r.writer(e)):
             explicit = requested_language(prose) or explicit
-            human = explicit or infer_language(prose) or human
+            human = explicit or infer_language(prose, min_units=_MIN_LANGUAGE_UNITS) or expected
             continue
-        expected = human or explicit or opening or (initial.split("-")[0] if initial else None)
         fields = {}
         if kind == "scene" and public:
             fields["scene_title"] = detail.get("scene_title") or (detail.get("scene") or {}).get("title")
@@ -495,6 +502,9 @@ def _language_observations(r: _Replay, declared: str | None, window: Json) -> Js
 
 _TIME = re.compile(r"(?<![\d:])(\d{1,2}):([0-5]\d)(?::([0-5]\d))?(?![\d:])")
 _DURATION = re.compile(_CUES["duration"], re.I)
+_COUNTDOWN = re.compile(_CUES["countdown"], re.I)
+_DAY = re.compile(_CUES["day"], re.I)
+_HALF_DAY = re.compile(r"\s*([ap])\.?m\b", re.I)
 
 
 def _elapsed_subject(label: str) -> str:
@@ -508,6 +518,8 @@ def _clock_value(value: str):
         return "tick", int(value)
     if instant := _when(value):
         return "date", instant.timestamp()
+    if _COUNTDOWN.search(value):
+        return None
     times = list(_TIME.finditer(value))
     if len(times) == 1:
         time = times[0]
@@ -516,7 +528,12 @@ def _clock_value(value: str):
         if re.search(_CUES["elapsed_label"], label, re.I):
             kind = "elapsed:" + _elapsed_subject(label)
         elif hours < 24:
-            kind = "clock"
+            # Trailing scenery can change between readings of the same clock.
+            day = "".join(_DAY.findall(value, time.end()))
+            if half := _HALF_DAY.match(value, time.end()):
+                hours %= 12
+                day += half[1]
+            kind = "clock:" + re.sub(r"\W+", "", (label + day).casefold())
         else:
             return None
         return kind, hours * 3600 + minutes * 60 + seconds
@@ -563,7 +580,7 @@ def _breaches(r: _Replay, oracle: Oracle) -> Json:
             if now and last and now[0] == last[0] and not r.inherited(event):
                 comparable += 1
                 drop = last[1] - now[1]
-                rollover = now[0] == "clock" and drop > 6 * 3600 and not oracle.allow_documented_reset
+                rollover = now[0].startswith("clock:") and drop > 6 * 3600 and not oracle.allow_documented_reset
                 if drop > 0 and not rollover:
                     evidence = (
                         _reset_transition(r.events[last_index + 1 : i]) if oracle.allow_documented_reset else None
@@ -1134,6 +1151,14 @@ def _sourced_update(previous: set[str], block: set[str], reads: set[str]) -> boo
     return True
 
 
+def _edits(event: Json) -> list[Json]:
+    """Early calculation exports give only an edit count, which cannot identify a write."""
+    if event["kind"] != "calculation":
+        return []
+    edits = _mechanics(event).get("committed_edits")
+    return [edit for edit in edits if isinstance(edit, dict)] if isinstance(edits, list) else []
+
+
 def _state_changes(events: list[Json], keys: set[str]) -> list[Json]:
     """Match a changed state to its own calculation receipt, including a change before the first decision."""
     pending = []
@@ -1152,9 +1177,7 @@ def _state_changes(events: list[Json], keys: set[str]) -> list[Json]:
             pending.append(change)
             changes.append(change)
         if event["kind"] == "calculation":
-            for edit in _mechanics(event).get("committed_edits") or []:
-                if not isinstance(edit, dict):
-                    continue
+            for edit in _edits(event):
                 for change in pending:
                     if all(change[k] == edit.get(k) for k in ("doc", "key", "previous", "value")):
                         change["committed"] = True
@@ -1195,7 +1218,8 @@ def _coordination(r: _Replay, decisions: list[Decision], oracle: Oracle, window:
                 continue
             # The fixture pattern must identify an asserted change, never a description of a standing value.
             if re.search(pattern, _outcome_text(d.visible), 0 if key == "passage" else re.I):
-                writes.append(d.observed(False))
+                # A repeated ruling can have a receipt without a value change.
+                writes.append(d.observed(any(edit.get("key") == key for e in d.after for edit in _edits(e))))
     floor = (r.data.get("runtime") or {}).get("floor_queue") or []
     for i, judgment in _judgments(r):
         if judgment.get("decision") != "gm_intervene":
