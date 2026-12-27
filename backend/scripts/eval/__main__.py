@@ -175,12 +175,11 @@ def _save_play(out: Path, run: Json, replay: Json, window: Window, suite: Suite)
 async def _play_suite(args: argparse.Namespace, suite: Suite, out: Path, build: Json) -> tuple[list[Json], list[str]]:
     records, skipped = [], []
     stamp = (build["commit"] or "unknown")[:8] + ("+dirty" if build["dirty"] else "")
+    selected = suite.groups.get(args.suite, set())
     fixtures = [
         f.id
         for f in suite.fixtures.values()
-        if (not args.fixture or f.id in args.fixture)
-        and (not args.fast or f.fast)
-        and (not args.split or f.split in args.split)
+        if f.id in selected and (not args.fixture or f.id in args.fixture) and (not args.split or f.split in args.split)
     ]
     if not fixtures:
         return [], ["No fixtures selected"]
@@ -364,7 +363,10 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--config", type=Path, default=CONFIG, help="suite: arms and fixtures (default: eval.yaml)")
     run.add_argument("--arm", action="append", default=[], help="play the suite under this arm (repeatable)")
     run.add_argument("--fixture", action="append", default=[], help="only this fixture (repeatable; default all)")
-    run.add_argument("--fast", action="store_true", help="paired development and holdout smoke suite")
+    selection = run.add_mutually_exclusive_group()
+    selection.add_argument("--fast", dest="suite", action="store_const", const="fast", help="run the fast suite")
+    selection.add_argument("--suite", choices=["fast", "adventures", "neutral", "all"])
+    run.set_defaults(suite="all")
     run.add_argument("--split", action="append", choices=["dev", "holdout"])
     run.add_argument("--repeat", type=int, default=1, help="independent plays of each selected fixture per arm")
     run.add_argument("--runs", type=Path, help="root of the recorded runs to score read-only (see corpus.yaml)")

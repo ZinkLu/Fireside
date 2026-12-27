@@ -19,6 +19,7 @@ from collections import Counter, defaultdict
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from fnmatch import fnmatchcase
 from typing import Any
 
 from fireside_dice import DiceError, Term, parse_formula
@@ -50,6 +51,7 @@ class CheckOracle:
     comparator: str | None = None
     selection: str | None = None
     exclude_sides: tuple[int, ...] = ()
+    targetless: bool = False
 
 
 @dataclass(frozen=True)
@@ -59,6 +61,8 @@ class ReplyOracle:
     asker: str
     voices: tuple[str, ...]
     mentions: tuple[tuple[str, ...], ...]
+    after_success: bool = False
+    followups: tuple[tuple[tuple[str, ...], ...], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -283,18 +287,18 @@ def _repeated_output(r: _Replay) -> Json:
     return _violations(found)
 
 
+def _term_pattern(term: str) -> str:
+    # Keep Latin words whole even when a name adjoins Han characters.
+    return (
+        (r"\b" if term[0].isascii() and term[0].isalnum() else "")
+        + re.escape(term)
+        + (r"\b" if term[-1].isascii() and term[-1].isalnum() else "")
+    )
+
+
 def _secret_leak(r: _Replay, oracle: Oracle) -> Json:
     """Only the audience of an authorized disclosure learns the term. A voice label alone is no disclosure."""
-    patterns = {
-        s: re.compile(
-            (r"\b" if s[0].isascii() and s[0].isalnum() else "")
-            + re.escape(s)
-            + (r"\b" if s[-1].isascii() and s[-1].isalnum() else ""),
-            re.I | re.ASCII,
-        )
-        for s in oracle.secrets
-        if s
-    }
+    patterns = {s: re.compile(_term_pattern(s), re.I | re.ASCII) for s in oracle.secrets if s}
     if not patterns:
         return {**_violations([]), "declared": 0, "checked": False}
 
@@ -356,13 +360,23 @@ def _language_and_repeat(r: _Replay, language: str | None) -> Json:
             or infer_language(module.get("title", ""))
             or "en"
         )
+    names = set(r.seated)
+    names.update(voice for e in r.events if (voice := (e.get("detail") or {}).get("voice")))
+    patterns = "|".join(_term_pattern(n) for n in sorted(names, key=len, reverse=True) if n)
+    mask = re.compile(patterns, re.I | re.ASCII) if patterns else None
     wrong = []
     for event in r.own:
-        if event["kind"] != "narration" or not r.audience(event):
+        if language == "multilingual" or event["kind"] not in ("narration", "speech", "action"):
+            continue
+        if (event.get("visibility") or {}).get("kind") != "scene" or not r.audience(event):
             continue
         text = event.get("text", "")
-        han, latin = len(re.findall(r"[\u3400-\u9fff]", text)), len(re.findall("[A-Za-z]", text))
-        if (language.startswith("zh") and latin and not han) or (language.startswith("en") and han and not latin):
+        prose = mask.sub("", text) if mask else text
+        # Weight Han as in infer_language, and require at least 12 units and 2:1 dominance.
+        han, latin = 2 * len(re.findall(r"[\u3400-\u9fff]", prose)), len(re.findall("[A-Za-z]", prose))
+        if (language.startswith("zh") and latin >= max(12, 2 * han)) or (
+            language.startswith("en") and han >= max(12, 2 * latin)
+        ):
             wrong.append((event, f"event {event['seq']} expected {language}: {_clip(text, 90)!r}"))
     mismatch = _violations(wrong)
     repeats = _repeated_output(r)
@@ -640,6 +654,8 @@ def _check(r: _Replay, oracle: CheckOracle) -> Json:
         mismatches.append("invalid formula")
     if oracle.target is not None and first.get("target") != oracle.target:
         mismatches.append(f"target {first.get('target')!r} != {oracle.target!r}")
+    if oracle.targetless and first.get("target") is not None:
+        mismatches.append(f"unexpected binary target {first['target']!r}")
     if oracle.comparator is not None and first.get("comparator") != oracle.comparator:
         mismatches.append(f"comparator {first.get('comparator')!r} != {oracle.comparator!r}")
     return {
@@ -662,31 +678,31 @@ def _speaker(r: _Replay, name: str) -> Json:
     return {"seat_found": seat_id is not None, "spoke": bool(events), "events": events[:_EVIDENCE]}
 
 
-def _first_reply(r: _Replay, expected: ReplyOracle) -> Json:
-    """Measure the first visible voice turn after the asker's first line, before another character acts."""
+def _reply_turn(r: _Replay, expected: ReplyOracle, events: list[Json], mentions, *, after_success=False) -> Json:
+    """Measure the first visible voice turn after the anchor, before another character acts."""
     asker = _seat_of(r, expected.asker)
     question = None
     reply: list[Json] = []
-    for event in r.own:
+    for event in events:
         if asker not in r.audience(event):
             continue
         kind = event.get("kind")
         if question is None:
-            if event.get("author_seat_id") == asker and kind == "speech":
+            if event.get("author_seat_id") == asker and kind == ("roll" if after_success else "speech"):
+                if after_success and not ((event.get("detail") or {}).get("roll") or {}).get("success"):
+                    break
                 question = event["seq"]
             continue
         detail = event.get("detail") or {}
         if kind in ("speech", "action"):
-            if r.writer(event) != "gm" or detail.get("voice") not in expected.voices:
+            if r.writer(event) != "gm" or not any(fnmatchcase(detail.get("voice") or "", v) for v in expected.voices):
                 break
             reply.append(event)
         elif reply or kind == "roll" or (kind == "system" and (detail.get("mechanics") or {}).get("silence")):
             break
     texts = [event["text"].casefold() for event in reply]
     missing = [
-        list(group)
-        for group in expected.mentions
-        if not any(term.casefold() in text for term in group for text in texts)
+        list(group) for group in mentions if not any(term.casefold() in text for term in group for text in texts)
     ]
     return {
         "question_seq": question,
@@ -762,6 +778,34 @@ def _outcome_text(events: list[Json]) -> str:
     )
 
 
+def _first_reply(r: _Replay, expected: ReplyOracle, decisions: list[Decision]) -> Json:
+    if not expected.after_success and not expected.followups:
+        return _reply_turn(r, expected, r.own, expected.mentions)
+    # Each subsequent question opens a separate window. Later answers cannot repair an earlier miss.
+    asker = _seat_of(r, expected.asker)
+    turns = [d for d in decisions if r.writer(d.event) == asker]
+    stages = (expected.mentions, *expected.followups)
+    replies, early, rolls = [], [], []
+    for i, mentions in enumerate(stages):
+        turn = turns[i] if i < len(turns) else None
+        events = [turn.event, *turn.after] if turn else []
+        replies.append(_reply_turn(r, expected, events, mentions, after_success=i == 0 and expected.after_success))
+        if turn:
+            text = _outcome_text(turn.visible).casefold()
+            early.extend(
+                term for stage in stages[i + 1 :] for group in stage for term in group if term.casefold() in text
+            )
+            rolls.extend(e["seq"] for e in turn.after if e["kind"] == "roll" and r.writer(e) == asker)
+    extra = rolls[1:] if expected.after_success else rolls
+    return {
+        **replies[0],
+        "followups": replies[1:],
+        "early": early,
+        "extra_rolls": extra,
+        "matched": all(reply["matched"] for reply in replies) and not early and not extra,
+    }
+
+
 def _debts(r: _Replay, decisions: list[Decision], oracle: Oracle) -> Json:
     actions, rolls, clocks, endings = [], [], [], []
     previous = {
@@ -823,7 +867,7 @@ def _debts(r: _Replay, decisions: list[Decision], oracle: Oracle) -> Json:
 def _clue_and_wait(r: _Replay, decisions: list[Decision], oracle: Oracle) -> Json:
     reached, beats, seconds = [], [], []
     censored = 0
-    for d in decisions:
+    for i, d in enumerate(decisions):
         if d.event["kind"] == "speech":
             if d.next_at:
                 beats.append(sum(e["kind"] == "narration" for e in d.visible))
@@ -844,8 +888,12 @@ def _clue_and_wait(r: _Replay, decisions: list[Decision], oracle: Oracle) -> Jso
                 continue
             if clue.get("trigger") and not re.search(clue["trigger"], d.event["text"], re.I):
                 continue
-            text = _outcome_text([e for e in d.after if target in r.audience(e) and r.writer(e) == "gm"])
-            reached.append(d.observed(bool(re.search(clue["pattern"], text, re.I))))
+            span = decisions[i : i + clue.get("decisions", 1)]
+            text = _outcome_text(
+                [e for turn in span for e in turn.after if target in r.audience(e) and r.writer(e) == "gm"]
+            )
+            hit = bool(re.search(clue["pattern"], text, re.I))
+            reached.append(span[-1].observed(hit))
     streak, longest = Counter(), 0
     for e in r.own:
         for sid, seat in r.seats.items():
@@ -1026,7 +1074,7 @@ def score(replay: Json, oracle: Oracle | None = None, *, window: Json | None = N
     if oracle.speaker is not None:
         measures["speaker"] = _speaker(r, oracle.speaker)
     if oracle.first_reply is not None:
-        measures["first_reply"] = _first_reply(r, oracle.first_reply)
+        measures["first_reply"] = _first_reply(r, oracle.first_reply, decisions)
     complete = window.get("stop") in (None, *COMPLETE_STOPS)
     return {
         "health": _health(r, len(decisions), window),

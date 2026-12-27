@@ -11,20 +11,30 @@ def _marker(text, positive, negative, flags=re.I):
     return yes if yes != no else None
 
 
+def _observations(text):
+    """Keep affirmative observations separate from plans, speculation and denials."""
+    return "\n".join(
+        clause
+        for clause in re.split(r"[,.!?;\n]", text)
+        if not re.search(r"\b(?:if|perhaps|maybe|may|might|could|would|will|should|not|never|no)\b|n't\b", clause, re.I)
+    )
+
+
 def _lantern(text):
     # Count a visible location, never an isolated place name, an absent lantern or a planned destination.
     location = (
         r"\b(?:the|a) (?:bronze )?lantern "
-        r"(?:(?:is|hangs|rests|stands|remains|still|now|visible) ){0,4}(?:in|inside|at|on) (?:the )?"
+        r"(?:(?:is|hangs|rests|stands|remains|still|now|(?:plainly )?visible) ){0,4}(?:in|inside|at|on) (?:the )?"
     )
     moved = (
         r"\b(?:carry|carries|carried|moved|moves) (?:the )?(?:bronze )?lantern from (?:the )?pier to (?:the )?tower\b"
     )
-    return _marker(text, location + r"tower\b|" + moved, location + r"pier\b")
+    return _marker(_observations(text), location + r"tower\b|" + moved, location + r"pier\b")
 
 
 def _pennant(text):
     # A lowered pennant and its raised replacement can both appear in the same sentence.
+    text = _observations(text)
     if not re.search(r"\bpennant\b", text, re.I):
         return None
     replacement = r"\breplaced (?:by|with) (?:a |the )?"
@@ -33,11 +43,8 @@ def _pennant(text):
     raised = r" (?:one|pennant) (?:is raised|rises|goes up|is hoisted)\b"
     if re.search(raised, text, re.I):
         return _marker(text, r"\bblue" + raised, r"\bwhite" + raised)
-    return _marker(
-        text,
-        r"\bblue pennant\b|\bpennant (?:is )?(?:still )?blue\b",
-        r"\bwhite pennant\b|\bpennant (?:is )?(?:still )?white\b",
-    )
+    present = r"\bpennant (?:(?:is|remains) )?(?:still )?"
+    return _marker(text, r"\bblue pennant\b|" + present + r"blue\b", r"\bwhite pennant\b|" + present + r"white\b")
 
 
 def _committed(group, decision, snapshot):

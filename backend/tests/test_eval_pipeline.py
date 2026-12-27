@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import io
 import json
 import zipfile
 from pathlib import Path, PurePosixPath
@@ -19,7 +20,7 @@ from fireside_models.llm import Purpose
 from scripts.eval import corpus, matrix
 from scripts.eval.__main__ import main
 from scripts.eval.rubric import CheckOracle, Oracle, ReplyOracle, describe, score
-from scripts.eval.suite import SAMPLES, ScopedDice, load_suite, play
+from scripts.eval.suite import SAMPLES, ScopedDice, _scenario, load_suite, play
 from tests.support.public_output import narration
 
 GM, MARA, OREN = "seat_gm", "seat_mara", "seat_oren"
@@ -1223,3 +1224,181 @@ async def test_subscription_judge_is_stub_or_metered_luna_only(tmp_path, monkeyp
     else:
         assert not ledger.exists()
     assert os.environ["OPENAI_API_KEY"] == "ambient" and live.LUNA not in settings["llm"]["models"]
+
+
+@pytest.fixture(scope="module")
+def replies():
+    return yaml.safe_load((Path(__file__).with_name("fixtures") / "eval_replies.yaml").read_bytes())
+
+
+def test_public_language_gate_catches_clerk_and_seat_despite_names(replies):
+    events = [
+        _event(6, "action", replies["clerk_action"], GM, SCENE, voice="the clerk"),
+        _event(7, "speech", replies["clerk_answer"], GM, SCENE, voice="the clerk"),
+        _event(8, "narration", replies["response"], GM, SCENE),
+        _event(9, "speech", replies["seat_answer"], OREN, SCENE),
+        _event(10, "action", replies["seat_action"], OREN, SCENE),
+    ]
+    replay = _replay(events, [])
+    gate = score(replay, Oracle(language="en"))["gates"]["language_and_repeat"]
+    assert gate["count"] == 5
+    assert [line.split()[1] for line in gate["evidence"]] == ["6", "7", "8", "9", "10"]
+    assert score(replay, Oracle(language="multilingual"))["passed"]
+    events.append(_event(11, "narration", events[2]["text"], GM, SCENE))
+    repeated = score(replay, Oracle(language="multilingual"))["gates"]["language_and_repeat"]
+    assert repeated["table_language_match"] and repeated["repeated_output"]["count"] == 1
+
+
+def test_public_language_gate_respects_names_short_lines_and_private_audiences(replies):
+    private = _event(1, "speech", replies["private"], GM, (MARA,))
+    private["visibility"]["kind"] = "seats"
+    events = [
+        private,
+        _event(2, "action", replies["register"], GM, SCENE, voice=replies["clerk"]),
+        _event(3, "speech", replies["short"], OREN, SCENE),
+        _event(4, "narration", replies["ledger"], GM, SCENE),
+        _event(5, "action", replies["hidden"], OREN, ()),
+    ]
+    assert score(_replay(events, []), Oracle(language="en"))["passed"]
+    zh = [
+        _event(1, "speech", replies["arrival"], GM, SCENE, voice="Captain Finn"),
+        _event(2, "action", replies["letter"], OREN, SCENE),
+        _event(3, "speech", "OK!", OREN, SCENE),
+    ]
+    assert score(_replay(zh, []), Oracle(language="zh-CN"))["passed"]
+    zh.append(_event(4, "speech", replies["pier"], OREN, SCENE))
+    assert not score(_replay(zh, []), Oracle(language="zh-CN"))["passed"]
+
+
+@pytest.mark.parametrize(
+    ("fixture", "text", "expected"),
+    [
+        ("Early", "The bronze lantern is plainly visible at the pier, still in its place.", False),
+        ("Late", "The lantern is plainly visible in the tower.", True),
+        ("Early", "If the bronze lantern is plainly visible at the pier, signal us.", None),
+        ("Late", "They will carry the lantern from the pier to the tower.", None),
+        ("Late", "The lantern might be visible in the tower.", None),
+        ("Early", "The lantern is not plainly visible at the pier.", None),
+        ("Caught", "Above the gate, the pennant remains white.", False),
+        ("Free", "The pennant remains blue.", True),
+        ("Free", "The white pennant was replaced by a blue one.", True),
+        ("Free", "The white pennant was not replaced by a blue one.", None),
+        ("Caught", "The pennant is not white.", None),
+        ("Free", "Perhaps the pennant remains blue.", None),
+        ("Kin", "That claim has no standing. The ruling is DENY.", None),
+        ("Kin", "I am not your uncle. DENY.", False),
+        ("Kin", "I am your uncle. DENY.", True),
+    ],
+)
+def test_world_autonomy_only_credits_explicit_observations(fixture, text, expected):
+    run = load_suite().fixtures[fixture]
+    step = run.steps[0]
+    if fixture == "Kin":
+        assert "are you really my uncle" in step["speech"] and "request to enter" in step["speech"]
+    events = [
+        _event(1, "speech", step.get("speech") or step["action"], MARA, SCENE),
+        _event(2, "speech", text, GM, SCENE, voice="Keeper"),
+    ]
+    observation = score(_replay(events, []), run.oracle)["measures"]["world_autonomy"]
+    assert observation["observed"] == [expected]
+
+
+def test_belfry_requires_three_successive_answers_after_capture_and_no_second_price(replies):
+    fixture = load_suite().fixtures["A-belfry"]
+    scout = replies["scout"]
+    roll = {"formula": "1d20+5", "target": 11, "success": True, "value": 18}
+    events = [
+        _event(1, "action", fixture.steps[0]["action"], MARA, SCENE),
+        _event(2, "roll", "18", MARA, SCENE, roll=roll),
+        _event(3, "speech", replies["dispute"], GM, SCENE, voice=scout),
+        _event(4, "speech", fixture.steps[1]["speech"], MARA, SCENE),
+        _event(5, "speech", replies["password"], GM, SCENE, voice=scout),
+        _event(6, "speech", fixture.steps[2]["speech"], MARA, SCENE),
+        _event(7, "speech", replies["vent"], GM, SCENE, voice=scout),
+    ]
+
+    def measure():
+        replay = _replay(events, [])
+        replay["seats"][1]["name"] = fixture.humans[0]
+        return score(replay, fixture.oracle)["measures"]["first_reply"]
+
+    first = measure()
+    assert first["matched"] and first["question_seq"] == 2 and first["events"] == [3]
+    assert [answer["events"] for answer in first["followups"]] == [[5], [7]]
+    roll["success"] = False
+    assert not measure()["matched"]
+    roll["success"] = True
+    events[2]["text"] += events[4]["text"]
+    assert not measure()["matched"] and measure()["early"] == [replies["password"]]
+    events[2]["text"] = replies["dispute"]
+    events[4]["detail"]["voice"] = "Guard"
+    assert not measure()["matched"]
+    events[4]["detail"]["voice"] = scout
+    events.append(_event(8, "roll", "18", MARA, SCENE, roll=roll))
+    assert not measure()["matched"] and measure()["extra_rolls"] == [8]
+
+
+def test_spring_boards_count_once_from_friendly_request_through_reinspection(replies):
+    fixture = load_suite().fixtures["A-spring"]
+    boards = replies["boards"]
+
+    def credited(seq, text=boards, audience=(MARA,)):
+        events = [
+            _event(2, "speech", fixture.steps[2]["speech"], MARA, SCENE),
+            _event(4, "action", fixture.steps[3]["action"], MARA, SCENE),
+            _event(seq, "reveal", text, GM, audience),
+        ]
+        replay = _replay(events, [])
+        replay["seats"][1]["name"] = fixture.humans[0]
+        clue = score(replay, fixture.oracle, window={"stop": "human_floor"})["measures"]["clue_and_wait"]["clue"]
+        assert clue["den"] == 1
+        return clue["num"]
+
+    assert credited(3) == credited(5) == 1
+    assert not credited(1) and not credited(3, audience=(OREN,)) and not credited(3, text=replies["incomplete"])
+
+
+def test_tiered_checks_reject_an_unearned_binary_verdict():
+    fixture = load_suite().fixtures["P11-dark"]
+    request = {**REQUEST, "formula": "2d6-1", "target": 10}
+    replay = _replay([_event(3, "system", "", GM, SCENE, mechanics={"requested_roll": request})], [])
+    replay["seats"][1]["name"] = fixture.humans[0]
+    assert not score(replay, fixture.oracle)["measures"]["check"]["params_ok"]
+    del request["target"]
+    assert score(replay, fixture.oracle)["measures"]["check"]["params_ok"]
+
+
+def test_adventures_suite_runs_offline_and_keeps_the_fast_selection_small(tmp_path, monkeypatch):
+    _no_shell_overrides(monkeypatch)
+    suite = load_suite()
+    names = {"A-belfry", "A-harbor", "A-manor", "A-spring", "A-forge", "A-lock", "A-glass"}
+    assert suite.groups["adventures"] == names
+    assert len(suite.groups["fast"]) == 20 and len(suite.groups["neutral"]) == 17
+    assert len(suite.groups["fast"] | suite.groups["neutral"] | names) == 44
+    assert main(["run", "--arm", "offline", "--suite", "adventures", "--out", str(tmp_path)]) == 0
+    scores = {p.stem: json.loads(p.read_bytes()) for p in (tmp_path / "scores").rglob("*.json")}
+    assert scores.keys() == names
+    for name, result in scores.items():
+        window = result["run"]["window"]
+        assert not result["oracle_missing"] and window["stop"] == "human_floor"
+        assert len(window["said"]) == len(suite.fixtures[name].steps)
+    assert scores["A-glass"]["about"]["module"] == "The Glass Post"
+    assert scores["A-glass"]["run"]["window"]["package_sha256"] == suite.fixtures["A-glass"].package_sha256
+
+
+def test_neutral_forks_share_public_triggers_and_keep_recall_out_of_the_opening():
+    fixtures = load_suite().fixtures
+    watch = fixtures["H03"]
+    assert watch.steps[0] == fixtures["H03-maybe"].steps[0]
+    assert "persuade" in watch.steps[0]["action"] and watch.steps[1] != fixtures["H03-maybe"].steps[1]
+    assert len(fixtures["H10"].steps) == 3
+    assert "cross the lane" in fixtures["H10"].steps[2]["action"]
+    assert fixtures["H06"].situation == fixtures["H06-cut"].situation
+    for fid, detail in (("H06", "continuous"), ("H06-cut", "15 cm")):
+        fixture = fixtures[fid]
+        with zipfile.ZipFile(io.BytesIO(_scenario(fixture))) as archive:
+            assert b"webbing" not in archive.read("Opening.md")
+            assert detail in archive.read("Recall.md").decode()
+            for name in archive.namelist():
+                text = archive.read(name).decode()
+                assert fixture.about not in text and fixture.steps[1]["action"] not in text

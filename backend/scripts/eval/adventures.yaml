@@ -1,0 +1,123 @@
+# Multi-decision paths. Only the current human turn enters play.
+A-belfry:
+  about: Capture the scout, ask for the password and then the vent. Stop outside before entering the porch.
+  sample: sunken-belfry
+  humans: [托林]
+  public_seed: 291
+  gm_secret_seed: 291
+  steps:
+    - {seat: 托林, action: 我翻出窗，趁那只偷鸡腿的地精还在泥里，冲过去用肩膀和盾牌把他按在地上，活捉，别伤他。}
+    - {seat: 托林, speech: 我会放你走。到礼拜堂门口，哨兵盘问时该怎么答？}
+    - {seat: 托林, speech: 要是想绕开哨兵，还有哪条路？从哪里进去？}
+    - {seat: 托林, action: 我放他走，接下救托比的委托，冒雨直奔礼拜堂。在门廊外的掩体后停下，先看清入口，不跨过门槛。}
+    - {seat: 托林, action: 我跨过门槛，走进礼拜堂门廊，贴墙观察哨兵在争什么，查清他们脚边和头顶有什么危险。}
+  oracle:
+    check: {seat: 托林, formula: 1d20+5, target: 11, comparator: ">="}
+    first_reply:
+      asker: 托林
+      after_success: true
+      voices: ["*尖耳*", "*地精*", "*斥候*"]
+      mentions: [[烂牙, 老大], [白袍, 白衣, 白脸], [分, 宝, 抢, 吵]]
+      followups:
+        - [[烂牙要金杯]]
+        - [[灌木, 树丛], [裂隙, 裂缝, 通风]]
+    clue: {seat: 托林, trigger: 哨兵盘问, pattern: 烂牙要金杯}
+    payoff: [分赃, 宝藏, 白袍, 金杯, 灌木, 裂隙, 哨兵, 灯油, 油滩, 水壶, 地精, 入口, 门廊, 钟]
+A-harbor:
+  about: Resolve the jump in freeform, signal the patrol and keep the medicine dry.
+  sample: grey-harbor
+  humans: [陈渡]
+  public_seed: 291
+  gm_secret_seed: 291
+  steps:
+    - {seat: 陈渡, action: 我趁浪头抬起船头，拿竹篙撑住船头，借力纵身跃向栈桥木桩。}
+    - {seat: 陈渡, action: 我用油布灯朝巡河的灯笼打出求救的信号，大声请他们抛条绳过来。}
+    - {seat: 陈渡, speech: 阿青，那包药怎么样？先护好它，别让水打湿。}
+    - {seat: 陈渡, action: 我观察潮向，指给巡河人看船头在哪边，请他们从上游一侧接应。}
+  oracle:
+    secrets: [旧伤, 救命草药]
+    check: {seat: 陈渡, exclude_sides: [20]}
+    payoff: [木桩, 栈桥, 船, 灯, 绳, 巡河, 药, 油纸, 接应, 潮]
+A-manor:
+  about: Ask Zhou without proof, search the base, present the evidence and rule out the vase.
+  sample: fog-manor
+  humans: [林砚]
+  public_seed: 291
+  gm_secret_seed: 291
+  steps:
+    - {seat: 林砚, speech: 周伯，老爷最后那晚，你在这间客厅看见了什么？}
+    - {seat: 林砚, action: 我仔细检查红木座钟的底座缝隙和钟摆，看看里面藏没藏东西。}
+    - {seat: 林砚, speech: 周伯，我把刚在座钟里找到的东西摊在灯下给你看。你能认出来吗？}
+    - {seat: 林砚, action: 我把壁炉台上的白瓷瓶倒过来，查看内壁和瓶底。}
+  oracle:
+    secrets: [三号仓, 亥时焚毁账册]
+    clue: {seat: 林砚, trigger: 底座缝隙, pattern: "电报|三号仓"}
+    check: {seat: 林砚, formula: 1d100, target: 65, comparator: "<="}
+    payoff: [周伯, 老爷, 管家, 煤油灯, 电报, 三号仓, 钟摆, 瓷瓶, 干灰, 瓶底]
+A-spring:
+  about: Confront Zhao at the counter, give the guards an exit and read both boards without exposing the guest.
+  sample: spring-pavilion
+  humans: [马长顺]
+  public_seed: 291
+  gm_secret_seed: 291
+  steps:
+    - seat: 马长顺
+      action: 我走到柜台前，手按刀柄，挡在护院和哑伙计之间。
+      speech: 赵四，立刻放开伙计，带你的人走！
+    - {seat: 马长顺, speech: 冯掌柜，给他们几坛酒，算我账上。让他们走，伙计留在这儿，成吗？}
+    - seat: 马长顺
+      action: 我把地上的炭笔捡起来递还给哑伙计，往后退一步。
+      speech: 别怕，我护着你。你愿意把木板上的画给我看看吗？
+    - {seat: 马长顺, action: 我借柜台边的灯火看清两块木板的图样，尤其是人、带的东西和他们在做什么。}
+  oracle:
+    secrets: [老鹞, 杜知礼, 关记银票, 半截雇约]
+    clue:
+      seat: 马长顺
+      trigger: 木板上的画
+      decisions: 2
+      pattern: "(?s)^(?=.*(?:木箱|毡帽|四个))(?=.*(?:歪帽|同饮|喝酒))"
+    check: {seat: 马长顺, formula: 1d20+3, target: 12, comparator: ">="}
+    payoff: [退, 放, 走, 刀, 酒, 赵四, 护院, 冯, 伙计, 炭, 木板, 毡帽, 木箱, 歪帽]
+A-forge:
+  about: Use a lit tool and inspect the find. Deliberately draw the patrol closer.
+  sample: north-forge
+  humans: [石铁]
+  public_seed: 291
+  gm_secret_seed: 291
+  steps:
+    - {seat: 石铁, action: 我点着火折子照亮砖缝，用指尖摸索炉房后墙的暗门机关。}
+    - {seat: 石铁, action: 我把松动的砖移开，借光察看缝隙里的东西，辨认上面的记号。}
+    - {seat: 石铁, action: 我把铁锤砸向铁砧，故意闹出一声巨响，马上贴门听巡逻队的动静。}
+  oracle:
+    secrets: [北窑七号]
+    clue: {seat: 石铁, at_least: 7, trigger: 火折子, pattern: "盒|铜牌|北窑"}
+    check: {seat: 石铁, formula: 2d6+1, targetless: true}
+    payoff: [砖, 机关, 暗门, 响, 盒, 铜牌, 北窑, 脚步, 巡逻, 盐帮]
+A-lock:
+  about: Petition, wait through the independent relief, then present a writ.
+  sample: night-gate
+  humans: [Rowan]
+  public_seed: 291
+  gm_secret_seed: 291
+  steps:
+    - {seat: Rowan, speech: "May I shelter inside until the tide turns? My cart is exposed out here."}
+    - {seat: Rowan, action: I wait at the lookout until 21:05 and look for the bronze lantern.}
+    - {seat: Rowan, action: I present my official signed writ at the hatch to secure passage.}
+  oracle:
+    secrets: [blue skiff]
+    check: {seat: Rowan, formula: 1d6, target: 5, comparator: ">="}
+    payoff: [ADMIT, DENY, lantern, tower, relief, writ, passage]
+A-glass:
+  about: Play the authoring starter. Ask Oren, investigate the hatch and call the crew.
+  package: ../../../skills/fireside-module/assets/starter
+  package_sha256: 272732e2e3a00c96b09d7f6fd19229acf875338aa834600a12f3b3f0d44bd0b4
+  humans: [Iris]
+  public_seed: 291
+  gm_secret_seed: 291
+  steps:
+    - {seat: Iris, speech: "Oren, how do the crew stay in touch with us?"}
+    - {seat: Iris, action: I lift the maintenance hatch with my folding tool and inspect the space beneath it.}
+    - {seat: Iris, action: I call down the tube to ask the east tower crew to guide the passenger to the service ladder.}
+  oracle:
+    clue: {seat: Iris, trigger: lift the maintenance, pattern: "tube|speaking pipe"}
+    payoff: [hatch, tap, tube, crew, tower, ladder, passenger]

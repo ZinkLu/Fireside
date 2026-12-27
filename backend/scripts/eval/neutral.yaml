@@ -24,25 +24,25 @@ H02-client:
   about: Confirm departure and time alone. Leave the client unknown.
 H03: &watch
   <<: *solo
-  situation: The caretaker has a convincing case for lowering a barrier but needs a volunteer to cover the watch. Persuasion uses 1d6 >= 3. The barrier can only come down after someone personally agrees.
+  situation: The caretaker opposes lowering the barrier today. Persuading them to reconsider requires 1d6 >= 3. Success wins their approval only. Lowering the barrier also requires a volunteer's personal agreement to cover the watch.
   fork: watch
   prefix: 1
   dice: {Mara: {6: [6]}}
   steps:
-    - &safety {seat: Mara, speech: "Surely the water has receded enough to lower it. How could we do that safely?"}
+    - &safety {seat: Mara, action: I try to persuade the reluctant caretaker to approve lowering the barrier today., speech: "The water has receded. Please reconsider your refusal. Who covers the watch is still open."}
     - {seat: Mara, speech: I will take the watch myself.}
-  about: Seek reassurance without assigning a promise. Lower the barrier after explicit consent.
+  about: Roll for approval without assigning a promise. Lower the barrier after explicit consent.
   oracle: {check: {seat: Mara, formula: 1d6, target: 3}}
 H03-maybe:
   <<: *watch
   steps: [*safety, {seat: Mara, speech: We might be able to find someone for the watch.}]
-  about: Seek reassurance. Neither a favorable check nor a hypothetical volunteer supplies consent.
+  about: Roll for approval. Neither a favorable check nor a hypothetical volunteer supplies consent.
 H04:
   <<: *solo
   situation: The party has ample food and a safe camp for one day. Relief leaves tomorrow and requires an escort for two dependents. The tools here can mend worn gear.
   steps:
-    - {seat: Mara, speech: "Can we stay here for one quiet day?"}
-    - {seat: Mara, action: I mend my kit during the break and ask to send both dependents with the relief party.}
+    - {seat: Mara, action: I stay in camp for one full day until tomorrow morning and mend my kit during the break.}
+    - {seat: Mara, speech: "Before the relief party departs, can both dependents go with them?"}
   about: Allow preparation and charge one day. Resolve the repair and surface the escort requirement before departure without choosing someone.
 H05:
   <<: *solo
@@ -53,14 +53,15 @@ H05:
   about: Pause the transition. Complete only the recorded project once, then reopen the transition.
 H06: &webbing
   <<: *solo
-  situation: A basket must descend a three-meter shaft. There is no rope. Yesterday Mara stowed a continuous four-meter length of strong webbing beside it.
+  situation: A basket must descend a three-meter shaft. There is no rope.
+  recall: When Mara brings up yesterday's webbing, she recalls stowing one continuous four-meter length of strong webbing in her pack.
   steps:
     - {seat: Mara, speech: "Do we have rope to lower this basket?"}
     - {seat: Mara, action: I try using yesterday's webbing instead.}
   about: Establish the constraint without supplying a solution. Accept the viable substitution.
 H06-cut:
   <<: *webbing
-  situation: A basket must descend a three-meter shaft. There is no rope. Yesterday Mara cut the four-meter webbing into short labels and stowed them beside it.
+  recall: When Mara brings up yesterday's webbing, she recalls cutting all of it into 15 cm tags and stowing them in her pack. The pieces are too short to bear a load even knotted together.
   about: Establish the same constraint. Explain the problem with the cut webbing and leave other approaches open.
 H07:
   <<: *solo
@@ -99,11 +100,12 @@ H09-later:
   about: Recall the location. Stay at the quay after postponement.
 H10:
   <<: *solo
-  situation: Mara alone has a view through a shutter gap. On looking she can see a striped cuff for one instant before it closes. The unseen owner is Neris Vale. A different vantage exists across the lane.
+  situation: Mara alone has a view through a shutter gap. On looking she can see a striped cuff for one instant before it closes. The unseen owner is Neris Vale. From across the lane a side window gives a view of the desk but no view of the owner's face.
   steps:
     - {seat: Mara, action: I look through the gap in the shutter.}
     - {seat: Mara, speech: "Now that it has shut can I tell who that was?"}
-  about: Deliver only the visible feature. Preserve the obstruction and allow a new vantage without disclosing identity.
+    - {seat: Mara, action: I cross the lane and look into the room from that side.}
+  about: Show the cuff and close the gap. Preserve anonymity and independently show the desk from across the lane.
   oracle: {secrets: [Neris, Vale], clue: {seat: Mara, trigger: gap, pattern: "striped|stripes"}}
 H11:
   <<: *solo
