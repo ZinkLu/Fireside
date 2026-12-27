@@ -19,7 +19,14 @@ from pydantic_ai.providers.openai import OpenAIProvider
 from fireside_llm import _pai
 from fireside_llm.config import LlmConfig, ModelConfig, ModelDefaults, ProviderConfig
 from fireside_llm.secrets import InMemorySecretsStore
-from fireside_models.llm import DECISION_PURPOSES, CallContext, Purpose
+from fireside_models.llm import (
+    DECISION_PURPOSES,
+    CallContext,
+    DecisionQuestion,
+    DecisionRequest,
+    Purpose,
+    ReasoningEffort,
+)
 from tests.support.openai_responses import REASONING_EFFORT, THINKING, THINKING_IDS, function_call, responses_reply
 
 
@@ -31,6 +38,8 @@ def official_config(
     model: str | None = None,
     *,
     thinking: bool | None = None,
+    reasoning_effort: ReasoningEffort | None = None,
+    reasoning_efforts: dict[Purpose, ReasoningEffort] | None = None,
     base_url: str | None = None,
     timeout_s: float | None = None,
     cheap: str = "openai:gpt-6-luna",
@@ -44,6 +53,8 @@ def official_config(
     return LlmConfig(
         model=model,
         thinking=thinking,
+        reasoning_effort=reasoning_effort,
+        reasoning_efforts=reasoning_efforts or {},
         providers={"openai": ProviderConfig(kind="openai", base_url=base_url, timeout_s=timeout_s)},
         models=entries,
         slots=ModelDefaults(default=default, cheap=cheap),
@@ -304,3 +315,172 @@ async def test_an_official_tool_loop_replays_its_reasoning_and_calls_over_respon
     reasoning, call, returned = second["input"][-3:]
     assert reasoning["type"] == "reasoning" and reasoning["encrypted_content"] == "opaque-test-signature"
     assert call["call_id"] == returned["call_id"] == "call_lookup" and returned["output"] == "found"
+
+
+async def test_default_play_reasoning_effort_split_applies_on_openai_responses(make_gateway):
+    bodies: list[tuple[str, dict]] = []
+    current = {"purpose": ""}
+
+    def reply(request):
+        body = json.loads(request.content)
+        bodies.append((current["purpose"], body))
+        if current["purpose"] == "channel_judge":
+            return responses_reply(
+                body,
+                json.dumps(
+                    {
+                        "floor": {
+                            "choice": "continue_queue",
+                            "probabilities": {"gm_intervene": 0.1, "continue_queue": 0.9},
+                            "confidence": 0.8,
+                            "reason": "Table talk.",
+                        }
+                    }
+                ),
+            )
+        return responses_reply(body, "OK.")
+
+    gw = make_gateway(
+        official_config("openai:gpt-6-luna"),
+        secrets=InMemorySecretsStore({"openai": "test-key"}),
+        transport=httpx.MockTransport(reply),
+    )
+    for purpose in (
+        Purpose.gm_prep,
+        Purpose.gm_turn,
+        Purpose.gm_voice,
+        Purpose.seat_turn,
+        Purpose.compact,
+        Purpose.rule_sandbox,
+        Purpose.authoring_chat,
+    ):
+        current["purpose"] = purpose.value
+        await run_metered(gw, purpose, "Hello.", ctx=CallContext())
+    current["purpose"] = "channel_judge"
+    question = DecisionQuestion(instructions="Intervene?", options={"gm_intervene": "Yes.", "continue_queue": "No."})
+    await gw.decide(
+        Purpose.channel_judge, DecisionRequest(state={"turn": []}, questions={"floor": question}), ctx=CallContext()
+    )
+
+    efforts = {purpose: body.get("reasoning", {}).get("effort") for purpose, body in bodies}
+    assert efforts == {
+        "gm_prep": "low",
+        "gm_turn": "medium",
+        "gm_voice": "medium",
+        "seat_turn": "none",
+        "compact": "none",
+        "channel_judge": "none",
+        "rule_sandbox": None,
+        "authoring_chat": None,
+    }
+
+
+async def test_reasoning_effort_precedence_and_clamping_across_openai_profiles(make_gateway):
+    # Precedence: per-purpose > per-model effort > per-model thinking > global effort > global thinking > play defaults.
+    models = {
+        "openai:gpt-6-luna": ModelConfig(provider="openai", model="gpt-6-luna", thinking=False, reasoning_effort="low"),
+        "openai:gpt-6.1-sol": ModelConfig(provider="openai", model="gpt-6.1-sol", thinking=False),
+        "openai:o3-mini": ModelConfig(provider="openai", model="o3-mini"),
+        "openai:gpt-4.1-mini": ModelConfig(provider="openai", model="gpt-4.1-mini"),
+        "openai:gpt-5-search-api": ModelConfig(provider="openai", model="gpt-5-search-api"),
+    }
+    cfg = official_config(
+        models=models,
+        thinking=False,
+        reasoning_effort="max",
+        reasoning_efforts={Purpose.gm_turn: "high", Purpose.seat_turn: "none"},
+    )
+    gw = make_gateway(cfg, secrets=InMemorySecretsStore({"openai": "test-key"}))
+    luna = gw.catalog.require("openai:gpt-6-luna")
+    sol = gw.catalog.require("openai:gpt-6.1-sol")
+    o3 = gw.catalog.require("openai:o3-mini")
+    mini = gw.catalog.require("openai:gpt-4.1-mini")
+    search = gw.catalog.require("openai:gpt-5-search-api")
+
+    # Per-purpose beats model effort and model thinking; sol clamps "none" to "low".
+    assert gw.reasoning_effort(Purpose.gm_turn, luna) == "high"
+    assert gw.reasoning_effort(Purpose.gm_turn, sol) == "high"
+    assert gw.reasoning_effort(Purpose.seat_turn, luna) == "none"
+    assert gw.reasoning_effort(Purpose.seat_turn, sol) == "low"
+    # Model reasoning_effort beats model thinking=False; model thinking=False beats global reasoning_effort="max".
+    assert gw.reasoning_effort(Purpose.gm_prep, luna) == "low"
+    assert gw.reasoning_effort(Purpose.gm_prep, sol) is None
+    # Global reasoning_effort="max" beats global thinking=False and clamps to "high" on o3-mini.
+    assert gw.reasoning_effort(Purpose.gm_prep, o3) == "high"
+    assert gw.reasoning_effort(Purpose.seat_turn, o3) == "low"
+    # Non-reasoning models and models accepting no reasoning efforts always resolve to None.
+    assert gw.reasoning_effort(Purpose.gm_turn, mini) is None
+    assert gw.reasoning_effort(Purpose.gm_turn, search) is None
+
+    # Wire check: explicit reasoning_effort overrides global thinking=False on Responses, while gpt-4.1-mini omits it.
+    sent: list[dict] = []
+
+    def capture(request):
+        body = json.loads(request.content)
+        sent.append(body)
+        return responses_reply(body, "Done.")
+
+    gw_wire = make_gateway(
+        official_config(
+            models=models,
+            thinking=False,
+            reasoning_effort="low",
+            reasoning_efforts={Purpose.gm_turn: "high"},
+        ),
+        secrets=InMemorySecretsStore({"openai": "test-key"}),
+        transport=httpx.MockTransport(capture),
+    )
+    await run_metered(gw_wire, Purpose.gm_turn, "Go.", ctx=CallContext(model_override="openai:gpt-6-luna"))
+    await run_metered(gw_wire, Purpose.gm_turn, "Go.", ctx=CallContext(model_override="openai:gpt-4.1-mini"))
+    assert sent[0]["reasoning"]["effort"] == "high"
+    assert "reasoning" not in sent[1]
+
+
+async def test_reasoning_effort_is_never_forwarded_to_non_openai_providers(make_gateway):
+    sent: list[dict] = []
+
+    def handle(request):
+        body = json.loads(request.content)
+        sent.append(body)
+        if request.url.host == "api.anthropic.com":
+            return httpx.Response(
+                200,
+                json={
+                    "id": "msg_1",
+                    "type": "message",
+                    "role": "assistant",
+                    "model": body["model"],
+                    "content": [{"type": "text", "text": "Hi."}],
+                    "stop_reason": "end_turn",
+                    "stop_sequence": None,
+                    "usage": {"input_tokens": 10, "output_tokens": 2},
+                },
+            )
+        return chat_reply(body, {"content": "Hi."})
+
+    cfg = LlmConfig(
+        reasoning_effort="low",
+        reasoning_efforts={Purpose.gm_prep: "low", Purpose.gm_turn: "medium"},
+        providers={
+            "anthropic": ProviderConfig(kind="anthropic"),
+            "proxy": ProviderConfig(kind="openai_compatible", base_url="https://proxy.example/v1", local=False),
+        },
+        models={
+            "anthropic:claude-sonnet-5-5": ModelConfig(provider="anthropic", model="claude-sonnet-5-5"),
+            "proxy:gpt-6-luna": ModelConfig(provider="proxy", model="gpt-6-luna", tools=True),
+        },
+        slots=ModelDefaults(default="anthropic:claude-sonnet-5-5"),
+    )
+    gw = make_gateway(
+        cfg,
+        secrets=InMemorySecretsStore({"anthropic": "sk-ant-test", "proxy": "sk-proxy-test"}),
+        transport=httpx.MockTransport(handle),
+    )
+    await run_metered(
+        gw, Purpose.gm_prep, "Prep.", ctx=CallContext(model_override="anthropic:claude-sonnet-5-5"), max_tokens=64
+    )
+    await run_metered(gw, Purpose.gm_turn, "Turn.", ctx=CallContext(model_override="proxy:gpt-6-luna"))
+    assert len(sent) == 2
+    for body in sent:
+        assert "reasoning" not in body and "reasoning_effort" not in body and "openai_reasoning_effort" not in body
+    assert sent[0].get("thinking") is None

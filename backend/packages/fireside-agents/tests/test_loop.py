@@ -362,3 +362,152 @@ def test_a_session_keeps_the_run_prompt_without_its_ephemeral_tail():
     assert isinstance(kept[2], ModelRequest) and [p.content for p in kept[2].parts] == ["Your turn."]
     # Without an ephemeral prompt the run's messages are its session as they stand.
     assert _durable(run, bare) is run
+
+
+@pytest.mark.parametrize(
+    ("model_id", "purpose", "ephemeral", "existing_thread", "llm_kwargs", "expected_effort"),
+    [
+        ("openai:gpt-6-luna", "gm_prep", False, False, {}, "low"),
+        ("openai:gpt-6-luna", "gm_turn", False, False, {}, "medium"),
+        ("openai:gpt-6-luna", "gm_voice", True, True, {}, "medium"),
+        ("openai:gpt-6-luna", "seat_turn", False, False, {}, "none"),
+        ("openai:gpt-6.1-sol", "seat_turn", False, False, {}, "low"),
+        ("openai:gpt-6-luna", "gm_prep", False, True, {"reasoning_efforts": {"gm_prep": "high"}}, "high"),
+        ("openai:gpt-6-luna", "authoring_chat", False, False, {}, None),
+        ("openai:gpt-6-luna", "gm_prep", False, False, {"thinking": False}, None),
+        ("openai:gpt-4.1-mini", "gm_turn", False, False, {}, None),
+    ],
+    ids=[
+        "luna-gm-prep-low",
+        "luna-gm-turn-medium",
+        "luna-gm-voice-fork-medium",
+        "luna-seat-none",
+        "sol-seat-clamped-low",
+        "explicit-override-resume-high",
+        "non-play-omits-effort",
+        "thinking-bool-defers-codex",
+        "non-reasoning-model-omits-effort",
+    ],
+)
+async def test_codex_loop_forwards_resolved_reasoning_effort_or_omits_when_unset(
+    tmp_path, monkeypatch, model_id, purpose, ephemeral, existing_thread, llm_kwargs, expected_effort
+):
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+
+    from fireside_agents.loop import Conversation
+    from fireside_agents.loops import codex as codex_mod
+    from fireside_llm.config import LlmConfig, ModelConfig, ModelDefaults, ProviderConfig
+    from fireside_llm.models.catalog import ModelCatalog
+    from fireside_llm.purposes import as_purpose
+    from fireside_llm.routing import Router, RoutingPolicy
+    from fireside_llm._pai import openai_reasoning_effort
+    from fireside_models.llm import Purpose as LlmPurpose
+
+    rpc_calls: list[tuple[str, dict]] = []
+
+    class FakeServer:
+        cwd = str(tmp_path)
+
+        def __init__(self) -> None:
+            self._events = iter(
+                [
+                    {
+                        "method": "item/completed",
+                        "params": {"turnId": "turn_1", "item": {"type": "agentMessage", "text": "Done."}},
+                    },
+                    {"method": "turn/completed", "params": {"turn": {"id": "turn_1", "status": "completed"}}},
+                ]
+            )
+
+        async def rpc(self, method: str, **params: object) -> dict:
+            rpc_calls.append((method, dict(params)))
+            if method == "thread/list":
+                data = [{"id": "thr_parent", "name": params["searchTerm"]}] if existing_thread else []
+                return {"data": data}
+            if method in ("thread/start", "thread/resume", "thread/fork"):
+                return {"thread": {"id": "thr_1"}, "model": params["model"]}
+            if method == "turn/start":
+                return {"turn": {"id": "turn_1"}}
+            return {}
+
+        async def receive(self) -> dict:
+            return next(self._events)
+
+        async def send(self, **message: object) -> None:
+            pass
+
+    @asynccontextmanager
+    async def fake_server(model: str):
+        yield FakeServer()
+
+    monkeypatch.setattr(codex_mod, "_server", fake_server)
+
+    api_model = model_id.partition(":")[2]
+    efforts = {LlmPurpose(k): v for k, v in llm_kwargs.pop("reasoning_efforts", {}).items()}
+    llm_cfg = LlmConfig(
+        providers={"openai": ProviderConfig(kind="openai")},
+        models={model_id: ModelConfig(provider="openai", model=api_model, tools=True)},
+        slots=ModelDefaults(default=model_id),
+        reasoning_efforts=efforts,
+        **llm_kwargs,
+    )
+    catalog = ModelCatalog(llm_cfg, adapter_for=lambda _: None, has_key=lambda _: True, clock=FrozenClock())
+    router = Router(RoutingPolicy.from_config(llm_cfg), catalog)
+
+    class _NoopSlot:
+        async def __aenter__(self):
+            return None
+
+        async def __aexit__(self, *_):
+            return None
+
+    class _FakeLedger:
+        async def safe_record(self, _rec):
+            return None
+
+    gateway = SimpleNamespace(
+        config=llm_cfg,
+        router=router,
+        catalog=catalog,
+        clock=FrozenClock(),
+        secrets=SimpleNamespace(home=tmp_path),
+        limiter=SimpleNamespace(slot=lambda _p: _NoopSlot()),
+        ledger=_FakeLedger(),
+        require_tool_model=lambda mid: catalog.require(mid),
+        reasoning_effort=lambda p, s: openai_reasoning_effort(llm_cfg, as_purpose(p), s),
+    )
+
+    deps = TurnDeps(role="gm", ctx=CallContext(game_id="gam_1", seat_id="seat_1"), config=AgentsConfig())
+    request = LoopRequest(
+        purpose=purpose,
+        name=f"gm.{purpose}",
+        prompt="Run.",
+        instructions="You are the host.",
+        output_type=str,
+        tools=(),
+        harness=default_template("gm").harness,
+        ctx=CallContext(game_id="gam_1", seat_id="seat_1"),
+        deps=deps,
+        max_tool_calls=4,
+        ephemeral=ephemeral,
+    )
+    conv = Conversation(key="gam_1:gm") if existing_thread else None
+    result = await codex_mod.CodexLoop(gateway).agent(conv).run(request, LoopCapture())  # type: ignore[arg-type]
+    assert result.output == "Done."
+
+    open_method, open_params = next(
+        (m, p) for m, p in rpc_calls if m in ("thread/start", "thread/resume", "thread/fork")
+    )
+    _, turn_params = next((m, p) for m, p in rpc_calls if m == "turn/start")
+    if existing_thread:
+        assert open_method == ("thread/fork" if ephemeral else "thread/resume")
+    else:
+        assert open_method == "thread/start"
+
+    if expected_effort is None:
+        assert "config" not in open_params
+        assert "effort" not in turn_params
+    else:
+        assert open_params["config"] == {"model_reasoning_effort": expected_effort}
+        assert turn_params["effort"] == expected_effort

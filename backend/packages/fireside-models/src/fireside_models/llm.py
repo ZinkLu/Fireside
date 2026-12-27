@@ -26,6 +26,7 @@ class ModelAttribution(FrozenModel):
 
 Role = Literal["system", "user", "assistant"]
 Outcome = Literal["ok", "repaired", "failed", "cancelled"]
+ReasoningEffort = Literal["none", "low", "medium", "high", "xhigh", "max"]
 
 
 class Message(FrozenModel):
@@ -171,6 +172,7 @@ class ModelSpec(FrozenModel):
     local: bool = False
     info: ModelInfo | None = None
     thinking: bool | None = None
+    reasoning_effort: ReasoningEffort | None = None
     prompt_cache: bool | None = None
 
     @property

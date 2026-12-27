@@ -387,6 +387,57 @@ def test_config_rejects_removed_agent_loop(tmp_path):
     assert "agents.loop" in detail and "pydantic_ai" in detail and "codex" in detail
 
 
+@pytest.mark.parametrize(
+    ("yaml", "path"),
+    [
+        ("model: test\nllm:\n  reasoning_effort: minimal\n", "llm.reasoning_effort"),
+        ("model: test\nllm:\n  reasoning_efforts:\n    gm_prep: turbo\n", "llm.reasoning_efforts.gm_prep"),
+        (
+            "model: test\nllm:\n  reasoning_efforts:\n    unknown_purpose: low\n",
+            "llm.reasoning_efforts.unknown_purpose",
+        ),
+        (
+            "llm:\n  providers: {openai: {kind: openai}}\n"
+            "  models:\n    openai:gpt-6-luna: {provider: openai, model: gpt-6-luna, reasoning_effort: fastest}\n"
+            "  slots: {default: openai:gpt-6-luna}\n",
+            "llm.models.openai:gpt-6-luna.reasoning_effort",
+        ),
+    ],
+    ids=["global-invalid", "purpose-invalid-effort", "purpose-unknown", "model-invalid"],
+)
+def test_invalid_reasoning_effort_fails_at_load_with_path(tmp_path, yaml, path):
+    source = tmp_path / "config.yaml"
+    source.write_text(yaml, encoding="utf-8")
+    with pytest.raises(ValidationError) as caught:
+        load_settings([source], home=tmp_path)
+    assert path in str(caught.value.details)
+
+
+def test_valid_reasoning_effort_settings_load_across_global_model_and_purpose_levels(tmp_path):
+    source = tmp_path / "config.yaml"
+    source.write_text(
+        "llm:\n"
+        "  reasoning_effort: low\n"
+        "  reasoning_efforts:\n"
+        "    gm_turn: medium\n"
+        "    gm_prep: low\n"
+        "    channel_judge: none\n"
+        "  providers: {openai: {kind: openai}}\n"
+        "  models:\n"
+        "    openai:gpt-6-luna: {provider: openai, model: gpt-6-luna, reasoning_effort: high}\n"
+        "  slots: {default: openai:gpt-6-luna}\n",
+        encoding="utf-8",
+    )
+    config = load_settings([source], home=tmp_path)
+    assert config.llm.reasoning_effort == "low"
+    assert config.llm.reasoning_efforts == {
+        Purpose.gm_turn: "medium",
+        Purpose.gm_prep: "low",
+        Purpose.channel_judge: "none",
+    }
+    assert config.llm.models["openai:gpt-6-luna"].reasoning_effort == "high"
+
+
 def test_operational_configuration_routes_are_deleted(client):
     requests = [
         ("GET", "/settings/providers"),

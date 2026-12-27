@@ -84,7 +84,13 @@ async def test_reasoning_table_uses_native_tools_through_responses(bench, monkey
     name = (model or "openai:gpt-6.1-sol").split(":")[1]
     assert all(b["model"] == name for b in bodies)
     assert all(b["store"] is False and "previous_response_id" not in b for b in bodies)
-    assert all(b.get("reasoning", {}).get("effort") == REASONING_EFFORT[name][thinking] for b in bodies)
+    if thinking is None:
+        # Built-in play defaults: Director at low, Narrator and voice at medium, seats lightweight (none or clamped low).
+        seat_effort = "none" if name == "gpt-6-luna" else "low"
+        expected = ["low", "low", "medium", "medium", "medium", seat_effort]
+        assert [b.get("reasoning", {}).get("effort") for b in bodies] == expected
+    else:
+        assert all(b.get("reasoning", {}).get("effort") == REASONING_EFFORT[name][thinking] for b in bodies)
     assert read["input"][-1]["call_id"] == "call_read_doc" and "Mara" in read["input"][-1]["output"]
     assert handoff["input"][-1]["type"] == "function_call_output" and handoff["input"][-1]["call_id"] == "call_handoff"
     for follow_up in (read, handoff):
