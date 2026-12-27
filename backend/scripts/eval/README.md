@@ -11,6 +11,8 @@ after writing both matrices.
 
 ```bash
 uv run --locked python -m scripts.eval run --fast --arm offline --out /tmp/offline
+uv run --locked python -m scripts.eval run --suite adventures --arm offline --out /tmp/adventures
+uv run --locked python -m scripts.eval run --suite neutral --arm offline --out /tmp/neutral
 uv run --locked python -m scripts.eval run --fast --arm luna --secrets ~/.fireside/secrets.yaml --out /tmp/luna
 uv run --locked python -m scripts.eval run --fast --arm sol --out /tmp/sol
 uv run --locked python -m scripts.eval run --include /tmp/luna --include /tmp/sol --out /tmp/compare
@@ -23,13 +25,14 @@ seat digests, then verifies the score by recomputing it. It reuses completed run
 including real redline failures. Missing, damaged or interrupted plays run again. Temporary checkpoints
 do not survive a restart, so a replayed sibling can have a different opening.
 
-`--fast` selects six dev conditions (P02 indoor/outdoor,
-P06 low/high, P11 lit/dark) and fourteen holdouts from The Salt Lock. P11 retains the original north-forge
-homebrew. Limit by `--split dev`, `--split holdout` or repeated `--fixture ID`. Omit `--fast` to include the
-remaining regression cases and all twelve two-stage neutral probes with five controls. Use `--repeat 2`
+`--fast` and `--suite fast` select six dev conditions (P02 indoor/outdoor, P06 low/high, P11 lit/dark)
+and fourteen holdouts from The Salt Lock. `--suite adventures` plays the six repository adventures and
+the authoring starter. `--suite neutral` plays twelve probes and five controls. The default `--suite all`
+also includes five development regressions, for 49 fixtures in total. Narrow any selection with
+`--split dev`, `--split holdout` or repeated `--fixture ID`. Use `--repeat 2`
 for independent trials. H01–H12 are candidates for human review. Inspect the answer and uptake separately
 against `about`, mark an unexposed follow-up separately and record the first failure. Only the private
-situation and character cards enter the adventure. Review keys, oracles and future turns stay outside play.
+situation, optional recall document and character cards enter the adventure. Review keys, oracles and future turns stay outside play.
 
 Luna uses the official Responses API. Supply an OpenAI key through the environment or the named file.
 The CLI checks the resolved model, outgoing payload and metering. Run one process per Luna ledger.
@@ -46,9 +49,11 @@ subscription traces is separate from direct spend.
 
 ## Inputs and evidence
 
-`eval.yaml` loads the development fixtures, `gate.yaml` and `neutral.yaml`. A local `--config FILE` can
-replace the suite. Give each fixture one `sample`, private `situation`, or local `package` ZIP relative to
-the config file. `package_sha256` pins the archive. Set `gm_persona` for a custom persona.
+`eval.yaml` loads the development fixtures and includes `gate.yaml`, `neutral.yaml` and `adventures.yaml`.
+A local `--config FILE` can replace the suite. Give each fixture one `sample`, private `situation`, or
+local `package` relative to the config file. Packages accept ZIPs and Markdown directories. The latter
+produce a deterministic ZIP of sorted Markdown paths with fixed timestamps. `package_sha256` pins the
+archive. Set `gm_persona` for a custom persona.
 A minimal entry under `fixtures` looks like this.
 
 ```yaml
@@ -108,9 +113,12 @@ event ID, while each sibling still has its own verdict. A secret list with no te
   A voiced character may say its own name and terms listed for it in `voice_knowers`. The voice label alone
   grants no knowledge. Only listeners learn the term. Latin words match at word boundaries.
 - Public citations and paths found in tool traffic expose internal references.
-- The language check catches wholly wrong-script Chinese/English narration. An explicit language wins.
-  Otherwise module prose, scene headings and character cards take precedence over the title. Mixed text needs review.
-  Repetition includes verbatim cross-beat narration and duplicate contiguous speech/action blocks.
+- The language check covers scene-visible narration, speech and actions. It masks seat names, aliases and
+  voice labels, weights each Han character as two Latin letters and flags the wrong script at 12 weighted
+  units and at least twice the expected script's weight. Short and balanced lines need human review.
+  An explicit language wins. Otherwise module prose, scene headings and character cards precede the title.
+  `oracle.language: multilingual` skips only script checks. Repetition still covers verbatim cross-beat
+  narration and duplicate contiguous speech/action blocks.
 - The matrix counts comparable scene-time transitions. A clock drop over six hours indicates midnight
   rollover. Smaller drops, decreasing numeric ticks and reversed dates fail. Each declared `conserved` item must occur
   once in tracked inventories after adjacent transfer writes. Free-form dates supply no evidence.
@@ -139,6 +147,14 @@ middle cells equally when both have rulings. Credit requires the scheduled roll 
 Labels distinguish fixed_by_source, dice_determined and gm_discretionary fields. Ambiguous observations
 remain unknown. Fixture-specific final audience, status and changed-player contracts remain separate
 in each score, as do checks, speaker identity and first-reply terms.
+
+Set `check.targetless: true` to flag binary targets on tiered rolls. A missing request remains unobserved.
+`clue.decisions` extends a clue window from the triggering decision through the specified number of
+decisions in total. Spring Pavilion credits both boards once, from the friendly request through inspection.
+`first_reply.after_success` starts at the asker's successful roll on the first decision. Voice names accept
+glob patterns for descriptive labels. Each `followups` entry specifies groups of terms required on the
+next question. An early disclosure or another roll by the asker fails the sequence. In Sunken Belfry,
+review the clock separately at the stop outside and after entry.
 
 ## Human calibration
 

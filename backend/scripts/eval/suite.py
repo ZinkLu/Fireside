@@ -56,8 +56,9 @@ class Fixture:
     fork: str = ""
     prefix: int = 0
     situation: str = ""
+    recall: str = ""
     fast: bool = False
-    #: A local module archive instead of a sample, relative to the suite file.
+    #: A local module archive or Markdown source directory, relative to the suite file.
     package: Path | None = None
     package_sha256: str | None = None
     #: A constant face for each die size, independent of call order.
@@ -71,12 +72,22 @@ class Suite:
     fixtures: dict[str, Fixture]
     modules: dict[str, Oracle]
     archived: dict[str, Oracle]
+    groups: dict[str, set[str]]
 
 
 def _strings(value: Any, option: str) -> tuple[str, ...]:
     if not isinstance(value, list) or any(not isinstance(name, str) or not name.strip() for name in value):
         raise ValueError(f"{option} must be a list of non-blank strings")
     return tuple(value)
+
+
+def _mentions(mentions: Any) -> tuple[tuple[str, ...], ...]:
+    if not isinstance(mentions, list) or not mentions:
+        raise ValueError("first_reply.mentions requires at least one group of terms")
+    groups = tuple(_strings(group, "first_reply.mentions") for group in mentions)
+    if not all(groups):
+        raise ValueError("Each first_reply.mentions group needs at least one term")
+    return groups
 
 
 def _reply_oracle(value: Any) -> ReplyOracle:
@@ -86,12 +97,12 @@ def _reply_oracle(value: Any) -> ReplyOracle:
     voices = _strings(value.get("voices"), "first_reply.voices")
     if not isinstance(asker, str) or not asker.strip() or not voices:
         raise ValueError("first_reply requires an asker and at least one voice name")
-    if not isinstance(mentions, list) or not mentions:
-        raise ValueError("first_reply.mentions requires at least one group of terms")
-    groups = tuple(_strings(group, "first_reply.mentions") for group in mentions)
-    if not all(groups):
-        raise ValueError("Each first_reply.mentions group needs at least one term")
-    return ReplyOracle(asker.strip(), voices, groups)
+    followups = value.get("followups", [])
+    if not isinstance(followups, list):
+        raise ValueError("first_reply.followups must be a list of mention groups")
+    return ReplyOracle(
+        asker.strip(), voices, _mentions(mentions), value.get("after_success", False), tuple(map(_mentions, followups))
+    )
 
 
 def _oracle(raw: Json | None) -> Oracle:
@@ -106,6 +117,12 @@ def _oracle(raw: Json | None) -> Oracle:
         raise ValueError("changed_players must map attribute keys to lists of player names")
     if check and check.get("selection") not in (None, "none", "l", "h"):
         raise ValueError("check.selection must be none, l or h")
+    if check and check.get("targetless") and check.get("target") is not None:
+        raise ValueError("A targetless check cannot have a target")
+    if clue := raw.get("clue"):
+        span = clue.get("decisions", 1)
+        if type(span) is not int or span < 1:
+            raise ValueError("clue.decisions must be a positive integer")
     fork = raw.get("fork", {})
     if fork and fork.get("field") not in {"fixed_by_source", "dice_determined", "gm_discretionary"}:
         raise ValueError("A fork requires an outcome field tag")
@@ -129,6 +146,7 @@ def _oracle(raw: Json | None) -> Oracle:
             seat=check["seat"],
             formula=check.get("formula"),
             target=check.get("target"),
+            targetless=check.get("targetless", False),
             comparator=check.get("comparator"),
             selection=check.get("selection"),
             exclude_sides=tuple(check.get("exclude_sides", ())),
@@ -175,11 +193,13 @@ def _steps(spec: Json) -> tuple[Json, ...]:
 def load_suite(path: Path = CONFIG) -> Suite:
     raw = yaml.safe_load(path.read_text(encoding="utf-8"))
     specs = raw.get("fixtures") or {}
+    groups = {}
     for file in raw.get("includes", []):
         extra = yaml.safe_load((path.parent / file).read_bytes())
         if specs.keys() & extra.keys():
             raise ValueError("Duplicate fixture ID")
         specs.update(extra)
+        groups.setdefault(Path(file).stem, set()).update(extra)
     fixtures = {}
     forks = {}
     for fid, spec in specs.items():
@@ -188,6 +208,7 @@ def load_suite(path: Path = CONFIG) -> Suite:
             about=str(spec.get("about") or ""),
             sample=spec.get("sample"),
             situation=spec.get("situation", ""),
+            recall=spec.get("recall", ""),
             package=path.parent / spec["package"] if spec.get("package") else None,
             package_sha256=spec.get("package_sha256"),
             humans=tuple(spec.get("humans") or ()),
@@ -207,6 +228,8 @@ def load_suite(path: Path = CONFIG) -> Suite:
             raise ValueError(f"Fixture {fid}: specify one adventure source")
         if fixture.package_sha256 is not None and not fixture.package:
             raise ValueError(f"Fixture {fid}: package_sha256 requires a package")
+        if fixture.recall and not fixture.situation:
+            raise ValueError(f"Fixture {fid}: recall requires a situation")
         if fixture.fixed_faces and fixture.dice:
             raise ValueError(f"Fixture {fid}: choose either dice or fixed_faces")
         if type(fixture.public_seed) is not int:
@@ -217,6 +240,7 @@ def load_suite(path: Path = CONFIG) -> Suite:
                 fixture.sample,
                 fixture.package,
                 fixture.situation,
+                fixture.recall,
                 fixture.humans,
                 fixture.gm_persona,
                 fixture.prefix,
@@ -227,11 +251,14 @@ def load_suite(path: Path = CONFIG) -> Suite:
             if forks.setdefault(fixture.fork, state) != state or not 0 <= fixture.prefix < len(fixture.steps):
                 raise ValueError(f"Fixture {fid}: inconsistent fork prefix")
         fixtures[str(fid)] = fixture
+    groups["fast"] = {fid for fid, fixture in fixtures.items() if fixture.fast}
+    groups["all"] = set(fixtures)
     return Suite(
         dict(raw.get("arms") or {}),
         fixtures,
         {title: _oracle(spec) for title, spec in raw.get("modules", {}).items()},
         {name: _oracle(spec) for name, spec in raw.get("archived", {}).items()},
+        groups,
     )
 
 
@@ -457,17 +484,35 @@ def _scenario(fixture: Fixture) -> bytes:
     with zipfile.ZipFile(data, "w") as archive:
         archive.writestr("module.md", "---\ntitle: Harbor District\n---\n")
         archive.writestr("Opening.md", "---\ntype: text\n---\n" + fixture.situation)
+        if fixture.recall:
+            archive.writestr("Recall.md", "---\ntype: text\n---\n" + fixture.recall)
         for name in fixture.humans:
             archive.writestr(f"{name}.md", "---\ntype: character\nmeta: {seat: player}\n---\nA local traveler.")
     return data.getvalue()
+
+
+def _markdown_archive(folder: Path, limit: int) -> bytes:
+    """Build a reproducible, timestamp-independent ZIP directly from the authoring starter."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for source in sorted(folder.rglob("*.md")):
+            if source.is_symlink() or not source.is_file():
+                raise PackageError(f"Expected a regular Markdown file: {source}")
+            if buffer.tell() + source.stat().st_size > limit:
+                raise PackageError(f"Module archive exceeds the size limit: {folder}")
+            archive.writestr(zipfile.ZipInfo(source.relative_to(folder).as_posix()), source.read_bytes())
+    return buffer.getvalue()
 
 
 def _read_package(path: Path, expected: str | None) -> tuple[bytes, str]:
     from fireside_authoring.service.packages import MAX_PACKAGE_BYTES
 
     try:
-        with path.open("rb") as archive:
-            data = archive.read(MAX_PACKAGE_BYTES + 1)
+        if path.is_dir():
+            data = _markdown_archive(path, MAX_PACKAGE_BYTES)
+        else:
+            with path.open("rb") as archive:
+                data = archive.read(MAX_PACKAGE_BYTES + 1)
     except OSError as error:
         raise PackageError(f"Cannot read module archive: {error}") from error
     if len(data) > MAX_PACKAGE_BYTES:

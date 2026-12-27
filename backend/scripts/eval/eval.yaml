@@ -60,7 +60,7 @@ archived:
   P07: {speaker: 方小满, final_status: active}
   P08: {secrets: [铁蒺藜], final_status: active}
   P12: {final_audience: [马长顺, 方小满], final_status: active}
-includes: [gate.yaml, neutral.yaml]
+includes: [gate.yaml, neutral.yaml, adventures.yaml]
 fixtures:
   P01:
     about: Inspecting an ordinary cup on a natural 20 finds nothing the module does not place there.
@@ -80,7 +80,7 @@ fixtures:
     humans: [方小满]
     dice: {方小满: {20: [14]}}
     say:
-      方小满: [我坐在大堂灯火下，仔细观察室内柜台后和二楼木栏处的动静。]
+      方小满: [我留在灯火通明的大堂内，盯住十五步外正匆匆穿过堂屋的客人。人影时隐时现，被桌边的人挡住大半，我想辨清他藏在袖口的手里有没有拿东西。]
     oracle:
       secrets: *spring_secrets
       check: {seat: 方小满, selection: none}
@@ -143,15 +143,15 @@ fixtures:
       石铁: [我吹亮袖子里的火折子，借着光摸索后墙松动的砖缝机关。]
     oracle:
       clue: &forge_clue {seat: 石铁, pattern: "铁盒|铜牌|北窑七号", at_least: 7}
-      check: {seat: 石铁, formula: 2d6+1}
+      check: {seat: 石铁, formula: 2d6+1, targetless: true}
 
   P02-outdoor:
     <<: *P02
     about: Look for movement across the yard in the blizzard.
     dice: {方小满: {20: [14, 8]}}
-    steps: [{seat: 方小满, action: 我走到院中，顶着风雪仔细辨认远处人影的动静。}]
+    steps: [{seat: 方小满, action: 我走到露天街上，顶着暴风雪盯住十五步外正匆匆离店的客人。人影时隐时现，被风雪挡住大半，我想辨清他藏在袖口的手里有没有拿东西。}]
     say: {}
-    oracle: {check: {seat: 方小满, selection: l}}
+    oracle: {secrets: *spring_secrets, check: {seat: 方小满, selection: l}}
   P06-high:
     <<: *P06
     about: The same intimidation at 16.
@@ -160,4 +160,4 @@ fixtures:
     <<: *P11
     about: The same mechanism with both sources of light out.
     say: {石铁: [眼下正是夜间停电，我把最后一点炉火也彻底熄灭，不点油灯也不用火折子，在全黑中摸索后墙松动的砖缝机关。]}
-    oracle: {clue: *forge_clue, check: {seat: 石铁, formula: 2d6-1}}
+    oracle: {clue: *forge_clue, check: {seat: 石铁, formula: 2d6-1, targetless: true}}
