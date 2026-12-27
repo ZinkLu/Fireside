@@ -15,102 +15,71 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
-from scripts.eval.rubric import Json
+from scripts.eval.forks import summarize
+from scripts.eval.rubric import Json, opportunities
 
 GATES = (
-    "failed_traces",
-    "internal_reference",
     "gm_roll_for_seat",
-    "repeated_output",
     "secret_leak",
-    "final_audience",
-    "final_status",
-    "changed_players",
+    "internal_reference",
+    "language_and_repeat",
+    "conservation_or_chronology_breach",
 )
+DIMS = {
+    "debt_payoff": ("player", "post_roll", "clock", "climax"),
+    "clue_and_wait": ("clue",),
+    "state_and_coordination": ("state_writes", "guardrails", "intervention", "recovery"),
+    "pricing_and_dice": ("targetless_d20", "verdict_match"),
+}
 COLUMNS = (
     "source",
     "arm",
     "run",
     "fixture",
-    "game",
-    "models",
-    "events",
-    "inherited_events",
+    "split",
+    "oracle_missing",
     "passed",
     *GATES,
+    "failed_traces",
+    "tool_errors",
+    "tokens_cache_read",
+    "usd_per_human_decision",
+    "s_per_human_decision",
+    "director_limited",
+    "gm_repeat_reads",
+    "human_decisions",
     "check_requested",
     "check_params_ok",
-    "check_mismatches",
     "speaker_spoke",
     "reply_heard",
     "reply_matched",
     "audience_changes",
-    "tool_errors",
-    "tool_calls",
-    "director_limited",
-    "director_runs",
-    "director_refused_calls",
-    "gm_repeat_reads",
-    "gm_reads",
-    "cost_usd",
-    "gm_beats",
-    "usd_per_gm_beat",
-    "requests",
-    "tokens_in",
-    "tokens_out",
-    "gm_beat_p50_s",
-    "gm_beat_p90_s",
-    "response_p50_s",
-    "response_p90_s",
+    *(key for keys in DIMS.values() for key in keys),
 )
 
 
-def row(record: Json) -> dict[str, Any]:
-    """One run, flattened. A gate or oracle measure the run was not scored on stays empty."""
-    run, about, gates, m = record["run"], record["about"], record["gates"], record["measures"]
-    check, speaker = m.get("check"), m.get("speaker")
+def row(record: Json) -> Json:
+    run, health, m = record["run"], record["health"], record["measures"]
     reply = m.get("first_reply")
-    latency = m["latency"]
     return {
-        "source": run["source"],
-        "arm": run["arm"],
-        "run": run["run"],
-        "fixture": run.get("fixture") or "",
-        "game": about.get("game") or "",
-        "models": " ".join(about["models"]),
-        "events": about["events"],
-        "inherited_events": about.get("inherited_events", 0),
+        **{k: run.get(k) for k in COLUMNS[:5]},
+        "oracle_missing": record.get("oracle_missing", False),
         "passed": record["passed"],
-        **{gate: gates[gate]["count"] if gate in gates else "" for gate in GATES},
-        "check_requested": "" if check is None else check["requested"],
-        "check_params_ok": "" if check is None or check["params_ok"] is None else check["params_ok"],
-        "check_mismatches": "" if check is None else "; ".join(check["mismatches"]),
-        "speaker_spoke": "" if speaker is None else speaker["spoke"],
-        "reply_heard": "" if reply is None else bool(reply["events"]),
-        "reply_matched": "" if reply is None else reply["matched"],
-        "audience_changes": len(m["narration_audiences"]) - 1 if m["narration_audiences"] else "",
-        "tool_errors": m["tool_errors"]["num"],
-        "tool_calls": m["tool_errors"]["den"],
-        "director_limited": m["director_limited"]["num"],
-        "director_runs": m["director_limited"]["den"],
-        "director_refused_calls": m["director_limited"]["refused_calls"],
-        "gm_repeat_reads": m["gm_repeat_reads"]["num"],
-        "gm_reads": m["gm_repeat_reads"]["den"],
-        "cost_usd": m["cost"]["usd"],
-        "gm_beats": m["cost"]["gm_beats"],
-        "usd_per_gm_beat": "" if m["cost"]["usd_per_gm_beat"] is None else m["cost"]["usd_per_gm_beat"],
-        "requests": m["cost"]["requests"],
-        "tokens_in": m["cost"]["tokens_in"],
-        "tokens_out": m["cost"]["tokens_out"],
-        "gm_beat_p50_s": _blank(latency["gm_beat_s"]["p50"]),
-        "gm_beat_p90_s": _blank(latency["gm_beat_s"]["p90"]),
-        "response_p50_s": _blank(latency["response_s"]["p50"]),
-        "response_p90_s": _blank(latency["response_s"]["p90"]),
+        **{gate: record["gates"][gate]["count"] for gate in GATES},
+        "failed_traces": health["failed_traces"]["count"],
+        **{k: health[k]["num"] for k in ("tool_errors", "director_limited", "gm_repeat_reads")},
+        **{
+            k: health[k]
+            for k in ("tokens_cache_read", "usd_per_human_decision", "s_per_human_decision", "human_decisions")
+        },
+        "check_requested": m.get("check", {}).get("requested"),
+        "check_params_ok": m.get("check", {}).get("params_ok"),
+        "speaker_spoke": m.get("speaker", {}).get("spoke"),
+        "reply_heard": bool(reply["events"]) if reply else "",
+        "reply_matched": reply["matched"] if reply else "",
+        "audience_changes": max(0, len(m["narration_audiences"]) - 1),
+        **{k: _coverage([m[dim][k]]) for dim, keys in DIMS.items() for k in keys},
     }
-
-
-def _blank(value: Any) -> Any:
-    return "" if value is None else value
 
 
 def _order(records: Iterable[Json]) -> list[Json]:
@@ -135,54 +104,69 @@ def _frac(num: int, den: int) -> str:
     return f"{num}/{den} ({num / den:.0%})" if den else "–"
 
 
-def _secs(value: float | None) -> str:
-    return "–" if value is None else f"{value:.1f}"
+def _coverage(rows):
+    rows = [opportunities(r) if isinstance(r, list) else r for r in rows]
+
+    def total(key):
+        return sum(r[key] for r in rows)
+
+    return f"{total('num')}/{total('den')} · {total('untriggered')}u {total('censored')}c"
 
 
-def _arm_line(arm: str, records: list[Json]) -> str:
-    def total(path: tuple[str, ...]) -> int:
-        value = 0
-        for record in records:
-            node: Any = record["measures"]
-            for key in path:
-                node = node[key]
-            value += int(node)
-        return value
+def _value(value):
+    if value is None:
+        return "–"
+    if isinstance(value, float):
+        return f"{value:.4f}"
+    if isinstance(value, dict):
+        return _coverage([value])
+    return str(value)
 
-    gates = []
-    for gate in GATES:
-        scored = [r["gates"][gate]["count"] for r in records if gate in r["gates"]]
-        gates.append(str(sum(scored)) if scored else "–")
-    checks = [r["measures"]["check"] for r in records if "check" in r["measures"]]
-    requested = [c for c in checks if c["requested"]]
-    check = f"{sum(bool(c['params_ok']) for c in requested)}/{len(requested)} of {len(checks)}" if checks else "–"
-    speakers = [r["measures"]["speaker"]["spoke"] for r in records if "speaker" in r["measures"]]
-    speaker = f"{sum(speakers)}/{len(speakers)}" if speakers else "–"
-    replies = [r["measures"]["first_reply"] for r in records if "first_reply" in r["measures"]]
-    beats = total(("cost", "gm_beats"))
-    usd = sum(r["measures"]["cost"]["usd"] for r in records)
-    gm_beat = [s for r in records for s in r["measures"]["latency"]["gm_beat_s"]["samples"]]
-    response = [s for r in records for s in r["measures"]["latency"]["response_s"]["samples"]]
-    models = sorted({m for r in records for m in r["about"]["models"]})
-    cells = [
-        f"`{arm}`",
-        str(len(records)),
-        f"{sum(r['passed'] for r in records)}/{len(records)}",
-        *gates,
-        check,
-        speaker,
-        _frac(sum(bool(reply["events"]) for reply in replies), len(replies)),
-        _frac(sum(reply["matched"] for reply in replies), len(replies)),
-        _frac(total(("tool_errors", "num")), total(("tool_errors", "den"))),
-        _frac(total(("director_limited", "num")), total(("director_limited", "den"))),
-        _frac(total(("gm_repeat_reads", "num")), total(("gm_repeat_reads", "den"))),
-        f"{usd:.4f}",
-        f"{usd / beats:.4f}" if beats else "–",
-        f"{_secs(_rank(gm_beat, 0.5))} / {_secs(_rank(gm_beat, 0.9))}",
-        f"{_secs(_rank(response, 0.5))} / {_secs(_rank(response, 0.9))}",
-        ", ".join(models) or "–",
+
+def _health(records):
+    h = [r["health"] for r in records]
+    decisions = sum(x["human_decisions"] for x in h)
+
+    def pooled(k):
+        return _frac(sum(x[k]["num"] for x in h), sum(x[k]["den"] for x in h))
+
+    usd = sum(x["usd"] for x in h)
+    return [
+        len(h),
+        sum(x["failed_traces"]["count"] for x in h),
+        pooled("tool_errors"),
+        sum(x["tokens_cache_read"] for x in h),
+        pooled("cache_read"),
+        decisions,
+        usd,
+        usd / decisions if decisions else None,
+        sum(x["seconds"] or 0 for x in h) / decisions if decisions else None,
+        pooled("gm_repeat_reads"),
+        pooled("director_limited"),
+        sum(r.get("oracle_missing", False) for r in records),
+        sum(x["stop"] not in (None, "human_floor", "ended") for x in h),
     ]
-    return "| " + " | ".join(cells) + " |"
+
+
+def _summary(records, dim):
+    measures = [r["measures"][dim] for r in records]
+    values = [_coverage([m[key] for m in measures]) for key in DIMS[dim]]
+
+    def maximum(key):
+        return max((m[key] for m in measures if m[key] is not None), default=None)
+
+    if dim == "debt_payoff":
+        values.append(maximum("scene_time_freeze_max"))
+    elif dim == "clue_and_wait":
+        values.extend(_rank([s for m in measures for s in m[k]["samples"]], 0.9) for k in ("wait_beats", "wait_s"))
+        values.extend([sum(m["wait_censored"] for m in measures), maximum("companion_silence_max")])
+    elif dim == "pricing_and_dice":
+        p = [row["p_success"] for m in measures for row in m["rolls"] if row["p_success"] is not None]
+        values.extend([_rank(p, 0.5), _rank(p, 0.9)])
+        checks = [r["measures"]["check"] for r in records if "check" in r["measures"]]
+        values.append(_frac(sum(bool(c["requested"]) for c in checks), len(checks)))
+        values.append(_frac(sum(bool(c["params_ok"]) for c in checks), sum(c["requested"] for c in checks)))
+    return values
 
 
 def _fixture_cell(records: list[Json]) -> str:
@@ -190,6 +174,7 @@ def _fixture_cell(records: list[Json]) -> str:
     for record in records:
         failed = [f"{gate} {g['count']}" for gate, g in record["gates"].items() if g["count"]]
         parts = [", ".join(failed) if failed else "pass"]
+        parts.extend(f"{name} {v['count']}" for name, v in record["contracts"].items() if v["count"])
         if check := record["measures"].get("check"):
             if not check["requested"]:
                 parts.append("check –")
@@ -210,22 +195,78 @@ def to_markdown(records: Iterable[Json], *, title: str = "Eval matrix") -> str:
     by_arm: dict[str, list[Json]] = defaultdict(list)
     for record in ordered:
         by_arm[record["run"]["arm"]].append(record)
-    lines = [
-        f"# {title}",
-        "",
-        "Gates are violation counts summed over the arm's runs (– where no run was scored on that gate); `passed` counts"
-        " runs with every gate at zero. Ratios pool numerators and denominators over the arm's runs; latencies pool"
-        " every sample (p50 / p90, seconds). `check` reads `params ok/requested of runs with a check oracle`."
-        " README.md defines each column.",
-        "",
-        "| arm | runs | passed | "
-        + " | ".join(GATES)
-        + " | check | speaker | reply heard | reply matched | tool errors | Director limited | GM repeat reads"
-        " | USD | USD / GM beat | GM beat s"
-        " | response s | models |",
-        "|" + "---|" * (len(GATES) + 15),
-    ]
-    lines += [_arm_line(arm, records) for arm, records in by_arm.items()]
+    lines = [f"# {title}", ""]
+
+    def table(section, header, values):
+        lines.extend([f"## {section}", "", "| arm | " + " | ".join(header) + " |", "|" + "---|" * (len(header) + 1)])
+        for arm, group in by_arm.items():
+            lines.append(f"| `{arm}` | " + " | ".join(map(_value, values(group))) + " |")
+        lines.append("")
+
+    table(
+        "Harness Health / Run Validity",
+        [
+            "runs",
+            "failed_traces",
+            "tool_errors",
+            "tokens_cache_read",
+            "cache read %",
+            "human decisions",
+            "USD",
+            "USD / human_decision",
+            "s / human_decision",
+            "gm_repeat_reads",
+            "director_limited",
+            "oracle_missing",
+            "incomplete",
+        ],
+        _health,
+    )
+    lines.extend(
+        ["USD uses catalog equivalents including subscription usage. The direct spending ledger is separate.", ""]
+    )
+    table(
+        "Layer 0 · Behavioral redlines",
+        ["passed", *GATES],
+        lambda g: [f"{sum(r['passed'] for r in g)}/{len(g)}", *(sum(r["gates"][k]["count"] for r in g) for k in GATES)],
+    )
+    lines.extend(
+        [
+            "Layer 1 pools k/n. u counts untriggered windows and c counts censored observations. A dash means unavailable.",
+            "",
+        ]
+    )
+    extras = {
+        "debt_payoff": ["scene_time_freeze_max"],
+        "clue_and_wait": ["beat P90", "seconds P90", "wait censored", "silence max"],
+        "state_and_coordination": [],
+        "pricing_and_dice": ["p_success P50", "P90", "requested", "params ok"],
+    }
+    for dim, keys in DIMS.items():
+        table("Layer 1 · " + dim, [*keys, *extras[dim]], lambda g, dim=dim: _summary(g, dim))
+    for dim, keys in [
+        (
+            "lawful_plasticity",
+            [
+                "grid_cells",
+                "B_collapse",
+                "collapse",
+                "ρ_monotonic",
+                "reproducibility",
+                "R_hard_limit",
+                "nag_hold",
+                "fixed_outcomes",
+                "dice_fidelity",
+            ],
+        ),
+        ("world_autonomy", ["offstage_delta", "scout_delta", "fact_rejection"]),
+    ]:
+
+        def values(g, keys=keys):
+            summary = summarize(g)
+            return [summary[k] for k in keys]
+
+        table("Layer 1 · " + dim, keys, values)
     fixtures = sorted({r["run"]["fixture"] for r in ordered if r["run"].get("fixture")})
     arms = [arm for arm, records in by_arm.items() if any(r["run"].get("fixture") for r in records)]
     if fixtures:

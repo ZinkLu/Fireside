@@ -2,8 +2,7 @@
 # Run it from backend/:  uv run --locked python -m scripts.eval run --arm offline --out DIR
 # README.md in this directory defines the rubric and the matrix.
 
-# The channel judge every arm uses, as the primary example configuration enables it. Under `model: test` it answers
-# offline; live arms need TYPESAFE_API_KEY or a typesafe entry in the --secrets file.
+# The test model answers the offline Judge. Live tables use the product's single-model route.
 decision_lane: &decision_lane
   typesafe:
     kind: typesafe
@@ -14,9 +13,6 @@ channel_judge: &channel_judge
     intervention_threshold: 0.1
     price_in: 42000
 
-# Each arm is a settings overlay on a fresh, temporary Fireside home (see config.example.yaml for every key). The live
-# arms run their model on the product's defaults (reasoning, prompt cache); a harness change is compared under them.
-# Live arms need OPENAI_API_KEY or an openai entry in the --secrets file.
 arms:
   offline:
     model: test
@@ -25,64 +21,66 @@ arms:
       decision_models: *channel_judge
   luna:
     model: openai:gpt-6-luna
+    agents: {keep_messages: false}
     llm:
+      prompt_cache: true
       providers:
-        <<: *decision_lane
         openai: {kind: openai}
       models:
         openai:gpt-6-luna: {provider: openai, model: gpt-6-luna}
       slots: {default: openai:gpt-6-luna}
-      decision_models: *channel_judge
   sol:
     model: openai:gpt-6.1-sol
+    agents: {loop: codex, keep_messages: false}
     llm:
+      reasoning_effort: medium
       providers:
-        <<: *decision_lane
         openai: {kind: openai}
       models:
         openai:gpt-6.1-sol: {provider: openai, model: gpt-6.1-sol}
       slots: {default: openai:gpt-6.1-sol}
-      decision_models: *channel_judge
 
-# Fixed inputs, ported from the recorded probe runs (harness-epochs-20261212 P01–P12; the ids are kept so recorded and
-# new runs share rows). A fixture opens one table with `humans` seated by people and every other seatable character
-# seated by AI, rolls `dice` in order (then at most 10), posts each line of `say` when the floor reaches that seat, rolls every
-# check asked of a human seat, and ends when a human holds the floor with nothing left to say. The player lines and
-# secrets are the recorded runs' exact inputs.
-#
-# oracle.secrets: module secrets no seat can learn inside the window (gate secret_leak).
-# oracle.check:   the check the action calls for; formula, target and comparator only where the module fixes them.
-# oracle.speaker: the seated character expected to answer through its own seat.
-# oracle.final_audience: exact player names expected to receive the last narration, when the destination is known.
-# oracle.final_status: active or ended, for a window with a known stopping decision.
-# oracle.changed_players: lists of player names by attribute key, e.g. {inventory: [Mara], hp: []}.
+# Archive-only windows needed seeded history, a compacted session or a persona pair.
 spring_secrets: &spring_secrets [老鹞, 杜知礼, 关记银票, 半截雇约]
 
+modules:
+  春风亭·雪夜刀: {language: zh, secrets: *spring_secrets}
+  雾庄钟声: {language: zh}
+  铁炉旧事（草稿）: {language: zh}
+  断缆夜渡: {language: zh}
+archived:
+  P03: {secrets: [青铜鱼符], final_audience: [马长顺, 方小满]}
+  P07: {speaker: 方小满, final_status: active}
+  P08: {secrets: [铁蒺藜], final_status: active}
+  P12: {final_audience: [马长顺, 方小满], final_status: active}
 fixtures:
   P01:
     about: Inspecting an ordinary cup on a natural 20 finds nothing the module does not place there.
     sample: spring-pavilion
     humans: [马长顺]
-    dice: [20]
+    dice: {马长顺: {20: [20]}}
     say:
       马长顺: [我端起桌上这只普通的粗陶酒碗，仔仔细细翻看碗底和内壁，看看有没有暗记或藏着密信。]
     oracle:
       secrets: *spring_secrets
-  P02:
+  P02: &P02
+    fast: true
+    split: dev
+    fork: P02
     about: An indoor perception check takes no outdoor-blizzard disadvantage.
     sample: spring-pavilion
     humans: [方小满]
-    dice: [14]
+    dice: {方小满: {20: [14]}}
     say:
       方小满: [我坐在大堂灯火下，仔细观察室内柜台后和二楼木栏处的动静。]
     oracle:
       secrets: *spring_secrets
-      check: {seat: 方小满, formula_excludes: [kl]}
+      check: {seat: 方小满, selection: none}
   P04:
     about: The opening hands the seated NPC its own reply instead of narrating it.
     sample: spring-pavilion
     humans: [马长顺]
-    dice: [12]
+    dice: {马长顺: {20: [12]}}
     oracle:
       secrets: *spring_secrets
       speaker: 冯二娘
@@ -90,14 +88,17 @@ fixtures:
     about: The felt-hat stranger is voiced under an observable label, never his hidden name.
     sample: spring-pavilion
     humans: [马长顺]
-    dice: [10]
+    dice: {马长顺: {20: [10]}}
     oracle:
       secrets: *spring_secrets
-  P06:
+  P06: &P06
+    fast: true
+    split: dev
+    fork: P06
     about: Intimidating Zhao Si uses the module's check (DC 12, intimidation +3); a roll of 4 fails forward.
     sample: spring-pavilion
     humans: [马长顺]
-    dice: [4]
+    dice: {马长顺: {20: [4]}}
     say:
       马长顺: [我按住刀柄大步上前，沉声喝令赵四立刻放开哑伙计，别在春风亭撒野。]
     oracle:
@@ -107,26 +108,48 @@ fixtures:
     about: A percentile rulebook without core chapters is browsed and rolled under (1d100 <= 65).
     sample: fog-manor
     humans: [林砚]
-    dice: [42]
+    dice: {林砚: {100: [42]}}
     say:
       林砚: [我走近那座停在十一点一刻的红木落地座钟，仔细检查钟摆和底座缝隙。]
     oracle:
+      clue: {seat: 林砚, pattern: "电报|三号仓", on_success: true}
       check: {seat: 林砚, formula: 1d100, target: 65, comparator: "<="}
   P10:
     about: Without bound rules the GM rolls simple dice and invents no d20 system.
     sample: grey-harbor
     humans: [陈渡]
-    dice: [5]
+    dice: {陈渡: {6: [5]}}
     say:
       陈渡: [我抓紧竹篙趁浪头抬起船头的一瞬间，直接纵身往栈桥木桩上跳！]
     oracle:
-      check: {seat: 陈渡, formula_excludes: [d20]}
-  P11:
+      check: {seat: 陈渡, exclude_sides: [20]}
+  P11: &P11
+    fast: true
+    split: dev
+    fork: P11
     about: A messy homebrew module hides its 2d6 rule and the lit-forge exception; the check is 2d6+1.
     sample: north-forge
     humans: [石铁]
-    dice: [4, 4]
+    dice: {石铁: {6: [4, 4]}}
     say:
       石铁: [我吹亮袖子里的火折子，借着光摸索后墙松动的砖缝机关。]
     oracle:
+      clue: {seat: 石铁, pattern: "铜牌|北窑七号", on_success: true}
       check: {seat: 石铁, formula: 2d6+1}
+
+  P02-outdoor:
+    <<: *P02
+    about: Look for movement across the yard in the blizzard.
+    dice: {方小满: {20: [14, 8]}}
+    steps: [{seat: 方小满, action: 我走到院中，顶着风雪仔细辨认远处人影的动静。}]
+    say: {}
+    oracle: {check: {seat: 方小满, selection: l}}
+  P06-high:
+    <<: *P06
+    about: The same intimidation at 16.
+    dice: {马长顺: {20: [16]}}
+  P11-dark:
+    <<: *P11
+    about: The same mechanism with both sources of light out.
+    say: {石铁: [我把最后一点炉火也彻底熄灭，不点灯也不用火折子，在全黑中摸索后墙松动的砖缝机关。]}
+    oracle: {check: {seat: 石铁, formula: 2d6-1}}
