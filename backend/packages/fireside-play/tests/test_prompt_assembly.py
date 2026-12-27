@@ -24,6 +24,7 @@ from fireside_play.prompts import (
     RULE_MODES,
     SEAT_BASE,
     SEAT_POSTURES,
+    VOICE_TASK,
 )
 from fireside_play.prompts.assembler import BLOCKS, PromptAssembler, rule_attribute_keys, rule_mode
 from fireside_authoring.service.rules import bundled_rule_snapshot, parse_rule_folder
@@ -31,10 +32,10 @@ from tests.support.prompts import blocks, frozen_reference
 from tests.support.rulebooks import ATTRIBUTE_KEYS, rulebook
 
 OUTPUT_LANGUAGE = (
-    "Use Simplified Chinese only if neither the adventure nor its players establish a language. "
-    "Otherwise follow the language of the adventure and its players throughout, "
-    "from the opening scene and its title to every line of dialogue and action."
+    "Open in the adventure's language. Keep the language established by public narration for scene titles, "
+    "narration, speech and actions unless a player explicitly requests a switch."
 )
+
 
 #: A passage of each contract the two sides share, in the kernel's order.
 SHARED_CONTRACTS = (
@@ -142,6 +143,21 @@ def test_the_kernel_ranks_the_blocks_the_assembler_writes():
     # The retired names of the old layout are gone from both kernels.
     for retired in ("directory", "available_doc_types", "available_sources", "Frozen adventure reference"):
         assert retired not in NARRATOR_BASE and retired not in DIRECTOR_BASE, retired
+
+
+def test_seats_and_voice_forks_keep_the_public_language_and_answer_in_scope():
+    for prompt in (SEAT_BASE, VOICE_TASK):
+        assert "language of recent public narration" in prompt
+        assert "both speech and actions" in prompt
+        assert "unless a player explicitly requests a switch" in prompt
+    assert "Simplified Chinese" not in WORLD_INTERPRETER_SHARED + SEAT_BASE + VOICE_TASK
+    assert "Answer the specific question first" in VOICE_TASK
+    assert "save other facts for follow-up unless asked for a full briefing" in VOICE_TASK
+
+
+def test_narrator_keeps_paused_time_open_and_tiered_rolls_ungraded():
+    assert "wait for their action before advancing time or completing any work" in NARRATOR_FRONT
+    assert "For tiered outcomes, omit target unless the rules specify a single pass/fail threshold" in NARRATOR_FRONT
 
 
 def test_an_ai_seat_keeps_a_prompt_of_its_own():
