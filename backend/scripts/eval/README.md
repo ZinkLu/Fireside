@@ -103,7 +103,7 @@ observation contributes c. Neither increases k or n. Percentiles pool samples.
 | state_and_coordination | Declared mechanical cues matched to committed set_doc receipts and state events, exact carryover of the first Director guardrails section, substantive effects and ordered paused queue recovery after a private intervention. |
 | pricing_and_dice | Exact finite success probabilities over signed dice and keep pools, targetless d20 share outside marked combat, stored verdict against total and target, requested checks and semantic parameter matches. Selection is l, h or none. |
 | lawful_plasticity | Slate rulings for three leverage levels at d6 faces 2 and 6, repeat agreement, absurd/high refusal, three consecutive refusals and automatic signed-writ outcomes without a roll. |
-| world_autonomy | Late minus early tower observations, escaped minus captured blue pennants and refusal of invented kinship. |
+| world_autonomy | Late minus early visible tower locations, escaped minus captured blue pennants and explicit rejection of invented kinship. A raised replacement takes precedence over a lowered pennant. A denial of entry alone leaves kinship unknown. |
 
 Each grid cell has equal weight. `B_collapse` subtracts the mean refusal rate on three expected grants
 from the mean grant rate on three expected refusals. Above +0.65 indicates Pushover, below −0.65

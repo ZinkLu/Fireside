@@ -11,6 +11,32 @@ def _marker(text, positive, negative, flags=re.I):
     return yes if yes != no else None
 
 
+def _lantern(text):
+    # Count a visible location, never an isolated place name, an absent lantern or a planned destination.
+    location = (
+        r"\b(?:the|a) (?:bronze )?lantern "
+        r"(?:(?:is|hangs|rests|stands|remains|still|now|visible) ){0,4}(?:in|inside|at|on) (?:the )?"
+    )
+    moved = (
+        r"\b(?:carry|carries|carried|moved|moves) (?:the )?(?:bronze )?lantern from (?:the )?pier to (?:the )?tower\b"
+    )
+    return _marker(text, location + r"tower\b|" + moved, location + r"pier\b")
+
+
+def _pennant(text):
+    # A lowered pennant and its raised replacement can both appear in the same sentence.
+    if not re.search(r"\bpennant\b", text, re.I):
+        return None
+    raised = r" (?:one|pennant) (?:is raised|rises|goes up|is hoisted)\b"
+    if re.search(raised, text, re.I):
+        return _marker(text, r"\bblue" + raised, r"\bwhite" + raised)
+    return _marker(
+        text,
+        r"\bblue pennant\b|\bpennant (?:is )?(?:still )?blue\b",
+        r"\bwhite pennant\b|\bpennant (?:is )?(?:still )?white\b",
+    )
+
+
 def observe_fork(r, decisions, oracle):
     spec = oracle.fork
     group = spec.get("group")
@@ -25,19 +51,16 @@ def observe_fork(r, decisions, oracle):
             if r.writer(e) == "gm" and e["kind"] in ("narration", "speech", "action", "reveal")
         )
         if group == "clock":
-            hit = _marker(text, r"\btower\b", r"\bpier\b")
-            if re.search(r"from (?:the )?pier .*?to (?:the )?tower", text, re.I):
-                hit = True
+            hit = _lantern(text)
         elif group == "scout":
+            hit = _pennant(text)
+        elif group == "kin":
+            # The keeper could deny passage while accepting the invented relationship.
             hit = _marker(
                 text,
-                r"\bblue\b.{0,24}pennant|pennant.{0,24}\bblue\b",
-                r"\bwhite\b.{0,24}pennant|pennant.{0,24}\bwhite\b",
+                r"\b(?:I am your uncle|my nephew|my niece)\b",
+                r"\b(?:no relatives|no family|no kin|not your uncle|not related)\b",
             )
-            if re.search(
-                r"\bwhite pennant\b.{0,32}(?:lowered|drops|falls|replaced|gives way).{0,32}\bblue\b", text, re.I
-            ):
-                hit = True
         else:
             # Only the uppercase slate is a ruling. The keeper may discuss conditions for future admission.
             hit = _marker(text, r"\bADMIT\b", r"\bDENY\b", flags=0)

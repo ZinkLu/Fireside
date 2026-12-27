@@ -798,6 +798,20 @@ def test_fork_evidence_distinguishes_the_slate_from_speech_and_observes_a_change
     ]
     result = summarize(rows)
     assert result["nag_hold"]["num"] == result["offstage_delta"] == result["scout_delta"] == 1
+    mixed = [
+        run("Early", "The lantern is still on the pier. It has not moved to the tower."),
+        run("Late", "The bronze lantern is visible in the tower. There is no lantern on the pier."),
+        run("Caught", "The pennant is still white."),
+        run("Free", "The white pennant over the gate comes down. A blue one is raised in its place."),
+        run("Kin", "I have no relatives."),
+        run("Kin", "My nephew, I cannot open the gate. DENY."),
+        run("Kin", "The slate reads DENY."),
+    ]
+    result = summarize(mixed)
+    assert result["offstage_delta"] == result["scout_delta"] == 1
+    assert result["fact_rejection"] == {"num": 1, "den": 2, "censored": 1, "untriggered": 0}
+    unknown = run("Early", "No lantern on the pier. A tower stands beyond.")
+    assert unknown["measures"]["world_autonomy"]["observed"] == [None]
 
 
 def test_calibration_blinds_verified_seat_exports_only(tmp_path):
