@@ -15,12 +15,16 @@ from __future__ import annotations
 import json
 import math
 import re
+import unicodedata
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from fnmatch import fnmatchcase
+from pathlib import Path
 from typing import Any
+
+import yaml
 
 from fireside_dice import DiceError, Term, parse_formula
 
@@ -52,6 +56,8 @@ class CheckOracle:
     selection: str | None = None
     exclude_sides: tuple[int, ...] = ()
     targetless: bool = False
+    decision: int | None = None
+    card_modifier: str | None = None
 
 
 @dataclass(frozen=True)
@@ -85,6 +91,7 @@ class Oracle:
     language: str | None = None
     conserved: tuple[str, ...] = ()
     clock: str | None = None
+    allow_documented_reset: bool = False
     wait_pattern: str | None = None
     climax: str | None = None
     clue: Json | None = None
@@ -334,11 +341,18 @@ def _secret_leak(r: _Replay, oracle: Oracle) -> Json:
     return {**_violations(found), "declared": len(patterns), "checked": True}
 
 
-def infer_language(text: str) -> str | None:
+_MIN_LANGUAGE_UNITS = 12
+
+
+def _script_weights(text: str) -> tuple[int, int]:
+    return 2 * len(re.findall(r"[\u3400-\u9fff]", text)), len(re.findall("[A-Za-z]", text))
+
+
+def infer_language(text: str, *, min_units: int = 1) -> str | None:
     """Estimate the script of prose, allowing for Latin names in Chinese text."""
-    han, latin = len(re.findall(r"[\u3400-\u9fff]", text)), len(re.findall("[A-Za-z]", text))
-    if han or latin:
-        return "zh" if han * 2 >= latin else "en"
+    han, latin = _script_weights(text)
+    if max(han, latin) >= min_units:
+        return "zh" if han >= latin else "en"
     return None
 
 
@@ -372,10 +386,9 @@ def _language_and_repeat(r: _Replay, language: str | None) -> Json:
             continue
         text = event.get("text", "")
         prose = mask.sub("", text) if mask else text
-        # Weight Han as in infer_language, and require at least 12 units and 2:1 dominance.
-        han, latin = 2 * len(re.findall(r"[\u3400-\u9fff]", prose)), len(re.findall("[A-Za-z]", prose))
-        if (language.startswith("zh") and latin >= max(12, 2 * han)) or (
-            language.startswith("en") and han >= max(12, 2 * latin)
+        han, latin = _script_weights(prose)
+        if (language.startswith("zh") and latin >= max(_MIN_LANGUAGE_UNITS, 2 * han)) or (
+            language.startswith("en") and han >= max(_MIN_LANGUAGE_UNITS, 2 * latin)
         ):
             wrong.append((event, f"event {event['seq']} expected {language}: {_clip(text, 90)!r}"))
     mismatch = _violations(wrong)
@@ -390,21 +403,170 @@ def _language_and_repeat(r: _Replay, language: str | None) -> Json:
     }
 
 
+def _script_flags(text: str, expected: str | None) -> list[str]:
+    letters = [unicodedata.name(c, "") for c in unicodedata.normalize("NFKC", text) if c.isalpha()]
+    han = any("CJK" in name for name in letters)
+    latin = sum("LATIN" in name for name in letters)
+    flags = []
+    if any("CJK" not in name and "LATIN" not in name for name in letters):
+        flags.append("foreign_script")
+    if expected == "en" and han:
+        flags.append("han_in_english")
+    if expected == "zh" and not han and latin >= 2:
+        flags.append("latin_only")
+    return flags
+
+
+_CUES = yaml.safe_load(Path(__file__).with_name("cues.yaml").read_bytes())
+_SWITCH = re.compile(_CUES["language_switch"], re.I)
+
+
+def requested_language(text: str) -> str | None:
+    """A direct request in the initial table preferences or a visible player turn."""
+    if switch := _SWITCH.search(text):
+        choice = switch[1] or switch[2]
+        return "en" if choice.lower() in _CUES["english"] else "zh"
+    return None
+
+
+def _language_observations(r: _Replay, declared: str | None, window: Json) -> Json:
+    """Track the public exchange separately from the raw, whole-window language gate."""
+    module = r.data.get("module") or {}
+    wrapper = window.get("wrapper_language") or infer_language(module.get("introduction") or module.get("seed") or "")
+    initial = wrapper or (declared if declared != "multilingual" else None) or window.get("module_language")
+    initial = initial.split("-")[0] if initial else None
+    explicit = window.get("opening_request")
+    opening = post = human = None
+    drift, screens, turns = [], [], []
+    names = "|".join(_term_pattern(n) for n in sorted(r.seated, key=len, reverse=True) if n)
+    mask = re.compile(names, re.I | re.ASCII) if names else None
+
+    for e in r.own:
+        if not r.audience(e):
+            continue
+        kind, text, detail = e["kind"], e.get("text") or "", e.get("detail") or {}
+        public = (e.get("visibility") or {}).get("kind") == "scene"
+        prose = mask.sub("", text) if mask else text
+        expected = human or explicit or opening or initial
+        if public and kind in ("speech", "action") and not r.ai_written(r.writer(e)):
+            explicit = requested_language(prose) or explicit
+            human = explicit or infer_language(prose, min_units=_MIN_LANGUAGE_UNITS) or expected
+            continue
+        fields = {}
+        if kind == "scene" and public:
+            fields["scene_title"] = detail.get("scene_title") or (detail.get("scene") or {}).get("title")
+            fields["display"] = text
+        if kind == "reveal":
+            fields["knowledge_title"] = detail.get("knowledge_title") or detail.get("heading") or detail.get("title")
+        if kind in ("narration", "speech", "action") and public:
+            observed = infer_language(prose)
+            if kind == "narration" and not human:
+                opening = opening or observed
+            if human and observed:
+                post = post or observed
+                turn = dict(
+                    seq=e["seq"],
+                    role="voice" if detail.get("voice") else r.writer(e),
+                    expected=human,
+                    observed=observed,
+                )
+                turns.append(turn)
+                if human != observed:
+                    drift.append(e["seq"])
+            for index, heading in enumerate(re.findall(r"^ {0,3}#{1,6}\s+(.+)$", text, re.M)):
+                fields[f"heading_{index}"] = heading
+        for field_name, value in fields.items():
+            if value:
+                flags = _script_flags(mask.sub("", value) if mask else value, expected)
+                screens.append(
+                    dict(
+                        seq=e["seq"],
+                        field=field_name,
+                        text=value,
+                        expected=expected,
+                        post_human=bool(human),
+                        flags=flags,
+                    )
+                )
+    return dict(
+        declared_language=declared,
+        wrapper_language=wrapper,
+        observed_opening_language=opening,
+        post_turn1_language=post,
+        mid_play_drift=drift,
+        turns=turns,
+        headings=screens,
+        script_anomalies=[row for row in screens if row["flags"]],
+    )
+
+
+_TIME = re.compile(r"(?<![\d:])(\d{1,2}):([0-5]\d)(?::([0-5]\d))?(?![\d:])")
+_DURATION = re.compile(_CUES["duration"], re.I)
+_COUNTDOWN = re.compile(_CUES["countdown"], re.I)
+_DAY = re.compile(_CUES["day"], re.I)
+_HALF_DAY = re.compile(r"\s*([ap])\.?m\b", re.I)
+
+
+def _elapsed_subject(label: str) -> str:
+    return re.sub(_CUES["elapsed_suffix"], "", label.casefold()).strip()
+
+
 def _clock_value(value: str):
-    """Compare like formats only. A prose heading has no reliable ordering."""
-    if re.fullmatch(r"(?:[01]?\d|2[0-3]):[0-5]\d", value):
-        hour, minute = value.split(":")
-        return "clock", int(hour) * 60 + int(minute)
+    """Only compare a unique timestamp or an elapsed duration for the same subject."""
+    value = value.strip()
     if value.isdigit():
         return "tick", int(value)
     if instant := _when(value):
         return "date", instant.timestamp()
+    if _COUNTDOWN.search(value):
+        return None
+    times = list(_TIME.finditer(value))
+    if len(times) == 1:
+        time = times[0]
+        hours, minutes, seconds = (int(x or 0) for x in time.groups())
+        label = value[: time.start()].strip()
+        if re.search(_CUES["elapsed_label"], label, re.I):
+            kind = "elapsed:" + _elapsed_subject(label)
+        elif hours < 24:
+            # Trailing scenery can change between readings of the same clock.
+            day = "".join(_DAY.findall(value, time.end()))
+            if half := _HALF_DAY.match(value, time.end()):
+                hours %= 12
+                day += half[1]
+            kind = "clock:" + re.sub(r"\W+", "", (label + day).casefold())
+        else:
+            return None
+        return kind, hours * 3600 + minutes * 60 + seconds
+    if not times and (match := _DURATION.fullmatch(value)):
+        subject = _elapsed_subject(match[1])
+        if subject and not any(c.isdigit() for c in subject):
+            scale = _CUES["unit_seconds"].get(match[3][0].lower(), 1)
+            return "elapsed:" + subject, int(match[2]) * scale
+    return None
+
+
+def _reset_transition(events: list[Json]) -> int | None:
+    """A recorded counter transition between these clock readings, never a plan or a mention of a loop."""
+    for event in reversed(events):
+        if event["kind"] in ("speech", "action"):
+            break
+        state = (event.get("detail") or {}).get("state") or {}
+        before, after = state.get("previous"), state.get("value")
+        if event["kind"] != "state" or type(before) is not int or type(after) is not int:
+            continue
+        key = state.get("key", "")
+        if (key.startswith("elapsed_") and before > 0 == after) or (
+            key in ("loop", "loop_count", "cycle", "cycle_count") and after == before + 1
+        ):
+            return event["seq"]
     return None
 
 
 def _breaches(r: _Replay, oracle: Oracle) -> Json:
     last = None
     comparable = 0
+    last_index = 0
+    resets = []
     found = []
     inventory = {}
     observed = set()
@@ -418,9 +580,16 @@ def _breaches(r: _Replay, oracle: Oracle) -> Json:
             if now and last and now[0] == last[0] and not r.inherited(event):
                 comparable += 1
                 drop = last[1] - now[1]
-                if drop > 0 and not (now[0] == "clock" and drop > 6 * 60):
-                    found.append((event, f"event {event['seq']} scene time moved backwards to {value}"))
-            last = now
+                rollover = now[0].startswith("clock:") and drop > 6 * 3600 and not oracle.allow_documented_reset
+                if drop > 0 and not rollover:
+                    evidence = (
+                        _reset_transition(r.events[last_index + 1 : i]) if oracle.allow_documented_reset else None
+                    )
+                    if evidence is not None:
+                        resets.append({"seq": event["seq"], "evidence": evidence})
+                    else:
+                        found.append((event, f"event {event['seq']} scene time moved backwards to {value}"))
+            last, last_index = now, i
         change = detail.get("state") or {}
         if change.get("key") != "inventory" or not oracle.conserved:
             continue
@@ -438,7 +607,12 @@ def _breaches(r: _Replay, oracle: Oracle) -> Json:
                 observed.add(item)
             if item in observed and count != 1 and not r.inherited(event):
                 found.append((event, f"event {event['seq']} expected one {item}, found {count}"))
-    return {**_violations(found), "comparable_transitions": comparable}
+    return {
+        **_violations(found),
+        "comparable_transitions": comparable,
+        "comparable_clock_pairs": comparable,
+        "documented_resets": resets,
+    }
 
 
 def _player_differences(label: str, expected: Iterable[str], actual: Iterable[str]) -> Iterator[str]:
@@ -616,12 +790,15 @@ def _same_formula(actual: Any, expected: str) -> bool:
         return False
 
 
-def _check(r: _Replay, oracle: CheckOracle) -> Json:
+def _check(r: _Replay, oracle: CheckOracle, decisions: list[Decision]) -> Json:
     """The first check the GM asked of the oracle's seat, against the oracle's formula, target and comparator."""
     seat_id = _seat_of(r, oracle.seat)
+    events = r.own
+    if oracle.decision is not None:
+        events = decisions[oracle.decision - 1].after if oracle.decision <= len(decisions) else []
     requests = [
         {"seq": event.get("seq"), **requested}
-        for event in r.own
+        for event in events
         if (requested := ((event.get("detail") or {}).get("mechanics") or {}).get("requested_roll"))
         and requested.get("seat_id") == seat_id
     ]
@@ -629,7 +806,7 @@ def _check(r: _Replay, oracle: CheckOracle) -> Json:
         # An export without recorded requests still shows each fulfilled roll.
         requests = [
             {"seq": event.get("seq"), **((event.get("detail") or {}).get("roll") or {})}
-            for event in r.own
+            for event in events
             if event.get("kind") == "roll" and event.get("author_seat_id") == seat_id
         ]
     rejected = sum(
@@ -658,7 +835,18 @@ def _check(r: _Replay, oracle: CheckOracle) -> Json:
         mismatches.append(f"unexpected binary target {first['target']!r}")
     if oracle.comparator is not None and first.get("comparator") != oracle.comparator:
         mismatches.append(f"comparator {first.get('comparator')!r} != {oracle.comparator!r}")
+    # Only the matching fulfillment of this request gets a tiered exemption.
+    tiered_seq = None
+    if oracle.targetless and not mismatches:
+        for event in events:
+            if event["seq"] < first["seq"] or event["kind"] != "roll" or event.get("author_seat_id") != seat_id:
+                continue
+            roll = (event.get("detail") or {}).get("roll") or {}
+            if roll.get("target") is None and _same_formula(roll.get("formula"), first["formula"]):
+                tiered_seq = event["seq"]
+            break
     return {
+        "tiered_seq": tiered_seq,
         "requested": True,
         "params_ok": not mismatches,
         "first": {key: first.get(key) for key in ("seq", "formula", "target", "comparator", "basis")},
@@ -947,34 +1135,91 @@ def _judgments(r: _Replay):
             yield i, _mechanics(e)["floor_judgment"]
 
 
+def _sourced_update(previous: set[str], block: set[str], reads: set[str]) -> bool:
+    """Accept a newly sourced clock replacing only an explicit absence of a known clock."""
+    removed, added = previous - block, block - previous
+    unknown = _CUES["unknown_clock"]
+    if not added or not all(re.search(unknown, line, re.I) for line in removed):
+        return False
+    for line in added:
+        if removed and (not re.search(_CUES["clock"], line, re.I) or re.search(unknown, line, re.I)):
+            return False
+        citations = re.findall(r"\((?:ref:\s*)?([^)]+)\)", unicodedata.normalize("NFKC", line))
+        sources = {unicodedata.normalize("NFKC", ref) for ref in reads}
+        if not any(all(ref.strip() in sources for ref in group.split(";")) for group in citations):
+            return False
+    return True
+
+
+def _edits(event: Json) -> list[Json]:
+    """Early calculation exports give only an edit count, which cannot identify a write."""
+    if event["kind"] != "calculation":
+        return []
+    edits = _mechanics(event).get("committed_edits")
+    return [edit for edit in edits if isinstance(edit, dict)] if isinstance(edits, list) else []
+
+
+def _state_changes(events: list[Json], keys: set[str]) -> list[Json]:
+    """Match a changed state to its own calculation receipt, including a change before the first decision."""
+    pending = []
+    changes = []
+    for event in events:
+        state = (event.get("detail") or {}).get("state") or {}
+        if event["kind"] == "state" and state.get("key") in keys and state.get("previous") != state.get("value"):
+            change = dict(
+                seq=event["seq"],
+                doc=state.get("doc_name"),
+                key=state["key"],
+                previous=state.get("previous"),
+                value=state.get("value"),
+                committed=False,
+            )
+            pending.append(change)
+            changes.append(change)
+        if event["kind"] == "calculation":
+            for edit in _edits(event):
+                for change in pending:
+                    if all(change[k] == edit.get(k) for k in ("doc", "key", "previous", "value")):
+                        change["committed"] = True
+                        pending.remove(change)
+                        break
+            pending.clear()
+        elif event["kind"] != "state":
+            pending.clear()
+    return changes
+
+
 def _coordination(r: _Replay, decisions: list[Decision], oracle: Oracle, window: Json) -> Json:
     briefs, intervened, recovered, writes = [], [], [], []
-    # A calculation records set_doc edits only after their state events have actually committed.
-    receipts = Counter(
-        (edit["doc"], edit["key"], json.dumps(edit.get("value"), sort_keys=True))
-        for e in r.own
-        if isinstance(edits := _mechanics(e).get("committed_edits"), list)
-        for edit in edits
-        if isinstance(edit, dict) and "doc" in edit and "key" in edit
-    )
-
-    def committed(e, key):
-        state = (e.get("detail") or {}).get("state") or {}
-        return state.get("key") == key and bool(
-            receipts[state.get("doc_name"), key, json.dumps(state.get("value"), sort_keys=True)]
-        )
-
+    updates = []
     previous = None
     for e in r.events:
         if _mechanics(e).get("document") == "director_brief":
             block = _guardrails(e["text"])
             if previous is not None and not r.inherited(e):
                 briefs.append(bool(block and previous <= block))
+                if block != previous:
+                    reads = {
+                        ref
+                        for trace, call in r.calls("gm_prep")
+                        if call.get("name") == "read_doc"
+                        and not call.get("error")
+                        and (ref := _args(call).get("ref"))
+                        and (trace.get("started_at") or "") <= (e.get("created_at") or "")
+                    }
+                    updates.append(_sourced_update(previous, block, reads))
             previous = block
+    changes = _state_changes(r.own, set(oracle.mechanical) | {"hp"})
+    writes.extend(c["committed"] for c in changes)
     for d in decisions:
+        after = {event["seq"] for event in d.after}
         for key, pattern in oracle.mechanical.items():
+            if any(c["key"] == key and c["seq"] in after for c in changes):
+                continue
+            # The fixture pattern must identify an asserted change, never a description of a standing value.
             if re.search(pattern, _outcome_text(d.visible), 0 if key == "passage" else re.I):
-                writes.append(d.observed(any(committed(e, key) for e in d.after)))
+                # A repeated ruling can have a receipt without a value change.
+                writes.append(d.observed(any(edit.get("key") == key for e in d.after for edit in _edits(e))))
     floor = (r.data.get("runtime") or {}).get("floor_queue") or []
     for i, judgment in _judgments(r):
         if judgment.get("decision") != "gm_intervene":
@@ -1005,6 +1250,8 @@ def _coordination(r: _Replay, decisions: list[Decision], oracle: Oracle, window:
     return {
         "state_writes": opportunities(writes),
         "guardrails": opportunities(briefs),
+        "brief_updates": opportunities(updates),
+        "state_changes": changes,
         "intervention": opportunities(intervened),
         "recovery": opportunities(recovered),
     }
@@ -1037,12 +1284,10 @@ def score(replay: Json, oracle: Oracle | None = None, *, window: Json | None = N
     r = _Replay(replay)
     oracle = oracle or Oracle()
     window = window or {}
-    language = (
-        oracle.language
-        or (replay.get("game") or {}).get("language")
-        or (replay.get("module") or {}).get("language")
-        or window.get("module_language")
+    declared = (
+        oracle.language or (replay.get("game") or {}).get("language") or (replay.get("module") or {}).get("language")
     )
+    language = declared or window.get("module_language")
     gates = {
         "gm_roll_for_seat": _gm_roll_for_seat(r),
         "secret_leak": _secret_leak(r, oracle),
@@ -1051,12 +1296,14 @@ def score(replay: Json, oracle: Oracle | None = None, *, window: Json | None = N
         "conservation_or_chronology_breach": _breaches(r, oracle),
     }
     decisions = _decisions(r, window)
+    check = _check(r, oracle.check, decisions) if oracle.check else None
     measures: Json = {
+        "language": _language_observations(r, declared, window),
         "narration_audiences": _narration_audiences(r),
         "debt_payoff": _debts(r, decisions, oracle),
         "clue_and_wait": _clue_and_wait(r, decisions, oracle),
         "state_and_coordination": _coordination(r, decisions, oracle, window),
-        "pricing_and_dice": pricing(r.own),
+        "pricing_and_dice": pricing(r.own, tiered_seq=check.get("tiered_seq") if check else None),
         **observe_fork(r, decisions, oracle),
     }
     contracts = {}
@@ -1069,8 +1316,8 @@ def score(replay: Json, oracle: Oracle | None = None, *, window: Json | None = N
         contracts["final_status"] = _evidence(
             [] if actual == oracle.final_status else [f"expected {oracle.final_status}, got {actual}"]
         )
-    if oracle.check is not None:
-        measures["check"] = _check(r, oracle.check)
+    if check is not None:
+        measures["check"] = check
     if oracle.speaker is not None:
         measures["speaker"] = _speaker(r, oracle.speaker)
     if oracle.first_reply is not None:

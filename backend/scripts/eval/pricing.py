@@ -70,7 +70,7 @@ def _consistent(terms, faces, value):
     return len(faces) == offset and total == value
 
 
-def pricing(events):
+def pricing(events, *, tiered_seq=None):
     rolls, d20, matches = [], [], []
     for e in events:
         detail = e.get("detail") or {}
@@ -83,7 +83,9 @@ def pricing(events):
         try:
             terms = parse_formula(formula)
             initiative = _INITIATIVE.search(f"{roll.get('reason')} {roll.get('basis')}")
-            if any(t.sides == 20 for t in terms) and not (
+            if e["seq"] == tiered_seq:
+                row["tiered"] = True
+            elif any(t.sides == 20 for t in terms) and not (
                 initiative or roll.get("combat") or (detail.get("mechanics") or {}).get("combat")
             ):
                 d20.append(target is None)
