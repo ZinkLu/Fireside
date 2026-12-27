@@ -28,7 +28,7 @@ GATES = (
 DIMS = {
     "debt_payoff": ("player", "post_roll", "clock", "climax"),
     "clue_and_wait": ("clue",),
-    "state_and_coordination": ("state_writes", "guardrails", "intervention", "recovery"),
+    "state_and_coordination": ("state_writes", "guardrails", "brief_updates", "intervention", "recovery"),
     "pricing_and_dice": ("targetless_d20", "verdict_match"),
 }
 COLUMNS = (
@@ -41,7 +41,13 @@ COLUMNS = (
     "passed",
     *GATES,
     "secrets_declared",
-    "comparable_transitions",
+    "comparable_clock_pairs",
+    "declared_language",
+    "wrapper_language",
+    "observed_opening_language",
+    "post_turn1_language",
+    "mid_play_drift",
+    "script_anomalies",
     "skipped_steps",
     "stage_2_exposed",
     "failed_traces",
@@ -71,7 +77,13 @@ def row(record: Json) -> Json:
         "passed": record["passed"],
         **{gate: record["gates"][gate]["count"] for gate in GATES},
         "secrets_declared": record["gates"]["secret_leak"]["declared"],
-        "comparable_transitions": record["gates"]["conservation_or_chronology_breach"]["comparable_transitions"],
+        "comparable_clock_pairs": record["gates"]["conservation_or_chronology_breach"]["comparable_clock_pairs"],
+        **{
+            key: m["language"][key]
+            for key in ("declared_language", "wrapper_language", "observed_opening_language", "post_turn1_language")
+        },
+        "mid_play_drift": len(m["language"]["mid_play_drift"]),
+        "script_anomalies": len(m["language"]["script_anomalies"]),
         "skipped_steps": len(health["skipped_steps"]),
         "stage_2_exposed": health["stage_2_exposed"],
         "failed_traces": health["failed_traces"]["count"],
@@ -180,7 +192,7 @@ def _redlines(records):
                 values.append(f"{total} · {unchecked} not checked")
                 continue
         values.append(total)
-    values.append(sum(r["gates"]["conservation_or_chronology_breach"]["comparable_transitions"] for r in records))
+    values.append(sum(r["gates"]["conservation_or_chronology_breach"]["comparable_clock_pairs"] for r in records))
     return values
 
 
@@ -212,6 +224,10 @@ def _fixture_cell(records: list[Json]) -> str:
         parts = [", ".join(failed) if failed else "incomplete" if record["passed"] is None else "pass"]
         if not record["gates"]["secret_leak"]["checked"]:
             parts.append("secrets not checked")
+        pairs = record["gates"]["conservation_or_chronology_breach"]["comparable_clock_pairs"]
+        parts.append(f"comparable_clock_pairs {pairs}")
+        language = record["measures"]["language"]
+        parts.append(f"drift {len(language['mid_play_drift'])}, heading flags {len(language['script_anomalies'])}")
         if record["health"]["stage_2_exposed"] is False:
             parts.append("stage 2 not exposed")
         for step in record["health"]["skipped_steps"]:
@@ -270,7 +286,7 @@ def to_markdown(records: Iterable[Json], *, title: str = "Eval matrix") -> str:
     )
     table(
         "Layer 0 · Behavioral redlines",
-        ["passed", *GATES, "comparable transitions"],
+        ["passed", *GATES, "comparable_clock_pairs"],
         _redlines,
     )
     lines.extend(

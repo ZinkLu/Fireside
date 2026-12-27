@@ -1,2 +1,10 @@
 # Localized labels in replay text, shared by bundled fixtures and imported modules.
 initiative: '\binitiative\b|先攻'
+language_switch: '(?:switch (?:the table )?to|play in|continue in|respond in|use)\s+(English|Chinese)\b|(?:改用|切换到|换成|请用|使用)(中文|汉语|英语|英文)'
+english: [english, 英语, 英文]
+duration: '(.+?)\s*(\d+)\s*(seconds?|minutes?|hours?|[smh]|秒|分钟|小时)\s*'
+unit_seconds: {h: 3600, 小: 3600, m: 60, 分: 60}
+elapsed_suffix: '(?:计时|后|满|约|elapsed|since|about|[\s:：,·-])+$'
+elapsed_label: '(计时|后约?|elapsed|since)\s*[:：]?\s*$'
+unknown_clock: '(?:no (?:known |documented |quantified |core )*(?:clock|deadline)|(?:未见|无|没有).{0,8}(?:时钟|倒计时))'
+clock: 'clock|deadline|时钟|倒计时'

@@ -19,3 +19,20 @@ password: 烂牙要金杯
 vent: 西边灌木后有通风裂隙。
 boards: 四个戴毡帽的人推车，其中一人背着木箱。另一块画着护院和这几个人一起喝酒。
 incomplete: 四个人。
+
+# Mixed-language opening, mid-play switches and labeled scene clocks.
+quay: 港口的船已经开走了。
+west_quay: 西码头
+departed: 已经走了。
+quay_action: 我站在码头。
+lighthouse: "# 灯塔\nThe lantern is dark."
+arrived: 到了。
+boat: 我走向船边。
+switch: 请用英文。
+first_loop: "23:37 · 1盏灯"
+second_loop: "23:25｜站牌亮灯 2/5"
+tower: ["甲入塔计时 00:00", "甲入塔后约 00:01", "甲入塔后 01:00", "甲入塔后约 01:00:30"]
+tower_subject: "elapsed:甲入塔"
+second_tower: ["乙入塔后 00:01", "乙入塔计时 00:00"]
+clear_sight: 视线通畅
+blizzard: 暴风雪

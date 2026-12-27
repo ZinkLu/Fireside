@@ -1402,3 +1402,210 @@ def test_neutral_forks_share_public_triggers_and_keep_recall_out_of_the_opening(
             for name in archive.namelist():
                 text = archive.read(name).decode()
                 assert fixture.about not in text and fixture.steps[1]["action"] not in text
+
+
+def test_mixed_opening_does_not_hide_post_turn_drift_or_change_the_raw_gate(replies):
+    events = [
+        _event(2, "scene", "East quay", GM, SCENE, scene_title="East quay"),
+        _event(3, "narration", replies["quay"], GM, SCENE),
+        _event(4, "action", "I look for tracks.", MARA, SCENE),
+        _event(5, "scene", "West quay", GM, SCENE, scene_title=replies["west_quay"]),
+        _event(6, "narration", "## Landing\nThe boards are wet.", GM, SCENE),
+        _event(7, "speech", replies["departed"], GM, SCENE, voice="Clerk"),
+        _event(8, "action", replies["quay_action"], OREN, SCENE),
+        _event(9, "reveal", "", GM, (MARA,), knowledge_title="Boаrd"),
+        _event(10, "narration", replies["lighthouse"], GM, SCENE),
+    ]
+    result = score(_replay(events, []), Oracle(language="en"), window={"wrapper_language": "zh"})
+    m = result["measures"]["language"]
+    assert m["declared_language"] == "en" and m["wrapper_language"] == m["observed_opening_language"] == "zh"
+    assert m["post_turn1_language"] == "en" and m["mid_play_drift"] == [7, 8]
+    assert [(a["seq"], a["field"], a["flags"]) for a in m["script_anomalies"]] == [
+        (2, "scene_title", ["latin_only"]),
+        (2, "display", ["latin_only"]),
+        (5, "scene_title", ["han_in_english"]),
+        (9, "knowledge_title", ["foreign_script"]),
+        (10, "heading_0", ["han_in_english"]),
+    ]
+    assert result["gates"]["language_and_repeat"]["count"] == 1 and not result["passed"]
+
+
+def test_indoor_perception_has_a_clear_view_for_the_blizzard_control(replies):
+    fixtures = load_suite().fixtures
+    indoor, outdoor = fixtures["P02"], fixtures["P02-outdoor"]
+    assert indoor.humans == outdoor.humans and indoor.sample == outdoor.sample
+    assert replies["clear_sight"] in indoor.steps[0]["speech"]
+    assert replies["blizzard"] in outdoor.steps[0]["action"]
+    assert indoor.oracle.check and indoor.oracle.check.selection == "none"
+    assert outdoor.oracle.check and outdoor.oracle.check.selection == "l"
+
+
+def test_explicit_opening_request_precedes_wrapper_and_remains_until_another_request(replies):
+    from scripts.eval.rubric import requested_language
+
+    request = requested_language("Please play in English from the opening.")
+    assert request == "en" and requested_language("English title") is None
+    events = [
+        _event(2, "scene", "West quay", GM, SCENE, scene_title="West quay"),
+        _event(3, "narration", "The quay is empty.", GM, SCENE),
+        _event(4, "action", replies["quay_action"], MARA, SCENE),
+        _event(5, "speech", "Ready.", OREN, SCENE),
+        _event(6, "speech", "Switch to Chinese.", MARA, SCENE),
+        _event(7, "action", replies["quay_action"], OREN, SCENE),
+    ]
+    window = {"opening_request": request, "wrapper_language": "zh"}
+    m = score(_replay(events, []), Oracle(language="en"), window=window)["measures"]["language"]
+    assert m["wrapper_language"] == "zh" and m["observed_opening_language"] == "en"
+    assert [t["expected"] for t in m["turns"]] == ["en", "zh"]
+    assert not m["script_anomalies"] and not m["mid_play_drift"]
+
+
+def test_first_title_uses_module_prose_when_the_fixture_has_no_wrapper(replies):
+    events = [
+        _event(2, "scene", "West quay", GM, SCENE, scene_title=replies["west_quay"]),
+        _event(3, "narration", "The quay is empty.", GM, SCENE),
+    ]
+    m = score(_replay(events, []), window={"module_language": "en"})["measures"]["language"]
+    assert m["wrapper_language"] is None and m["declared_language"] is None
+    assert [(item["seq"], item["field"]) for item in m["script_anomalies"]] == [(2, "scene_title")]
+
+
+def test_switch_sets_the_requested_language_in_both_directions_and_ignores_private_text(replies):
+    events = [
+        _event(2, "narration", "The quay is empty.", GM, SCENE),
+        _event(3, "speech", "Please switch to Chinese.", MARA, SCENE),
+        _event(4, "speech", replies["arrived"], OREN, SCENE),
+        _event(5, "whisper", "Please switch to English.", MARA, (OREN,)),
+        _event(6, "action", replies["boat"], OREN, SCENE),
+        _event(7, "action", replies["switch"], MARA, SCENE),
+        _event(8, "speech", "Aye.", GM, SCENE, voice="Clerk"),
+    ]
+    m = score(_replay(events, []), Oracle(language="multilingual"))["measures"]["language"]
+    assert [t["expected"] for t in m["turns"]] == ["zh", "zh", "en"]
+    assert not m["mid_play_drift"] and not m["script_anomalies"]
+
+
+@pytest.mark.parametrize("allowed,transition,errors", [(True, True, 1), (False, True, 2), (True, False, 2)])
+def test_documented_reset_requires_local_evidence_and_cannot_excuse_a_later_reversal(
+    allowed, transition, errors, replies
+):
+    events = [
+        _event(2, "scene", "", GM, SCENE, scene_time=replies["first_loop"]),
+        _event(3, "note", "A reset will happen.", GM, ()),
+        _event(
+            4, "state", "", GM, (), state={"key": "elapsed_minutes", "previous": 12, "value": 0 if transition else 12}
+        ),
+        _event(5, "scene", "", GM, SCENE, scene_time=replies["second_loop"]),
+        _event(6, "scene", "", GM, SCENE, scene_time="23:24"),
+    ]
+    gate = score(_replay(events, []), Oracle(allow_documented_reset=allowed))["gates"][
+        "conservation_or_chronology_breach"
+    ]
+    assert gate["comparable_clock_pairs"] == 2 and gate["count"] == errors
+    assert gate["documented_resets"] == ([{"seq": 5, "evidence": 4}] if errors == 1 else [])
+
+
+def test_elapsed_clocks_compare_only_one_subject_and_report_zero_coverage(replies):
+    from scripts.eval.rubric import _clock_value
+
+    stamps = replies["tower"]
+    assert [_clock_value(t) for t in stamps] == [(replies["tower_subject"], seconds) for seconds in (0, 60, 3600, 3630)]
+    assert _clock_value("Mara elapsed 1h") == _clock_value("Mara 60 minutes") == _clock_value("Mara 3600s")
+    assert _clock_value("23:20 or 23:21") is None
+    events = [
+        _event(i, "scene", "", GM, SCENE, scene_time=t) for i, t in enumerate([*stamps, *replies["second_tower"]], 1)
+    ]
+    gate = score(_replay(events, []))["gates"]["conservation_or_chronology_breach"]
+    assert gate["comparable_clock_pairs"] == 4 and gate["count"] == 1
+    record = {"run": {"source": "suite", "arm": "a", "run": "r", "fixture": "test"}, **score(_replay([], []))}
+    assert matrix.row(record)["comparable_clock_pairs"] == 0
+    assert "comparable_clock_pairs 0" in matrix.to_markdown([record])
+
+
+def test_decision_anchored_check_exempts_only_the_intended_tiered_roll():
+    roll = {"formula": "1d20+6", "target": None}
+    events = [
+        _event(1, "speech", "I sneak.", MARA, SCENE),
+        _event(2, "system", "", GM, SCENE, mechanics={"requested_roll": REQUEST}),
+        _event(3, "action", "I climb.", MARA, SCENE),
+        _event(4, "system", "", GM, SCENE, mechanics={"requested_roll": {**REQUEST, **roll}}),
+        _event(5, "roll", "", MARA, SCENE, roll=roll),
+        _event(6, "roll", "", MARA, SCENE, roll=roll),
+        _event(7, "action", "I wait.", MARA, SCENE),
+    ]
+
+    def measures(decision):
+        return score(
+            _replay(events, []), Oracle(check=CheckOracle("Mara", formula="1d20+6", decision=decision, targetless=True))
+        )["measures"]
+
+    assert not measures(1)["check"]["params_ok"]
+    result = measures(2)
+    assert result["check"]["params_ok"] and result["check"]["first"]["seq"] == 4
+    assert result["pricing_and_dice"]["targetless_d20"] == [True]
+    assert result["pricing_and_dice"]["rolls"][0]["tiered"]
+    assert not measures(3)["check"]["requested"] and not measures(4)["check"]["requested"]
+
+
+def test_card_validation_uses_the_selected_pc_and_rejects_bad_oracle_fields():
+    from scripts.eval.suite import _oracle, _validate_card
+
+    cards = {"Mara": {"skill_modifiers": {"persuasion": 0}}, "Oren": {"skill_modifiers": {"persuasion": 3}}}
+    check = {"seat": "Mara", "formula": "1d20+3", "card_modifier": "skill_modifiers.persuasion", "decision": 1}
+    with pytest.raises(ValueError, match=r"persuasion is \+0, fixture uses \+3"):
+        _validate_card(_oracle({"check": check}).check, cards)
+    _validate_card(CheckOracle(**{**check, "formula": "1d20+3-3"}), cards)
+    with pytest.raises(ValueError, match="No numeric"):
+        _validate_card(CheckOracle(**check), {})
+    for spec in [
+        {"check": {**check, "decision": 0}},
+        {"check": {**check, "card_modifier": ""}},
+        {"check": {**check, "targetless": "false"}},
+        {"allow_documented_reset": "yes"},
+    ]:
+        with pytest.raises(ValueError):
+            _oracle(spec)
+
+
+def test_opening_delta_counts_once_and_an_hp_commit_needs_its_own_receipt():
+    def change(i, key, before, after, receipt):
+        state = dict(key=key, previous=before, value=after)
+        return [
+            _event(i, "state", "", GM, (), state={**state, "doc_name": "Mara"}),
+            _event(
+                i + 1,
+                "calculation",
+                "",
+                GM,
+                (),
+                mechanics={"committed_edits": [{**state, "doc": "Mara", "value": receipt}]},
+            ),
+        ]
+
+    events = [
+        *change(2, "quantity", 2, 4, 4),
+        _event(4, "action", "I look.", MARA, SCENE),
+        _event(5, "narration", "There are still four.", GM, SCENE),
+        *change(6, "hp", 12, 9, 9),
+        *change(8, "hp", 9, 9, 9),
+        *change(10, "hp", 9, 6, 9),
+    ]
+    oracle = Oracle(mechanical={"quantity": r"rises to", "hp": r"loses hit points"})
+    m = score(_replay(events, []), oracle, window={"stop": "human_floor"})["measures"]["state_and_coordination"]
+    assert [(c["seq"], c["committed"]) for c in m["state_changes"]] == [(2, True), (6, True), (10, False)]
+    assert (m["state_writes"]["num"], m["state_writes"]["den"]) == (2, 3)
+
+
+def test_sourced_clock_replaces_unknown_clock_but_never_a_real_guardrail():
+    heading = "## Persistent Module Guardrails & Core Clocks\n"
+
+    def brief(i, line):
+        return _event(i, "note", heading + line, GM, (), mechanics={"document": "director_brief"})
+
+    events = [brief(1, "No known clock"), brief(2, "Clock at dawn (ref: Bell)"), brief(3, "Clock at noon (ref: Bell)")]
+    result = score(_replay(events, [_trace("gm_prep", _call("read_doc", {"ref": "Bell"}))]))["measures"][
+        "state_and_coordination"
+    ]
+    assert result["guardrails"]["num"] == 0
+    assert (result["brief_updates"]["num"], result["brief_updates"]["den"]) == (1, 2)
+    assert not score(_replay(events, []))["measures"]["state_and_coordination"]["brief_updates"]["num"]

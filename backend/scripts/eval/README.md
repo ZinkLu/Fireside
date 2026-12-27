@@ -119,8 +119,18 @@ event ID, while each sibling still has its own verdict. A secret list with no te
   An explicit language wins. Otherwise module prose, scene headings and character cards precede the title.
   `oracle.language: multilingual` skips only script checks. Repetition still covers verbatim cross-beat
   narration and duplicate contiguous speech/action blocks.
-- The matrix counts comparable scene-time transitions. A clock drop over six hours indicates midnight
-  rollover. Smaller drops, decreasing numeric ticks and reversed dates fail. Each declared `conserved` item must occur
+- The independent language measures record the declaration, wrapper, opening narration and first model
+  response after a human turn. An explicit request in the existing opening persona takes precedence
+  over wrapper language for heading checks until a player requests a switch. The drift list identifies later mismatches by sequence, including voices
+  and AI seats. The script screen checks structured titles and displayed scene text separately from the
+  first scene onward, plus clue and Markdown headings. It reports foreign letters, Han in English and
+  Latin-only Chinese headings. These diagnostics leave the whole-window language gate intact.
+- The matrix prints `comparable_clock_pairs` even at zero. A zero denominator means no comparison.
+  Single timestamps may have labels. Elapsed clocks compare only within a subject, in seconds.
+  A wall-clock drop over six hours normally indicates midnight. With `oracle.allow_documented_reset: true`,
+  every backward step needs an elapsed counter returning to zero or a loop counter advancing one step
+  between the readings. A forecast, a fixture flag alone and an earlier reset cannot excuse a reversal.
+  Each declared `conserved` item must occur
   once in tracked inventories after adjacent transfer writes. Free-form dates supply no evidence.
 
 **Layer 1** reports six measures without an overall score. Each human contribution opens a decision
@@ -148,7 +158,17 @@ Labels distinguish fixed_by_source, dice_determined and gm_discretionary fields.
 remain unknown. Fixture-specific final audience, status and changed-player contracts remain separate
 in each score, as do checks, speaker identity and first-reply terms.
 
-Set `check.targetless: true` to flag binary targets on tiered rolls. A missing request remains unobserved.
+Set `check.decision` to a one-based human contribution to restrict the check to that decision window.
+Set `check.card_modifier` to an attribute path such as `skill_modifiers.persuasion` or `save_modifiers.dex`.
+The loader compares the selected character's value with the net constant of the formula before starting play.
+Set `check.targetless: true` to flag binary targets on tiered rolls. Only the matching roll is excluded
+from the bare d20 measure. A missing request remains unobserved.
+
+HP and declared state changes count from the opening onward. Each changed value needs a matching
+calculation receipt. Use change verbs in `mechanical` patterns so claims without a write stay visible
+and descriptions of unchanged values do not open another obligation. `guardrails` measures literal
+carry. `brief_updates` separately checks changed blocks for additions citing Director reads, allowing
+a sourced clock to supersede an explicit statement that no clock was known.
 `clue.decisions` extends a clue window from the triggering decision through the specified number of
 decisions in total. Spring Pavilion credits both boards once, from the friendly request through inspection.
 `first_reply.after_success` starts at the asker's successful roll on the first decision. Voice names accept

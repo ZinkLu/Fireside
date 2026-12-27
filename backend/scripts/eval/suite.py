@@ -24,10 +24,10 @@ from typing import Any
 from unittest.mock import patch
 
 import yaml
-from fireside_dice import DieSize
+from fireside_dice import DieSize, parse_formula
 
 from scripts.eval.live import LUNA, SOL, STUB
-from scripts.eval.rubric import CheckOracle, Json, Oracle, ReplyOracle, infer_language
+from scripts.eval.rubric import CheckOracle, Json, Oracle, ReplyOracle, infer_language, requested_language
 
 HERE = Path(__file__).resolve().parent
 CONFIG = HERE / "eval.yaml"
@@ -117,8 +117,24 @@ def _oracle(raw: Json | None) -> Oracle:
         raise ValueError("changed_players must map attribute keys to lists of player names")
     if check and check.get("selection") not in (None, "none", "l", "h"):
         raise ValueError("check.selection must be none, l or h")
+    if check and type(check.get("targetless", False)) is not bool:
+        raise ValueError("check.targetless must be a boolean")
     if check and check.get("targetless") and check.get("target") is not None:
         raise ValueError("A targetless check cannot have a target")
+    if check and "decision" in check and (type(check["decision"]) is not int or check["decision"] < 1):
+        raise ValueError("check.decision must be a positive integer")
+    if (
+        check
+        and "card_modifier" in check
+        and (
+            not check.get("formula")
+            or not isinstance(check["card_modifier"], str)
+            or not check["card_modifier"].strip()
+        )
+    ):
+        raise ValueError("check.card_modifier requires an attribute path and a formula")
+    if type(raw.get("allow_documented_reset", False)) is not bool:
+        raise ValueError("allow_documented_reset must be a boolean")
     if clue := raw.get("clue"):
         span = clue.get("decisions", 1)
         if type(span) is not int or span < 1:
@@ -132,6 +148,7 @@ def _oracle(raw: Json | None) -> Oracle:
         language=raw.get("language"),
         conserved=tuple(raw.get("conserved", [])),
         clock=raw.get("clock"),
+        allow_documented_reset=raw.get("allow_documented_reset", False),
         wait_pattern=raw.get("wait_pattern"),
         climax=raw.get("climax"),
         clue=raw.get("clue"),
@@ -147,6 +164,8 @@ def _oracle(raw: Json | None) -> Oracle:
             formula=check.get("formula"),
             target=check.get("target"),
             targetless=check.get("targetless", False),
+            decision=check.get("decision"),
+            card_modifier=check.get("card_modifier"),
             comparator=check.get("comparator"),
             selection=check.get("selection"),
             exclude_sides=tuple(check.get("exclude_sides", ())),
@@ -338,6 +357,8 @@ class Window:
     seconds: float = 0.0
     package_sha256: str | None = None
     module_language: str | None = None
+    wrapper_language: str | None = None
+    opening_request: str | None = None
     skipped_steps: list[Json] = field(default_factory=list)
     stage_2_exposed: bool | None = None
 
@@ -363,7 +384,7 @@ async def play(
     from fireside_server.container import ServerContainer
 
     loop = asyncio.get_running_loop()
-    window = Window()
+    window = Window(opening_request=requested_language(fixture.gm_persona))
     dice = ScopedDice(
         fixture.dice, fixture.fixed_faces, fixture.gm_secret_seed, public_seed=fixture.public_seed + trial - 1
     )
@@ -523,6 +544,20 @@ def _read_package(path: Path, expected: str | None) -> tuple[bytes, str]:
     return data, digest
 
 
+def _validate_card(check: CheckOracle, cards: dict[str, Json]) -> None:
+    """Reject a stale fixture before creating the game or starting any model work."""
+    if not check.card_modifier:
+        return
+    value = cards.get(check.seat)
+    for part in check.card_modifier.split("."):
+        value = value.get(part) if isinstance(value, dict) else None
+    if type(value) is not int:
+        raise ValueError(f"No numeric {check.card_modifier} for {check.seat}")
+    modifier = sum(t.sign * t.count for t in parse_formula(check.formula or "") if not t.sides)
+    if modifier != value:
+        raise ValueError(f"{check.seat} {check.card_modifier} is {value:+}, fixture uses {modifier:+}")
+
+
 async def _open(c: Any, fixture: Fixture, window: Window) -> tuple[Any, dict[Any, str]]:
     """Install the fixture's adventure, open its table with the human seats, and start the opening."""
     from fireside_authoring.service.modules import ModuleService
@@ -547,6 +582,9 @@ async def _open(c: Any, fixture: Fixture, window: Window) -> tuple[Any, dict[Any
             installed = await (await c.load(SampleService)).install(fixture.sample)
             version = await (await c.load(ModuleService)).version(installed.module_version_id)
         entities = {entity.name: entity.id for entity in version.content.entities}
+        if fixture.oracle.check:
+            _validate_card(fixture.oracle.check, {e.name: e.attributes for e in version.content.characters})
+        window.wrapper_language = infer_language(version.content.introduction or version.content.seed)
         window.module_language = infer_language(
             "\n".join([version.content.seed, *(e.body_markdown for e in version.content.play_entities)])
         )
