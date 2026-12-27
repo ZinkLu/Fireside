@@ -109,8 +109,8 @@ llm:
   models:
     # Every entry is keyed by its canonical '<provider>:<model>' ID and requires provider and model.
     # Optional metadata, each overriding models.dev and the endpoint: context_window, max_output_tokens, tools,
-    # json_schema, local, and prices in USD micros per million tokens (price_in, price_out). thinking and
-    # prompt_cache override llm.thinking and llm.prompt_cache for this model.
+    # json_schema, local, and prices in USD micros per million tokens (price_in, price_out). thinking,
+    # reasoning_effort and prompt_cache override llm.thinking, llm.reasoning_effort and llm.prompt_cache for this model.
     anthropic:claude-sonnet-5-5:
       provider: anthropic
       model: claude-sonnet-5-5
@@ -181,6 +181,10 @@ llm:
 
   timeout_s: 300                    # one model request, tool calls included; a provider's timeout_s overrides it
   thinking: null                    # omit provider reasoning parameters unless needed; a model's thinking overrides it
+  reasoning_effort: null            # OpenAI reasoning effort (none | low | medium | high | xhigh | max); overrides
+                                    # thinking at the same level; omitted on non-reasoning and non-OpenAI models
+  reasoning_efforts: {}             # per-purpose OpenAI reasoning_effort overrides; play defaults on OpenAI reasoning
+                                    # models are gm_turn/gm_voice: medium, gm_prep: low, seat_turn/channel_judge/compact: none
   prompt_cache: false               # per-model prompt_cache above overrides this default
   limits:
     per_provider_concurrency: 4     # requests in flight to one provider

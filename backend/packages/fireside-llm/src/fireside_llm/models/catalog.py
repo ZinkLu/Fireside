@@ -134,6 +134,7 @@ class ModelCatalog:
             local=local,
             info=dev.info if dev is not None else None,
             thinking=entry.thinking,
+            reasoning_effort=entry.reasoning_effort,
             prompt_cache=entry.prompt_cache,
         )
 

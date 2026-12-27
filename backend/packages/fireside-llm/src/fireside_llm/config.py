@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import ipaddress
 import re
-from typing import Literal
+from typing import Final, Literal
 from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from fireside_models.llm import DECISION_PURPOSES, Purpose
+from fireside_models.llm import DECISION_PURPOSES, ModelSpec, Purpose, ReasoningEffort
 
 TEST_MODEL_ID = "test:default"
 _PROVIDER_NAME = re.compile(r"^[a-z][a-z0-9_-]*$")
@@ -17,6 +17,18 @@ _PROVIDER_NAME = re.compile(r"^[a-z][a-z0-9_-]*$")
 OFFICIAL_KINDS = ("anthropic", "openai", "typesafe")
 #: Provider kinds that serve decision models only: typed answers with probabilities, never text or tools.
 DECISION_KINDS = ("typesafe",)
+#: Built-in play reasoning-effort split on OpenAI reasoning models when no explicit effort or boolean ``thinking``
+#: setting overrides it: Director runs fast at ``low``, front-stage Narrator and voice forks keep ``medium`` (voice
+#: secrecy requires active reasoning), and peripheral play purposes stay lightweight at ``none`` (clamped to the
+#: model's lowest accepted effort when ``none`` is unsupported).
+DEFAULT_REASONING_EFFORTS: Final[dict[Purpose, ReasoningEffort]] = {
+    Purpose.gm_turn: "medium",
+    Purpose.gm_voice: "medium",
+    Purpose.gm_prep: "low",
+    Purpose.seat_turn: "none",
+    Purpose.channel_judge: "none",
+    Purpose.compact: "none",
+}
 
 
 def is_local_url(url: str) -> bool:
@@ -99,6 +111,7 @@ class ModelConfig(BaseModel):
     json_schema: bool | None = None
     local: bool | None = None
     thinking: bool | None = None
+    reasoning_effort: ReasoningEffort | None = None
     prompt_cache: bool | None = None
 
 
@@ -178,6 +191,8 @@ class LlmConfig(BaseModel):
     model: str | None = None
     timeout_s: float = Field(default=300.0, gt=0)
     thinking: bool | None = None
+    reasoning_effort: ReasoningEffort | None = None
+    reasoning_efforts: dict[Purpose, ReasoningEffort] = Field(default_factory=dict)
     prompt_cache: bool = False
     providers: dict[str, ProviderConfig] = Field(default_factory=dict)
     models: dict[str, ModelConfig] = Field(default_factory=dict)
@@ -262,6 +277,29 @@ class LlmConfig(BaseModel):
         """The decision model configured for this purpose, or None: a Judge (`channel_judge`) without one is answered
         by the cheap slot's language model, or hands every judged turn to the Narrator when there is none."""
         return self.decision_models.channel_judge if purpose == Purpose.channel_judge else None
+
+    def reasoning_effort_for(self, purpose: Purpose, spec: ModelSpec) -> ReasoningEffort | None:
+        """Resolve the reasoning effort for one call, or None to defer to ``thinking`` / the provider default.
+
+        Precedence (most specific wins; explicit ``reasoning_effort`` wins over boolean ``thinking`` at the same level):
+          1. ``llm.reasoning_efforts.<purpose>``
+          2. ``llm.models.<id>.reasoning_effort``
+          3. ``llm.models.<id>.thinking`` (returns None so boolean ``thinking`` governs)
+          4. ``llm.reasoning_effort``
+          5. ``llm.thinking`` (returns None so boolean ``thinking`` governs)
+          6. ``DEFAULT_REASONING_EFFORTS`` for play purposes (other purposes keep the provider default)
+        """
+        if (by_purpose := self.reasoning_efforts.get(purpose)) is not None:
+            return by_purpose
+        if spec.reasoning_effort is not None:
+            return spec.reasoning_effort
+        if spec.thinking is not None:
+            return None
+        if self.reasoning_effort is not None:
+            return self.reasoning_effort
+        if self.thinking is not None:
+            return None
+        return DEFAULT_REASONING_EFFORTS.get(purpose)
 
     @property
     def test_mode(self) -> bool:

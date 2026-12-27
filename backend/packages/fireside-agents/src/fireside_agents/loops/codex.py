@@ -30,7 +30,7 @@ from fireside_llm._pai import ensure_outside_write_transaction
 from fireside_llm.gateway import Gateway
 from fireside_models.agents import LoopStatus
 from fireside_models.ids import new_usage_id
-from fireside_models.llm import CallContext, ModelSpec, Outcome, Usage, UsageRecord
+from fireside_models.llm import CallContext, ModelSpec, Outcome, ReasoningEffort, Usage, UsageRecord
 
 type _Object = dict[str, Any]
 
@@ -271,10 +271,18 @@ def _prompt(request: LoopRequest[Any]) -> str:
 class _Run:
     """State scoped to one logical run, including a possible completion repair."""
 
-    def __init__(self, request: LoopRequest[Any], capture: LoopCapture, spec: ModelSpec) -> None:
+    def __init__(
+        self,
+        request: LoopRequest[Any],
+        capture: LoopCapture,
+        spec: ModelSpec,
+        *,
+        effort: ReasoningEffort | None = None,
+    ) -> None:
         self.request = request
         self.capture = capture
         self.spec = spec
+        self.effort = effort
         self.model = spec.api_model
         self.host = ToolHost.for_request(request)
         self.thread = ""
@@ -293,6 +301,8 @@ class _Run:
             "approvalPolicy": "never",
             "sandbox": "read-only",
         }
+        if self.effort is not None:
+            params["config"] = {"model_reasoning_effort": self.effort}
         parent = None
         if name:
             result = await server.rpc("thread/list", searchTerm=name, currentAccountOnly=True)
@@ -351,6 +361,8 @@ class _Run:
         request = self.request
         request.deps.check_cancel()
         params: _Object = {"threadId": self.thread, "input": [{"type": "text", "text": prompt}], "environments": []}
+        if self.effort is not None:
+            params["effort"] = self.effort
         if issubclass(request.output_type, BaseModel):
             params["outputSchema"] = _strict(request.output_type.model_json_schema())
         turn = (await server.rpc("turn/start", **params))["turn"]["id"]
@@ -488,8 +500,9 @@ class CodexAgent:
         ensure_outside_write_transaction(request.purpose)
         gateway = self.gateway
         spec = codex_model(gateway, request.purpose, request.ctx)
+        effort = gateway.reasoning_effort(request.purpose, spec)
         timeout = gateway.config.providers[spec.provider].timeout_s or gateway.config.timeout_s
-        run = _Run(request, capture, spec)
+        run = _Run(request, capture, spec, effort=effort)
         started = time.monotonic()
         self.task = asyncio.current_task()
         try:

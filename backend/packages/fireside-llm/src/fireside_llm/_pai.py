@@ -63,9 +63,19 @@ from fireside_llm.errors import to_domain_error
 from fireside_llm.models.tokens import estimate_messages_tokens, estimate_tokens
 from fireside_llm.testing import TestProviderControl
 from fireside_models.ids import new_usage_id
-from fireside_models.llm import CallContext, Message, ModelSpec, Outcome, Purpose, Usage, UsageRecord
+from fireside_models.llm import (
+    CallContext,
+    Message,
+    ModelSpec,
+    Outcome,
+    Purpose,
+    ReasoningEffort,
+    Usage,
+    UsageRecord,
+)
 
 if TYPE_CHECKING:
+    from fireside_llm.config import LlmConfig
     from fireside_llm.gateway import Gateway
 
 logger = logging.getLogger(__name__)
@@ -83,6 +93,63 @@ PROMPT_CACHE_KEY_CHARS = 32
 #: Purposes whose requests extend another purpose's prompt prefix byte for byte, and so share its cache namespace:
 #: a voice fork resends the Narrator's instructions, tools and history before its own short tail.
 SHARED_CACHE_NAMESPACES: Final[Mapping[Purpose, Purpose]] = {Purpose.gm_voice: Purpose.gm_turn}
+
+#: Ordered effort levels accepted by Fireside configuration, lowest to highest.
+_REASONING_EFFORT_ORDER: Final[tuple[ReasoningEffort, ...]] = ("none", "low", "medium", "high", "xhigh", "max")
+
+
+def _clamp_openai_reasoning_effort(effort: ReasoningEffort, profile: Mapping[str, Any]) -> ReasoningEffort | None:
+    """Clamp an effort level to what the official OpenAI model's Responses profile accepts, or None when unsupported."""
+    if not profile.get("openai_supports_reasoning", False):
+        return None
+    supported = profile.get("openai_reasoning_efforts")
+    supports_max = bool(profile.get("openai_responses_supports_max_reasoning_effort", False))
+    if supported is None:
+        if effort == "none":
+            if profile.get("openai_supports_reasoning_effort_none", False):
+                return "none"
+            return None if profile.get("thinking_always_enabled", False) else "low"
+        if effort == "max" and not supports_max:
+            return "xhigh"
+        return effort
+    accepted = [level for level in _REASONING_EFFORT_ORDER if level in supported and (level != "max" or supports_max)]
+    if not accepted:
+        return None
+    if effort == "none":
+        return accepted[0]
+    target = _REASONING_EFFORT_ORDER.index(effort)
+    active = [level for level in accepted if level != "none"]
+    for level in active:
+        if _REASONING_EFFORT_ORDER.index(level) >= target:
+            return level
+    return active[-1] if active else accepted[-1]
+
+
+def openai_reasoning_effort(
+    config: LlmConfig,
+    purpose: Purpose,
+    spec: ModelSpec,
+    *,
+    profile: Mapping[str, Any] | None = None,
+) -> ReasoningEffort | None:
+    """Resolve the official OpenAI Responses reasoning effort for one call, or None when omitted or unsupported.
+
+    Non-OpenAI providers and non-reasoning OpenAI models always resolve to None so unsupported parameters are never
+    forwarded.
+    """
+    if spec.provider != "openai":
+        return None
+    requested = config.reasoning_effort_for(purpose, spec)
+    if requested is None:
+        return None
+    if profile is None:
+        from pydantic_ai.providers.openai import OpenAIProvider
+
+        raw = OpenAIProvider.model_profile(spec.api_model)
+        if not raw:
+            return None
+        profile = cast(Mapping[str, Any], raw)
+    return _clamp_openai_reasoning_effort(requested, profile)
 
 
 def prompt_cache_key(ctx: CallContext, purpose: Purpose) -> str:
@@ -297,9 +364,10 @@ class Metering:
             s["max_tokens"] = self.max_tokens
         if self.temperature is not None:
             s["temperature"] = self.temperature
-        thinking = self.spec.thinking if self.spec.thinking is not None else self.gateway.config.thinking
-        if thinking is not None:
-            s["thinking"] = thinking
+        if openai_reasoning_effort(self.gateway.config, self.purpose, self.spec) is None:
+            thinking = self.spec.thinking if self.spec.thinking is not None else self.gateway.config.thinking
+            if thinking is not None:
+                s["thinking"] = thinking
         return s
 
     @overload
@@ -359,8 +427,10 @@ class Metering:
         # Read it from the provider details to bill cached input at the correct rate.
         usage = resp.usage
         self.tokens_cache_read += usage.cache_read_tokens or usage.details.get("prompt_cache_hit_tokens", 0)
+        effort = openai_reasoning_effort(self.gateway.config, self.purpose, self.spec)
         thinking = self.spec.thinking if self.spec.thinking is not None else self.gateway.config.thinking
-        if thinking is False and any(isinstance(p, ThinkingPart) for p in resp.parts):
+        thinking_off = effort == "none" if effort is not None else thinking is False
+        if thinking_off and any(isinstance(p, ThinkingPart) for p in resp.parts):
             logger.info("model returned thinking parts for %s; they are dropped (thinking is disabled)", self.purpose)
         self.outputs.append(response_text(resp))
 
@@ -492,16 +562,28 @@ class MeteredModel(WrapperModel):
 
     def _request_settings(self, supplied: ModelSettings | None, messages: Sequence[ModelMessage] = ()) -> ModelSettings:
         from pydantic_ai.models.anthropic import AnthropicModelSettings
-        from pydantic_ai.models.openai import OpenAIChatModelSettings
+        from pydantic_ai.models.openai import (
+            OpenAIChatModelSettings,
+            OpenAIResponsesModel,
+            OpenAIResponsesModelSettings,
+        )
 
         m = get_current_metering()
         settings: ModelSettings = {**(supplied or {})}
         # The shared client's default applies to no call: each request carries its own call's timeout.
         settings.setdefault("timeout", m.timeout_s)
         cfg = m.gateway.config
-        thinking = m.spec.thinking if m.spec.thinking is not None else cfg.thinking
-        if thinking is not None and "thinking" not in settings:
-            settings["thinking"] = thinking
+        effort = (
+            openai_reasoning_effort(cfg, m.purpose, m.spec) if isinstance(self.wrapped, OpenAIResponsesModel) else None
+        )
+        if effort is not None:
+            if "openai_reasoning_effort" not in settings:
+                cast(OpenAIResponsesModelSettings, settings)["openai_reasoning_effort"] = effort
+            settings.pop("thinking", None)
+        else:
+            thinking = m.spec.thinking if m.spec.thinking is not None else cfg.thinking
+            if thinking is not None and "thinking" not in settings:
+                settings["thinking"] = thinking
         ctx = m.ctx
         if self._caches_prompts(m):
             if m.spec.provider == "anthropic":
@@ -894,6 +976,7 @@ __all__ = [
     "flatten",
     "get_current_metering",
     "metered",
+    "openai_reasoning_effort",
     "output_spec",
     "prompt_cache_key",
 ]

@@ -19,7 +19,7 @@ from fireside_llmkit.limiter import ProviderLimiter
 from fireside_llmkit.retry import RetryPolicy, Sleep, default_sleep
 from pydantic import BaseModel
 
-from fireside_llm._pai import MeteredModel, Metering, ModelPool
+from fireside_llm._pai import MeteredModel, Metering, ModelPool, openai_reasoning_effort
 from fireside_llm._pai import metered as _metered
 from fireside_llm._providers.anthropic import AnthropicAdapter
 from fireside_llm._providers.base import ProviderAdapter
@@ -44,6 +44,7 @@ from fireside_models.llm import (
     Message,
     ModelSpec,
     Purpose,
+    ReasoningEffort,
     UsageRecord,
 )
 from fireside_store.repositories import Repositories
@@ -183,6 +184,10 @@ class Gateway:
 
     def resolve_model(self, purpose: Purpose | str, ctx: CallContext) -> ModelSpec:
         return self.router.resolve(purpose, ctx)
+
+    def reasoning_effort(self, purpose: Purpose | str, spec: ModelSpec) -> ReasoningEffort | None:
+        """Resolve the official OpenAI reasoning effort for a call, or None when omitted or unsupported."""
+        return openai_reasoning_effort(self.config, as_purpose(purpose), spec)
 
     def model(self, spec: ModelSpec) -> MeteredModel:
         """The shared model of a specification. Its requests are accounted to the `metered()` scope they run in."""
