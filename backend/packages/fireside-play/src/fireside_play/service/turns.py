@@ -109,8 +109,12 @@ def is_director_brief(event: GameEvent) -> bool:
 
 
 def on_stage(event: GameEvent) -> bool:
-    """Whether agents receive the event as main-stage input: whispers, table talk and Director notes are not."""
-    return event.kind not in ("ooc", "whisper") and not is_director_note(event)
+    """Exclude private channels, Director notes and the replay-only audit of the Judge's ruling."""
+    return (
+        event.kind not in ("ooc", "whisper")
+        and not is_director_note(event)
+        and "floor_judgment" not in event.detail.mechanics
+    )
 
 
 def stage_events(events: Sequence[GameEvent]) -> list[GameEvent]:

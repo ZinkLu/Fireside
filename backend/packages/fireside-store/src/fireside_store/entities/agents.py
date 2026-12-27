@@ -41,6 +41,7 @@ class AgentTraceEntity(Base):
     requests: Mapped[int] = mapped_column(default=0, server_default=text("0"))
     tokens_in: Mapped[int] = mapped_column(default=0, server_default=text("0"))
     tokens_out: Mapped[int] = mapped_column(default=0, server_default=text("0"))
+    tokens_cache_read: Mapped[int] = mapped_column(default=0, server_default=text("0"))
     cost_usd_micros: Mapped[int] = mapped_column(default=0, server_default=text("0"))
     error: Mapped[str | None] = mapped_column(default=None)
     loop: Mapped[str | None] = mapped_column(Text, default=None)
@@ -64,6 +65,7 @@ class AgentTraceEntity(Base):
             requests=self.requests,
             tokens_in=self.tokens_in,
             tokens_out=self.tokens_out,
+            tokens_cache_read=self.tokens_cache_read,
             cost_usd_micros=self.cost_usd_micros,
             error=self.error,
             loop=self.loop,
@@ -89,6 +91,7 @@ class AgentTraceEntity(Base):
             requests=t.requests,
             tokens_in=t.tokens_in,
             tokens_out=t.tokens_out,
+            tokens_cache_read=t.tokens_cache_read,
             cost_usd_micros=t.cost_usd_micros,
             error=t.error,
             loop=t.loop,

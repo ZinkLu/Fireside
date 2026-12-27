@@ -780,8 +780,26 @@ class TableService(BaseService):
         channel = game.channel.model_copy(update={"unjudged_seq": 0})
         if intervene and game.waiting:
             channel = channel.model_copy(update={"paused_queue": game.waiting, "judge_reason": reason.strip()})
-            return await self._save(_with_floor(game, (), channel))
-        return await self._save(game.model_copy(update={"channel": channel}))
+            game = _with_floor(game, (), channel)
+        else:
+            game = game.model_copy(update={"channel": channel})
+        await self._append(
+            game,
+            "note",
+            "Floor judgment",
+            await self._private(game),
+            detail=EventDetail(
+                mechanics={
+                    "floor_judgment": {
+                        "turn_seq": turn_seq,
+                        "decision": "gm_intervene" if intervene else "continue_queue",
+                        "paused_queue": [a.model_dump(mode="json") for a in channel.paused_queue],
+                        "waiting": [a.model_dump(mode="json") for a in game.waiting],
+                    }
+                }
+            ),
+        )
+        return await self._save(game)
 
     async def set_pace(self, game_id: GameId, pace: GamePace) -> Game:
         return await self._save((await self._active(game_id)).model_copy(update={"pace": pace}))

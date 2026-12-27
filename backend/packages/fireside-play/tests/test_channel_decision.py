@@ -39,6 +39,8 @@ from fireside_play.service.channel import (
     decision_context,
     game_profile,
 )
+from fireside_play.service.replays import ReplayService
+from fireside_play.service.turns import on_stage
 from fireside_store.orm.transaction import transaction_scope
 from tests.support.env import SECRET, SELF_NOTE, WORLD_FACT
 from tests.support.jev import jev, llm_floor
@@ -189,8 +191,24 @@ async def test_at_or_below_the_threshold_the_queue_goes_on_and_no_text_model_run
     assert after.floor_queue == (SpeakAction(seat_id=seats["Quinn"].id), GM)
     assert (after.channel.unjudged_seq, after.channel.paused_queue, after.channel.judge_reason) == (0, (), "")
     assert len(recorder.asked) == 1 and [c["intervene"] for c in calls] == [False]
-    # The judge writes no event: the ruling is floor state, and the replay reads the same stage as before.
-    assert (await bench.visible(game.id, None))[-1].seq == last_seq
+    event = (await bench.visible(game.id, None))[-1]
+    assert event.seq == last_seq + 1 and event.visibility.kind == "gm_only"
+    assert not on_stage(event)
+    assert event.detail.mechanics["floor_judgment"] == {
+        "decision": "continue_queue",
+        "turn_seq": calls[0]["channel"].unjudged_seq,
+        "waiting": [after.waiting[0].model_dump(mode="json")],
+        "paused_queue": [],
+    }
+    replays = await bench.env.load(ReplayService)
+    async with bench.env.read():
+        owner = await replays.export(game.id)
+        assert owner["events"][-1]["seq"] == event.seq
+        for seat in seats.values():
+            if seat.role != "gm":
+                assert event.seq not in owner["seat_views"][seat.id]["event_seqs"]
+                assert "floor_judgment" not in json.dumps(await replays.export(game.id, view="seat", seat_id=seat.id))
+        assert "floor_judgment" not in json.dumps(await replays.export(game.id, view="public"))
     _no_text_judge()
     trace = sink.decision()
     assert trace.output is not None
@@ -231,6 +249,10 @@ async def test_above_the_threshold_the_gm_takes_the_floor_with_advisory_evidence
     held = await bench.games.game(game.id)
     assert held.floor_queue == (GM,)
     assert held.channel.paused_queue == (SpeakAction(seat_id=quinn.id),) and held.channel.unjudged_seq == 0
+    event = (await bench.visible(game.id, None))[-1]
+    assert event.detail.mechanics["floor_judgment"]["paused_queue"] == [
+        SpeakAction(seat_id=quinn.id).model_dump(mode="json")
+    ]
     reason = held.channel.judge_reason
     for part in (
         "A very lightweight decision model (test:default)",
