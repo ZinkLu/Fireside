@@ -114,6 +114,8 @@ A loose board can make a single tap in the wind.
 
 A character with `meta.seat: player` can have a human or AI controller. Use `npc` for an independent NPC who needs a seat, a turn and private knowledge. A figure who only needs to answer a question can stay an extra, voiced by the host. Lin and the pilot are extras here.
 
+The pilot’s raised hand asks Mara one question. Can the boat go? Give her room to answer. On an NPC card, separate what the speaker wants now from the concessions they might make if challenged. Say what would bring them to bargain and where they’d draw the line.
+
 ## 3. Write what changes at the table
 
 For each important discovery, work backward from what someone can **see, hear or do differently**. Then name the person who has access and what brings the evidence into reach. A private explanation can sit next to a playable result if their jobs are clear.
@@ -173,7 +175,7 @@ Try the dilemma before adding more material. Fetching the bar and immediately us
 
 ## 4. Make a miss useful without giving away the answer
 
-Read each possible outcome aloud on its own. A player who hears “you found neither the ledger nor its torn page” now knows exactly what to ask about. If a player already asked for the ledger, answering that part directly is useful. The torn page can stay a surprise.
+When a search fails or someone lacks access, give the host one true sentence about how far the character got and what they can observe there. Read each outcome aloud on its own. A player who hears “you found neither the ledger nor its torn page” now knows exactly what to ask about. If a player already asked for the ledger, answering that part directly is useful. The torn page can stay a surprise.
 
 | Situation | What the host needs | What a player can hear |
 | --- | --- | --- |
@@ -183,6 +185,8 @@ Read each possible outcome aloud on its own. A player who hears “you found nei
 | A player asks about a known possibility | They previously saw a red scarf. The owner is unknown. | “The scarf is gone. The hook is bare.” |
 
 When a check matters, keep the trigger, rule, cost and outcomes together. For example, in a module bound to a d20 rulebook, picking a lock before the patrol returns might take one interval and require a total of 13. On success the door opens quietly. On failure it stays shut and boots sound on the stairs. For a roll already made, record the dice used, modifiers, final total and resulting state once. Keep any secret consequence out of the reason players see before rolling.
+
+Read a public roll aloud in order, from the actor through the reason, basis, target and result. If only Mara recognizes the figure in oilskins, keep “figure in oilskins” on every public roll. Switch to “harbor inspector” once the identity is public. Could the reason alone give the inspector away?
 
 Agree on what the roll settles. If the question is “Can we get through before the patrol arrives?”, a failure brings the patrol to the door. Switching picks will no longer buy a quiet entrance. The players can still hide, bargain or flee. This gives a missed roll a consequence and makes the next decision a new one.
 
@@ -212,6 +216,8 @@ Open fresh games for opposite choices. Change one fact at a time. Read what reac
 
 Check both halves of each secret. Before the trigger, can anyone infer the answer from an unexpected detail? After the trigger, did the right person actually learn it? An unanswered question fails the second check. Keep the original draft when you revise, publish a new version and open fresh tables. Existing games retain the version they started with.
 
+Try each route on its own. Skip the taps and shine the light through the grate. If a rewrite makes hearing the signal a prerequisite for seeing Lin, it has closed a route.
+
 For a larger example, see the [statue room in the bundled adventure](../backend/packages/fireside-samples/src/fireside_samples/play/sunken-belfry/场景/03-statues.md). Compare what everyone sees with the inscription known by one character, and what changes if the group forces the door.
 
 ## 7. Carry a choice into the next chapter
@@ -225,6 +231,8 @@ Suppose the next morning brings an inquiry into the accident. Start a new sectio
 | What can a witness establish? | A deckhand heard a crash from the pier. He was facing the water. If asked who bent the hinge, he can point out where he stood. |
 | Where does an investigation lead? | From his post the grate is out of sight. A short walk along the pier reaches the hinge. Up close, a fresh scrape crosses a patch of old rust. Its cause is still open. |
 | What changes if they wait? | At noon the water covers the hinge. The ledger remains available. The next low tide is at dusk. |
+
+When shortening a note, check which words carry the evidence. “A scrape and some rust” loses the fact that the fresh scrape **crosses** the old rust. Compare what a player can infer from each draft. Keep any exceptions and limits on that conclusion.
 
 Put the **arrival condition and its immediate consequence** near the start of the location. Link to the full procedure or table there. A chapter index helps a host find a rule once they know they need it. A line about the inspector tells them when to look.
 
@@ -249,6 +257,8 @@ Try saying her answer aloud in two versions of the scene. If you have written �
 > Nell has only read the front. Turning the sheet over reveals the initials TW and a violet thumbprint. They identify the crew leader. Who bent the hinge remains an open question.
 
 Put the condition beside **what the witness does**. A visitor can present a form, the clerk can verify it, and the player can decide whether to inspect the paper. Those are separate actions. If the full entry lives elsewhere, link to it where the clerk checks the release. A list of everyone in town gives little reason to open that particular page at that moment.
+
+Give Nell four columns in the GM guide for what she **knows**, **suspects**, **cannot know** and **must conceal**. Here the suspicion column can stay blank. Once she verifies the release, a question about the hinge prompts her to mention the repair and offer the sheet right away. Ask which side she read, either at the same time or later. She can answer without another roll.
 
 Play the exchange with an unsigned draft, then with the signed copy. Check the description of the room, the witness’s gestures and the first thing the players hear. A glance at a labeled folder can spoil a perfectly discreet refusal. On the second visit, see whether the party actually gets a way to check the repair. If the clerk merely repeats “I didn’t see it,” look at which page the host had in front of them before rewriting her line.
 
@@ -288,7 +298,7 @@ Suppose the ferry stayed. The workers agree to guard the cargo for eight hours. 
 
 > At the start of the night, roll once on the coastal weather table. For every four hours spent at the pier, roll a d6. On a 1 the stern line slips. The worker on duty hears the rope whipping against the piling and has a chance to act.
 
-A calm night still calls for two mooring checks. If the workers trade shifts after three hours, the first check comes one hour into the second shift. A change of guard leaves the elapsed time intact. When testing, try one uneventful night and one interruption. Check who was on duty and whether play stopped in time for them to respond.
+State each trigger in one place and check every linked summary against it. “Check the line if the weather turns” would skip both checks on a calm night. If the watch continues, check the line at hours four and eight in any weather. A shift change after three hours leaves one hour until the first check. Try one uneventful night and one interruption. Check who was on duty and whether play stopped in time for them to respond.
 
 Give the host everything needed to read the result. If a table gives map coordinates, include the map or a short key that turns them into places. Mark an approximate substitute as such. A worker can see a loose line here. News of damage across the bay may arrive only when the first boat docks. Name a witness who can say where to look, and say how far their knowledge goes.
 

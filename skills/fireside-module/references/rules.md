@@ -17,7 +17,7 @@ doc_types:
 ---
 ```
 
-In `Watch.md`, mark the short procedure as core so the Narrator has it at the start. Keep scenario triggers in the adventure.
+In `Watch.md`, mark the short procedure as core so the Narrator has it at the start. Keep scenario triggers, witness permissions and individual deadlines in the adventure. The roll below applies when someone attempts the crossing in fog. Hearing about the route doesn't trigger it.
 
 ```markdown
 ---
