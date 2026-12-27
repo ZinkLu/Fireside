@@ -34,6 +34,7 @@ Read [the authoring contract](references/authoring.md) for manifest fields, seat
 2. For a new project, write the notes directly or use `init` to copy a playable example into a **new or empty** folder. Replace its example fiction, titles, filenames and links when writing another adventure. Flags for rule and world IDs are optional. Multiple `--library` arguments are allowed.
 3. Put the invitation on the public page and directions for the host in `module.md`. Write a playable first decision, who knows what, testable leads and consequences the players can change. Keep the setting and exceptions in the module. Keep reusable mechanics in the chosen rules. Put goals and private starting knowledge on the appropriate cards.
 4. Read the result as each player. Check what they can infer before acting, after a failed attempt, after a transfer and on returning later. A negative answer can still reveal a secret by naming it. Give each seated character something they can actually do.
+5. To revise an adventure, isolate one failing exchange and one intended change. Mark the source lines, record deliberate changes to timing or access and leave unrelated passages intact. [Check the revision](references/authoring.md#revise-an-existing-adventure) at the same decision in both drafts, then follow the branch that actually opens.
 
 ```sh
 python3 "$tool" init "$folder"
