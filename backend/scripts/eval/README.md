@@ -2,7 +2,10 @@
 
 Run from `backend/`. Each fixture drives human seats through the table service. The real game room handles
 the opening, Director, Narrator, other seats, Judge, voices, rolls and follow-up. An offline run should fail
-the language and repetition redline. A zero exit code means the command completed.
+the language and repetition redline. A zero exit code means the command completed. A failed fixture
+is listed in `run.json` under `skipped` and the arm continues with a fresh checkpoint if opening failed.
+An interrupted table with a replay gets a score and an `incomplete` entry. Either case returns exit code 1
+after writing both matrices.
 
 ## Fast loop
 
@@ -14,7 +17,13 @@ uv run --locked python -m scripts.eval run --include /tmp/luna --include /tmp/so
 uv run --locked python -m scripts.eval export-calibration --runs /tmp/luna --runs /tmp/sol --out /tmp/packet
 ```
 
-Use a fresh output directory per experiment. `--fast` selects six dev conditions (P02 indoor/outdoor,
+Use a fresh output directory per experiment. To resume a campaign, repeat the same command with
+`--resume` and the original `--out`. The runner checks the build, fixture, arm, Judge, archive, replay and
+seat digests, then verifies the score by recomputing it. It reuses completed runs without failed traces,
+including real redline failures. Missing, damaged or interrupted plays run again. Temporary checkpoints
+do not survive a restart, so a replayed sibling can have a different opening.
+
+`--fast` selects six dev conditions (P02 indoor/outdoor,
 P06 low/high, P11 lit/dark) and fourteen holdouts from The Salt Lock. P11 retains the original north-forge
 homebrew. Limit by `--split dev`, `--split holdout` or repeated `--fixture ID`. Omit `--fast` to include the
 remaining regression cases and all twelve two-stage neutral probes with five controls. Use `--repeat 2`
@@ -28,9 +37,12 @@ It reserves $0.18 per wire attempt against a $0.80 cap per output directory usin
 output and price limits. Missing usage retains the reservation. `luna.jsonl` tracks balances in micro-USD.
 Sol uses CodexLoop at medium effort with a ChatGPT CLI login. Each fixture gets a private temporary
 CODEX_HOME. The runner shreds the files and removes the directory on exit, recording `cleanup.jsonl`.
-This requires `codex` and `shred` on PATH. Sol disables direct HTTP models, including the language-model
-Judge. A judgment without credentials hands the floor back with a failed trace. Inspect health before
-comparing behavior. The catalog equivalent on subscription traces is separate from direct spend.
+This requires `codex` and `shred` on PATH. Sol ignores ambient provider keys. With an explicit
+`--secrets` file containing `providers.openai`, only its Judge may use `gpt-6-luna`, charged against
+the same direct ledger and cap. The credential stays in memory outside the Codex child environment.
+Without that key, `eval:continue_queue` deterministically leaves the queue in place with zero requests.
+The score records the Judge under `run.judge`. Compare like routes. The catalog equivalent on
+subscription traces is separate from direct spend.
 
 ## Inputs and evidence
 
@@ -54,10 +66,16 @@ dock:
 ```
 
 Steps support speech and action together, or a pass. Conditions read the latest verdict or use
-`rolled` / `no_roll`. Legacy `say` lists supply speech. The runner rolls pending checks through to
-the next human floor even after scripts end. `--max-kicks` and `--timeout` bound continuations and time.
+`rolled` / `no_roll`. The window lists skipped steps by number, seat and unmet condition. For two-stage
+probes, `stage_2_exposed` records whether a second contribution reached the table. Legacy `say` lists
+supply speech. Pending checks roll through to the next human floor even after scripts end.
+`--max-kicks` limits continuations between human turns (default 3). Each human roll, submission or
+pass refreshes the budget. `--timeout` sets the fixture deadline in seconds (default 1800), including
+opening and waiting for background work. Increase it for a full module, for example `--timeout 14400`.
 `ScopedDice` consumes each seat and size independently. Numeric faces must be in range. Fudge faces
-are −1, 0 or 1. Unscheduled public dice use the lower midpoint. `fixed_faces: {6: 5}` is an alternative.
+are −1, 0 or 1. Explicit schedules and `fixed_faces: {6: 5}` take precedence. Unscheduled public dice
+use independent random streams per seat and size. Each fixture's integer `public_seed` (default 289)
+increases by one per trial. Arms share the trial seed, recorded with the draws in `run.json`.
 Secret dice use a separate `gm_secret_seed` stream. Fork siblings share `fork` and `prefix` (the number
 of common steps, zero for an opening). PydanticAI copies the closed, newly generated checkpoint home.
 Codex replays the prefix independently. Only identical checkpoint states with matching dice support

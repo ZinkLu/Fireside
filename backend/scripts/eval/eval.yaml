@@ -2,7 +2,7 @@
 # Run it from backend/:  uv run --locked python -m scripts.eval run --arm offline --out DIR
 # README.md in this directory defines the rubric and the matrix.
 
-# The test model answers the offline Judge. Live tables use the product's single-model route.
+# The test model answers the offline Judge. The Sol runner binds a stub or an explicitly keyed Luna Judge.
 decision_lane: &decision_lane
   typesafe:
     kind: typesafe

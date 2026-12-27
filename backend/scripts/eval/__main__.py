@@ -16,19 +16,24 @@ import asyncio
 import hashlib
 import json
 import logging
+import math
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
-from dataclasses import replace
+from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from itertools import product
 from pathlib import Path
+from uuid import uuid4
+
+from fireside_kernel.redaction import Redactor
 
 from scripts.eval import corpus, matrix
-from scripts.eval.live import route
-from scripts.eval.rubric import Json, Oracle, describe, score
-from scripts.eval.suite import CONFIG, Checkpoint, Suite, load_suite, play, window_json
+from scripts.eval.live import LUNA, STUB, _openai_key, route
+from scripts.eval.rubric import COMPLETE_STOPS, Json, Oracle, describe, score
+from scripts.eval.suite import CONFIG, Checkpoint, Fixture, Suite, Window, _read_package, load_suite, play, window_json
 
 #: Settings the shell may hold for a developer's own server; an arm's settings must not be overridden by them.
 _ISOLATED_ENV = ("FIRESIDE_MODEL", "FIRESIDE_CONFIG")
@@ -109,8 +114,66 @@ def _score_corpus(runs: Path, manifest: Path, suite: Suite, out: Path) -> tuple[
     return records, skipped
 
 
-async def _play_suite(args: argparse.Namespace, suite: Suite, out: Path, build: Json) -> list[Json]:
-    records = []
+def _verified(path: Path, digest: str) -> Json:
+    if not path.is_file():
+        raise ValueError(f"{path}: missing")
+    data = path.read_bytes()
+    if hashlib.sha256(data).hexdigest() != digest:
+        raise ValueError(f"{path}: digest changed")
+    return json.loads(data)
+
+
+def _resume(out: Path, run: Json, suite: Suite, fixture: Fixture, secrets: Path | None) -> Json | None:
+    """Reuse only complete, healthy results for the same build, inputs and Judge, including all seat views."""
+    path = out / "scores" / run["arm"] / f"{run['run']}.json"
+    if not path.exists():
+        return None
+    try:
+        saved = json.loads(path.read_bytes())
+        prior = saved["run"]
+        if any(prior[k] != v for k, v in run.items()) or prior["window"]["stop"] not in COMPLETE_STOPS:
+            return None
+        if prior["settings"] == "sol" and prior["judge"] != (LUNA if _openai_key(secrets) else STUB):
+            return None
+        if (
+            fixture.package
+            and _read_package(fixture.package, fixture.package_sha256)[1] != prior["window"]["package_sha256"]
+        ):
+            return None
+        replay = _verified(out / prior["replay"], prior["replay_sha256"])
+        if len(prior["seats"]) != len(fixture.humans):
+            return None
+        for seat in prior["seats"]:
+            _verified(out / seat["path"], seat["sha256"])
+        current = _record(prior, replay, suite)
+        if current == saved and not current["health"]["failed_traces"]["count"]:
+            return current
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        # A missing or torn artifact after interruption requires a new play.
+        return None
+    return None
+
+
+def _save_play(out: Path, run: Json, replay: Json, window: Window, suite: Suite) -> Json:
+    label, run_id = run["arm"], run["run"]
+    seats = []
+    for n, seat in enumerate(window.seat_views):
+        file = Path("seats") / label / f"{run_id}-{n}.json"
+        seats.append({"path": file.as_posix(), "sha256": _dump(out / file, seat)})
+    replay_path = Path("replays") / label / f"{run_id}.json"
+    run.update(
+        seats=seats,
+        window=window_json(window),
+        replay=replay_path.as_posix(),
+        replay_sha256=_dump(out / replay_path, replay),
+    )
+    record = _record(run, replay, suite)
+    _dump(out / "scores" / label / f"{run_id}.json", record)
+    return record
+
+
+async def _play_suite(args: argparse.Namespace, suite: Suite, out: Path, build: Json) -> tuple[list[Json], list[str]]:
+    records, skipped = [], []
     stamp = (build["commit"] or "unknown")[:8] + ("+dirty" if build["dirty"] else "")
     fixtures = [
         f.id
@@ -120,7 +183,7 @@ async def _play_suite(args: argparse.Namespace, suite: Suite, out: Path, build: 
         and (not args.split or f.split in args.split)
     ]
     if not fixtures:
-        raise ValueError("No fixtures selected")
+        return [], ["No fixtures selected"]
     for arm in dict.fromkeys(args.arm):
         label = f"{arm}@{stamp}"
         with tempfile.TemporaryDirectory(prefix="fireside-forks-") as root:
@@ -130,43 +193,49 @@ async def _play_suite(args: argparse.Namespace, suite: Suite, out: Path, build: 
                 run_id = f"trial-{trial}/{fid}" if args.repeat > 1 else fid
                 print(f"[{label}] {run_id}: {fixture.about}", flush=True)
                 checkpoint = None
-                if fixture.fork:
-                    key = trial, fixture.fork
-                    checkpoint = checkpoints.setdefault(key, Checkpoint(Path(root) / str(len(checkpoints))))
-                with route(arm, suite.arms[arm], out, args.secrets):
-                    replay, window = await play(
-                        fixture,
-                        suite.arms[arm],
-                        checkpoint=checkpoint,
-                        max_kicks=args.max_kicks,
-                        timeout_s=args.timeout,
-                    )
-                seats = []
-                for n, seat in enumerate(window.seat_views):
-                    file = Path("seats") / label / f"{run_id}-{n}.json"
-                    seats.append({"path": file.as_posix(), "sha256": _dump(out / file, seat)})
-                replay_path = Path("replays") / label / f"{run_id}.json"
-                digest = _dump(out / replay_path, replay)
-                run = {
-                    "source": "suite",
-                    "arm": label,
-                    "run": run_id,
-                    "fixture": fid,
-                    "settings": arm,
-                    "split": fixture.split,
-                    "seats": seats,
-                    "build": build,
-                    "window": window_json(window),
-                    "replay": replay_path.as_posix(),
-                    "replay_sha256": digest,
-                }
-                record = _record(run, replay, suite)
-                _dump(out / "scores" / label / f"{run_id}.json", record)
+                key = trial, fixture.fork
+                try:
+                    settings = suite.arms[arm]
+                    inputs = json.dumps([settings, asdict(fixture), trial], default=str).encode()
+                    run = {
+                        "source": "suite",
+                        "arm": label,
+                        "run": run_id,
+                        "fixture": fid,
+                        "settings": arm,
+                        "split": fixture.split,
+                        "build": build,
+                        "input_sha256": hashlib.sha256(inputs).hexdigest(),
+                    }
+                    if args.resume and (previous := _resume(out, run, suite, fixture, args.secrets)):
+                        records.append(previous)
+                        print(f"[{label}] {run_id}: resumed verified replay", flush=True)
+                        continue
+                    if fixture.fork:
+                        checkpoint = checkpoints.setdefault(key, Checkpoint(Path(root) / uuid4().hex))
+                    with route(arm, settings, out, args.secrets) as judge:
+                        run["judge"] = judge
+                        replay, window = await play(
+                            fixture,
+                            settings,
+                            checkpoint=checkpoint,
+                            trial=trial,
+                            max_kicks=args.max_kicks,
+                            timeout_s=args.timeout,
+                        )
+                    record = _save_play(out, run, replay, window, suite)
+                except Exception as error:
+                    if checkpoint and checkpoint.prefix is None:
+                        checkpoints.pop(key)
+                        shutil.rmtree(checkpoint.home, ignore_errors=True)
+                    skipped.append(f"[{label}] {run_id}: {type(error).__name__}: {Redactor.redact(str(error))}")
+                    print(f"  skipped {skipped[-1]}", file=sys.stderr)
+                    continue
                 failing = {gate: g["count"] for gate, g in record["gates"].items() if g["count"]}
                 gates = failing or ("pass" if record["passed"] else "incomplete")
                 print(f"[{label}] {run_id}: stop={window.stop} gates={gates} ({window.seconds}s)", flush=True)
                 records.append(record)
-    return records
+    return records, skipped
 
 
 def _included(dirs: list[Path], suite: Suite, manifest: Path, out: Path) -> tuple[list[Json], list[str]]:
@@ -187,14 +256,12 @@ def _included(dirs: list[Path], suite: Suite, manifest: Path, out: Path) -> tupl
             if run["source"] != "suite":
                 continue
             replay_path = d / run["replay"]
-            if not replay_path.is_file():
-                skipped.append(f"{replay_path}: missing")
+            try:
+                replay = _verified(replay_path, run["replay_sha256"])
+            except ValueError as error:
+                skipped.append(str(error))
                 continue
-            data = replay_path.read_bytes()
-            if hashlib.sha256(data).hexdigest() != run["replay_sha256"]:
-                skipped.append(f"{replay_path}: digest changed")
-                continue
-            records.append(_record(run, json.loads(data), suite))
+            records.append(_record(run, replay, suite))
     return records, skipped
 
 
@@ -206,6 +273,9 @@ def _replay_digest(record: Json) -> str:
 def _run(args: argparse.Namespace) -> int:
     for name in _ISOLATED_ENV:
         os.environ.pop(name, None)
+    if not math.isfinite(args.timeout) or args.timeout <= 0 or args.max_kicks < 0:
+        print("--timeout must be positive and --max-kicks nonnegative.", file=sys.stderr)
+        return 2
     if args.repeat < 1:
         print("--repeat must be positive.", file=sys.stderr)
         return 2
@@ -233,11 +303,9 @@ def _run(args: argparse.Namespace) -> int:
         for line in skipped:
             print(f"  skipped {line}", file=sys.stderr)
     if args.arm:
-        try:
-            records += asyncio.run(_play_suite(args, suite, out, build))
-        except ValueError as error:
-            print(error, file=sys.stderr)
-            return 1
+        played, failed = asyncio.run(_play_suite(args, suite, out, build))
+        records.extend(played)
+        skipped.extend(failed)
     included, refused = _included(args.include, suite, args.manifest, out)
     for line in refused:
         print(f"  skipped {line}", file=sys.stderr)
@@ -251,6 +319,9 @@ def _run(args: argparse.Namespace) -> int:
         if record["oracle_missing"]:
             skipped.append("Missing oracle: " + (record["run"].get("fixture") or record["about"]["module"]))
             print(skipped[-1], file=sys.stderr)
+    incomplete = [
+        r["run"]["arm"] + "/" + r["run"]["run"] for r in records if r["health"]["stop"] not in (None, *COMPLETE_STOPS)
+    ]
     csv_path, md_path = matrix.write(records, out)
     _dump(
         out / "run.json",
@@ -270,10 +341,11 @@ def _run(args: argparse.Namespace) -> int:
                 if "window" in r["run"]
             },
             "skipped": skipped,
+            "incomplete": incomplete,
         },
     )
     print(f"matrix: {csv_path} {md_path}")
-    return 1 if skipped else 0
+    return 1 if skipped or incomplete else 0
 
 
 def _pin(args: argparse.Namespace) -> int:
@@ -288,6 +360,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     run = sub.add_parser("run", help="play the suite, score the corpus, write per-run scores and the matrix")
     run.add_argument("--out", type=Path, required=True, help="output directory (created; existing scores overwritten)")
+    run.add_argument("--resume", action="store_true", help="reuse verified complete plays from --out")
     run.add_argument("--config", type=Path, default=CONFIG, help="suite: arms and fixtures (default: eval.yaml)")
     run.add_argument("--arm", action="append", default=[], help="play the suite under this arm (repeatable)")
     run.add_argument("--fixture", action="append", default=[], help="only this fixture (repeatable; default all)")
@@ -299,8 +372,10 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument(
         "--include", type=Path, action="append", default=[], help="rescore an earlier output's suite runs (repeatable)"
     )
-    run.add_argument("--secrets", type=Path, help="Luna provider secrets.yaml (read in memory)")
-    run.add_argument("--max-kicks", type=int, default=3, help="continuations after a step budget stops the stage")
+    run.add_argument("--secrets", type=Path, help="Direct Luna key for Luna or the Sol Judge (read in memory)")
+    run.add_argument(
+        "--max-kicks", type=int, default=3, help="continuations per human turn after a step budget stops the stage"
+    )
     run.add_argument("--timeout", type=float, default=1800.0, help="seconds per fixture before the table is paused")
     run.add_argument("-v", "--verbose", action="store_true", help="log the product's own messages")
     pin = sub.add_parser("pin", help="rewrite the corpus manifest from a runs root")

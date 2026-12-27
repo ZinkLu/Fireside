@@ -618,8 +618,10 @@ def test_package_trials_have_separate_tables_and_share_a_fixture(tmp_path, monke
     assert main([*args, "--repeat", "2"]) == 0
     first, second = [json.loads(path.read_text()) for path in sorted((out / "scores").rglob("bell.json"))]
     assert first["about"]["game"] != second["about"]["game"]
+    dice = json.loads((out / "run.json").read_bytes())["dice"]
     for trial, record in enumerate((first, second), start=1):
         run = record["run"]
+        assert dice[f"{run['arm']}/{run['run']}"]["public_seed"] == 288 + trial
         assert record["about"]["module"] == "Chapel"
         assert record["contracts"]["final_audience"]["count"] == 0
         assert record["contracts"]["final_status"]["count"] == 0
@@ -1028,3 +1030,196 @@ def test_fork_observations_prefer_committed_state_then_unambiguous_cues(fixture,
     if fixture == "G1H":
         assert m["debt_payoff"]["player"]["num"] == 0 and m["debt_payoff"]["player"]["den"] == 1
         assert m["state_and_coordination"]["state_writes"]["untriggered"] == 1
+
+
+def test_bad_archive_and_missing_character_do_not_abort_later_fixtures(tmp_path, monkeypatch):
+    _no_shell_overrides(monkeypatch)
+    (tmp_path / "broken.zip").write_bytes(b"bad zip")
+    config = tmp_path / "eval.yaml"
+    config.write_text(
+        """arms: {offline: {model: test}}
+fixtures:
+  broken: {package: broken.zip, humans: [Mara]}
+  absent: {sample: night-gate, humans: [Nobody]}
+  healthy: {situation: "A dry dock.", humans: [Mara], say: {Mara: [Hello]}}
+"""
+    )
+    args = ["run", "--config", str(config), "--arm", "offline", "--out", str(tmp_path)]
+    assert main(args) == 1
+    report = json.loads((tmp_path / "run.json").read_bytes())
+    assert report["runs"] == 1 and len(report["skipped"]) == 2
+    assert "broken" in report["skipped"][0] and "has no character" in report["skipped"][1]
+    assert "| healthy |" in (tmp_path / "matrix.md").read_text()
+
+
+def test_expired_fixture_deadline_skips_opening_and_still_writes_an_empty_matrix(tmp_path, monkeypatch, caplog):
+    _no_shell_overrides(monkeypatch)
+    args = ["run", "--arm", "offline", "--fixture", "G0L", "--out", str(tmp_path)]
+    assert main([*args, "--timeout", "0"]) == 2
+    assert main([*args, "--timeout", "0.000001"]) == 1
+    report = json.loads((tmp_path / "run.json").read_bytes())
+    assert report["runs"] == 0 and "Fixture deadline expired" in report["skipped"][0]
+    assert (tmp_path / "matrix.md").exists() and "InvalidStateError" not in caplog.text
+
+
+def test_broken_fork_is_discarded_and_incomplete_play_keeps_its_evidence(tmp_path, monkeypatch, capsys):
+    from scripts.eval import __main__ as cli
+    from scripts.eval.suite import Window
+
+    homes = []
+
+    async def stub(fixture, settings, *, checkpoint, **options):
+        if fixture.id == "P02":
+            homes.append(checkpoint.home)
+            checkpoint.home.mkdir()
+            checkpoint.game_id = "partial"
+            raise TimeoutError("opening timed out")
+        if fixture.id == "P02-outdoor":
+            assert not homes[0].exists() and checkpoint.game_id is None
+            assert checkpoint.home != homes[0] and len(checkpoint.home.name) == 32
+            return _replay([], []), Window(stop="human_floor")
+        return _replay([_event(1, "note", "", GM, ())], []), Window(stop="timeout")
+
+    monkeypatch.setattr(cli, "play", stub)
+    args = [
+        "run",
+        "--arm",
+        "offline",
+        "--out",
+        str(tmp_path),
+        "--fixture",
+        "P02",
+        "--fixture",
+        "P02-outdoor",
+        "--fixture",
+        "P10",
+    ]
+    assert main(args) == 1
+    report = json.loads((tmp_path / "run.json").read_bytes())
+    assert len(report["skipped"]) == 1 and "opening timed out" in report["skipped"][0]
+    assert report["runs"] == 2 and report["incomplete"][0].endswith("/P10")
+    assert "gates=incomplete" in capsys.readouterr().out
+    assert "1/1 · 1c" in (tmp_path / "matrix.md").read_text()
+
+
+def test_resume_verifies_replays_and_scores_and_reports_skipped_stages(tmp_path, monkeypatch, capsys):
+    _no_shell_overrides(monkeypatch)
+    args = ["run", "--arm", "offline", "--fixture", "H07", "--out", str(tmp_path), "--resume"]
+    assert main(args) == 0
+    (path,) = (tmp_path / "scores").rglob("H07.json")
+    saved = json.loads(path.read_bytes())
+    window = saved["run"]["window"]
+    assert window["skipped_steps"] == [{"step": 2, "when": "failure", "seat": "Mara"}]
+    assert window["stage_2_exposed"] is False
+    assert "stage 2 not exposed · step 2 skipped (failure)" in (tmp_path / "matrix.md").read_text()
+    assert main(args) == 0 and "resumed verified replay" in capsys.readouterr().out
+    assert json.loads(path.read_bytes()) == saved
+    (tmp_path / saved["run"]["replay"]).write_bytes(b"changed")
+    assert main(args) == 0
+    replayed = json.loads(path.read_bytes())
+    assert replayed["about"]["game"] != saved["about"]["game"]
+    path.write_text("{")
+    assert main(args) == 0
+    assert json.loads(path.read_bytes())["about"]["game"] != replayed["about"]["game"]
+
+
+def test_public_dice_are_seeded_by_seat_and_size_and_only_after_scheduled_draws():
+    def draws(seed, *, noise):
+        dice = ScopedDice({"Mara": {10: [1, 10]}}, public_seed=seed)
+        assert [dice.roll(10, "Mara") for _ in range(2)] == [1, 10]
+        faces = []
+        for _ in range(12):
+            if noise:
+                dice.roll(6, "Mara")
+                dice.roll(10, "Oren")
+                dice.roll(10, "Mara", secret=True)
+            faces.append(dice.roll(10, "Mara"))
+        assert dice.draws[-1]["source"] == "public_seed"
+        return faces
+
+    faces = draws(289, noise=False)
+    assert len(set(faces)) > 1 and all(1 <= n <= 10 for n in faces)
+    assert faces == draws(289, noise=True) != draws(290, noise=True)
+    fixed = ScopedDice({}, fixed_faces={6: 3}, public_seed=290)
+    assert fixed.roll(6, "Mara") == 3 and fixed.roll("F", "Oren") in (-1, 0, 1)
+
+
+async def test_each_human_turn_replenishes_the_kick_budget(monkeypatch):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from datetime import UTC, datetime
+    from scripts.eval.suite import Window, _drive
+
+    monkeypatch.setattr("fireside_store.orm.transaction.transaction_scope", nullcontext)
+    human = SimpleNamespace(kind="speak", seat_id=MARA)
+    heads = [None, human, None, human, None, human]
+    games = SimpleNamespace(game=AsyncMock(side_effect=[SimpleNamespace(status="active", floor_head=h) for h in heads]))
+    room = SimpleNamespace(error=None, main=SimpleNamespace(active=False), kick=lambda: None)
+    table = SimpleNamespace(pass_turn=AsyncMock())
+    c = SimpleNamespace(
+        rooms=SimpleNamespace(room=lambda _: room),
+        load=AsyncMock(side_effect=[games, table]),
+        clock=SimpleNamespace(now=lambda: datetime.now(UTC)),
+    )
+    step = {"seat": "Mara", "pass_turn": True}
+    window = Window()
+    await _drive(c, "game", {MARA: "Mara"}, SimpleNamespace(steps=[step, step]), window, max_kicks=1)
+    assert window.stop == "human_floor" and window.kicks == 3
+    assert table.pass_turn.await_count == 2
+
+
+@pytest.mark.parametrize("direct", [False, True])
+async def test_subscription_judge_is_stub_or_metered_luna_only(tmp_path, monkeypatch, direct):
+    import os
+    from contextlib import nullcontext
+    import httpx2
+    from fireside_models.llm import CallContext, DecisionRequest
+    from fireside_play.service.channel import DECISION_QUESTIONS
+    from fireside_server.container import ServerContainer
+    from scripts.eval import live
+    from tests.support.jev import llm_floor
+    from tests.support.openai_responses import responses_reply
+
+    sent = []
+
+    async def local_response(transport, request):
+        body = json.loads(await request.aread())
+        sent.append(body["model"])
+        return httpx2.Response(200, json=responses_reply(body, llm_floor("gm_intervene")).json())
+
+    monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", local_response)
+    monkeypatch.setattr(live, "subscription", lambda _: nullcontext())
+    monkeypatch.setenv("OPENAI_API_KEY", "ambient")
+    settings = load_suite().arms["sol"]
+    secrets = tmp_path / "providers.yaml"
+    secrets.write_text("providers: {openai: fixture-credential}")
+    with live.route("sol", settings, tmp_path, secrets if direct else None) as judge:
+        assert "OPENAI_API_KEY" not in os.environ
+        config = load_settings([], home=tmp_path, overrides=copy.deepcopy(settings))
+        c = ServerContainer(config)
+        await c.start()
+        try:
+            assert (
+                c.gateway.decision_route(Purpose.channel_judge).model == judge == (live.LUNA if direct else live.STUB)
+            )
+            assert c.gateway.config.model == live.SOL
+            with pytest.raises(ValueError, match="Direct provider disabled"):
+                c.gateway.model(c.gateway.require_tool_model(live.SOL))
+            request = DecisionRequest(state={"turn": ["Hello"]}, questions=DECISION_QUESTIONS)
+            result = await c.gateway.decide(Purpose.channel_judge, request, ctx=CallContext())
+            assert result.model == judge and result.attempts == int(direct)
+            assert result.answers["floor"].choice == ("gm_intervene" if direct else "continue_queue")
+            rows = await c.gateway.ledger.list()
+            assert [(r.purpose, r.model) for r in rows] == ([(Purpose.channel_judge, live.LUNA)] if direct else [])
+        finally:
+            await c.shutdown()
+    assert sent == (["gpt-6-luna"] if direct else [])
+    ledger = tmp_path / "luna.jsonl"
+    if direct:
+        reserve, charge = map(json.loads, ledger.read_text().splitlines())
+        assert reserve["reserve"] == live.Budget.reserve
+        assert charge["cost"] == charge["balance"] == 10
+    else:
+        assert not ledger.exists()
+    assert os.environ["OPENAI_API_KEY"] == "ambient" and live.LUNA not in settings["llm"]["models"]

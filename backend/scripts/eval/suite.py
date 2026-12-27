@@ -17,6 +17,7 @@ import random
 import shutil
 import tempfile
 import zipfile
+from collections import deque
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -25,8 +26,8 @@ from unittest.mock import patch
 import yaml
 from fireside_dice import DieSize
 
-from scripts.eval.live import SOL
-from scripts.eval.rubric import CheckOracle, Json, Oracle, ReplyOracle
+from scripts.eval.live import LUNA, SOL, STUB
+from scripts.eval.rubric import CheckOracle, Json, Oracle, ReplyOracle, infer_language
 
 HERE = Path(__file__).resolve().parent
 CONFIG = HERE / "eval.yaml"
@@ -50,6 +51,7 @@ class Fixture:
     oracle: Oracle
     gm_persona: str = ""
     gm_secret_seed: int = 289
+    public_seed: int = 289
     split: str = "dev"
     fork: str = ""
     prefix: int = 0
@@ -195,6 +197,7 @@ def load_suite(path: Path = CONFIG) -> Suite:
             oracle=_oracle(spec.get("oracle")),
             gm_persona=spec.get("gm_persona", ""),
             gm_secret_seed=spec.get("gm_secret_seed", 289),
+            public_seed=spec.get("public_seed", 289),
             split=spec.get("split", "dev"),
             fork=spec.get("fork", ""),
             prefix=spec.get("prefix", 0),
@@ -206,6 +209,8 @@ def load_suite(path: Path = CONFIG) -> Suite:
             raise ValueError(f"Fixture {fid}: package_sha256 requires a package")
         if fixture.fixed_faces and fixture.dice:
             raise ValueError(f"Fixture {fid}: choose either dice or fixed_faces")
+        if type(fixture.public_seed) is not int:
+            raise ValueError(f"Fixture {fid}: public_seed must be an integer")
         ScopedDice(fixture.dice, fixture.fixed_faces, fixture.gm_secret_seed)
         if fixture.fork:
             state = (
@@ -217,6 +222,7 @@ def load_suite(path: Path = CONFIG) -> Suite:
                 fixture.prefix,
                 fixture.steps[: fixture.prefix],
                 fixture.gm_secret_seed,
+                fixture.public_seed,
             )
             if forks.setdefault(fixture.fork, state) != state or not 0 <= fixture.prefix < len(fixture.steps):
                 raise ValueError(f"Fixture {fid}: inconsistent fork prefix")
@@ -232,9 +238,11 @@ def load_suite(path: Path = CONFIG) -> Suite:
 class ScopedDice:
     """Table rolls carry an actor and a secrecy flag. Route them before the size-only Dice protocol."""
 
-    def __init__(self, dice, fixed_faces=None, gm_secret_seed=289):
+    def __init__(self, dice, fixed_faces=None, gm_secret_seed=289, *, public_seed=None):
         self.fixed = _fixed_faces(fixed_faces or {})
         self.secret = random.Random(gm_secret_seed)
+        self.public_seed = public_seed
+        self.streams = {}
         self.buckets = {}
         self.draws = []
         if not isinstance(dice, dict):
@@ -258,6 +266,11 @@ class ScopedDice:
             source, face = "bucket", bucket.pop(0)
         elif sides in self.fixed:
             source, face = "fixed", self.fixed[sides]
+        elif self.public_seed is not None:
+            if (seat, sides) not in self.streams:
+                self.streams[seat, sides] = random.Random(f"{self.public_seed}:{sides}:{seat}")
+            rng = self.streams[seat, sides]
+            source, face = "public_seed", rng.randint(-1, 1) if sides == "F" else rng.randint(1, sides)
         else:
             source, face = "midpoint", 0 if sides == "F" else sides // 2
         self.draws.append(dict(seat=seat, sides=sides, source=source, face=face))
@@ -292,11 +305,14 @@ class Window:
     said: list[str] = field(default_factory=list)
     rolled: int = 0
     verdict: bool | None = None
-    #: human_floor | ended | error | kicks_exhausted | timeout
+    #: human_floor | ended | error | kicks_exhausted | timeout | unexposed
     stop: str = ""
     error: str | None = None
     seconds: float = 0.0
     package_sha256: str | None = None
+    module_language: str | None = None
+    skipped_steps: list[Json] = field(default_factory=list)
+    stage_2_exposed: bool | None = None
 
     dice: Json = field(default_factory=dict)
     fork: str = "fresh"
@@ -309,17 +325,21 @@ async def play(
     settings: Json,
     *,
     checkpoint: Checkpoint | None = None,
+    trial: int = 1,
     max_kicks: int = 3,
     timeout_s: float = 1800.0,
 ) -> tuple[Json, Window]:
     """Checkpoints are created and destroyed within this invocation. Codex always replays the short prefix."""
     from fireside_bootstrap.config import load_settings
     from fireside_dice import Dice
+    from fireside_models.llm import Purpose
     from fireside_server.container import ServerContainer
 
     loop = asyncio.get_running_loop()
     window = Window()
-    dice = ScopedDice(fixture.dice, fixture.fixed_faces, fixture.gm_secret_seed)
+    dice = ScopedDice(
+        fixture.dice, fixture.fixed_faces, fixture.gm_secret_seed, public_seed=fixture.public_seed + trial - 1
+    )
     os.environ["FIRESIDE_PRIVATE_SAMPLES"] = str(SAMPLES)
     if settings.get("agents", {}).get("loop") == "codex":
         checkpoint = None
@@ -333,8 +353,10 @@ async def play(
         container = ServerContainer(config, overrides={Dice: dice})
         if settings.get("model") == SOL:
             spec = container.gateway.require_tool_model(SOL)
+            judge = container.gateway.decision_route(Purpose.channel_judge)
             if (
-                container.secrets.has("openai")
+                judge is None
+                or judge.model != (LUNA if container.secrets.has("openai") else STUB)
                 or config.llm.model != SOL
                 or any(config.agents.loop_for(role) != "codex" for role in ("gm", "player", "npc"))
                 or any(
@@ -346,13 +368,29 @@ async def play(
         await container.start()
         return container
 
-    async def drive(c, game_id, humans, f):
+    def time_limit():
+        # An already expired asyncio timeout cancels the first service resolution mid-initialization.
+        if loop.time() >= deadline:
+            raise TimeoutError("Fixture deadline expired before table work could start")
+        return asyncio.timeout_at(deadline)
+
+    async def open_table(c):
+        async with time_limit():
+            return await _open(c, fixture, window)
+
+    async def drive(c, game_id, humans, f, offset=0):
         try:
-            await asyncio.wait_for(_drive(c, game_id, humans, f, window, max_kicks), timeout_s)
+            async with time_limit():
+                await _drive(c, game_id, humans, f, window, max_kicks, offset)
+                await _quiesce(c, game_id)
         except TimeoutError:
             window.stop = "timeout"
             c.rooms.pause(game_id)
-        await _quiesce(c, game_id)
+            try:
+                async with asyncio.timeout(c.config.server.tasks.shutdown_grace_s):
+                    await _quiesce(c, game_id)
+            except TimeoutError:
+                window.error = "Table did not finish cancelling before export"
 
     with (
         tempfile.TemporaryDirectory(prefix="fireside-eval-") as tmp,
@@ -360,13 +398,14 @@ async def play(
     ):
         home = Path(tmp)
         started = loop.time()
+        deadline = started + timeout_s
         if checkpoint:
             window.fork = "home_copy"
             if checkpoint.game_id is None:
                 checkpoint.home.mkdir()
                 c = await start(checkpoint.home)
                 try:
-                    checkpoint.game_id, checkpoint.humans = await _open(c, fixture, window)
+                    checkpoint.game_id, checkpoint.humans = await open_table(c)
                     await drive(
                         c,
                         checkpoint.game_id,
@@ -376,10 +415,10 @@ async def play(
                     if window.stop != "human_floor":
                         raise ValueError(f"Checkpoint {fixture.fork} stopped at {window.stop}")
                     window.decisions.pop()
-                    checkpoint.prefix = copy.deepcopy(window)
-                    checkpoint.draws = dice.draws.copy()
                 finally:
                     await c.shutdown()
+                checkpoint.prefix = copy.deepcopy(window)
+                checkpoint.draws = dice.draws.copy()
                 checkpoint.seconds = loop.time() - started
             else:
                 for draw in checkpoint.draws:
@@ -395,14 +434,15 @@ async def play(
             started = loop.time()
         c = await start(home)
         try:
-            game_id, humans = (checkpoint.game_id, checkpoint.humans) if checkpoint else await _open(c, fixture, window)
-            await drive(c, game_id, humans, fixture)
+            game_id, humans = (checkpoint.game_id, checkpoint.humans) if checkpoint else await open_table(c)
+            await drive(c, game_id, humans, fixture, fixture.prefix if checkpoint else 0)
             replay = await _export(c, game_id)
             window.seat_views = [await _export(c, game_id, seat) for seat in humans]
         finally:
             await c.shutdown()
     window.seconds = round(loop.time() - started + (checkpoint.seconds if checkpoint else 0), 2)
     window.dice = {
+        "public_seed": dice.public_seed,
         "gm_secret_seed": fixture.gm_secret_seed,
         "buckets": fixture.dice,
         "fixed_faces": fixture.fixed_faces,
@@ -462,6 +502,9 @@ async def _open(c: Any, fixture: Fixture, window: Window) -> tuple[Any, dict[Any
             installed = await (await c.load(SampleService)).install(fixture.sample)
             version = await (await c.load(ModuleService)).version(installed.module_version_id)
         entities = {entity.name: entity.id for entity in version.content.entities}
+        window.module_language = infer_language(
+            "\n".join([version.content.seed, *(e.body_markdown for e in version.content.play_entities)])
+        )
     finally:
         await close_current_session()
     if missing := [name for name in fixture.humans if name not in entities]:
@@ -481,7 +524,9 @@ async def _open(c: Any, fixture: Fixture, window: Window) -> tuple[Any, dict[Any
     return game.id, humans
 
 
-async def _drive(c: Any, game_id: Any, humans: dict[Any, str], fixture: Fixture, window: Window, max_kicks: int):
+async def _drive(
+    c: Any, game_id: Any, humans: dict[Any, str], fixture: Fixture, window: Window, max_kicks: int, offset: int = 0
+):
     """Play the human seats until one holds the floor with nothing left to say, the game ends or the stage fails."""
     from fireside_play.service.games import GameService
     from fireside_play.service.table import TableService
@@ -490,8 +535,10 @@ async def _drive(c: Any, game_id: Any, humans: dict[Any, str], fixture: Fixture,
 
     games = await c.load(GameService)
     table = await c.load(TableService)
-    steps = list(fixture.steps)
-    passes = 0
+    steps = deque(enumerate(fixture.steps, offset + 1))
+    if len(window.said) + sum(not step.get("pass_turn") for step in fixture.steps) >= 2:
+        window.stage_2_exposed = len(window.said) >= 2
+    passes = kicks = 0
     room = c.rooms.room(game_id)
     while True:
         while room.main.active:
@@ -513,18 +560,21 @@ async def _drive(c: Any, game_id: Any, humans: dict[Any, str], fixture: Fixture,
                 result = await table.roll(game_id, seat_id)
             window.rolled += 1
             window.verdict = result.detail.roll.success
+            kicks = 0
         elif head is not None and head.kind == "speak" and seat_id in humans:
-            while steps and steps[0].get("when") not in (
+            kicks = 0
+            while steps and steps[0][1].get("when") not in (
                 None,
                 "rolled" if window.rolled else "no_roll",
                 "success" if window.verdict is True else "failure" if window.verdict is False else None,
             ):
-                steps.pop(0)
+                number, skipped = steps.popleft()
+                window.skipped_steps.append({"step": number, "seat": skipped["seat"], "when": skipped["when"]})
             if not steps:
                 window.stop = "human_floor"
                 window.decisions.append({"seat": humans[seat_id], "at": c.clock.now().isoformat(), "pending": True})
                 return
-            if steps[0]["seat"] != humans[seat_id]:
+            if steps[0][1]["seat"] != humans[seat_id]:
                 passes += 1
                 if passes > len(humans) * 2:
                     window.stop = "unexposed"
@@ -532,7 +582,7 @@ async def _drive(c: Any, game_id: Any, humans: dict[Any, str], fixture: Fixture,
                 step = {"pass_turn": True}
             else:
                 passes = 0
-                step = steps.pop(0)
+                _, step = steps.popleft()
             async with transaction_scope():
                 if step.get("pass_turn"):
                     await table.pass_turn(game_id, seat_id)
@@ -544,8 +594,11 @@ async def _drive(c: Any, game_id: Any, humans: dict[Any, str], fixture: Fixture,
                         {"seat": humans[seat_id], "seq": posted[0].seq, "at": posted[0].created_at.isoformat()}
                     )
                     window.said.append(f"{humans[seat_id]}: {posted[0].text}")
-        elif window.kicks < max_kicks:
+                    if len(window.said) == 2:
+                        window.stage_2_exposed = True
+        elif kicks < max_kicks:
             # The stage stopped on its step budget with AI work ahead; continue as /continue would.
+            kicks += 1
             window.kicks += 1
         else:
             window.stop = "kicks_exhausted"
@@ -553,14 +606,12 @@ async def _drive(c: Any, game_id: Any, humans: dict[Any, str], fixture: Fixture,
         room.kick()
 
 
-async def _quiesce(c: Any, game_id: Any, timeout_s: float = 600.0) -> None:
+async def _quiesce(c: Any, game_id: Any) -> None:
     """Wait until the room's lanes and background jobs (Director, compaction) have finished, so the export is whole."""
     room = c.rooms.get(game_id)
     if room is None:
         return
-    loop = asyncio.get_running_loop()
-    deadline = loop.time() + timeout_s
-    while not room.idle and loop.time() < deadline:
+    while not room.idle:
         await asyncio.gather(room.main.wait_idle(), room.director.wait_idle())
         await asyncio.sleep(0.05)
 

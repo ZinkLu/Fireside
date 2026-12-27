@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import tempfile
 from contextlib import contextmanager
+from functools import partial
 from pathlib import Path
 from unittest.mock import patch
 
@@ -16,6 +17,7 @@ import yaml
 
 LUNA = "openai:gpt-6-luna"
 SOL = "openai:gpt-6.1-sol"
+STUB = "eval:continue_queue"
 
 
 @contextmanager
@@ -102,36 +104,94 @@ class Budget:
         )
 
 
+def _openai_key(secrets: Path | None):
+    if secrets is None:
+        return None
+    try:
+        data = yaml.safe_load(secrets.read_bytes()) or {}
+        key = (data.get("providers") or {}).get("openai")
+    except (yaml.YAMLError, AttributeError):
+        raise ValueError("Invalid provider secrets file") from None
+    return key.strip() if isinstance(key, str) else None
+
+
+async def _continue_queue(gateway, purpose, request, *, ctx):
+    from fireside_models.llm import DecisionAnswer, DecisionResult, Purpose, Usage
+
+    if purpose != Purpose.channel_judge or "continue_queue" not in request.questions["floor"].options:
+        raise ValueError("The eval stub only answers the floor question")
+    return DecisionResult(
+        provider="eval",
+        model=STUB,
+        requested_model=STUB,
+        answers={"floor": DecisionAnswer(choice="continue_queue", probabilities={}, confidence=None)},
+        usage=Usage(model=STUB),
+        attempts=0,
+    )
+
+
+@contextmanager
+def _sol_judge(settings, key):
+    """Keep the forced Sol model on every Codex role. Bind only the Judge separately at gateway assembly."""
+    from fireside_llm.decision import DecisionRoute
+    from fireside_llm.gateway import Gateway
+    from fireside_llm.secrets import SecretsStore
+
+    llm = settings["llm"]
+    if key:
+        judge = DecisionRoute("llm.slots.cheap", LUNA, "Eval uses the metered Luna Judge with an explicit key.")
+        llm = {
+            **llm,
+            "models": {**llm["models"], LUNA: {"provider": "openai", "model": "gpt-6-luna"}},
+            "slots": {**llm.get("slots", {}), "cheap": LUNA},
+        }
+    else:
+        judge = DecisionRoute("decision_model", STUB, "Eval has no direct key. The stub always continues the queue.")
+    # The gateway alone receives the key in memory. The Codex child inherits no provider credential.
+    store = partial(SecretsStore, env={"OPENAI_API_KEY": key} if key else {})
+    with (
+        patch.dict(settings, llm=llm),
+        patch("fireside_bootstrap.container.SecretsStore", store),
+        patch("fireside_llm.gateway.select_decision_route", return_value=judge),
+        patch.object(Gateway, "decide", Gateway.decide if key else _continue_queue),
+    ):
+        yield judge.model
+
+
 @contextmanager
 def route(arm, settings, out: Path, secrets: Path | None):
-    """Guard resolution, transport and metering independently. No API credential reaches Sol's Judge."""
+    """Guard resolution, transport and metering independently. Only Luna may use the direct API."""
     if arm not in ("luna", "sol"):
         if settings.get("model") != "test":
             raise ValueError("Select a guarded live arm or the test model")
         yield
         return
-    from fireside_llm._pai import Metering, get_current_metering
-    from fireside_llm.gateway import Gateway
+    from fireside_llm._pai import Metering, ModelPool, get_current_metering
     from fireside_llm.ledger import UsageLedger
+    from fireside_models.llm import Purpose
 
     expected = SOL if arm == "sol" else LUNA
     if settings.get("model") != expected:
         raise ValueError(f"{arm} must select {expected}")
-    budget = Budget(out / "luna.jsonl") if arm == "luna" else None
-    model = Gateway.model
+    key = _openai_key(secrets)
+    budget = Budget(out / "luna.jsonl") if arm == "luna" or key else None
+    model = ModelPool.model
     send = httpx2.AsyncHTTPTransport.handle_async_request
     after = Metering.after_response
     record = UsageLedger.record
 
-    def resolve(gateway, spec):
+    def resolve(pool, spec):
         if not budget or spec.id != LUNA or spec.api_model != "gpt-6-luna":
             raise ValueError("Direct provider disabled for this model")
-        return model(gateway, spec)
+        return model(pool, spec)
 
     async def wire(transport, request):
         if not budget:
             raise ValueError("The subscription arm has no HTTP model route")
-        budget.request(get_current_metering(), request.url, json.loads(await request.aread()))
+        meter = get_current_metering()
+        if arm == "sol" and meter.purpose != Purpose.channel_judge:
+            raise ValueError("Only the subscription Judge may call Luna")
+        budget.request(meter, request.url, json.loads(await request.aread()))
         return await send(transport, request)
 
     def response(meter, result):
@@ -141,29 +201,35 @@ def route(arm, settings, out: Path, secrets: Path | None):
         return after(meter, result)
 
     async def usage(ledger, rec):
-        if rec.model != expected or rec.provider != ("codex" if arm == "sol" else "openai"):
+        if arm == "sol" and rec.purpose != Purpose.channel_judge:
+            allowed = (SOL, "codex")
+        elif budget:
+            allowed = (LUNA, "openai")
+        else:
+            raise ValueError("The stub Judge has no provider usage")
+        if (rec.model, rec.provider) != allowed:
             raise ValueError("Unexpected metered model or provider")
         return await record(ledger, rec)
 
     with (
         patch.dict(os.environ),
-        patch.object(Gateway, "model", resolve),
+        patch.object(ModelPool, "model", resolve),
         patch.object(httpx2.AsyncHTTPTransport, "handle_async_request", wire),
         patch.object(Metering, "after_response", response),
         patch.object(UsageLedger, "record", usage),
     ):
-        for key in list(os.environ):
-            if key.startswith(("FIRESIDE_", "TYPESAFE_", "OPENAI_")) and key != "OPENAI_API_KEY":
-                os.environ.pop(key)
+        for name in list(os.environ):
+            if name.startswith(("FIRESIDE_", "TYPESAFE_", "OPENAI_")) and name != "OPENAI_API_KEY":
+                os.environ.pop(name)
         if arm == "sol":
             os.environ.pop("OPENAI_API_KEY", None)
             if settings.get("agents", {}).get("loop") != "codex" or settings["llm"].get("reasoning_effort") != "medium":
                 raise ValueError("Sol requires CodexLoop and medium reasoning")
-            with subscription(out / "cleanup.jsonl"):
-                yield
+            with subscription(out / "cleanup.jsonl"), _sol_judge(settings, key) as judge:
+                yield judge
         else:
             if secrets:
-                os.environ["OPENAI_API_KEY"] = yaml.safe_load(secrets.read_bytes())["providers"]["openai"]
+                os.environ["OPENAI_API_KEY"] = key or ""
             if not os.getenv("OPENAI_API_KEY"):
                 raise ValueError("No OpenAI credential for Luna")
-            yield
+            yield LUNA
