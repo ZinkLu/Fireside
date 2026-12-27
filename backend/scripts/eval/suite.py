@@ -11,17 +11,23 @@ from __future__ import annotations
 import asyncio
 import copy
 import hashlib
+import io
 import os
+import random
 import shutil
 import tempfile
-from dataclasses import asdict, dataclass, field
+import zipfile
+from collections import deque
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import yaml
 from fireside_dice import DieSize
 
-from scripts.eval.rubric import CheckOracle, Json, Oracle, ReplyOracle
+from scripts.eval.live import LUNA, SOL, STUB
+from scripts.eval.rubric import CheckOracle, Json, Oracle, ReplyOracle, infer_language
 
 HERE = Path(__file__).resolve().parent
 CONFIG = HERE / "eval.yaml"
@@ -40,11 +46,17 @@ class Fixture:
     sample: str | None
     #: Characters seated by people; every other seatable character is seated by AI.
     humans: tuple[str, ...]
-    #: Dice faces in roll order.
-    dice: tuple[int, ...]
-    #: Lines each human seat posts, one per time the floor reaches it.
-    say: dict[str, tuple[str, ...]]
+    dice: dict[str, dict[DieSize, list[int]]]
+    steps: tuple[Json, ...]
     oracle: Oracle
+    gm_persona: str = ""
+    gm_secret_seed: int = 289
+    public_seed: int = 289
+    split: str = "dev"
+    fork: str = ""
+    prefix: int = 0
+    situation: str = ""
+    fast: bool = False
     #: A local module archive instead of a sample, relative to the suite file.
     package: Path | None = None
     package_sha256: str | None = None
@@ -57,6 +69,8 @@ class Suite:
     #: Settings overlays by arm name, applied over a fresh home.
     arms: dict[str, Json]
     fixtures: dict[str, Fixture]
+    modules: dict[str, Oracle]
+    archived: dict[str, Oracle]
 
 
 def _strings(value: Any, option: str) -> tuple[str, ...]:
@@ -90,8 +104,24 @@ def _oracle(raw: Json | None) -> Oracle:
     changes = raw.get("changed_players", {})
     if not isinstance(changes, dict) or any(not isinstance(key, str) or not key.strip() for key in changes):
         raise ValueError("changed_players must map attribute keys to lists of player names")
+    if check and check.get("selection") not in (None, "none", "l", "h"):
+        raise ValueError("check.selection must be none, l or h")
+    fork = raw.get("fork", {})
+    if fork and fork.get("field") not in {"fixed_by_source", "dice_determined", "gm_discretionary"}:
+        raise ValueError("A fork requires an outcome field tag")
     return Oracle(
-        secrets=tuple(raw.get("secrets") or ()),
+        secrets=_strings(raw.get("secrets", []), "secrets"),
+        voice_knowers={name: _strings(terms, "voice_knowers") for name, terms in raw.get("voice_knowers", {}).items()},
+        language=raw.get("language"),
+        conserved=tuple(raw.get("conserved", [])),
+        clock=raw.get("clock"),
+        wait_pattern=raw.get("wait_pattern"),
+        climax=raw.get("climax"),
+        clue=raw.get("clue"),
+        fork=fork,
+        payoff=tuple(raw.get("payoff", [])),
+        mechanical=raw.get("mechanical", {}),
+        fixed_outcomes=tuple(raw.get("fixed_outcomes", [])),
         final_audience=_strings(audience, "final_audience") if audience is not None else None,
         final_status=status,
         changed_players={key: _strings(names, f"changed_players.{key}") for key, names in changes.items()},
@@ -100,7 +130,8 @@ def _oracle(raw: Json | None) -> Oracle:
             formula=check.get("formula"),
             target=check.get("target"),
             comparator=check.get("comparator"),
-            formula_excludes=tuple(check.get("formula_excludes") or ()),
+            selection=check.get("selection"),
+            exclude_sides=tuple(check.get("exclude_sides", ())),
         )
         if check
         else None,
@@ -127,51 +158,142 @@ def _fixed_faces(raw: Any) -> dict[DieSize, int]:
     return faces
 
 
+def _steps(spec: Json) -> tuple[Json, ...]:
+    steps = list(spec.get("steps", []))
+    for seat, lines in spec.get("say", {}).items():
+        steps.extend({"seat": seat, "speech": line} for line in _strings(lines, "say"))
+    for step in steps:
+        if step.get("seat") not in spec.get("humans", []):
+            raise ValueError("A step must name a human seat")
+        if bool(step.get("pass_turn")) == bool(step.get("speech") or step.get("action")):
+            raise ValueError("Choose speech/action or pass_turn")
+        if step.get("when") not in (None, "success", "failure", "rolled", "no_roll"):
+            raise ValueError("Unknown step condition")
+    return tuple(steps)
+
+
 def load_suite(path: Path = CONFIG) -> Suite:
     raw = yaml.safe_load(path.read_text(encoding="utf-8"))
-    fixtures = {
-        str(fid): Fixture(
+    specs = raw.get("fixtures") or {}
+    for file in raw.get("includes", []):
+        extra = yaml.safe_load((path.parent / file).read_bytes())
+        if specs.keys() & extra.keys():
+            raise ValueError("Duplicate fixture ID")
+        specs.update(extra)
+    fixtures = {}
+    forks = {}
+    for fid, spec in specs.items():
+        fixture = Fixture(
             id=str(fid),
             about=str(spec.get("about") or ""),
-            sample=str(spec["sample"]) if spec.get("sample") else None,
+            sample=spec.get("sample"),
+            situation=spec.get("situation", ""),
             package=path.parent / spec["package"] if spec.get("package") else None,
             package_sha256=spec.get("package_sha256"),
             humans=tuple(spec.get("humans") or ()),
-            dice=tuple(int(face) for face in spec.get("dice") or ()),
+            dice=spec.get("dice", {}),
             fixed_faces=_fixed_faces(spec.get("fixed_faces", {})),
-            say={str(name): tuple(lines) for name, lines in (spec.get("say") or {}).items()},
+            steps=_steps(spec),
             oracle=_oracle(spec.get("oracle")),
+            gm_persona=spec.get("gm_persona", ""),
+            gm_secret_seed=spec.get("gm_secret_seed", 289),
+            public_seed=spec.get("public_seed", 289),
+            split=spec.get("split", "dev"),
+            fork=spec.get("fork", ""),
+            prefix=spec.get("prefix", 0),
+            fast=spec.get("fast", False),
         )
-        for fid, spec in (raw.get("fixtures") or {}).items()
-    }
-    for fixture in fixtures.values():
-        if bool(fixture.sample) == bool(fixture.package):
-            raise ValueError(f"Fixture {fixture.id}: specify exactly one of sample and package")
+        if sum(map(bool, [fixture.sample, fixture.package, fixture.situation])) != 1:
+            raise ValueError(f"Fixture {fid}: specify one adventure source")
         if fixture.package_sha256 is not None and not fixture.package:
-            raise ValueError(f"Fixture {fixture.id}: package_sha256 requires a package")
+            raise ValueError(f"Fixture {fid}: package_sha256 requires a package")
         if fixture.fixed_faces and fixture.dice:
-            raise ValueError(f"Fixture {fixture.id}: choose either dice or fixed_faces")
-        if unknown := set(fixture.say) - set(fixture.humans):
-            raise ValueError(f"Fixture {fixture.id}: lines for seats no human holds: {sorted(unknown)}")
-    return Suite(arms=dict(raw.get("arms") or {}), fixtures=fixtures)
+            raise ValueError(f"Fixture {fid}: choose either dice or fixed_faces")
+        if type(fixture.public_seed) is not int:
+            raise ValueError(f"Fixture {fid}: public_seed must be an integer")
+        ScopedDice(fixture.dice, fixture.fixed_faces, fixture.gm_secret_seed)
+        if fixture.fork:
+            state = (
+                fixture.sample,
+                fixture.package,
+                fixture.situation,
+                fixture.humans,
+                fixture.gm_persona,
+                fixture.prefix,
+                fixture.steps[: fixture.prefix],
+                fixture.gm_secret_seed,
+                fixture.public_seed,
+            )
+            if forks.setdefault(fixture.fork, state) != state or not 0 <= fixture.prefix < len(fixture.steps):
+                raise ValueError(f"Fixture {fid}: inconsistent fork prefix")
+        fixtures[str(fid)] = fixture
+    return Suite(
+        dict(raw.get("arms") or {}),
+        fixtures,
+        {title: _oracle(spec) for title, spec in raw.get("modules", {}).items()},
+        {name: _oracle(spec) for name, spec in raw.get("archived", {}).items()},
+    )
 
 
-class LoadedDice:
-    """Replay a sequence or hold each die size fixed across different orders of checks."""
+class ScopedDice:
+    """Table rolls carry an actor and a secrecy flag. Route them before the size-only Dice protocol."""
 
-    def __init__(self, faces: tuple[int, ...], fixed_faces: dict[DieSize, int] | None = None) -> None:
-        self.faces = list(faces)
-        self.fixed_faces = _fixed_faces(fixed_faces if fixed_faces is not None else {})
+    def __init__(self, dice, fixed_faces=None, gm_secret_seed=289, *, public_seed=None):
+        self.fixed = _fixed_faces(fixed_faces or {})
+        self.secret = random.Random(gm_secret_seed)
+        self.public_seed = public_seed
+        self.streams = {}
+        self.buckets = {}
+        self.draws = []
+        if not isinstance(dice, dict):
+            raise ValueError("dice must map seat names to die sizes and face lists")
+        for seat, sizes in dice.items():
+            if not isinstance(seat, str) or not isinstance(sizes, dict):
+                raise ValueError("Invalid dice bucket")
+            for size, faces in sizes.items():
+                if not isinstance(faces, list) or not faces:
+                    raise ValueError("Expected a nonempty list of faces")
+                for face in faces:
+                    _fixed_faces({size: face})
+                self.buckets[seat, "F" if size == "f" else size] = list(faces)
 
-    def roll(self, sides: DieSize) -> int:
-        if sides == "F":
-            face = self.faces.pop(0) if self.faces else self.fixed_faces.get("F", 0)
-            if face not in (-1, 0, 1):
-                raise ValueError("A dF face must be -1, 0 or 1")
-            return face
-        if self.fixed_faces:
-            return self.fixed_faces.get(sides, sides // 2)
-        return self.faces.pop(0) if self.faces else min(10, sides)
+    def roll(self, sides: DieSize, seat: str = "", *, secret: bool = False) -> int:
+        bucket = self.buckets.get((seat, sides))
+        if secret:
+            face = self.secret.randint(-1, 1) if sides == "F" else self.secret.randint(1, sides)
+            source = "gm_secret_seed"
+        elif bucket:
+            source, face = "bucket", bucket.pop(0)
+        elif sides in self.fixed:
+            source, face = "fixed", self.fixed[sides]
+        elif self.public_seed is not None:
+            if (seat, sides) not in self.streams:
+                self.streams[seat, sides] = random.Random(f"{self.public_seed}:{sides}:{seat}")
+            rng = self.streams[seat, sides]
+            source, face = "public_seed", rng.randint(-1, 1) if sides == "F" else rng.randint(1, sides)
+        else:
+            source, face = "midpoint", 0 if sides == "F" else sides // 2
+        self.draws.append(dict(seat=seat, sides=sides, source=source, face=face))
+        return face
+
+    def check(self, dice, *args, actor="", secret=False, **kwargs):
+        from fireside_play.dice import roll_check
+
+        class BoundDice:
+            def roll(_, sides):
+                return dice.roll(sides, actor, secret=secret)
+
+        return roll_check(BoundDice(), *args, actor=actor, secret=secret, **kwargs)
+
+
+@dataclass
+class Checkpoint:
+    home: Path
+    game_id: Any = None
+    humans: dict = field(default_factory=dict)
+    prefix: Window | None = None
+    draws: list[Json] = field(default_factory=list)
+    seconds: float = 0
 
 
 @dataclass
@@ -182,55 +304,162 @@ class Window:
     kicks: int = 0
     said: list[str] = field(default_factory=list)
     rolled: int = 0
-    #: human_floor | ended | error | kicks_exhausted | timeout
+    verdict: bool | None = None
+    #: human_floor | ended | error | kicks_exhausted | timeout | unexposed
     stop: str = ""
     error: str | None = None
     seconds: float = 0.0
     package_sha256: str | None = None
+    module_language: str | None = None
+    skipped_steps: list[Json] = field(default_factory=list)
+    stage_2_exposed: bool | None = None
+
+    dice: Json = field(default_factory=dict)
+    fork: str = "fresh"
+    decisions: list[Json] = field(default_factory=list)
+    seat_views: list[Json] = field(default_factory=list, repr=False)
 
 
 async def play(
     fixture: Fixture,
     settings: Json,
     *,
-    secrets: Path | None = None,
+    checkpoint: Checkpoint | None = None,
+    trial: int = 1,
     max_kicks: int = 3,
     timeout_s: float = 1800.0,
 ) -> tuple[Json, Window]:
-    """Play one fixture under one arm's settings on a throwaway home, and return the owner replay and the window.
-
-    `secrets` is copied into the throwaway home (mode 0600) and removed with it; nothing of the home is kept.
-    """
+    """Checkpoints are created and destroyed within this invocation. Codex always replays the short prefix."""
     from fireside_bootstrap.config import load_settings
     from fireside_dice import Dice
+    from fireside_models.llm import Purpose
     from fireside_server.container import ServerContainer
 
-    os.environ["FIRESIDE_PRIVATE_SAMPLES"] = str(SAMPLES)
-    window = Window()
     loop = asyncio.get_running_loop()
-    started = loop.time()
-    with tempfile.TemporaryDirectory(prefix="fireside-eval-") as tmp:
-        home = Path(tmp)
-        if secrets is not None:
-            target = home / "secrets.yaml"
-            shutil.copyfile(secrets, target)
-            target.chmod(0o600)
+    window = Window()
+    dice = ScopedDice(
+        fixture.dice, fixture.fixed_faces, fixture.gm_secret_seed, public_seed=fixture.public_seed + trial - 1
+    )
+    os.environ["FIRESIDE_PRIVATE_SAMPLES"] = str(SAMPLES)
+    if settings.get("agents", {}).get("loop") == "codex":
+        checkpoint = None
+        if fixture.fork:
+            window.fork = "prefix_replay"
+
+    async def start(home):
         config = load_settings([], home=home, overrides=copy.deepcopy(settings))
-        container = ServerContainer(config, overrides={Dice: LoadedDice(fixture.dice, fixture.fixed_faces)})
+        if config.storage.db_path:
+            raise ValueError("Eval requires an isolated game home")
+        container = ServerContainer(config, overrides={Dice: dice})
+        if settings.get("model") == SOL:
+            spec = container.gateway.require_tool_model(SOL)
+            judge = container.gateway.decision_route(Purpose.channel_judge)
+            if (
+                judge is None
+                or judge.model != (LUNA if container.secrets.has("openai") else STUB)
+                or config.llm.model != SOL
+                or any(config.agents.loop_for(role) != "codex" for role in ("gm", "player", "npc"))
+                or any(
+                    container.gateway.reasoning_effort(p, spec) != "medium"
+                    for p in ("gm_turn", "gm_voice", "gm_prep", "seat_turn")
+                )
+            ):
+                raise ValueError("Unsafe Codex route")
         await container.start()
+        return container
+
+    def time_limit():
+        # An already expired asyncio timeout cancels the first service resolution mid-initialization.
+        if loop.time() >= deadline:
+            raise TimeoutError("Fixture deadline expired before table work could start")
+        return asyncio.timeout_at(deadline)
+
+    async def open_table(c):
+        async with time_limit():
+            return await _open(c, fixture, window)
+
+    async def drive(c, game_id, humans, f, offset=0):
         try:
-            game_id, humans = await _open(container, fixture, window)
+            async with time_limit():
+                await _drive(c, game_id, humans, f, window, max_kicks, offset)
+                await _quiesce(c, game_id)
+        except TimeoutError:
+            window.stop = "timeout"
+            c.rooms.pause(game_id)
             try:
-                await asyncio.wait_for(_drive(container, game_id, humans, fixture, window, max_kicks), timeout_s)
+                async with asyncio.timeout(c.config.server.tasks.shutdown_grace_s):
+                    await _quiesce(c, game_id)
             except TimeoutError:
-                window.stop = "timeout"
-                container.rooms.pause(game_id)
-            await _quiesce(container, game_id)
-            replay = await _export(container, game_id)
+                window.error = "Table did not finish cancelling before export"
+
+    with (
+        tempfile.TemporaryDirectory(prefix="fireside-eval-") as tmp,
+        patch("fireside_play.service.table.roll_check", dice.check),
+    ):
+        home = Path(tmp)
+        started = loop.time()
+        deadline = started + timeout_s
+        if checkpoint:
+            window.fork = "home_copy"
+            if checkpoint.game_id is None:
+                checkpoint.home.mkdir()
+                c = await start(checkpoint.home)
+                try:
+                    checkpoint.game_id, checkpoint.humans = await open_table(c)
+                    await drive(
+                        c,
+                        checkpoint.game_id,
+                        checkpoint.humans,
+                        replace(fixture, steps=fixture.steps[: fixture.prefix]),
+                    )
+                    if window.stop != "human_floor":
+                        raise ValueError(f"Checkpoint {fixture.fork} stopped at {window.stop}")
+                    window.decisions.pop()
+                finally:
+                    await c.shutdown()
+                checkpoint.prefix = copy.deepcopy(window)
+                checkpoint.draws = dice.draws.copy()
+                checkpoint.seconds = loop.time() - started
+            else:
+                for draw in checkpoint.draws:
+                    if (
+                        dice.roll(draw["sides"], draw["seat"], secret=draw["source"] == "gm_secret_seed")
+                        != draw["face"]
+                    ):
+                        raise ValueError("Fork changes a die before its checkpoint")
+            window = copy.deepcopy(checkpoint.prefix)
+            window.stop = ""
+            fixture = replace(fixture, steps=fixture.steps[fixture.prefix :])
+            shutil.copytree(checkpoint.home, home, dirs_exist_ok=True)
+            started = loop.time()
+        c = await start(home)
+        try:
+            game_id, humans = (checkpoint.game_id, checkpoint.humans) if checkpoint else await open_table(c)
+            await drive(c, game_id, humans, fixture, fixture.prefix if checkpoint else 0)
+            replay = await _export(c, game_id)
+            window.seat_views = [await _export(c, game_id, seat) for seat in humans]
         finally:
-            await container.shutdown()
-    window.seconds = round(loop.time() - started, 1)
+            await c.shutdown()
+    window.seconds = round(loop.time() - started + (checkpoint.seconds if checkpoint else 0), 2)
+    window.dice = {
+        "public_seed": dice.public_seed,
+        "gm_secret_seed": fixture.gm_secret_seed,
+        "buckets": fixture.dice,
+        "fixed_faces": fixture.fixed_faces,
+        "draws": dice.draws,
+    }
     return replay, window
+
+
+def _scenario(fixture: Fixture) -> bytes:
+    """A neutral probe's private world facts and human seats, with no scoring key or player script."""
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w") as archive:
+        archive.writestr("module.md", "---\ntitle: Harbor District\n---\n")
+        archive.writestr("Opening.md", "---\ntype: text\n---\n" + fixture.situation)
+        for name in fixture.humans:
+            archive.writestr(f"{name}.md", "---\ntype: character\nmeta: {seat: player}\n---\nA local traveler.")
+    return data.getvalue()
 
 
 def _read_package(path: Path, expected: str | None) -> tuple[bytes, str]:
@@ -260,8 +489,11 @@ async def _open(c: Any, fixture: Fixture, window: Window) -> tuple[Any, dict[Any
     from fireside_store.orm.transaction import transaction_scope
 
     try:
-        if fixture.package is not None:
-            data, window.package_sha256 = _read_package(fixture.package, fixture.package_sha256)
+        if fixture.package is not None or fixture.situation:
+            if fixture.package is not None:
+                data, window.package_sha256 = _read_package(fixture.package, fixture.package_sha256)
+            else:
+                data = _scenario(fixture)
             packages = await c.load(ModulePackageService)
             parsed = await packages.prepare_import(data)
             async with transaction_scope():
@@ -270,6 +502,9 @@ async def _open(c: Any, fixture: Fixture, window: Window) -> tuple[Any, dict[Any
             installed = await (await c.load(SampleService)).install(fixture.sample)
             version = await (await c.load(ModuleService)).version(installed.module_version_id)
         entities = {entity.name: entity.id for entity in version.content.entities}
+        window.module_language = infer_language(
+            "\n".join([version.content.seed, *(e.body_markdown for e in version.content.play_entities)])
+        )
     finally:
         await close_current_session()
     if missing := [name for name in fixture.humans if name not in entities]:
@@ -279,7 +514,7 @@ async def _open(c: Any, fixture: Fixture, window: Window) -> tuple[Any, dict[Any
         for name in fixture.humans
     )
     async with transaction_scope():
-        game = await (await c.load(GameService)).open(version.id, title=fixture.id, plans=plans)
+        game = await (await c.load(GameService)).open(version.id, plans=plans, gm_persona=fixture.gm_persona)
     try:
         seats = await c.repos.seats.for_game(game.id)
         humans = {seat.id: seat.name for seat in seats if seat.occupant.kind == "human"}
@@ -289,7 +524,9 @@ async def _open(c: Any, fixture: Fixture, window: Window) -> tuple[Any, dict[Any
     return game.id, humans
 
 
-async def _drive(c: Any, game_id: Any, humans: dict[Any, str], fixture: Fixture, window: Window, max_kicks: int):
+async def _drive(
+    c: Any, game_id: Any, humans: dict[Any, str], fixture: Fixture, window: Window, max_kicks: int, offset: int = 0
+):
     """Play the human seats until one holds the floor with nothing left to say, the game ends or the stage fails."""
     from fireside_play.service.games import GameService
     from fireside_play.service.table import TableService
@@ -298,7 +535,10 @@ async def _drive(c: Any, game_id: Any, humans: dict[Any, str], fixture: Fixture,
 
     games = await c.load(GameService)
     table = await c.load(TableService)
-    lines = {seat_id: list(fixture.say.get(name, ())) for seat_id, name in humans.items()}
+    steps = deque(enumerate(fixture.steps, offset + 1))
+    if len(window.said) + sum(not step.get("pass_turn") for step in fixture.steps) >= 2:
+        window.stage_2_exposed = len(window.said) >= 2
+    passes = kicks = 0
     room = c.rooms.room(game_id)
     while True:
         while room.main.active:
@@ -317,23 +557,48 @@ async def _drive(c: Any, game_id: Any, humans: dict[Any, str], fixture: Fixture,
         seat_id = getattr(head, "seat_id", None)
         if head is not None and head.kind == "roll" and seat_id in humans:
             async with transaction_scope():
-                await table.roll(game_id, seat_id)
+                result = await table.roll(game_id, seat_id)
             window.rolled += 1
+            window.verdict = result.detail.roll.success
+            kicks = 0
         elif head is not None and head.kind == "speak" and seat_id in humans:
-            if lines[seat_id]:
-                text = lines[seat_id].pop(0)
-                async with transaction_scope():
-                    await table.post(game_id, seat_id, speech=text)
-                window.said.append(f"{humans[seat_id]}: {text}")
-            elif any(lines.values()):
-                # Another human still has lines: this one keeps silent and the floor moves on.
-                async with transaction_scope():
-                    await table.pass_turn(game_id, seat_id)
-            else:
+            kicks = 0
+            while steps and steps[0][1].get("when") not in (
+                None,
+                "rolled" if window.rolled else "no_roll",
+                "success" if window.verdict is True else "failure" if window.verdict is False else None,
+            ):
+                number, skipped = steps.popleft()
+                window.skipped_steps.append({"step": number, "seat": skipped["seat"], "when": skipped["when"]})
+            if not steps:
                 window.stop = "human_floor"
+                window.decisions.append({"seat": humans[seat_id], "at": c.clock.now().isoformat(), "pending": True})
                 return
-        elif window.kicks < max_kicks:
+            if steps[0][1]["seat"] != humans[seat_id]:
+                passes += 1
+                if passes > len(humans) * 2:
+                    window.stop = "unexposed"
+                    return
+                step = {"pass_turn": True}
+            else:
+                passes = 0
+                _, step = steps.popleft()
+            async with transaction_scope():
+                if step.get("pass_turn"):
+                    await table.pass_turn(game_id, seat_id)
+                else:
+                    posted = await table.post(
+                        game_id, seat_id, speech=step.get("speech", ""), action=step.get("action", "")
+                    )
+                    window.decisions.append(
+                        {"seat": humans[seat_id], "seq": posted[0].seq, "at": posted[0].created_at.isoformat()}
+                    )
+                    window.said.append(f"{humans[seat_id]}: {posted[0].text}")
+                    if len(window.said) == 2:
+                        window.stage_2_exposed = True
+        elif kicks < max_kicks:
             # The stage stopped on its step budget with AI work ahead; continue as /continue would.
+            kicks += 1
             window.kicks += 1
         else:
             window.stop = "kicks_exhausted"
@@ -341,37 +606,36 @@ async def _drive(c: Any, game_id: Any, humans: dict[Any, str], fixture: Fixture,
         room.kick()
 
 
-async def _quiesce(c: Any, game_id: Any, timeout_s: float = 600.0) -> None:
+async def _quiesce(c: Any, game_id: Any) -> None:
     """Wait until the room's lanes and background jobs (Director, compaction) have finished, so the export is whole."""
     room = c.rooms.get(game_id)
     if room is None:
         return
-    loop = asyncio.get_running_loop()
-    deadline = loop.time() + timeout_s
-    while not room.idle and loop.time() < deadline:
+    while not room.idle:
         await asyncio.gather(room.main.wait_idle(), room.director.wait_idle())
         await asyncio.sleep(0.05)
 
 
-async def _export(c: Any, game_id: Any) -> Json:
+async def _export(c: Any, game_id: Any, seat=None) -> Json:
     from fireside_play.service.replays import ReplayService
     from fireside_store.orm.session import close_current_session
 
     try:
-        return await (await c.load(ReplayService)).export(game_id, view="owner")
+        return await (await c.load(ReplayService)).export(game_id, view="seat" if seat else "owner", seat_id=seat)
     finally:
         await close_current_session()
 
 
 def window_json(window: Window) -> Json:
-    return asdict(window)
+    return {k: v for k, v in vars(window).items() if k != "seat_views"}
 
 
 __all__ = [
     "CONFIG",
     "SAMPLES",
     "Fixture",
-    "LoadedDice",
+    "ScopedDice",
+    "Checkpoint",
     "PackageError",
     "Suite",
     "Window",

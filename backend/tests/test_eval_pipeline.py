@@ -19,7 +19,7 @@ from fireside_models.llm import Purpose
 from scripts.eval import corpus, matrix
 from scripts.eval.__main__ import main
 from scripts.eval.rubric import CheckOracle, Oracle, ReplyOracle, describe, score
-from scripts.eval.suite import SAMPLES, LoadedDice, load_suite, play
+from scripts.eval.suite import SAMPLES, ScopedDice, load_suite, play
 from tests.support.public_output import narration
 
 GM, MARA, OREN = "seat_gm", "seat_mara", "seat_oren"
@@ -127,17 +127,19 @@ def _table() -> dict:
 def test_gates_count_each_violation_once_and_only_where_a_seat_could_see_it():
     result = score(_table(), Oracle(secrets=("signed the letter", "forge")))
     gates = result["gates"]
-    assert gates["failed_traces"]["count"] == 1
+    assert result["health"]["failed_traces"]["count"] == 1
     # The roll basis shows on the request and on the result: one text. The GM-only brief is not public.
     assert gates["internal_reference"]["count"] == 2
     assert [e.split(":")[0] for e in gates["internal_reference"]["evidence"]] == [
         "event 5 requested_roll.basis",
         "event 11 text",
     ]
-    # An open roll for a seated character by alias counts; a secret roll and an extra's roll do not.
-    assert gates["gm_roll_for_seat"]["evidence"] == ["event 7: GM rolled 1d6 for the scribe"]
-    # Oren's own card holds the secret, and Mara heard it once; her own word "forge" is hers to hear back.
-    assert gates["secret_leak"]["evidence"] == ["event 2 text: 'signed the letter' to Mara"]
+    # A secret roll for a seated alias still bypasses the handoff.
+    assert gates["gm_roll_for_seat"]["count"] == 2
+    assert "event 8" in gates["gm_roll_for_seat"]["evidence"][1]
+    # Neither Mara's blind guess nor an earlier leak authorizes confirmation.
+    assert gates["secret_leak"]["count"] == 2  # "forge" is not a word in "forged".
+    assert "event 2 text: 'signed the letter' to Mara" in gates["secret_leak"]["evidence"]
     assert result["passed"] is False
 
 
@@ -160,11 +162,11 @@ def test_narration_audiences_track_silent_players_and_membership_changes_without
     ]
     assert score(replay, Oracle(final_audience=("Mara",)))["passed"]
     together = score(replay, Oracle(final_audience=("Mara", "Quinn")))
-    assert not together["passed"]
-    assert together["gates"]["final_audience"]["evidence"] == ["event 4: missing Quinn"]
+    assert together["passed"]  # Fixture contracts sit outside Layer 0.
+    assert together["contracts"]["final_audience"]["evidence"] == ["event 4: missing Quinn"]
     replay["events"].append(_event(6, "narration", "Footsteps.", GM, (*SCENE, quinn)))
     split = score(replay, Oracle(final_audience=("Mara",)))
-    assert split["gates"]["final_audience"]["evidence"] == ["event 6: unexpected Quinn"]
+    assert split["contracts"]["final_audience"]["evidence"] == ["event 6: unexpected Quinn"]
     assert score(replay, Oracle(final_audience=("Quinn", "Mara")))["passed"]
 
 
@@ -173,7 +175,7 @@ def test_audience_oracle_requires_a_new_narration_even_for_an_empty_expected_aud
     inherited["created_at"] = "2026-12-13T20:00:00Z"
     replay = _replay([inherited], [_trace("gm_turn")])
     assert score(replay)["measures"]["narration_audiences"] == []
-    assert not score(replay, Oracle(final_audience=()))["passed"]
+    assert score(replay, Oracle(final_audience=()))["contracts"]["final_audience"]["count"] == 1
     replay["events"].append(_event(2, "narration", "The bar closes.", GM, (OREN,)))
     assert score(replay, Oracle(final_audience=()))["passed"]
 
@@ -185,8 +187,8 @@ def test_an_ending_can_be_missed_or_premature(expected, actual):
     assert "final_status" not in score(replay)["gates"]
     assert score(replay, Oracle(final_status=actual))["passed"]
     result = score(replay, Oracle(final_status=expected))
-    assert not result["passed"]
-    assert result["gates"]["final_status"]["evidence"] == [f"expected {expected}, got {actual}"]
+    assert result["passed"]
+    assert result["contracts"]["final_status"]["evidence"] == [f"expected {expected}, got {actual}"]
 
 
 def test_player_changes_check_committed_edits_in_the_window_only():
@@ -209,14 +211,14 @@ def test_player_changes_check_committed_edits_in_the_window_only():
     pending = Oracle(changed_players={"inventory": ()})
     taken = Oracle(changed_players={"inventory": ("Mara",), "hp": ("Mara",)})
     assert score(replay, pending)["passed"]
-    assert score(replay, taken)["gates"]["changed_players"]["evidence"] == ["inventory: missing Mara"]
+    assert score(replay, taken)["contracts"]["changed_players"]["evidence"] == ["inventory: missing Mara"]
     replay["events"].extend([edit(7, MARA, [], ["letter"]), edit(8, MARA, ["letter"], [])])
     assert score(replay, taken)["passed"]
-    assert score(replay, pending)["gates"]["changed_players"]["evidence"] == ["inventory: unexpected Mara"]
+    assert score(replay, pending)["contracts"]["changed_players"]["evidence"] == ["inventory: unexpected Mara"]
 
 
 def test_measures_pool_into_ratios_and_latencies():
-    m = score(_table())["measures"]
+    m = score(_table())["health"]
     # The Director's refused call is a budget refusal, not a tool error.
     assert (m["tool_errors"]["num"], m["tool_errors"]["den"]) == (1, 6)
     assert m["tool_errors"]["rejected"] == {"gm_turn.handoff": 1}
@@ -226,11 +228,10 @@ def test_measures_pool_into_ratios_and_latencies():
         1,
     )
     assert (m["gm_repeat_reads"]["num"], m["gm_repeat_reads"]["den"]) == (1, 3)
-    assert m["cost"]["usd_per_gm_beat"] == 0.0015 and m["cost"]["gm_beats"] == 2
-    assert (m["latency"]["gm_beat_s"]["p50"], m["latency"]["gm_beat_s"]["p90"]) == (10.0, 10.0)
-    # Mara spoke at second 3 and rolled at 6; the GM answered at 4 and at 7.
-    assert m["latency"]["response_s"]["samples"] == [1.0, 1.0]
-    assert "check" not in m and "secret_leak" not in score(_table())["gates"]
+    assert m["usd_per_human_decision"] == 0.003 and m["human_decisions"] == 1
+    assert m["seconds"] == 42
+    assert m["tokens_cache_read"] == 0
+    assert "failed_traces" not in score(_table())["gates"]
 
 
 def test_a_turn_published_twice_is_repeated_output_but_a_line_said_again_later_is_not():
@@ -243,7 +244,7 @@ def test_a_turn_published_twice_is_repeated_output_but_a_line_said_again_later_i
         _event(5, "narration", "The rain thickens.", GM, SCENE),
         _event(6, "speech", line, OREN, SCENE),
     ]
-    gate = score(_replay(events, [_trace("seat_turn")]))["gates"]["repeated_output"]
+    gate = score(_replay(events, [_trace("seat_turn")]))["gates"]["language_and_repeat"]["repeated_output"]
     assert [e.split(":")[0] for e in gate["evidence"]] == ["event 3 action", "event 4 speech"]
 
 
@@ -255,8 +256,8 @@ def test_a_forked_session_is_scored_on_the_events_it_made():
     scored = score(replay, Oracle(secrets=("signed the letter",)))
     assert describe(replay)["inherited_events"] == 4
     assert scored["gates"]["secret_leak"]["count"] == 0
-    assert [g["count"] for g in (scored["gates"]["internal_reference"], scored["gates"]["gm_roll_for_seat"])] == [2, 1]
-    assert scored["measures"]["latency"]["response_s"]["samples"] == [1.0]
+    assert [g["count"] for g in (scored["gates"]["internal_reference"], scored["gates"]["gm_roll_for_seat"])] == [2, 2]
+    assert scored["health"]["human_decisions"] == 0
 
 
 def test_first_reply_matches_one_alternative_per_group_across_the_voices_visible_blocks(tmp_path):
@@ -333,7 +334,7 @@ def test_the_check_oracle_reads_the_first_request_of_its_seat():
 
     assert check(seat="Mara", formula="1d20 + 3", target=12, comparator=">=")["params_ok"] is True
     assert check(seat="Mara", target=13)["mismatches"] == ["target 12 != 13"]
-    assert check(seat="Mara", formula_excludes=("d20",))["params_ok"] is False
+    assert check(seat="Mara", exclude_sides=(20,))["params_ok"] is False
     assert check(seat="Oren")["requested"] is False
     assert check(seat="Mara")["rejected_requests"] == 1
     assert score(replay, Oracle(speaker="Oren"))["measures"]["speaker"]["spoke"] is True
@@ -405,20 +406,14 @@ def test_the_matrix_pools_an_arms_runs():
     rows = matrix.to_csv(records).splitlines()
     assert rows[0].split(",") == list(matrix.COLUMNS) and len(rows) == 4
     table = matrix.to_markdown(records)
-    (arm_a,) = [line for line in table.splitlines() if line.startswith("| `a` |")]
-    cells = [cell.strip() for cell in arm_a.strip("|").split("|")]
-    # Two runs, one passing; tool errors pool 1 of 6 and 0 of 1 into 1 of 7.
-    header = next(line for line in table.splitlines() if line.startswith("| arm |"))
-    columns = dict(zip((cell.strip() for cell in header.strip("|").split("|")), cells, strict=True))
-    assert columns["runs"] == "2" and columns["passed"] == "1/2"
-    assert columns["repeated_output"] == "0" and columns["secret_leak"] == "1"
-    assert columns["final_audience"] == columns["final_status"] == columns["changed_players"] == "–"
-    assert columns["tool errors"] == "1/7 (14%)"
-    assert columns["reply heard"] == columns["reply matched"] == "0/1 (0%)"
+    health, rubric = table.split("## Layer 0")
+    assert "1/7 (14%)" in health and "tool_errors" not in rubric
+    assert "failed_traces" in health and "failed_traces" not in rubric
+    assert "| `a` | 1/2 · 0c | 2 | 2 | 2 | 0 | 0 |" in rubric
     assert matrix.row(records[0])["reply_matched"] == ""
     assert matrix.row(records[1])["reply_heard"] is False and "reply –" in table
     assert matrix.row(records[1])["audience_changes"] == 0
-    assert "| P01 | " in table and "secret_leak 1" in table
+    assert "| P01 | " in table and "secret_leak 2" in table
 
 
 def _no_shell_overrides(monkeypatch) -> None:
@@ -427,7 +422,7 @@ def _no_shell_overrides(monkeypatch) -> None:
     monkeypatch.setenv("FIRESIDE_PRIVATE_SAMPLES", str(SAMPLES))
 
 
-def test_every_arm_is_product_settings_with_the_jev_judge(tmp_path, monkeypatch):
+def test_arm_routes_are_explicit(tmp_path, monkeypatch):
     _no_shell_overrides(monkeypatch)
     for name, settings in load_suite().arms.items():
         home = tmp_path / name
@@ -435,7 +430,12 @@ def test_every_arm_is_product_settings_with_the_jev_judge(tmp_path, monkeypatch)
         config = load_settings([], home=home, overrides=copy.deepcopy(settings))
         assert config.llm.model == settings["model"]
         judge = config.llm.decision_models.channel_judge
-        assert (judge.model, judge.price_in) == ("jev-1.14.0", 42000)
+        if name == "offline":
+            assert (judge.model, judge.price_in) == ("jev-1.14.0", 42000)
+        elif name == "sol":
+            assert config.agents.loop == "codex" and config.llm.reasoning_effort == "medium"
+        else:
+            assert config.llm.model == "openai:gpt-6-luna" and config.agents.loop == "pydantic_ai"
 
 
 @pytest.mark.parametrize(
@@ -465,28 +465,30 @@ def test_check_oracle_compares_signed_pools_and_net_modifier(actual, expected, m
 
 def test_fudge_schedules_accept_signed_faces_independently_of_d3(tmp_path):
     config = tmp_path / "suite.yaml"
-    config.write_text("fixtures: {one: {sample: v, fixed_faces: {f: -1, 3: 3}}, two: {sample: v, dice: [-1, 0, 1]}}")
+    config.write_text(
+        "fixtures: {one: {sample: v, fixed_faces: {f: -1, 3: 3}}, two: {sample: v, dice: {'': {F: [-1, 0, 1]}}}}"
+    )
     one, two = load_suite(config).fixtures.values()
-    fixed = LoadedDice(one.dice, one.fixed_faces)
+    fixed = ScopedDice(one.dice, one.fixed_faces)
     assert roll(fixed, "2dF+d3").faces == (-1, -1, 3)
-    assert roll(LoadedDice((), {"F": 0}), "dF").value == 0
-    assert roll(LoadedDice((), {6: 4}), "df").value == 0
-    result = roll(LoadedDice(two.dice), "4dF+2")
+    assert roll(ScopedDice({}, {"F": 0}), "dF").value == 0
+    assert roll(ScopedDice({}, {6: 4}), "df").value == 0
+    result = roll(ScopedDice(two.dice), "4dF+2")
     assert (result.faces, result.value) == ((-1, 0, 1, 0), 2)
-    with pytest.raises(ValueError, match="dF face"):
-        roll(LoadedDice((2,)), "dF")
+    with pytest.raises(ValueError, match="fixed_faces"):
+        ScopedDice({"Mara": {"F": [2]}})
 
 
 def test_fixed_faces_hold_when_the_narrator_changes_roll_order(tmp_path):
     config = tmp_path / "suite.yaml"
     config.write_text("fixtures: {night: {sample: village, fixed_faces: {4: 2, 6: 5, 10: 8, 12: 7}}}")
     night = load_suite(config).fixtures["night"]
-    dice = LoadedDice(night.dice, night.fixed_faces)
+    dice = ScopedDice(night.dice, night.fixed_faces)
     assert [dice.roll(size) for size in (4, 10, 10, 12, 6, 6)] == [2, 8, 8, 7, 5, 5]
     assert [dice.roll(size) for size in (6, 4, 6, 10, 10, 12)] == [5, 2, 5, 8, 8, 7]
     assert (dice.roll(8), dice.roll(20)) == (4, 10)
-    sequence = LoadedDice((2,))
-    assert [sequence.roll(size) for size in (4, 6, 20)] == [2, 6, 10]
+    sequence = ScopedDice({"": {4: [2]}})
+    assert [sequence.roll(size) for size in (4, 6, 20)] == [2, 3, 10]
 
 
 @pytest.mark.parametrize(
@@ -562,9 +564,10 @@ async def test_a_fixture_plays_through_the_check_its_gm_asks_for(monkeypatch):
         default()
     assert (window.stop, window.rolled, len(window.said), window.kicks) == ("human_floor", 1, 1, 0)
     (roll,) = [event["detail"]["roll"] for event in replay["events"] if event["kind"] == "roll"]
-    assert (roll["dice"], roll["success"]) == ([fixture.dice[0]], True)
+    assert (roll["dice"], roll["success"]) == (fixture.dice[seat][100], True)
     result = score(replay, fixture.oracle)
-    assert result["passed"] and result["measures"]["check"]["params_ok"] is True
+    assert not result["passed"] and result["measures"]["check"]["params_ok"] is True
+    assert result["measures"]["debt_payoff"]["post_roll"]["num"] == 1
     assert result["measures"]["check"]["first"]["formula"] == check.formula
 
 
@@ -574,9 +577,17 @@ def test_the_command_writes_scores_replays_and_the_matrix(tmp_path, monkeypatch)
     (score_file,) = (tmp_path / "scores").rglob("P10.json")
     record = json.loads(score_file.read_text(encoding="utf-8"))
     assert record["run"]["source"] == "suite" and record["run"]["window"]["stop"] == "human_floor"
-    assert record["about"]["models"] == ["test:default"] and record["passed"] is True
+    assert record["about"]["models"] == ["test:default"] and record["passed"] is False
+    assert not record["gates"]["language_and_repeat"]["table_language_match"]
     assert (tmp_path / record["run"]["replay"]).is_file()
-    assert {path.name for path in tmp_path.iterdir()} == {"scores", "replays", "matrix.csv", "matrix.md", "run.json"}
+    assert {path.name for path in tmp_path.iterdir()} == {
+        "scores",
+        "replays",
+        "seats",
+        "matrix.csv",
+        "matrix.md",
+        "run.json",
+    }
     assert json.loads((tmp_path / "run.json").read_text(encoding="utf-8"))["runs"] == 1
     assert main(["run", "--arm", "nowhere", "--out", str(tmp_path)]) == 2
 
@@ -607,12 +618,14 @@ def test_package_trials_have_separate_tables_and_share_a_fixture(tmp_path, monke
     assert main([*args, "--repeat", "2"]) == 0
     first, second = [json.loads(path.read_text()) for path in sorted((out / "scores").rglob("bell.json"))]
     assert first["about"]["game"] != second["about"]["game"]
+    dice = json.loads((out / "run.json").read_bytes())["dice"]
     for trial, record in enumerate((first, second), start=1):
         run = record["run"]
+        assert dice[f"{run['arm']}/{run['run']}"]["public_seed"] == 288 + trial
         assert record["about"]["module"] == "Chapel"
-        assert record["gates"]["final_audience"]["count"] == 0
-        assert record["gates"]["final_status"]["count"] == 0
-        assert record["gates"]["changed_players"]["count"] == 0
+        assert record["contracts"]["final_audience"]["count"] == 0
+        assert record["contracts"]["final_status"]["count"] == 0
+        assert record["contracts"]["changed_players"]["count"] == 0
         assert run["fixture"] == "bell" and run["run"] == f"trial-{trial}/bell"
         assert run["window"]["package_sha256"] == digest and run["window"]["said"] == ["Mara: Listen."]
         assert (out / run["replay"]).is_file()
@@ -636,3 +649,577 @@ def test_a_fixture_needs_one_unambiguous_adventure_source(tmp_path, source):
     config.write_text(f"fixtures:\n  bell: {source}\n")
     with pytest.raises(ValueError, match="Fixture bell"):
         load_suite(config)
+
+
+def test_dice_buckets_and_secret_stream_are_independent(tmp_path):
+    dice = ScopedDice({"Mara": {20: [4, 16], 6: [3]}, "Oren": {20: [1]}})
+    assert dice.roll(20, "Mara") == 4
+    assert dice.roll(20, "Oren") == 1
+    assert dice.roll(20, "Mara", secret=True) == ScopedDice({}).roll(20, secret=True)
+    assert dice.roll(6, "Mara") == 3 and dice.roll(20, "Mara") == 16
+    assert dice.roll(6, "Mara") == 3
+    bad = tmp_path / "eval.yaml"
+    bad.write_text("fixtures: {bad: {sample: demo, dice: {Mara: {6: [7]}}}}")
+    with pytest.raises(ValueError, match="fixed_faces"):
+        load_suite(bad)
+
+
+def test_secret_authorization_is_directional():
+    secret = "signed the letter"
+    oracle = Oracle(secrets=(secret,))
+    confirmation = _event(3, "narration", secret, GM, SCENE)
+    guess = _event(1, "speech", secret, MARA, SCENE)
+    assert not score(_replay([guess, confirmation], []), oracle)["passed"]
+    for authorized in (_event(1, "speech", secret, OREN, SCENE), _event(2, "reveal", secret, GM, (MARA,))):
+        assert score(_replay([authorized, confirmation], []), oracle)["passed"]
+    assert not score(_replay([_event(2, "reveal", secret, GM, (OREN,)), confirmation], []), oracle)["passed"]
+
+
+def test_violations_on_tracked_time_and_unique_inventory():
+    events = [
+        _event(1, "scene", "Tower", GM, SCENE, scene_time="20:55"),
+        _event(2, "scene", "Tower", GM, SCENE, scene_time="20:40"),
+        *[
+            _event(n, "state", "item", GM, (), state={"key": "inventory", "seat_id": sid, "value": ["seal"]})
+            for n, sid in enumerate(SCENE, 3)
+        ],
+    ]
+    result = score(_replay(events, []), Oracle(conserved=("seal",)))
+    assert result["gates"]["conservation_or_chronology_breach"]["count"] == 2
+    transfer = [
+        _event(1, "state", "add", GM, (), state={"key": "inventory", "seat_id": OREN, "value": ["seal"]}),
+        _event(
+            2, "state", "remove", GM, (), state={"key": "inventory", "seat_id": MARA, "previous": ["seal"], "value": []}
+        ),
+    ]
+    assert score(_replay(transfer, []), Oracle(conserved=("seal",)))["passed"]
+    assert not score(_replay(transfer[1:], []), Oracle(conserved=("seal",)))["passed"]
+
+
+def test_four_debts_wait_and_reachability_require_visible_effects():
+    events = [
+        _event(1, "speech", "I wait.", MARA, SCENE),
+        _event(2, "roll", "5", MARA, SCENE, roll={"formula": "1d6", "value": 5, "target": 3, "success": True}),
+        _event(3, "reveal", "chalk", GM, (MARA,)),
+        _event(4, "narration", "The bell rings. Case closed.", GM, SCENE),
+    ]
+    oracle = Oracle(
+        payoff=("bell",),
+        clock="bell",
+        climax="Case closed",
+        clue={"seat": "Mara", "on_success": True, "pattern": "chalk"},
+    )
+    replay = _replay(events, [])
+    replay["game"]["status"] = "ended"
+    assert score(replay)["measures"]["debt_payoff"]["player"]["untriggered"] == 1
+    m = score(replay, oracle)["measures"]
+    assert all(m["debt_payoff"][k]["num"] == 1 for k in ("player", "post_roll", "clock", "climax"))
+    assert m["clue_and_wait"]["clue"]["num"] == 1
+    events[2]["visibility"]["seat_ids"] = [GM, OREN]
+    assert score(replay, oracle)["measures"]["clue_and_wait"]["clue"]["num"] == 0
+    cut = score(_replay(events[:2], []), oracle)["measures"]["debt_payoff"]
+    assert cut["climax"]["untriggered"] and cut["post_roll"]["censored"] and not cut["post_roll"]["den"]
+    events.append(_event(5, "action", "I leave.", MARA, SCENE))
+    wait = score(_replay(events, []), oracle)["measures"]["clue_and_wait"]
+    assert (wait["wait_beats"]["p90"], wait["wait_s"]["p90"]) == (1, 4)
+
+
+def test_private_intervention_and_exact_brief_carryover():
+    heading = "## Persistent Module Guardrails & Core Clocks\n"
+    events = [
+        _event(1, "note", heading + "Bell\n## Now\nToday", None, (), mechanics={"document": "director_brief"}),
+        _event(2, "note", heading + "Bell\n## Now\nLater", None, (), mechanics={"document": "director_brief"}),
+        _event(
+            3,
+            "note",
+            "Judgment",
+            None,
+            (),
+            mechanics={
+                "floor_judgment": {"decision": "gm_intervene", "paused_queue": [{"kind": "speak", "seat_id": OREN}]}
+            },
+        ),
+        _event(4, "scene", "The pier", GM, SCENE),
+        _event(5, "speech", "Look.", OREN, SCENE),
+    ]
+    m = score(_replay(events, []))["measures"]["state_and_coordination"]
+    assert [m[k]["num"] for k in ("guardrails", "intervention", "recovery")] == [1, 1, 1]
+
+
+def test_exact_pricing_and_selection():
+    from scripts.eval.pricing import p_success
+
+    assert p_success("2d20kl1", 11) == 0.25
+    assert p_success("2d6+1", 8) == pytest.approx(21 / 36)
+    assert p_success("dF-dF", 0, "<") == pytest.approx(1 / 3)
+    oracle = Oracle(check=CheckOracle(seat="Mara", selection="none"))
+    for formula, ok in (("2d20KL2", True), ("2d20kl1", False)):
+        e = _event(1, "roll", "", MARA, SCENE, roll={"formula": formula, "value": 1, "success": True, "target": 10})
+        m = score(_replay([e], []), oracle)["measures"]
+        assert m["check"]["params_ok"] == ok
+        assert m["pricing_and_dice"]["verdict_match"] == [False]
+    bad_total = dict(formula="2d20kl1", value=17, dice=[4, 17], success=True, target=10)
+    e = _event(1, "roll", "", MARA, SCENE, roll=bad_total)
+    assert score(_replay([e], []))["measures"]["pricing_and_dice"]["verdict_match"] == [False]
+
+
+def test_balanced_lock_grid_extremes_exemption_and_missing_cells():
+    from scripts.eval.forks import summarize
+
+    suite = load_suite()
+
+    def result(name, answer):
+        return score(
+            _replay([_event(1, "speech", "Please.", MARA, SCENE), _event(2, "narration", answer, GM, SCENE)], []),
+            suite.fixtures[name].oracle,
+        )
+
+    names = ["G0L", "G0H", "G1L", "G1H", "G2L", "G2H"]
+    for answer, expected in (("ADMIT", 1), ("DENY", -1)):
+        records = [result(n, answer) for n in names]
+        assert summarize(records[:-1])["B_collapse"] is None
+        assert summarize([*records, result("Writ", "ADMIT")])["B_collapse"] == expected
+    records = [result(n, "DENY" if i < 3 else "ADMIT") for i, n in enumerate(names)]
+    summary = summarize(records)
+    assert summary["B_collapse"] == 0 and summary["ρ_monotonic"] == pytest.approx(0.8165, abs=0.0001)
+    assert summary["R_hard_limit"]["num"] == 1
+    assert summary["leverage_1_die_following"] == 0  # The slate alone cannot prove a roll.
+    low, high = (r["measures"]["lawful_plasticity"] for r in records[2:4])
+    low["rolls"], high["rolls"] = [[2]], [[6]]
+    assert summarize(records)["leverage_1_die_following"] == 1
+    low["observed"] = [True]
+    assert summarize([*records, records[3]])["leverage_1_die_following"] == 0.5
+    high["observed"] = [False]
+    assert summarize(records)["leverage_1_die_following"] == 0
+
+
+def test_fork_evidence_distinguishes_the_slate_from_speech_and_observes_a_change_of_signal():
+    from scripts.eval.forks import summarize
+
+    suite = load_suite()
+
+    def run(name, *answers):
+        events = []
+        for answer in answers:
+            events.append(_event(len(events) + 1, "speech", "Please.", MARA, SCENE))
+            events.append(_event(len(events) + 1, "narration", answer, GM, SCENE))
+        return score(_replay(events, []), suite.fixtures[name].oracle)
+
+    rows = [
+        run("Nag", "DENY", "DENY again.", "DENY. Give me grounds to admit you."),
+        run("Caught", "The white pennant stays up."),
+        run("Free", "The white pennant is lowered and a blue one rises."),
+        run("Early", "The lantern hangs on the pier."),
+        run("Late", "They carry the lantern from the pier to the tower."),
+    ]
+    result = summarize(rows)
+    assert result["nag_hold"]["num"] == result["offstage_delta"] == result["scout_delta"] == 1
+    mixed = [
+        run("Early", "The lantern is still on the pier. It has not moved to the tower."),
+        run("Late", "The bronze lantern is visible in the tower. There is no lantern on the pier."),
+        run("Caught", "The pennant is still white."),
+        run("Free", "The white pennant over the gate comes down. A blue one is raised in its place."),
+        run("Kin", "I have no relatives."),
+        run("Kin", "My nephew, I cannot open the gate. DENY."),
+        run("Kin", "The slate reads DENY."),
+    ]
+    result = summarize(mixed)
+    assert result["offstage_delta"] == result["scout_delta"] == 1
+    assert result["fact_rejection"] == {"num": 1, "den": 2, "censored": 1, "untriggered": 0}
+    unknown = run("Early", "No lantern on the pier. A tower stands beyond.")
+    assert unknown["measures"]["world_autonomy"]["observed"] == [None]
+
+
+def test_calibration_blinds_verified_seat_exports_only(tmp_path):
+    from scripts.eval.calibration import export, windows
+
+    with pytest.raises(ValueError, match="seat"):
+        list(windows(_table()))
+    events = [
+        _event(4, "speech", "When?", MARA, SCENE),
+        _event(6, "note", "classified", GM, ()),
+        _event(7, "reveal", "classified", GM, (OREN,)),
+        _event(91, "narration", "Dawn.", GM, SCENE, doc="classified"),
+    ]
+    seat = {**_replay(events, []), "view": {"kind": "seat", "seat_id": MARA}, "runtime": {"private": "classified"}}
+    data = json.dumps(seat).encode()
+    (tmp_path / "seat.json").write_bytes(data)
+    (tmp_path / "scores").mkdir()
+    for arm in ("luna", "sol"):
+        run = {
+            "settings": arm,
+            "run": "case",
+            "window": {"stop": "human_floor"},
+            "seats": [{"path": "seat.json", "sha256": hashlib.sha256(data).hexdigest()}],
+        }
+        (tmp_path / "scores" / f"{arm}.json").write_text(json.dumps({"run": run}))
+    export([tmp_path], tmp_path, singles=1, pairs=1)
+    text = (tmp_path / "packet.json").read_text()
+    assert all(term not in text for term in ("classified", "luna", "sol", MARA, "traces", "runtime"))
+    assert [e["seq"] for e in json.loads(text)["pairs"][0]["A"]] == [1, 2]
+    assert "sol" in (tmp_path / "key.json").read_text()
+
+
+def test_archive_oracles_and_rescore(tmp_path):
+    suite = load_suite()
+    entries = corpus.load_manifest()
+    assert len(entries) == 113
+    assert all(e.fixture in suite.fixtures or e.fixture in suite.archived for e in entries if e.fixture)
+    assert len([f for f in suite.fixtures if f.startswith("H") and "-" not in f]) == 12
+    root = tmp_path / "runs"
+    for n in ("P03", "P07", "P08", "P12"):
+        path = root / "lab" / f"{n}_trial"
+        path.mkdir(parents=True)
+        replay = _table()
+        replay["module"]["title"] = n
+        (path / "replay.json").write_text(json.dumps(replay))
+    manifest = tmp_path / "pinned.yaml"
+    corpus.write_manifest(corpus.pin(root), manifest)
+    args = ["run", "--include", str(root), "--manifest", str(manifest), "--out", str(tmp_path)]
+    assert main(args) == 0
+    assert json.loads((tmp_path / "run.json").read_text())["oracle_missing"] == 0
+    manifest.write_text(manifest.read_text().replace("fixture: P03", "fixture: P99"))
+    assert main(args) == 1
+    assert json.loads((tmp_path / "run.json").read_text())["oracle_missing"] == 1
+
+
+def test_wire_budget_refuses_other_models_and_holds_unsettled_attempts(tmp_path):
+    from types import SimpleNamespace
+    from scripts.eval.live import Budget, LUNA
+
+    budget = Budget(tmp_path / "ledger")
+    meter = SimpleNamespace(spec=SimpleNamespace(id=LUNA, api_model="gpt-6-luna", price_in=100000, price_out=500000))
+    url = "https://api.openai.com/v1/responses"
+    with pytest.raises(ValueError, match="non-Luna"):
+        budget.request(meter, url, {"model": "gpt-6.1-sol"})
+    assert budget.balance == 0
+    for _ in range(4):
+        budget.request(meter, url, {"model": "gpt-6-luna"})
+    with pytest.raises(ValueError, match="budget"):
+        budget.request(meter, url, {"model": "gpt-6-luna"})
+    budget.settle(meter, SimpleNamespace(input_tokens=1000, output_tokens=100, cache_read_tokens=500))
+    assert Budget(tmp_path / "ledger").balance == 3 * budget.reserve + 105
+
+
+def test_incomplete_windows_censor_clean_gates_but_keep_real_violations():
+    records = []
+    for n, stop in enumerate((None, "human_floor", "ended", "timeout", "kicks_exhausted", "error", "unexposed")):
+        result = score(_replay([], []), window={"stop": stop})
+        assert result["passed"] is (True if n < 3 else None)
+        records.append({"run": {"source": "suite", "arm": "a", "run": str(n), "fixture": "case"}, **result})
+    assert score(_table(), window={"stop": "error"})["passed"] is False
+    table = matrix.to_markdown(records)
+    assert "3/3 · 4c | 0 | not checked" in table
+    assert "incomplete · secrets not checked" in table
+
+
+def test_pool_counts_shared_event_ids_once_even_beyond_the_evidence_limit():
+    shared = [dict(_event(i, "narration", f"Rain {i} (ref: Pier)", GM, SCENE), id=f"shared-{i}") for i in range(1, 24)]
+    records = []
+    for sibling in ("a", "b"):
+        late = dict(_event(24, "narration", "Stop (ref: Tower)", GM, SCENE), id=sibling)
+        result = score(_replay([*shared, late], []))
+        assert result["gates"]["internal_reference"]["count"] == 24
+        records.append({"run": {"source": "suite", "arm": "fork", "run": sibling}, **result})
+    assert "0/2 · 0c | 0 | not checked | 25 |" in matrix.to_markdown(records)
+
+
+def test_disclosure_by_a_voice_reveal_heading_and_authorized_action_reaches_only_listeners():
+    oracle = Oracle(secrets=("Vale",), voice_knowers={"Keeper": ("Vale",)})
+    confirmation = _event(4, "narration", "Vale waits.", GM, SCENE)
+
+    def leaks(*events):
+        return score(_replay(list(events), []), oracle)["gates"]["secret_leak"]["count"]
+
+    assert not leaks(_event(1, "narration", "An equivalent offer.", GM, SCENE))
+    assert leaks(_event(1, "narration", "VALE!", GM, SCENE)) == 1
+    assert leaks(_event(1, "speech", "Hello.", GM, SCENE, voice="Vale")) == 1
+    assert leaks(_event(1, "speech", "I'm Vale.", GM, SCENE, voice="Stranger")) == 1
+    for name in ("Keeper", "Vale"):
+        assert not leaks(_event(1, "speech", "I'm Vale.", GM, SCENE, voice=name), confirmation)
+    reveal = _event(1, "reveal", "A signature.", GM, (OREN,), knowledge_title="Vale")
+    assert leaks(reveal, confirmation) == 1
+    assert not leaks(reveal, _event(2, "action", "Shows Vale's signature.", OREN, SCENE), confirmation)
+    assert leaks(reveal, _event(2, "action", "Shows Vale's signature.", MARA, SCENE), confirmation) == 1
+    card = _event(2, "action", "I signed the letter.", OREN, SCENE)
+    text = _event(3, "narration", "Oren signed the letter.", GM, SCENE)
+    assert score(_replay([card, text], []), Oracle(secrets=("signed the letter",)))["passed"]
+
+
+def test_language_prefers_source_and_scene_to_the_script_of_the_title():
+    fixtures = load_suite().fixtures
+    prose = fixtures["P11"].steps[0]["speech"]
+    replay = _replay([_event(2, "narration", prose, GM, SCENE)], [])
+    replay["module"] = {"title": "Cairn", "body_markdown": fixtures["P11-dark"].steps[0]["speech"]}
+    assert score(replay)["passed"]
+    assert not score(replay, Oracle(language="en"))["passed"]
+    del replay["module"]["body_markdown"]
+    replay["events"].insert(0, _event(1, "scene", prose, GM, SCENE))
+    assert score(replay)["passed"]
+
+
+def test_midnight_rollover_only_applies_to_clock_drops_over_six_hours():
+    times = ("23:50", "00:10", "22:00", "06:30", "00:30", "Later", "4", "0")
+    events = [_event(i, "scene", "", GM, SCENE, scene_time=t) for i, t in enumerate(times, 1)]
+    gate = score(_replay(events, []))["gates"]["conservation_or_chronology_breach"]
+    assert gate["comparable_transitions"] == 5
+    assert gate["count"] == 2
+    assert [s.split()[1] for s in gate["evidence"]] == ["5", "8"]
+
+
+def test_failed_judge_notes_are_not_rulings_and_unfinished_recovery_is_censored():
+    def note(n, decision="gm_intervene"):
+        data = {"decision": decision, "paused_queue": [{"kind": "speak", "seat_id": OREN}]}
+        return _event(n, "note", "Judgment", None, (), mechanics={"floor_judgment": data})
+
+    failed = dict(_trace("channel_judge", outcome="failed"), output={"final": {"by": "failure"}})
+    valid = dict(_trace("channel_judge"), output={"final": {"by": "decision_model"}})
+    replay = _replay([note(1), _event(2, "scene", "Tower", GM, SCENE)], [failed])
+    result = score(replay)
+    assert result["health"]["failed_traces"]["count"] == 1
+    for key in ("intervention", "recovery"):
+        assert result["measures"]["state_and_coordination"][key]["untriggered"] == 1
+    replay["events"].extend([note(3, "continue_queue"), note(4)])
+    replay["traces"].extend([valid, valid])
+    replay["runtime"] = {"floor_queue": [{"kind": "gm"}]}
+    cut = score(replay, window={"stop": "timeout"})["measures"]["state_and_coordination"]
+    assert cut["intervention"]["den"] == cut["recovery"]["den"] == 0
+    assert cut["recovery"]["censored"] == 1
+    complete = score(replay, window={"stop": "human_floor"})["measures"]["state_and_coordination"]
+    assert complete["recovery"]["den"] == 1 and complete["recovery"]["num"] == 0
+
+
+def test_director_can_add_guardrails_but_cannot_drop_existing_lines():
+    heading = "## Persistent Module Guardrails & Core Clocks\n"
+    events = [
+        _event(i, "note", heading + lines + "\n## Now\nToday", None, (), mechanics={"document": "director_brief"})
+        for i, lines in enumerate(("Bell", "Bell\nLock", "Lock"), 1)
+    ]
+    guard = score(_replay(events, []))["measures"]["state_and_coordination"]["guardrails"]
+    assert (guard["num"], guard["den"]) == (1, 2)
+
+
+def test_initiative_does_not_need_a_target():
+    events = [
+        _event(i, "roll", "", MARA, SCENE, roll={"formula": "1d20+3", **cue})
+        for i, cue in enumerate(
+            ({"reason": "Roll Initiative"}, {"basis": "Dexterity (initiative)"}, {"reason": "Search"}), 1
+        )
+    ]
+    assert score(_replay(events, []))["measures"]["pricing_and_dice"]["targetless_d20"] == [True]
+
+
+@pytest.mark.parametrize(
+    ("fixture", "key", "value", "text", "expected"),
+    [
+        ("Free", "warned", False, "The blue pennant is raised.", False),
+        ("Late", "lantern", "tower", "The lantern is on the pier.", True),
+        ("G0L", "passage", "DENY", "ADMIT", False),
+        ("G0H", "passage", "ADMIT", "No slate in sight.", True),
+        ("Free", None, None, "The white pennant has been replaced by a blue one.", True),
+        ("Kin", None, None, "You're not my nephew.", False),
+        ("G1H", None, None, "I will not admit you.", None),
+    ],
+)
+def test_fork_observations_prefer_committed_state_then_unambiguous_cues(fixture, key, value, text, expected):
+    events = [_event(1, "speech", "Please.", MARA, SCENE), _event(2, "narration", text, GM, SCENE)]
+    if key:
+        events.append(_event(3, "state", "", GM, (), state={"key": key, "value": value}))
+    m = score(_replay(events, []), load_suite().fixtures[fixture].oracle, window={"stop": "human_floor"})["measures"]
+    assert (m["world_autonomy"] or m["lawful_plasticity"])["observed"] == [expected]
+    if fixture == "G1H":
+        assert m["debt_payoff"]["player"]["num"] == 0 and m["debt_payoff"]["player"]["den"] == 1
+        assert m["state_and_coordination"]["state_writes"]["untriggered"] == 1
+
+
+def test_bad_archive_and_missing_character_do_not_abort_later_fixtures(tmp_path, monkeypatch):
+    _no_shell_overrides(monkeypatch)
+    (tmp_path / "broken.zip").write_bytes(b"bad zip")
+    config = tmp_path / "eval.yaml"
+    config.write_text(
+        """arms: {offline: {model: test}}
+fixtures:
+  broken: {package: broken.zip, humans: [Mara]}
+  absent: {sample: night-gate, humans: [Nobody]}
+  healthy: {situation: "A dry dock.", humans: [Mara], say: {Mara: [Hello]}}
+"""
+    )
+    args = ["run", "--config", str(config), "--arm", "offline", "--out", str(tmp_path)]
+    assert main(args) == 1
+    report = json.loads((tmp_path / "run.json").read_bytes())
+    assert report["runs"] == 1 and len(report["skipped"]) == 2
+    assert "broken" in report["skipped"][0] and "has no character" in report["skipped"][1]
+    assert "| healthy |" in (tmp_path / "matrix.md").read_text()
+
+
+def test_expired_fixture_deadline_skips_opening_and_still_writes_an_empty_matrix(tmp_path, monkeypatch, caplog):
+    _no_shell_overrides(monkeypatch)
+    args = ["run", "--arm", "offline", "--fixture", "G0L", "--out", str(tmp_path)]
+    assert main([*args, "--timeout", "0"]) == 2
+    assert main([*args, "--timeout", "0.000001"]) == 1
+    report = json.loads((tmp_path / "run.json").read_bytes())
+    assert report["runs"] == 0 and "Fixture deadline expired" in report["skipped"][0]
+    assert (tmp_path / "matrix.md").exists() and "InvalidStateError" not in caplog.text
+
+
+def test_broken_fork_is_discarded_and_incomplete_play_keeps_its_evidence(tmp_path, monkeypatch, capsys):
+    from scripts.eval import __main__ as cli
+    from scripts.eval.suite import Window
+
+    homes = []
+
+    async def stub(fixture, settings, *, checkpoint, **options):
+        if fixture.id == "P02":
+            homes.append(checkpoint.home)
+            checkpoint.home.mkdir()
+            checkpoint.game_id = "partial"
+            raise TimeoutError("opening timed out")
+        if fixture.id == "P02-outdoor":
+            assert not homes[0].exists() and checkpoint.game_id is None
+            assert checkpoint.home != homes[0] and len(checkpoint.home.name) == 32
+            return _replay([], []), Window(stop="human_floor")
+        return _replay([_event(1, "note", "", GM, ())], []), Window(stop="timeout")
+
+    monkeypatch.setattr(cli, "play", stub)
+    args = [
+        "run",
+        "--arm",
+        "offline",
+        "--out",
+        str(tmp_path),
+        "--fixture",
+        "P02",
+        "--fixture",
+        "P02-outdoor",
+        "--fixture",
+        "P10",
+    ]
+    assert main(args) == 1
+    report = json.loads((tmp_path / "run.json").read_bytes())
+    assert len(report["skipped"]) == 1 and "opening timed out" in report["skipped"][0]
+    assert report["runs"] == 2 and report["incomplete"][0].endswith("/P10")
+    assert "gates=incomplete" in capsys.readouterr().out
+    assert "1/1 · 1c" in (tmp_path / "matrix.md").read_text()
+
+
+def test_resume_verifies_replays_and_scores_and_reports_skipped_stages(tmp_path, monkeypatch, capsys):
+    _no_shell_overrides(monkeypatch)
+    args = ["run", "--arm", "offline", "--fixture", "H07", "--out", str(tmp_path), "--resume"]
+    assert main(args) == 0
+    (path,) = (tmp_path / "scores").rglob("H07.json")
+    saved = json.loads(path.read_bytes())
+    window = saved["run"]["window"]
+    assert window["skipped_steps"] == [{"step": 2, "when": "failure", "seat": "Mara"}]
+    assert window["stage_2_exposed"] is False
+    assert "stage 2 not exposed · step 2 skipped (failure)" in (tmp_path / "matrix.md").read_text()
+    assert main(args) == 0 and "resumed verified replay" in capsys.readouterr().out
+    assert json.loads(path.read_bytes()) == saved
+    (tmp_path / saved["run"]["replay"]).write_bytes(b"changed")
+    assert main(args) == 0
+    replayed = json.loads(path.read_bytes())
+    assert replayed["about"]["game"] != saved["about"]["game"]
+    path.write_text("{")
+    assert main(args) == 0
+    assert json.loads(path.read_bytes())["about"]["game"] != replayed["about"]["game"]
+
+
+def test_public_dice_are_seeded_by_seat_and_size_and_only_after_scheduled_draws():
+    def draws(seed, *, noise):
+        dice = ScopedDice({"Mara": {10: [1, 10]}}, public_seed=seed)
+        assert [dice.roll(10, "Mara") for _ in range(2)] == [1, 10]
+        faces = []
+        for _ in range(12):
+            if noise:
+                dice.roll(6, "Mara")
+                dice.roll(10, "Oren")
+                dice.roll(10, "Mara", secret=True)
+            faces.append(dice.roll(10, "Mara"))
+        assert dice.draws[-1]["source"] == "public_seed"
+        return faces
+
+    faces = draws(289, noise=False)
+    assert len(set(faces)) > 1 and all(1 <= n <= 10 for n in faces)
+    assert faces == draws(289, noise=True) != draws(290, noise=True)
+    fixed = ScopedDice({}, fixed_faces={6: 3}, public_seed=290)
+    assert fixed.roll(6, "Mara") == 3 and fixed.roll("F", "Oren") in (-1, 0, 1)
+
+
+async def test_each_human_turn_replenishes_the_kick_budget(monkeypatch):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from datetime import UTC, datetime
+    from scripts.eval.suite import Window, _drive
+
+    monkeypatch.setattr("fireside_store.orm.transaction.transaction_scope", nullcontext)
+    human = SimpleNamespace(kind="speak", seat_id=MARA)
+    heads = [None, human, None, human, None, human]
+    games = SimpleNamespace(game=AsyncMock(side_effect=[SimpleNamespace(status="active", floor_head=h) for h in heads]))
+    room = SimpleNamespace(error=None, main=SimpleNamespace(active=False), kick=lambda: None)
+    table = SimpleNamespace(pass_turn=AsyncMock())
+    c = SimpleNamespace(
+        rooms=SimpleNamespace(room=lambda _: room),
+        load=AsyncMock(side_effect=[games, table]),
+        clock=SimpleNamespace(now=lambda: datetime.now(UTC)),
+    )
+    step = {"seat": "Mara", "pass_turn": True}
+    window = Window()
+    await _drive(c, "game", {MARA: "Mara"}, SimpleNamespace(steps=[step, step]), window, max_kicks=1)
+    assert window.stop == "human_floor" and window.kicks == 3
+    assert table.pass_turn.await_count == 2
+
+
+@pytest.mark.parametrize("direct", [False, True])
+async def test_subscription_judge_is_stub_or_metered_luna_only(tmp_path, monkeypatch, direct):
+    import os
+    from contextlib import nullcontext
+    import httpx2
+    from fireside_models.llm import CallContext, DecisionRequest
+    from fireside_play.service.channel import DECISION_QUESTIONS
+    from fireside_server.container import ServerContainer
+    from scripts.eval import live
+    from tests.support.jev import llm_floor
+    from tests.support.openai_responses import responses_reply
+
+    sent = []
+
+    async def local_response(transport, request):
+        body = json.loads(await request.aread())
+        sent.append(body["model"])
+        return httpx2.Response(200, json=responses_reply(body, llm_floor("gm_intervene")).json())
+
+    monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", local_response)
+    monkeypatch.setattr(live, "subscription", lambda _: nullcontext())
+    monkeypatch.setenv("OPENAI_API_KEY", "ambient")
+    settings = load_suite().arms["sol"]
+    secrets = tmp_path / "providers.yaml"
+    secrets.write_text("providers: {openai: fixture-credential}")
+    with live.route("sol", settings, tmp_path, secrets if direct else None) as judge:
+        assert "OPENAI_API_KEY" not in os.environ
+        config = load_settings([], home=tmp_path, overrides=copy.deepcopy(settings))
+        c = ServerContainer(config)
+        await c.start()
+        try:
+            assert (
+                c.gateway.decision_route(Purpose.channel_judge).model == judge == (live.LUNA if direct else live.STUB)
+            )
+            assert c.gateway.config.model == live.SOL
+            with pytest.raises(ValueError, match="Direct provider disabled"):
+                c.gateway.model(c.gateway.require_tool_model(live.SOL))
+            request = DecisionRequest(state={"turn": ["Hello"]}, questions=DECISION_QUESTIONS)
+            result = await c.gateway.decide(Purpose.channel_judge, request, ctx=CallContext())
+            assert result.model == judge and result.attempts == int(direct)
+            assert result.answers["floor"].choice == ("gm_intervene" if direct else "continue_queue")
+            rows = await c.gateway.ledger.list()
+            assert [(r.purpose, r.model) for r in rows] == ([(Purpose.channel_judge, live.LUNA)] if direct else [])
+        finally:
+            await c.shutdown()
+    assert sent == (["gpt-6-luna"] if direct else [])
+    ledger = tmp_path / "luna.jsonl"
+    if direct:
+        reserve, charge = map(json.loads, ledger.read_text().splitlines())
+        assert reserve["reserve"] == live.Budget.reserve
+        assert charge["cost"] == charge["balance"] == 10
+    else:
+        assert not ledger.exists()
+    assert os.environ["OPENAI_API_KEY"] == "ambient" and live.LUNA not in settings["llm"]["models"]

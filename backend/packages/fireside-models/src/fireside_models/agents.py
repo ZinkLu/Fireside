@@ -114,6 +114,7 @@ class AgentTrace(FrozenModel):
     requests: int = 0
     tokens_in: int = 0
     tokens_out: int = 0
+    tokens_cache_read: int = 0
     cost_usd_micros: int = 0
     error: str | None = None
     # Selected loop, requested model and reported model.

@@ -440,6 +440,7 @@ class ChannelService(BaseService):
             requests=result.attempts if result is not None else int(details.get("attempts") or 0),
             tokens_in=usage.tokens_in if usage else 0,
             tokens_out=usage.tokens_out if usage else 0,
+            tokens_cache_read=usage.tokens_cache_read if usage else 0,
             cost_usd_micros=usage.cost_usd_micros if usage else 0,
             error=error,
             loop="decision_model",

@@ -318,6 +318,7 @@ async def test_the_migration_indexes_the_stored_snapshots_and_retires_the_rule_i
         )
         conn.execute("INSERT INTO rule_document_fts VALUES ('rsn_old', 'Checks', 'Checks', 'Roll for perception.')")
         conn.execute("ALTER TABLE seat_agent_sessions DROP COLUMN input_seq")
+        conn.execute("ALTER TABLE agent_traces DROP COLUMN tokens_cache_read")
         conn.execute("DROP TABLE seat_agent_messages")
         conn.execute("DROP TABLE seat_agent_instructions")
         conn.execute("ALTER TABLE seat_agent_sessions ADD COLUMN messages_json TEXT NOT NULL DEFAULT '[]'")
@@ -326,7 +327,7 @@ async def test_the_migration_indexes_the_stored_snapshots_and_retires_the_rule_i
     with sqlite3.connect(path) as conn:
         assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
         assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
-        assert conn.execute("SELECT version_num FROM alembic_version").fetchone() == ("0018_session_messages",)
+        assert conn.execute("SELECT version_num FROM alembic_version").fetchone() == ("0019_trace_cache_reads",)
         tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
         assert "snapshot_document_fts" in tables and not any(name.startswith("rule_document_fts") for name in tables)
         # What the migration wrote is what storing each snapshot writes.

@@ -22,6 +22,7 @@ from fireside_llm.gateway import build_gateway
 from fireside_llm.secrets import InMemorySecretsStore
 from fireside_models.authoring import AuthoringAnswer
 from fireside_models.llm import CallContext, Message, Purpose
+from fireside_play.service.replays import ReplayService
 from fireside_play.service.seat_agent import SeatAgent
 from fireside_store.orm.transaction import transaction_scope
 
@@ -246,6 +247,13 @@ async def test_codex_gm_voice_and_seat_publish_through_the_table_without_windows
     assert wire.traces[0].tool_calls[0].name == "handoff"
     assert wire.traces[0].requests == 3 and wire.traces[-1].tokens_in == 36
     assert any(u.outcome == "repaired" and u.tokens_out == 15 and u.tokens_cache_read == 6 for u in ledger)
+    async with transaction_scope():
+        for trace in wire.traces:
+            await bench.env.repos.agent_traces.add(trace)
+    async with bench.env.read():
+        replay = await (await bench.env.load(ReplayService)).export(game.id)
+    assert replay["usage"]["tokens_cache_read"] == sum(u.tokens_cache_read for u in ledger)
+    assert [t["tokens_cache_read"] for t in replay["traces"]] == [t.tokens_cache_read for t in wire.traces]
 
 
 async def test_structured_output_and_tool_errors_use_the_same_host(bench, wire):

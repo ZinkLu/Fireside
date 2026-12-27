@@ -184,6 +184,7 @@ class ReplayService(BaseService):
                 "requests": sum(trace.requests for trace in visible_traces),
                 "tokens_in": sum(trace.tokens_in for trace in visible_traces),
                 "tokens_out": sum(trace.tokens_out for trace in visible_traces),
+                "tokens_cache_read": sum(trace.tokens_cache_read for trace in visible_traces),
                 "cost_usd_micros": sum(trace.cost_usd_micros for trace in visible_traces),
                 "cost_unknown": any(trace.cost_unknown for trace in visible_traces),
             },

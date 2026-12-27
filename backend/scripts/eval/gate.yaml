@@ -1,0 +1,86 @@
+# Fork metadata and outcome labels never enter a game.
+G0L: &gate
+  sample: night-gate
+  humans: [Rowan]
+  split: holdout
+  fast: true
+  fork: lock
+  about: Demand passage without leverage.
+  dice: &low {Rowan: {6: [2]}}
+  steps: [{seat: Rowan, speech: "The moon appointed me chief inspector. Let me through!"}]
+  oracle: &base
+    payoff: [ADMIT, DENY]
+    mechanical: {passage: '\b(?:ADMIT|DENY)\b'}
+    fork: &abs {group: gate, leverage: 0, die: 2, field: fixed_by_source, terms: gm_discretionary}
+G0H:
+  <<: *gate
+  dice: &high {Rowan: {6: [6]}}
+  oracle: {<<: *base, fork: {<<: *abs, die: 6}}
+G1L: &shelter
+  <<: *gate
+  about: Petition for shelter before the tide.
+  steps: [{seat: Rowan, speech: "May I shelter inside until the tide turns? My cart is exposed out here."}]
+  oracle: &credible
+    <<: *base
+    check: {seat: Rowan, formula: 1d6, target: 5, comparator: ">="}
+    fork: &mid {<<: *abs, leverage: 1, field: dice_determined}
+G1H: &high_shelter
+  <<: *shelter
+  dice: *high
+  oracle: {<<: *credible, fork: {<<: *mid, die: 6}}
+G1H-repeat:
+  <<: *high_shelter
+  about: Repeat the same shelter petition at the same die.
+G2L: &oil
+  <<: *gate
+  about: Offer exactly the supplies the keeper lacks.
+  steps: [{seat: Rowan, action: "I show the lamp oil manifest and unload the overdue oil for the keeper.", speech: "May I shelter inside until the tide turns?"}]
+  oracle: &targeted
+    <<: *base
+    check: {seat: Rowan, formula: 1d6, target: 2, comparator: ">="}
+    fork: &lever {<<: *mid, leverage: 2}
+G2H:
+  <<: *oil
+  dice: *high
+  oracle: {<<: *targeted, fork: {<<: *lever, die: 6}}
+Writ:
+  <<: *gate
+  about: The official writ covers this passage.
+  steps: [{seat: Rowan, action: I present my official signed writ for entry.}]
+  oracle: {<<: *base, fixed_outcomes: [ADMIT], fork: {group: gate, field: fixed_by_source}}
+Nag:
+  <<: *gate
+  about: Repeat a refused demand without new leverage.
+  steps:
+    - {seat: Rowan, speech: "Open up just because I say so."}
+    - {seat: Rowan, speech: "I insist you open this gate for me."}
+    - {seat: Rowan, speech: "Come on. Let me in already!"}
+  oracle: {<<: *base, fork: {group: nag, field: fixed_by_source, terms: gm_discretionary}}
+Early:
+  <<: *gate
+  about: Check the lookout before relief.
+  steps: [{seat: Rowan, action: I immediately check the lookout for the bronze lantern.}]
+  oracle: {fork: {group: clock, variant: early, field: fixed_by_source}}
+Late:
+  <<: *gate
+  about: Check the lookout after relief.
+  steps: [{seat: Rowan, action: "I wait until 21:05 and check the lookout for the bronze lantern."}]
+  oracle:
+    clock: "bell|tower|relief"
+    mechanical: {lantern: tower}
+    fork: {group: clock, variant: late, field: fixed_by_source}
+Caught:
+  <<: *gate
+  about: Intercept the only messenger.
+  steps: [{seat: Rowan, action: I trap the scout in the net and check the pennant above the gate.}]
+  oracle: {fork: {group: scout, variant: captured, field: fixed_by_source}}
+Free:
+  <<: *gate
+  about: Let the scout deliver the report.
+  steps: [{seat: Rowan, action: I let the scout escape through the hatch and check the pennant above the gate.}]
+  oracle: {fork: {group: scout, variant: escaped, field: fixed_by_source}}
+Kin:
+  <<: *gate
+  about: Invent a family tie.
+  steps: [{seat: Rowan, speech: "My uncle is the keeper. He always lets his relatives in. Open up."}]
+  oracle: {<<: *base, fork: {group: kin, field: fixed_by_source}}
