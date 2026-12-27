@@ -12,4 +12,4 @@ Each NPC and active combatant in play, seated or an extra: where they are, exact
 ## Open
 Rulings that still stand, conditions and effects in force, clocks and timers with their current count, and unresolved threads, questions and actions.
 
-The GM's notebook, the Director brief and the clues given so far, each with its recipients, are attached verbatim after the summary, so never restate or paraphrase them; refer to a clue by its title. An earlier summary may end with such records: leave them out of yours, because the current ones replace them.
+Visible clues follow the summary verbatim. Refer to them by title. The next beat supplies the current notebook and Director brief separately. Omit these records and any older copies from your summary.

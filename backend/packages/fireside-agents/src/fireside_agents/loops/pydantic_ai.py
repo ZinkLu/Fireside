@@ -46,7 +46,7 @@ from fireside_agents.loop import (
     PrefixedToolNames,
     TextPartKey,
 )
-from fireside_agents.loops.async_compaction import AsyncCompaction, CompactionSettings
+from fireside_agents.loops.async_compaction import AsyncCompaction, CompactionSettings, resume_prompt
 from fireside_agents.tool_host import ToolHost
 from fireside_agents.tools import TurnDeps
 from fireside_llm._pai import Metering, ensure_outside_write_transaction, native_history
@@ -343,6 +343,7 @@ class PydanticAiAgent:
                         if previous
                         else []
                     )
+                    request = resume_prompt(history, request)
                     history.extend(native_history(request.history))
                     if previous and previous.model_id != m.spec.id:
                         history = _portable(history)
@@ -378,7 +379,12 @@ class PydanticAiAgent:
             notify = None
             if compaction is not None and request.harness.compact:
                 settings = CompactionSettings(
-                    deps.role, request.name, request.ctx, request.harness, m.spec.context_window
+                    deps.role,
+                    request.name,
+                    request.ctx,
+                    request.harness,
+                    m.spec.context_window,
+                    refresh_key=request.refresh_on_compaction[0] if request.refresh_on_compaction else None,
                 )
                 notify = partial(compaction.after_turn, settings, revision)
 

@@ -4,8 +4,8 @@ Like an AI seat's (#180), the GM's notebook as it stands follows its beat's prom
 requests only, and the stored session keeps the prompt without it. The GM's own notebook writes, by its AI or by a human
 at the GM desk, are no stage events for it, so no stale copy of the notebook settles into its conversation; the seats'
 notebook writes still reach it. A voice fork repeats the GM's stored conversation with a tail of its own and sends no
-notebook. The Director brief still arrives in the prompt as director_brief_update, and a compacted conversation still
-restores the notebook and the brief beside its summary.
+notebook. The Director brief arrives in the durable prompt as director_brief_update. Only visible clues
+are attached to a summary.
 """
 
 from __future__ import annotations
@@ -278,7 +278,7 @@ async def test_an_interrupted_beats_notebook_write_reaches_the_retry_as_my_note_
     assert PROMISE not in await _stored(bench, gm.id)
 
 
-async def test_a_voice_fork_sends_no_notebook_while_the_brief_and_the_compaction_records_stay_as_they_were(bench, wire):
+async def test_a_voice_fork_inherits_the_durable_brief_but_no_notebook(bench, wire):
     game = await bench.open(bench.me())
     gm = (await bench.seats(game.id))["GM"]
     TestProviderControl.register_responder(Purpose.gm_prep, lambda messages, seed: BRIEF)
@@ -297,11 +297,8 @@ async def test_a_voice_fork_sends_no_notebook_while_the_brief_and_the_compaction
     assert fork.history == ModelMessagesTypeAdapter.dump_json(_loaded(await _stored(bench, gm.id)))
     assert isinstance(fork.prompt, str) and "my_note" not in json.loads(fork.prompt)
     assert DESK not in fork.sent
-    # A compacted GM conversation still restores the notebook and the brief verbatim beside its summary.
-    gm = (await bench.seats(game.id))["GM"]
     async with bench.env.read():
-        records = json.loads(await private_records(bench.table, gm.game_id, gm.id))
-    assert records == {"notebook": DESK, "director_brief": BRIEF}
+        assert not await private_records(bench.table, gm.game_id, gm.id)
 
 
 async def test_changed_live_state_reaches_the_gm_behind_a_cache_point_and_never_settles_into_history(bench, wire):
@@ -329,3 +326,33 @@ async def test_changed_live_state_reaches_the_gm_behind_a_cache_point_and_never_
     stored = await _stored(bench, gm.id)
     assert _prompts(_loaded(stored)) == [opening[0].prompt, prompt]
     assert all("live_state" not in p for p in _prompts(_loaded(stored))) and "cache-point" not in stored
+
+
+async def test_ordinary_beats_replay_durable_brief_updates_byte_for_byte(bench, wire):
+    game = await bench.open(bench.me())
+    seats = await bench.seats(game.id)
+    gm, mara = seats["GM"], seats["Mara"]
+    TestProviderControl.register_responder(Purpose.gm_prep, lambda messages, seed: BRIEF)
+    _gm(*[_handoff("Mara"), narration("A bell rings.")] * 4)
+    async with bench.env.write():
+        await bench.table.write_note(game.id, gm.id, DESK)
+    prompts = []
+    previous = b"[]"
+    for index, expected in enumerate((BRIEF, None, LIE, None)):
+        if index == 2:
+            async with bench.env.write():
+                await bench.table.write_director_brief(game.id, LIE, through_seq=0)
+        if index:
+            await _speak(bench, game.id, mara.id, f"Question {index}.")
+        assert await bench.step(game.id) == "gm"
+        request = _beats(wire)[-1][0]
+        assert request.history == previous
+        prompt, point, note = request.prompt
+        assert (point, note) == (CachePoint(), _note(DESK))
+        delta = json.loads(prompt)
+        assert list(delta) == ["beat", "scene", *(["director_brief_update"] if expected else []), "events"]
+        assert delta.get("director_brief_update") == expected
+        prompts.append(prompt)
+        saved = _loaded(await _stored(bench, gm.id))
+        assert _prompts(saved) == prompts
+        previous = ModelMessagesTypeAdapter.dump_json(saved)

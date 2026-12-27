@@ -335,7 +335,8 @@ def test_a_document_type_filter_goes_by_key_or_label_and_an_unknown_one_lists_th
 def test_an_excerpt_is_the_summary_or_the_text_around_the_match():
     long = "The harbor wakes. " * 12
     summarised = entity("ent_a", "Tavern", summary="A **quiet** hearth.", body_markdown=long)
-    assert excerpt(summarised, "harbor") == "A quiet hearth."
+    assert "harbor wakes" in excerpt(summarised, "harbor")
+    assert excerpt(summarised, "hearth") == "A quiet hearth."
     body = entity("ent_b", "Cellar", body_markdown=f"# Cellar\n\n{long}The old ledger hides a brass key. {long}")
     found = excerpt(body, "brass ledger")
     assert found.startswith("…") and found.endswith("…") and "old ledger hides a brass key" in found
@@ -345,7 +346,7 @@ def test_an_excerpt_is_the_summary_or_the_text_around_the_match():
     chinese = entity("ent_c", "Counting House", body_markdown=f"{long}{SILVER_NOTE}{HIDDEN}{COUNTER}{UNDER}")
     assert SILVER_NOTE + HIDDEN in excerpt(chinese, SILVER_NOTE)
     assert COUNTER + UNDER in excerpt(chinese, COUNTER + SILVER_NOTE[0])
-    attributes = entity("ent_d", "Mara", attributes={"hp": 10, "trait": "Sea legs"})
+    attributes = entity("ent_d", "Mara", summary="Captain", attributes={"hp": 10, "trait": "Sea legs"})
     assert excerpt(attributes, "sea legs") == "hp: 10 trait: Sea legs"
     image = entity("ent_e", "Map", body_markdown="Fog.\n\n![Harbor chart](asset:med_chart01)\n")
     assert excerpt(image, "chart") == "Fog. [image: Harbor chart]"

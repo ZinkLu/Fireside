@@ -88,6 +88,7 @@ class AgentInstance:
         tool_choice: ToolChoice = "auto",
         append_template_prompt: bool = True,
         ephemeral_prompt: str = "",
+        refresh_on_compaction: tuple[str, str] | None = None,
         agent: LoopAgent | None = None,
     ) -> InstanceResult[OutT]:
         """Run the agent and record the trace, including failures.
@@ -136,6 +137,7 @@ class AgentInstance:
             on_tool_status=on_tool_status,
             tool_choice=tool_choice,
             ephemeral_prompt=ephemeral_prompt,
+            refresh_on_compaction=refresh_on_compaction,
         )
         result: LoopResult[OutT] | None = None
         output: OutT | None = None

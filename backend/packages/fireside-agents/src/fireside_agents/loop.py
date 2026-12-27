@@ -127,6 +127,9 @@ class LoopRequest(Generic[OutT]):
     ephemeral: bool = False
     # Current-turn context (such as a notebook). Each engine handles its own caching and retention.
     ephemeral_prompt: str = ""
+    # A durable JSON prompt field and its current value. A summary drops old copies and the
+    # first turn on the shortened window restores it, even if the value hasn't changed.
+    refresh_on_compaction: tuple[str, str] | None = None
     # Cumulative output for display. This callback never writes table state.
     on_output: Callable[[str], None] | None = None
     # The cumulative text of each streamed text part, keyed by the part it belongs to. Display only, like on_output.

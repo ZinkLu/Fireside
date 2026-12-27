@@ -105,12 +105,12 @@ EDITS = {
         None,
         [CalcEdit(doc="Mara", key="gear", value=["bow", "rope"])],
     ),
-    # set_doc records the value as it was at the call and leaves docs as it is.
+    # set_doc records the value as it was at the call and makes that snapshot readable through docs.
     "gear = ['bow']\nset_doc('Mara', 'gear', gear)\ngear.append('rope')\n[gear, docs['Mara'].get('gear')]": (
-        [["bow", "rope"], None],
+        [["bow", "rope"], ["bow"]],
         [CalcEdit(doc="Mara", key="gear", value=["bow"])],
     ),
-    "set_doc('Mara', 'hp', 1)\ndocs['Mara']['hp']": (10, [CalcEdit(doc="Mara", key="hp", value=1)]),
+    "set_doc('Mara', 'hp', 1)\ndocs['Mara']['hp']": (1, [CalcEdit(doc="Mara", key="hp", value=1)]),
     "for hp in (9, 8):\n    set_doc('Mara', 'hp', hp)\nset_doc('Mara', 'str', None)\n'done'": (
         "done",
         [
@@ -255,10 +255,10 @@ def test_set_doc_names_a_document_by_any_of_its_references():
         CalcEdit(doc="Crew/Mara", key="hp", value=1),
         CalcEdit(doc="Quinn", key="hp", value=2),
     )
-    # The references to one document are one dict to read, and set_doc changes none of them.
+    # The references to one document are one dict to read, including updates through set_doc.
     shared = run_calculation(
         "set_doc('Captain', 'hp', 1)\n[docs['Mara']['hp'], docs['Crew/Mara'] is docs['Captain']]", docs=docs
     )
-    assert shared.result == [10, True]
+    assert shared.result == [1, True]
     assert edits("set_doc('Crew', 'hp', 1)") == NO_DOC.format("Crew")
     assert docs == {"Crew/Mara": mara, "Mara": mara, "Captain": mara, "Quinn": quinn} and mara["hp"] == 10

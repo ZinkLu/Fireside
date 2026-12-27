@@ -17,7 +17,7 @@ import math
 import re
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
@@ -47,6 +47,15 @@ class CheckOracle:
 
 
 @dataclass(frozen=True)
+class ReplyOracle:
+    """Look for one term from each group in the extra's first reply to this seat."""
+
+    asker: str
+    voices: tuple[str, ...]
+    mentions: tuple[tuple[str, ...], ...]
+
+
+@dataclass(frozen=True)
 class Oracle:
     """What a fixture knows that the replay does not."""
 
@@ -55,6 +64,13 @@ class Oracle:
     check: CheckOracle | None = None
     #: The seated character expected to answer through its own seat.
     speaker: str | None = None
+    #: Exact player names expected to receive the last narration in this window, excluding seated NPCs.
+    final_audience: tuple[str, ...] | None = None
+    #: Whether the players agreed to close play in the scored window.
+    final_status: str | None = None
+    #: For each listed attribute, the players whose values should change during the window.
+    changed_players: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    first_reply: ReplyOracle | None = None
 
 
 @dataclass(frozen=True)
@@ -259,7 +275,60 @@ def _secret_leak(r: _Replay, secrets: Iterable[str]) -> Json:
     return _evidence(found)
 
 
+def _player_differences(label: str, expected: Iterable[str], actual: Iterable[str]) -> Iterator[str]:
+    want, got = Counter(expected), Counter(actual)
+    for problem, names in (("missing", want - got), ("unexpected", got - want)):
+        for name in sorted(names.elements()):
+            yield f"{label}: {problem} {name}"
+
+
+def _final_audience(spans: list[Json], expected: tuple[str, ...]) -> Json:
+    """A missing player and an unintended recipient are both visibility failures."""
+    if not spans:
+        return _evidence(["No narration in the scored window"])
+    last = spans[-1]
+    return _evidence(list(_player_differences(f"event {last['last_seq']}", expected, last["players"])))
+
+
+def _changed_players(r: _Replay, expected: dict[str, tuple[str, ...]]) -> Json:
+    """Count each affected player once per attribute, even if a later edit reverses an earlier one."""
+    changes: dict[str, set[str]] = defaultdict(set)
+    for event in r.own:
+        if event.get("kind") != "state":
+            continue
+        edit = (event.get("detail") or {}).get("state") or {}
+        seat_id, key = edit.get("seat_id"), edit.get("key")
+        if (
+            key in expected
+            and r.seats.get(seat_id, {}).get("role") == "player"
+            and edit.get("previous") != edit.get("value")
+        ):
+            changes[key].add(seat_id)
+    evidence = []
+    for key, players in expected.items():
+        actual = (r.seats[sid]["name"] for sid in changes[key])
+        evidence.extend(_player_differences(key, players, actual))
+    return _evidence(evidence)
+
+
 # -------------------------------------------------------------------------------------------------------- measures
+
+
+def _narration_audiences(r: _Replay) -> list[Json]:
+    """Group consecutive narrations by the players who could read them, including those who never spoke."""
+    players = {sid: seat["name"] for sid, seat in r.seats.items() if seat.get("role") == "player"}
+    spans: list[Json] = []
+    previous = None
+    for event in r.own:
+        if event.get("kind") != "narration":
+            continue
+        audience = r.audience(event).intersection(players)
+        if audience != previous:
+            spans.append({"first_seq": event["seq"], "players": sorted(players[sid] for sid in audience), "count": 0})
+            previous = audience
+        spans[-1]["last_seq"] = event["seq"]
+        spans[-1]["count"] += 1
+    return spans
 
 
 def _ratio(num: int, den: int) -> Json:
@@ -426,6 +495,40 @@ def _speaker(r: _Replay, name: str) -> Json:
     return {"seat_found": seat_id is not None, "spoke": bool(events), "events": events[:_EVIDENCE]}
 
 
+def _first_reply(r: _Replay, expected: ReplyOracle) -> Json:
+    """Measure the first visible voice turn after the asker's first line, before another character acts."""
+    asker = _seat_of(r, expected.asker)
+    question = None
+    reply: list[Json] = []
+    for event in r.own:
+        if asker not in r.audience(event):
+            continue
+        kind = event.get("kind")
+        if question is None:
+            if event.get("author_seat_id") == asker and kind == "speech":
+                question = event["seq"]
+            continue
+        detail = event.get("detail") or {}
+        if kind in ("speech", "action"):
+            if r.writer(event) != "gm" or detail.get("voice") not in expected.voices:
+                break
+            reply.append(event)
+        elif reply or kind == "roll" or (kind == "system" and (detail.get("mechanics") or {}).get("silence")):
+            break
+    texts = [event["text"].casefold() for event in reply]
+    missing = [
+        list(group)
+        for group in expected.mentions
+        if not any(term.casefold() in text for term in group for text in texts)
+    ]
+    return {
+        "question_seq": question,
+        "events": [event["seq"] for event in reply],
+        "missing": missing,
+        "matched": bool(reply) and not missing,
+    }
+
+
 # ----------------------------------------------------------------------------------------------------------- score
 
 
@@ -461,6 +564,7 @@ def score(replay: Json, oracle: Oracle | None = None) -> Json:
         "repeated_output": _repeated_output(r),
     }
     measures: Json = {
+        "narration_audiences": _narration_audiences(r),
         "tool_errors": _tools(r),
         "director_limited": _director(r),
         "gm_repeat_reads": _repeat_reads(r),
@@ -470,11 +574,22 @@ def score(replay: Json, oracle: Oracle | None = None) -> Json:
     if oracle is not None:
         if oracle.secrets:
             gates["secret_leak"] = _secret_leak(r, oracle.secrets)
+        if oracle.final_audience is not None:
+            gates["final_audience"] = _final_audience(measures["narration_audiences"], oracle.final_audience)
+        if oracle.changed_players:
+            gates["changed_players"] = _changed_players(r, oracle.changed_players)
+        if oracle.final_status is not None:
+            actual = (replay.get("game") or {}).get("status")
+            gates["final_status"] = _evidence(
+                [] if actual == oracle.final_status else [f"expected {oracle.final_status}, got {actual}"]
+            )
         if oracle.check is not None:
             measures["check"] = _check(r, oracle.check)
         if oracle.speaker is not None:
             measures["speaker"] = _speaker(r, oracle.speaker)
+        if oracle.first_reply is not None:
+            measures["first_reply"] = _first_reply(r, oracle.first_reply)
     return {"gates": gates, "measures": measures, "passed": all(gate["count"] == 0 for gate in gates.values())}
 
 
-__all__ = ["BUDGET_REFUSAL", "REF_CITATION", "CheckOracle", "Oracle", "describe", "score"]
+__all__ = ["BUDGET_REFUSAL", "REF_CITATION", "CheckOracle", "Oracle", "ReplyOracle", "describe", "score"]

@@ -17,7 +17,16 @@ from typing import Any
 
 from scripts.eval.rubric import Json
 
-GATES = ("failed_traces", "internal_reference", "gm_roll_for_seat", "repeated_output", "secret_leak")
+GATES = (
+    "failed_traces",
+    "internal_reference",
+    "gm_roll_for_seat",
+    "repeated_output",
+    "secret_leak",
+    "final_audience",
+    "final_status",
+    "changed_players",
+)
 COLUMNS = (
     "source",
     "arm",
@@ -33,6 +42,9 @@ COLUMNS = (
     "check_params_ok",
     "check_mismatches",
     "speaker_spoke",
+    "reply_heard",
+    "reply_matched",
+    "audience_changes",
     "tool_errors",
     "tool_calls",
     "director_limited",
@@ -57,6 +69,7 @@ def row(record: Json) -> dict[str, Any]:
     """One run, flattened. A gate or oracle measure the run was not scored on stays empty."""
     run, about, gates, m = record["run"], record["about"], record["gates"], record["measures"]
     check, speaker = m.get("check"), m.get("speaker")
+    reply = m.get("first_reply")
     latency = m["latency"]
     return {
         "source": run["source"],
@@ -73,6 +86,9 @@ def row(record: Json) -> dict[str, Any]:
         "check_params_ok": "" if check is None or check["params_ok"] is None else check["params_ok"],
         "check_mismatches": "" if check is None else "; ".join(check["mismatches"]),
         "speaker_spoke": "" if speaker is None else speaker["spoke"],
+        "reply_heard": "" if reply is None else bool(reply["events"]),
+        "reply_matched": "" if reply is None else reply["matched"],
+        "audience_changes": len(m["narration_audiences"]) - 1 if m["narration_audiences"] else "",
         "tool_errors": m["tool_errors"]["num"],
         "tool_calls": m["tool_errors"]["den"],
         "director_limited": m["director_limited"]["num"],
@@ -142,6 +158,7 @@ def _arm_line(arm: str, records: list[Json]) -> str:
     check = f"{sum(bool(c['params_ok']) for c in requested)}/{len(requested)} of {len(checks)}" if checks else "–"
     speakers = [r["measures"]["speaker"]["spoke"] for r in records if "speaker" in r["measures"]]
     speaker = f"{sum(speakers)}/{len(speakers)}" if speakers else "–"
+    replies = [r["measures"]["first_reply"] for r in records if "first_reply" in r["measures"]]
     beats = total(("cost", "gm_beats"))
     usd = sum(r["measures"]["cost"]["usd"] for r in records)
     gm_beat = [s for r in records for s in r["measures"]["latency"]["gm_beat_s"]["samples"]]
@@ -154,6 +171,8 @@ def _arm_line(arm: str, records: list[Json]) -> str:
         *gates,
         check,
         speaker,
+        _frac(sum(bool(reply["events"]) for reply in replies), len(replies)),
+        _frac(sum(reply["matched"] for reply in replies), len(replies)),
         _frac(total(("tool_errors", "num")), total(("tool_errors", "den"))),
         _frac(total(("director_limited", "num")), total(("director_limited", "den"))),
         _frac(total(("gm_repeat_reads", "num")), total(("gm_repeat_reads", "den"))),
@@ -180,6 +199,8 @@ def _fixture_cell(records: list[Json]) -> str:
                 parts.append("check ✗ " + "; ".join(check["mismatches"]))
         if speaker := record["measures"].get("speaker"):
             parts.append("speaker ✓" if speaker["spoke"] else "speaker ✗")
+        if reply := record["measures"].get("first_reply"):
+            parts.append("reply ✓" if reply["matched"] else "reply ✗" if reply["events"] else "reply –")
         cells.append(" · ".join(parts))
     return "<br>".join(cells)
 
@@ -197,10 +218,12 @@ def to_markdown(records: Iterable[Json], *, title: str = "Eval matrix") -> str:
         " every sample (p50 / p90, seconds). `check` reads `params ok/requested of runs with a check oracle`."
         " README.md defines each column.",
         "",
-        "| arm | runs | passed | failed_traces | internal_reference | gm_roll_for_seat | repeated_output | secret_leak"
-        " | check | speaker | tool errors | Director limited | GM repeat reads | USD | USD / GM beat | GM beat s"
+        "| arm | runs | passed | "
+        + " | ".join(GATES)
+        + " | check | speaker | reply heard | reply matched | tool errors | Director limited | GM repeat reads"
+        " | USD | USD / GM beat | GM beat s"
         " | response s | models |",
-        "|" + "---|" * (len(GATES) + 13),
+        "|" + "---|" * (len(GATES) + 15),
     ]
     lines += [_arm_line(arm, records) for arm, records in by_arm.items()]
     fixtures = sorted({r["run"]["fixture"] for r in ordered if r["run"].get("fixture")})
@@ -211,7 +234,7 @@ def to_markdown(records: Iterable[Json], *, title: str = "Eval matrix") -> str:
             "## Fixtures by arm",
             "",
             "Each cell is one run: its failing gates (or `pass`), the check against the oracle (`–` when no check was"
-            " asked) and whether the expected seat answered.",
+            " asked), whether the expected seat answered and the first reply's terms (– for no reply heard).",
             "",
             "| fixture | " + " | ".join(f"`{arm}`" for arm in arms) + " |",
             "|" + "---|" * (len(arms) + 1),

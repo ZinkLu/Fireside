@@ -3,17 +3,19 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
 from functools import partial
 
 from fireside_kernel.errors import DomainError, ErrorCode
-from pydantic_ai.messages import CompactionPart, ModelMessagesTypeAdapter, ModelRequest
+from pydantic import BaseModel
+from pydantic_ai.messages import CompactionPart, ModelMessage, ModelMessagesTypeAdapter, ModelRequest, UserPromptPart
 from pydantic_ai_harness.compaction import SummarizingCompaction, compact_now, estimate_context_tokens
 
 from fireside_agents.compaction import SessionSnapshot, WindowStore
-from fireside_agents.loop import Conversation
+from fireside_agents.loop import Conversation, LoopRequest
 from fireside_llm._pai import Metering
 from fireside_llm.gateway import Gateway
 from fireside_llm.models.tokens import estimate_tokens
@@ -45,6 +47,41 @@ class CompactionSettings:
     ctx: CallContext
     harness: HarnessSettings
     context_window: int
+    refresh_key: str | None = None
+
+
+def _field(part: UserPromptPart, key: str) -> dict[str, object] | None:
+    if not isinstance(part.content, str) or key not in part.content:
+        return None
+    try:
+        data = json.loads(part.content)
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) and key in data else None
+
+
+def resume_prompt[OutT: BaseModel | str](history: list[ModelMessage], request: LoopRequest[OutT]) -> LoopRequest[OutT]:
+    """Restore a field only when the loaded summary has no subsequent delivery.
+
+    Inspect the actual window used for inference. This also handles a splice during a turn,
+    a discarded fork, a failed publication and a room that reopened after a splice.
+    """
+    if not request.refresh_on_compaction:
+        return request
+    key, value = request.refresh_on_compaction
+    for message in reversed(history):
+        if not isinstance(message, ModelRequest):
+            continue
+        for part in message.parts:
+            if isinstance(part, UserPromptPart) and _field(part, key) is not None:
+                return request
+            if isinstance(part, CompactionPart):
+                data = json.loads(request.prompt)
+                if key in data or not value:
+                    return request
+                data[key] = value
+                return replace(request, prompt=json.dumps(data, ensure_ascii=False))
+    return request
 
 
 class AsyncCompaction:
@@ -89,6 +126,15 @@ class AsyncCompaction:
         text = focus if focus.strip() else DEFAULT_SUMMARY_FOCUS
         prompt = SUMMARY_PROMPT.replace("{focus}", text.replace("{", "{{").replace("}", "}}"))
         history = ModelMessagesTypeAdapter.validate_json(window.messages_json)
+        # Work only on this detached snapshot. Remove superseded fields before the
+        # summarizer reads them, including from the messages the harness will keep.
+        if key := settings.refresh_key:
+            for message in history:
+                if isinstance(message, ModelRequest):
+                    for part in message.parts:
+                        if isinstance(part, UserPromptPart) and (data := _field(part, key)) is not None:
+                            del data[key]
+                            part.content = json.dumps(data, ensure_ascii=False)
         compacted = await compact_now(
             SummarizingCompaction(
                 keep_messages=settings.harness.compact_keep_messages, summary_prompt=prompt, tokenizer=estimate_tokens

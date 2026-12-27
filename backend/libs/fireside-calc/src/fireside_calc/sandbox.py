@@ -86,9 +86,12 @@ def evaluate(
     code: str,
     inputs: Mapping[str, object] | None = None,
     functions: Mapping[str, Callable[..., object]] | None = None,
+    *,
+    setup: str = "",
 ) -> JsonValue:
     """Run code with each input bound to a global of the same name and each function callable by its name, and return
-    its value.
+    its value. Optional setup defines local functions in a separate feed so line numbers and the
+    code length limit apply to the caller's code alone.
 
     Raise CalculationError when the code fails, exceeds a limit, or leaves a value that is not JSON. Input and function
     names must be identifiers that do not start with two underscores, and input values must be JSON.
@@ -114,6 +117,8 @@ def evaluate(
         with _pool().checkout(limits=limits) as session:
             printed = CollectString(max_bytes=MAX_PRINTED_BYTES)
             # result starts as None unless it is an input.
+            if setup:
+                session.feed_run(setup)
             value = session.feed_run(
                 code, inputs={"result": None, **inputs}, external_lookup=functions, print_callback=printed
             )

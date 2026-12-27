@@ -241,9 +241,9 @@ def test_step_guards_cap_ai_turns_at_every_table_and_gm_beats_only_where_nobody_
     assert _allowed(played, "rjrj") == "rjrj" and not played.allows("gm") and not played.allows("seat")
     played = step_guards(4, played_table)
     assert _allowed(played, "ggggg") == "gggg"
-    # A line the GM voices for an unseated figure is an AI turn of its own and counts against the cap.
+    # Queued voices can finish even when the cap has been reached.
     played = step_guards(4, played_table)
-    assert _allowed(played, "gvjsvg") == "gvjsv" and not played.allows("voice")
+    assert _allowed(played, "gvjsvgsvg") == "gvjsvgsv" and played.allows("voice")
 
     spectated_table = [ai_gm, quinn, oren]
     spectated = step_guards(6, spectated_table)
@@ -258,11 +258,11 @@ def test_step_guards_cap_ai_turns_at_every_table_and_gm_beats_only_where_nobody_
     assert not spectated.allows("seat")
     spectated = step_guards(6, spectated_table)
     assert _allowed(spectated, "gs") == "gs"
-    # Voiced lines belong to the beat that named them: they spend the step cap but never the GM beat.
+    # Voiced lines belong to the beat that named them: they spend neither budget.
     spectated = step_guards(6, spectated_table)
     assert _allowed(spectated, "gvsvg") == "gvsv"
     spectated = step_guards(6, spectated_table)
-    assert _allowed(spectated, "gvvvvvv") == "gvvvvv"
+    assert _allowed(spectated, "gvvvvvv") == "gvvvvvv"
 
 
 def test_a_working_actor_is_announced_only_to_the_seats_that_know_it():

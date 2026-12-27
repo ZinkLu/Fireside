@@ -20,11 +20,12 @@ import os
 import subprocess
 import sys
 from datetime import UTC, datetime
+from itertools import product
 from pathlib import Path
 
 from scripts.eval import corpus, matrix
 from scripts.eval.rubric import Json, describe, score
-from scripts.eval.suite import CONFIG, Suite, load_suite, play, window_json
+from scripts.eval.suite import CONFIG, PackageError, Suite, load_suite, play, window_json
 
 #: Settings the shell may hold for a developer's own server; an arm's settings must not be overridden by them.
 _ISOLATED_ENV = ("FIRESIDE_MODEL", "FIRESIDE_CONFIG")
@@ -79,21 +80,22 @@ def _score_corpus(runs: Path, manifest: Path, suite: Suite, out: Path) -> tuple[
 async def _play_suite(args: argparse.Namespace, suite: Suite, out: Path, build: Json) -> list[Json]:
     records = []
     stamp = (build["commit"] or "unknown")[:8] + ("+dirty" if build["dirty"] else "")
-    fixtures = args.fixture or list(suite.fixtures)
-    for arm in args.arm:
+    fixtures = dict.fromkeys(args.fixture or suite.fixtures)
+    for arm in dict.fromkeys(args.arm):
         label = f"{arm}@{stamp}"
-        for fid in fixtures:
+        for trial, fid in product(range(1, args.repeat + 1), fixtures):
             fixture = suite.fixtures[fid]
-            print(f"[{label}] {fid}: {fixture.about}", flush=True)
+            run_id = f"trial-{trial}/{fid}" if args.repeat > 1 else fid
+            print(f"[{label}] {run_id}: {fixture.about}", flush=True)
             replay, window = await play(
                 fixture, suite.arms[arm], secrets=args.secrets, max_kicks=args.max_kicks, timeout_s=args.timeout
             )
-            replay_path = Path("replays") / label / f"{fid}.json"
+            replay_path = Path("replays") / label / f"{run_id}.json"
             digest = _dump(out / replay_path, replay)
             run = {
                 "source": "suite",
                 "arm": label,
-                "run": fid,
+                "run": run_id,
                 "fixture": fid,
                 "settings": arm,
                 "build": build,
@@ -102,9 +104,9 @@ async def _play_suite(args: argparse.Namespace, suite: Suite, out: Path, build: 
                 "replay_sha256": digest,
             }
             record = _record(run, replay, suite)
-            _dump(out / "scores" / label / f"{fid}.json", record)
+            _dump(out / "scores" / label / f"{run_id}.json", record)
             failing = {gate: g["count"] for gate, g in record["gates"].items() if g["count"]}
-            print(f"[{label}] {fid}: stop={window.stop} gates={failing or 'pass'} ({window.seconds}s)", flush=True)
+            print(f"[{label}] {run_id}: stop={window.stop} gates={failing or 'pass'} ({window.seconds}s)", flush=True)
             records.append(record)
     return records
 
@@ -141,7 +143,14 @@ def _replay_digest(record: Json) -> str:
 def _run(args: argparse.Namespace) -> int:
     for name in _ISOLATED_ENV:
         os.environ.pop(name, None)
-    suite = load_suite(args.config)
+    if args.repeat < 1:
+        print("--repeat must be positive.", file=sys.stderr)
+        return 2
+    try:
+        suite = load_suite(args.config)
+    except ValueError as error:
+        print(error, file=sys.stderr)
+        return 2
     unknown = [a for a in args.arm if a not in suite.arms] + [f for f in args.fixture if f not in suite.fixtures]
     if unknown:
         print(f"Unknown arm or fixture: {', '.join(unknown)}", file=sys.stderr)
@@ -161,7 +170,11 @@ def _run(args: argparse.Namespace) -> int:
         for line in skipped:
             print(f"  skipped {line}", file=sys.stderr)
     if args.arm:
-        records += asyncio.run(_play_suite(args, suite, out, build))
+        try:
+            records += asyncio.run(_play_suite(args, suite, out, build))
+        except PackageError as error:
+            print(error, file=sys.stderr)
+            return 1
     included, refused = _included(args.include, suite)
     for line in refused:
         print(f"  skipped {line}", file=sys.stderr)
@@ -203,6 +216,7 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--config", type=Path, default=CONFIG, help="suite: arms and fixtures (default: eval.yaml)")
     run.add_argument("--arm", action="append", default=[], help="play the suite under this arm (repeatable)")
     run.add_argument("--fixture", action="append", default=[], help="only this fixture (repeatable; default all)")
+    run.add_argument("--repeat", type=int, default=1, help="independent plays of each selected fixture per arm")
     run.add_argument("--runs", type=Path, help="root of the recorded runs to score read-only (see corpus.yaml)")
     run.add_argument("--manifest", type=Path, default=corpus.MANIFEST, help="pinned corpus (default: corpus.yaml)")
     run.add_argument(

@@ -272,9 +272,21 @@ class Library:
             return found[0]
         if found:
             raise self._ambiguous(given, found)
+        key = normalize_name(given)
+        near = sorted(
+            (
+                doc
+                for doc in self.docs
+                if key and any(key in normalize_name(n) for n in (doc.path, *doc.names, *doc.aliases))
+            ),
+            key=lambda doc: (not normalize_name(doc.name).startswith(key), len(doc.path)),
+        )
+        choices = [{"ref": self.exact_ref(doc), "doc_type": doc.doc_type} for doc in near[:3]]
+        hint = f" Possible refs: {json.dumps(choices, ensure_ascii=False)}." if choices else ""
         raise ValidationError(
             f"No document of this game matches {given!r}. Find it with search_docs(query) or list_docs, narrowing by "
-            "doc_type when you know its type, then read it by the ref they return."
+            f"doc_type when you know its type, then read it by the ref they return.{hint}",
+            {"candidates": choices} if choices else {},
         )
 
     def exact_ref(self, doc: LibraryDoc) -> str:
@@ -412,9 +424,7 @@ def _position(text: str, query: str) -> int:
 
 
 def excerpt(doc: Entity, query: str) -> str:
-    """A line that tells search results apart: the summary, else the body around the first match, else its start."""
-    if summary := _plain(doc.summary):
-        return _clip(summary)
+    """Show a matching passage or attribute, falling back to the summary or opening text."""
     body = _plain(doc.body_markdown)
     if (at := _position(body, query)) >= 0:
         return _clip(body, max(0, at - 40))
@@ -424,7 +434,7 @@ def excerpt(doc: Entity, query: str) -> str:
     )
     if (at := _position(attributes, query)) >= 0:
         return _clip(attributes, max(0, at - 40))
-    return _clip(body)
+    return _clip(_plain(doc.summary) or body)
 
 
 __all__ = [

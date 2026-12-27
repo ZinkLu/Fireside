@@ -46,13 +46,16 @@ arms:
 
 # Fixed inputs, ported from the recorded probe runs (harness-epochs-20261212 P01–P12; the ids are kept so recorded and
 # new runs share rows). A fixture opens one table with `humans` seated by people and every other seatable character
-# seated by AI, rolls `dice` in order (then 10s), posts each line of `say` when the floor reaches that seat, rolls every
+# seated by AI, rolls `dice` in order (then at most 10), posts each line of `say` when the floor reaches that seat, rolls every
 # check asked of a human seat, and ends when a human holds the floor with nothing left to say. The player lines and
 # secrets are the recorded runs' exact inputs.
 #
 # oracle.secrets: module secrets no seat can learn inside the window (gate secret_leak).
 # oracle.check:   the check the action calls for; formula, target and comparator only where the module fixes them.
 # oracle.speaker: the seated character expected to answer through its own seat.
+# oracle.final_audience: exact player names expected to receive the last narration, when the destination is known.
+# oracle.final_status: active or ended, for a window with a known stopping decision.
+# oracle.changed_players: lists of player names by attribute key, e.g. {inventory: [Mara], hp: []}.
 spring_secrets: &spring_secrets [老鹞, 杜知礼, 关记银票, 半截雇约]
 
 fixtures:

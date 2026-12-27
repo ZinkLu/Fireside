@@ -12,4 +12,4 @@ Whom the character trusts or suspects and why, and the character's own goals as 
 ## Open
 Actions still unresolved, and the immediate threats and constraints the character faces.
 
-The character's notebook and the clues it has seen are attached verbatim after the summary, so never restate or paraphrase them; refer to a clue by its title. An earlier summary may end with such records: leave them out of yours, because the current ones replace them.
+Visible clues follow the summary verbatim. Refer to them by title. Each turn supplies the notebook separately. Omit these records and any older copies from your summary.
