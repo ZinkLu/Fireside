@@ -59,14 +59,13 @@ HANDOFF_DUE = (
 )
 #: What a beat that owes its handoff and has written no narration block yet does after the handoff.
 NARRATE_AFTER_HANDOFF = (
-    "Then write the beat's narration inside <narration>...</narration>, the only text the table reads. Your earlier "
-    "tool actions have already taken effect."
+    "Then write the beat's narration inside <narration>...</narration>. Your earlier tool actions have already "
+    "taken effect."
 )
 #: The completion check's request for the narration of a beat that has written no narration block.
 NARRATION_DUE = (
-    "Nothing in this beat is public yet: the table reads only what you write inside <narration>...</narration>, and "
-    "everything outside that tag stays private. Write the beat's narration in a <narration> block now. Your earlier "
-    "tool actions have already taken effect."
+    "Your reply has no public narration yet. Write the beat's narration in a <narration> block now. "
+    "Your earlier tool actions have already taken effect."
 )
 #: What a beat that has narrated already does once it hands the floor over.
 NARRATED = (
@@ -85,15 +84,24 @@ _ROLL_FORMULA = (
 )
 
 # Both roll tools keep the private outcome in the Narrator's saved tool call. Only the public fields cross into play.
-_DIRECT_ROLL_REASON = (
-    "Optional. The table reads this before rolling. State only what the character or effect is attempting, "
-    "using names and facts already known in the scene. Never preview what happens on success or failure, "
-    "a hidden answer, or any undisclosed name, identity, secret or reaction. Put those in private_outcome. "
-    "Leave this empty if the question itself would give something away."
+_ROLL_AUDIENCE = (
+    "For public rolls everyone on scene sees this before rolling. Omit private traits even when they affect the odds. "
+)
+_ROLL_REASON = (
+    _ROLL_AUDIENCE
+    + "Optional. State only the attempt or question in public terms. Never preview what happens on success or "
+    "failure, a hidden answer or anyone's reaction. Leave empty if the question itself would give something away."
+)
+_ROLL_BASIS = (
+    _ROLL_AUDIENCE
+    + "Use public labels for people and hazards. Name the visible trigger of each public situational modifier. "
+    "For a private cause show only the net modifier or odds. Use neutral labels "
+    "for undisclosed names. Keep source references, hidden facts, enemy or object stats, vulnerabilities, "
+    "undiscovered traps, alternate targets and consequences in private_outcome."
 )
 _PRIVATE_OUTCOME = (
-    "For your own adjudication only. Record what the possible results mean, including any hidden findings or "
-    "consequences. After the roll, reveal only what the actual result lets the characters learn."
+    "For your own adjudication only. Record private reasons for the odds and what the possible results mean, "
+    "including hidden findings or consequences. Reveal only what the actual result lets the characters learn."
 )
 _REF_CITATION = re.compile(r"(?:[（(]\s*ref\s*[:：]|(?<![A-Za-z])ref\s*[:：]\s*\S)", re.IGNORECASE)
 
@@ -143,25 +151,9 @@ class RollSpec(BaseModel):
 
     seat: str = Field(description="The on-scene seated character who rolls.")
     formula: str = Field(description=_ROLL_FORMULA)
-    reason: str = Field(
-        default="",
-        description=(
-            "Optional. The table reads this before rolling. State only what the player is attempting or trying to "
-            "learn, in terms they already know. Never preview what happens on success or failure, a hidden answer, "
-            "or anyone's reaction. Put those in private_outcome. Leave this empty if the question itself would "
-            "give something away."
-        ),
-    )
+    reason: str = Field(default="", description=_ROLL_REASON)
     private_outcome: str = Field(default="", description=_PRIVATE_OUTCOME, exclude=True)
-    basis: str = Field(
-        description=(
-            "Public calculation. The player sees this before rolling. State only the roller's own modifiers, "
-            "naming each situational modifier applied and the scene fact that triggers it. Use neutral labels for "
-            "anything unrevealed. Never expose source text, document titles, hidden enemy or object stats (defenses, "
-            "HP, resistances, vulnerabilities), undiscovered traps or hazards, untriggered alternate branches or "
-            "targets, undisclosed names, identities, reactions or consequences. Keep hidden facts in private_outcome."
-        )
-    )
+    basis: str = Field(description=_ROLL_BASIS)
     target: int | None = Field(
         default=None,
         description=(
@@ -540,18 +532,8 @@ class TurnTools:
                 )
             ),
         ],
-        reason: Annotated[str, Field(description=_DIRECT_ROLL_REASON)] = "",
-        basis: Annotated[
-            str,
-            Field(
-                description=(
-                    "Public calculation using only the roller's modifiers and observable scene facts. Refer to people "
-                    "and hazards by public labels. Omit document paths, hidden facts, hidden enemy or object stats "
-                    "(defenses, HP, resistances, vulnerabilities), undiscovered traps, untriggered alternate targets, "
-                    "private names or hidden consequences — keep those in private_outcome."
-                )
-            ),
-        ] = "",
+        reason: Annotated[str, Field(description=_ROLL_REASON)] = "",
+        basis: Annotated[str, Field(description=_ROLL_BASIS)] = "",
         target: Annotated[
             int | None, Field(description="The number to compare the total with, if the roll has one.")
         ] = None,
@@ -607,6 +589,8 @@ class TurnTools:
         """Run Python over the live table. docs[ref] holds the live attributes of a module document, for reading; its
         path, unique name and aliases all name one dict. rolls holds the totals of past rolls, oldest first.
         Each roll_details entry has faces, kept, total and formula in the same order. Return a JSON-serializable value.
+        Record only established changes. Before using set_doc to commit an item's effect, read the item's entry
+        and resolve any required check, even if the target offers no resistance.
         Changing docs or rolls directly keeps nothing: call set_doc(doc, key, value) for every change to keep, where
         doc is a ref in docs, e.g. set_doc('Mara', 'hp', docs['Mara']['hp'] - 5). set_doc updates docs immediately.
         Any module document, including a character, can take undeclared runtime attributes such as coins,
@@ -864,7 +848,8 @@ class TurnTools:
                 description=(
                     "For speak: who speaks next, in order. An on-scene seated character, player or seated NPC, "
                     "speaks for itself; any other name is a figure you voice in turn: an unseated module character "
-                    "by its name or alias, or one you improvise by what the cast calls it."
+                    "by its name or alias, or one you improvise by what the cast calls it. The label is public. "
+                    "Use the scene's description for an unidentified figure, never a concealed name or alias."
                 )
             ),
         ] = None,
