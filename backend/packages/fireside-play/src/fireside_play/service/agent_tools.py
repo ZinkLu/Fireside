@@ -93,10 +93,11 @@ _ROLL_REASON = (
     "failure, a hidden answer or anyone's reaction. Leave empty if the question itself would give something away."
 )
 _ROLL_BASIS = (
-    _ROLL_AUDIENCE
+    "The public calculation behind the formula. "
+    + _ROLL_AUDIENCE
     + "Use public labels for people and hazards. Name the visible trigger of each public situational modifier. "
     "For a private cause show only the net modifier or odds. Use neutral labels "
-    "for undisclosed names. Keep source references, hidden facts, enemy or object stats, vulnerabilities, "
+    "for undisclosed names. Keep source references, hidden facts, hidden enemy or object stats, vulnerabilities, "
     "undiscovered traps, alternate targets and consequences in private_outcome."
 )
 _PRIVATE_OUTCOME = (
@@ -540,7 +541,12 @@ class TurnTools:
         comparator: Annotated[RollComparator, Field(description="How the total is compared with the target.")] = ">=",
         secret: Annotated[
             bool,
-            Field(description="True rolls behind the screen: the table learns that you rolled, not what you rolled."),
+            Field(
+                description=(
+                    "True rolls behind the screen. Players learn only that you rolled. The reason and basis stay "
+                    "with the host. Include the full calculation there so the host can audit the odds."
+                )
+            ),
         ] = False,
         private_outcome: Annotated[str, Field(description=_PRIVATE_OUTCOME, exclude=True)] = "",
     ) -> str:
@@ -591,6 +597,7 @@ class TurnTools:
         Each roll_details entry has faces, kept, total and formula in the same order. Return a JSON-serializable value.
         Record only established changes. Before using set_doc to commit an item's effect, read the item's entry
         and resolve any required check, even if the target offers no resistance.
+        An entry you have already read, or an item without one, needs no new lookup.
         Changing docs or rolls directly keeps nothing: call set_doc(doc, key, value) for every change to keep, where
         doc is a ref in docs, e.g. set_doc('Mara', 'hp', docs['Mara']['hp'] - 5). set_doc updates docs immediately.
         Any module document, including a character, can take undeclared runtime attributes such as coins,

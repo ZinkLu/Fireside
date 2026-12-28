@@ -163,7 +163,7 @@ def test_seats_and_voice_forks_keep_the_public_language_and_answer_in_scope():
 
 
 def test_private_knowledge_guides_rulings_and_voice_without_granting_disclosure():
-    assert "using only what everyone on scene can observe" in RULE_MODES["freeform"]
+    assert "using only what everyone on scene can observe or has been told" in RULE_MODES["freeform"]
     assert "same public description in the speak handoff" in NARRATOR_FRONT
     assert "A direct question does not reveal a concealed identity" in VOICE_TASK
     assert "deflect in character using their cover" in VOICE_TASK
@@ -178,7 +178,8 @@ def test_narrator_checks_gear_and_rolls_before_committing_an_outcome():
         "consequential uses of gear, read the relevant item, module and rule texts",
         "Even without opposition, request any prescribed check and wait for the result",
         "before narrating or recording the outcome",
-        "include the prior total in the roll formula and keep the original target",
+        "When the rules add a later die to a check's total, include the prior total in the roll formula "
+        "and keep the original target",
         "Never judge the die alone",
     ):
         assert instruction in NARRATOR_BASE
