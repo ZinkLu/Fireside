@@ -35,6 +35,7 @@ from scripts.eval.dynamic import ADVENTURES, ARCHETYPES, DynamicPlayer
 from scripts.eval.live import LUNA, STUB, _openai_key, route
 from scripts.eval.rubric import COMPLETE_STOPS, Json, Oracle, describe, score
 from scripts.eval.suite import CONFIG, Checkpoint, Fixture, Suite, Window, _read_package, load_suite, play, window_json
+from scripts.eval.telemetry import telemetry
 
 #: Settings the shell may hold for a developer's own server; an arm's settings must not be overridden by them.
 _ISOLATED_ENV = ("FIRESIDE_MODEL", "FIRESIDE_CONFIG")
@@ -79,6 +80,8 @@ def _record(run: Json, replay: Json, suite: Suite) -> Json:
             wait_pattern=oracle.wait_pattern or module.wait_pattern,
         )
     result = score(replay, oracle or module, window=run.get("window"))
+    if (window := run.get("window")) and window.get("dynamic"):
+        result["dynamic"] = telemetry(replay, window)
     return {
         "run": run,
         "about": describe(replay),
@@ -142,6 +145,8 @@ def _resume(out: Path, run: Json, suite: Suite, fixture: Fixture, secrets: Path 
         ):
             return None
         replay = _verified(out / prior["replay"], prior["replay_sha256"])
+        if prior["window"].get("dynamic"):
+            _verified(out / prior["truth"], prior["truth_sha256"])
         if len(prior["seats"]) != len(fixture.humans):
             return None
         for seat in prior["seats"]:
@@ -193,7 +198,6 @@ async def _play_suite(args: argparse.Namespace, suite: Suite, out: Path, build: 
             for trial, fid in product(range(1, args.repeat + 1), fixtures):
                 fixture = suite.fixtures[fid]
                 run_id = f"trial-{trial}/{fid}" if args.repeat > 1 else fid
-                print(f"[{label}] {run_id}: {fixture.about}", flush=True)
                 checkpoint = None
                 key = trial, fixture.fork
                 try:
@@ -204,6 +208,7 @@ async def _play_suite(args: argparse.Namespace, suite: Suite, out: Path, build: 
                         )
                         player = DynamicPlayer(args.dynamic, args.turns, offline=arm == "offline")
                         run_id += "-" + args.dynamic
+                    print(f"[{label}] {run_id}: {fixture.sample or fid if player else fixture.about}", flush=True)
                     settings = suite.arms[arm]
                     params = [settings, asdict(fixture), trial]
                     if player:
@@ -380,6 +385,35 @@ def _pin(args: argparse.Namespace) -> int:
     return 0
 
 
+async def _audit(args: argparse.Namespace) -> int:
+    from scripts.eval import strategy
+
+    out = args.out
+    out.mkdir(parents=True, exist_ok=True)
+    rows = []
+    seen = set()
+    with route("sol", load_suite().arms["sol"], out, None, dynamic=True):
+        for source in args.runs:
+            for path in sorted((source / "scores").rglob("*.json")):
+                run = json.loads(path.read_bytes())["run"]
+                window = run.get("window", {})
+                digest = run.get("replay_sha256")
+                if not window.get("dynamic") or window["stop"] not in COMPLETE_STOPS or digest in seen:
+                    continue
+                owner = _verified(source / run["replay"], digest)
+                (ref,) = run["seats"]
+                seat = _verified(source / ref["path"], ref["sha256"])
+                truth = _verified(source / run["truth"], run["truth_sha256"])
+                row = await strategy.audit(owner, seat, truth, run)
+                _dump(out / "strategy" / f"{digest}.json", row)
+                seen.add(digest)
+                rows.append(row)
+    if not rows:
+        raise ValueError("No completed dynamic games")
+    (out / "strategy.md").write_text(strategy.report(rows))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m scripts.eval", description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -415,7 +449,12 @@ def main(argv: list[str] | None = None) -> int:
     calibration = sub.add_parser("export-calibration")
     calibration.add_argument("--runs", type=Path, required=True, action="append")
     calibration.add_argument("--out", type=Path, required=True)
+    audit = sub.add_parser("audit-strategy", help="review completed dynamic games with a blinded subscription auditor")
+    audit.add_argument("--runs", type=Path, required=True, action="append")
+    audit.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
+    if args.command == "audit-strategy":
+        return asyncio.run(_audit(args))
     if args.command == "export-calibration":
         from scripts.eval.calibration import export
 

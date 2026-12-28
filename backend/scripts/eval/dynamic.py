@@ -123,8 +123,17 @@ def verify_prompt(instructions: str, prompt: str, owner: Json, truth: Json, sid:
     docs = [doc["body"] for doc in truth["documents"] if doc["id"] != own_doc]
     forbidden = [e["text"] for e in private + briefs] + [owner["runtime"]["director_brief"], truth["seed"], *docs]
     encoded = json.dumps(instructions, ensure_ascii=False) + prompt
-    if any(text.strip() and json.dumps(text, ensure_ascii=False)[1:-1] in encoded for text in forbidden):
+    # Inspect decoded values too, so JSON escaping cannot hide a copied payload.
+    normalized = json.dumps([instructions, payload], ensure_ascii=False)
+    if any(text.strip() and json.dumps(text, ensure_ascii=False)[1:-1] in normalized for text in forbidden):
         raise ValueError("Private payload in simulated player input")
+    if set(payload) != {"character", "title", "scene", "time", "events"} or set(payload["character"]) != {
+        "name",
+        "summary",
+        "body",
+        "attributes",
+    }:
+        raise ValueError("Unexpected player prompt fields")
     return dict(
         sha256=hashlib.sha256(encoded.encode()).hexdigest(),
         seat_id=sid,

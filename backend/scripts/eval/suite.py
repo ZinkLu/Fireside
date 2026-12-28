@@ -641,6 +641,10 @@ async def _drive(
         window.stage_2_exposed = len(window.said) >= 2
     passes = kicks = 0
     room = c.rooms.room(game_id)
+    if player:
+        # A real viewer keeps the room alive while thinking. The eval has no realtime subscriber.
+        # Keep the same room through the export. Container shutdown closes it.
+        room.keep()
     while True:
         while room.main.active:
             await room.main.wait_idle()

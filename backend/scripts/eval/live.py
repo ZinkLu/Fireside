@@ -112,17 +112,19 @@ class DynamicBudget(Budget):
 
     def __init__(self, ledger: Path):
         super().__init__(ledger)
-        self.available = asyncio.Event()
-        self.available.set()
+        self.wire = asyncio.Lock()
 
     async def reserve_wire(self, meter, url, body):
-        await self.available.wait()
-        self.request(meter, url, body)
-        self.available.clear()
+        await self.wire.acquire()
+        try:
+            self.request(meter, url, body)
+        except Exception:
+            self.wire.release()
+            raise
 
     def settle(self, meter, usage):
         super().settle(meter, usage)
-        self.available.set()
+        self.wire.release()
 
 
 @contextmanager

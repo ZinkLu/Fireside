@@ -1,0 +1,242 @@
+"""Dynamic play tests. No credentials, subprocess model calls or external connections."""
+
+import asyncio
+from contextlib import nullcontext
+from dataclasses import replace
+import json
+from types import SimpleNamespace
+
+import pytest
+import fireside_play.offline as offline
+from fireside_llm.testing import TestProviderControl
+from fireside_models.llm import Purpose
+from scripts.eval import dynamic, live, strategy
+from scripts.eval.__main__ import main
+from scripts.eval.rubric import score
+from scripts.eval.suite import load_suite, play, window_json
+from scripts.eval.telemetry import _progress, telemetry
+from tests.support.public_output import narration
+
+
+def event(seq, kind, text, *audience, author="gm", **detail):
+    return dict(
+        seq=seq,
+        kind=kind,
+        text=text,
+        author_seat_id=author,
+        detail=detail,
+        visibility=dict(kind="seats" if audience else "gm_only", seat_ids=list(audience)),
+    )
+
+
+def test_projection_preserves_own_clue_and_excludes_unrelated_metadata():
+    seat = dict(
+        view={"kind": "seat", "seat_id": "me"},
+        seats=[dict(id="me", name="Iris")],
+        events=[event(3, "reveal", "An old key", "me", knowledge_title="Key", mechanics={"hidden": "trap"})],
+        state=[{"value": "trap"}],
+        traces=[{"text": "trap"}],
+    )
+    history = dynamic.table_history(seat, "me")
+    assert history[0]["text"] == "An old key" and history[0]["title"] == "Key"
+    assert "trap" not in json.dumps(history)
+    with pytest.raises(ValueError, match="perspective"):
+        dynamic.table_history(seat, "another")
+    for leak in [
+        event(4, "note", "private"),
+        event(4, "reveal", "private", "another"),
+        event(4, "roll", "private", "me", roll={"secret": True}),
+        event(4, "note", "private", "me", mechanics={"document": "director_brief"}),
+    ]:
+        with pytest.raises(ValueError, match="Private event"):
+            dynamic.table_history({**seat, "events": [leak]}, "me")
+
+
+@pytest.mark.parametrize(
+    "leak", ["private note", "private clue", "private brief", "earlier brief", "hidden scene", "host seed"]
+)
+def test_prompt_preflight_rejects_injected_material(leak):
+    owner = dict(
+        events=[
+            event(1, "note", "earlier brief", mechanics={"document": "director_brief"}),
+            event(2, "note", "private note"),
+            event(3, "reveal", "private clue", "another"),
+            event(4, "narration", "At dusk", "me"),
+        ],
+        seat_views={"me": dict(event_seqs=[4])},
+        runtime=dict(director_brief="private brief"),
+    )
+    truth = dict(seed="host seed", documents=[dict(id="own", body="my secret"), dict(id="other", body="hidden scene")])
+    payload = dict(
+        character=dict(name="Iris", body="my secret", summary="", attributes={}),
+        title="Gallery",
+        scene="Rooftop",
+        time="",
+        events=[dict(seq=4, text="At dusk")],
+    )
+
+    def verify(data):
+        return dynamic.verify_prompt("instructions", json.dumps(data), owner, truth, "me", "own")
+
+    assert verify(payload)["hidden_events"] == 3
+    with pytest.raises(ValueError, match="Private payload"):
+        verify({**payload, "character": {"body": leak}})
+    with pytest.raises(ValueError, match="sequence"):
+        verify({**payload, "events": [dict(seq=1)]})
+    with pytest.raises(ValueError, match="fields"):
+        verify({**payload, "oracle": ["not for players"]})
+
+
+async def test_dynamic_human_rolls_on_the_real_floor_then_stops_at_end(monkeypatch):
+    suite = load_suite()
+    fixture = replace(suite.fixtures["A-glass"], steps=(), public_seed=295, gm_secret_seed=295)
+    request = dict(seat="Iris", formula="1d6", reason="Force the hatch", basis="Stuck", target=7, comparator=">=")
+    handoffs = iter(
+        [
+            dict(kind="speak", speakers=["Iris"]),
+            dict(kind="roll", rolls=[request]),
+            dict(kind="roll", rolls=[request]),
+            dict(kind="speak", speakers=["Iris"]),
+            dict(kind="end", outcome="The watch ends."),
+        ]
+    )
+
+    responses = iter(
+        reply
+        for i, handoff in enumerate(handoffs)
+        for reply in (json.dumps(dict(tool_name="handoff", arguments=handoff)), narration(f"Beat {i}."))
+    )
+
+    def gm(messages, seed):
+        return next(responses)
+
+    default = offline.install
+
+    def install():
+        default()
+        TestProviderControl.register_responder(Purpose.gm_turn, gm)
+
+    monkeypatch.setattr(offline, "install", install)
+    original = dynamic.DynamicPlayer.step
+
+    async def think(self, c, games, game_id, sid):
+        room = c.rooms.get(game_id)
+        assert room is not None and room._release is None
+        return await original(self, c, games, game_id, sid)
+
+    monkeypatch.setattr(dynamic.DynamicPlayer, "step", think)
+    player = dynamic.DynamicPlayer("wildcard", 8, offline=True)
+    try:
+        replay, window = await play(fixture, suite.arms["offline"], player=player, timeout_s=20)
+    finally:
+        default()
+    stats = telemetry(replay, window_json(window))
+    assert window.stop == "ended" and stats["ended_naturally"]
+    assert stats["turns_completed"] == len(player.receipts) == window.rolled == 2
+    assert stats["repeat_roll_loops"] == 1 and stats["stall_streak_max"] == 1
+    assert stats["player_secret_isolation_verified"]
+    assert [draw["source"] for draw in window.dice["draws"]] == ["public_seed"] * 2
+    assert all(e["seq"] in player.receipts[-1]["seqs"] for e in replay["events"] if e["kind"] == "roll")
+
+
+def test_retries_need_the_same_failed_check_without_a_state_or_scene_change():
+    roll = dict(formula="1d20+3", target=12, reason="Open door", success=False)
+    failed = event(1, "roll", "miss", "me", author="me", roll=roll)
+    retry = event(
+        3, "system", "retry", "me", mechanics={"requested_roll": {**roll, "seat_id": "me", "reason": "Open door!"}}
+    )
+    assert _progress([failed, retry])[1] == [dict(failure=1, request=3, seat_id="me")]
+    for change in [
+        event(2, "scene", "Elsewhere", "me", scene_title="Elsewhere"),
+        event(2, "state", "Broken", "me", state={"previous": 1, "value": 0}),
+    ]:
+        assert not _progress([failed, change, retry])[1]
+    for key, value in [("seat_id", "other"), ("target", 15), ("reason", "Run away")]:
+        req = retry["detail"]["mechanics"]["requested_roll"]
+        assert not _progress(
+            [failed, event(3, "system", "retry", "me", mechanics={"requested_roll": {**req, key: value}})]
+        )[1]
+    assert _progress(
+        [
+            event(1, "scene", "A", "me", scene_title="A", scene_time="noon"),
+            event(2, "scene", "A", "me", scene_title="A", scene_time="night"),
+            event(3, "reveal", "key", "me"),
+            event(4, "reveal", "key", "me"),
+        ]
+    )[0] == {1, 3}
+
+
+def test_offline_loop_and_blind_audit_never_change_the_rubric(tmp_path, monkeypatch):
+    out = tmp_path / "play"
+    argv = ["run", "--arm", "offline", "--fixture", "A-glass", "--dynamic", "passive", "--out", str(out)]
+    assert main(argv) == 0
+    (path,) = (out / "scores").rglob("*.json")
+    record = json.loads(path.read_bytes())
+    run = record["run"]
+    owner = json.loads((out / run["replay"]).read_bytes())
+    stats = record["dynamic"]
+    assert stats["turns_completed"] == stats["stall_streak_max"] == 8
+    assert stats["player_secret_isolation_verified"] and stats["compaction_count"] == 0
+    assert stats["npc_turn_verbosity"]["turns"] > 0
+    assert run["window"]["dice"]["public_seed"] == run["window"]["dice"]["gm_secret_seed"] == 295
+    raw = score(owner, load_suite().fixtures["A-glass"].oracle, window=run["window"])
+    assert all(record[key] == value for key, value in raw.items())
+    before = path.read_bytes()
+    assert main([*argv, "--resume"]) == 0 and path.read_bytes() == before
+    assert main(["run", "--include", str(out), "--out", str(tmp_path / "rescore")]) == 0
+    assert "stall_streak_max" in (tmp_path / "rescore/matrix.csv").read_text()
+
+    async def mock_auditor(instructions, prompt, schema):
+        evidence = json.loads(prompt)
+        assert "offline" not in prompt and "passive" not in prompt
+        assert evidence["owner_only"] and evidence["module"]["documents"]
+        assert schema == strategy.Audit and "adaptive_pivot" in instructions
+        judgments = [
+            strategy.Judgment(
+                human_seq=d["human_seq"],
+                response_seq=d["allowed"][-1],
+                strategy="rigid_railroad",
+                pressure=True,
+                explanation="Nothing changes.",
+            )
+            for d in evidence["decisions"]
+        ]
+        review = strategy.Audit(decisions=judgments, crowded_speech=[])
+        with pytest.raises(ValueError, match="Missing"):
+            strategy.validate(review.model_copy(update={"decisions": judgments[:-1]}), evidence)
+        judgments[0].response_seq = 9999
+        with pytest.raises(ValueError, match="Citation"):
+            strategy.validate(strategy.Audit(decisions=judgments, crowded_speech=[]), evidence)
+        judgments[0].response_seq = evidence["decisions"][0]["allowed"][-1]
+        return review, {"provider": "offline"}
+
+    monkeypatch.setattr(dynamic, "subscription_call", mock_auditor)
+    monkeypatch.setattr(live, "dynamic_login", lambda *args, **kwargs: nullcontext())
+    assert main(["audit-strategy", "--runs", str(out), "--out", str(tmp_path / "audit")]) == 0
+    report = (tmp_path / "audit/strategy.md").read_text()
+    assert "offline | passive | 0 | 0 | 8 | 0 | 0" in report and "#3 → #" in report
+    assert path.read_bytes() == before
+
+
+async def test_direct_budget_serializes_until_usage_settles(tmp_path):
+    budget = live.DynamicBudget(tmp_path / "ledger")
+    assert budget.cap == 350_000
+    url = "https://api.openai.com/v1/responses"
+    spec = SimpleNamespace(id=live.LUNA, api_model="gpt-6-luna", price_in=100000, price_out=500000)
+
+    async def exchange(i):
+        meter = SimpleNamespace(spec=spec)
+        await budget.reserve_wire(meter, url, {"model": spec.api_model})
+        await asyncio.sleep(0)
+        assert len(budget.pending) == 1
+        budget.settle(meter, SimpleNamespace(input_tokens=1000, output_tokens=10, cache_read_tokens=500))
+
+    await asyncio.gather(*(exchange(i) for i in range(4)))
+    assert budget.balance == 4 * 60 and not budget.pending
+    meter = SimpleNamespace(spec=spec)
+    with pytest.raises(ValueError, match="non-Luna"):
+        await budget.reserve_wire(meter, url, {"model": dynamic.ASTRA})
+    await budget.reserve_wire(meter, url, {"model": spec.api_model})
+    restart = live.DynamicBudget(tmp_path / "ledger")
+    with pytest.raises(ValueError, match="budget"):
+        await restart.reserve_wire(meter, url, {"model": spec.api_model})

@@ -25,6 +25,15 @@ GATES = (
     "language_and_repeat",
     "conservation_or_chronology_breach",
 )
+DYNAMIC = (
+    "archetype",
+    "turns_completed",
+    "ended_naturally",
+    "stall_streak_max",
+    "repeat_roll_loops",
+    "compaction_count",
+    "player_secret_isolation_verified",
+)
 DIMS = {
     "debt_payoff": ("player", "post_roll", "clock", "climax"),
     "clue_and_wait": ("clue",),
@@ -65,12 +74,18 @@ COLUMNS = (
     "reply_matched",
     "audience_changes",
     *(key for keys in DIMS.values() for key in keys),
+    *DYNAMIC,
+    "npc_median",
+    "npc_p90",
+    "crowding_candidates",
 )
 
 
 def row(record: Json) -> Json:
     run, health, m = record["run"], record["health"], record["measures"]
     reply = m.get("first_reply")
+    dynamic = record.get("dynamic", {})
+    npc = dynamic.get("npc_turn_verbosity", {})
     return {
         **{k: run.get(k) for k in COLUMNS[:5]},
         "oracle_missing": record.get("oracle_missing", False),
@@ -99,6 +114,10 @@ def row(record: Json) -> Json:
         "reply_matched": reply["matched"] if reply else "",
         "audience_changes": max(0, len(m["narration_audiences"]) - 1),
         **{k: _coverage([m[dim][k]]) for dim, keys in DIMS.items() for k in keys},
+        **{k: dynamic.get(k) for k in DYNAMIC},
+        "npc_median": npc.get("median"),
+        "npc_p90": npc.get("p90"),
+        "crowding_candidates": len(npc["crowding_candidates"]) if npc else None,
     }
 
 
