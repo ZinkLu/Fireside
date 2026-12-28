@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 import socket
@@ -71,9 +72,12 @@ class Budget:
     def __init__(self, ledger: Path):
         self.ledger = ledger
         self.balance = 0
+        self.prior_outstanding = 0
         if ledger.exists():
             for line in ledger.read_text().splitlines():
-                self.balance = json.loads(line)["balance"]
+                entry = json.loads(line)
+                self.balance = entry["balance"]
+                self.prior_outstanding += int("reserve" in entry) - int("cost" in entry)
         self.pending = set()
 
     def _post(self, delta: int, **fields):
@@ -113,17 +117,75 @@ class DynamicBudget(Budget):
     def __init__(self, ledger: Path):
         super().__init__(ledger)
         self.wire = asyncio.Lock()
+        self.prefixes = {}
+        self.inline = None
+
+    def _reservation(self, meter, body):
+        if self.prior_outstanding:
+            raise ValueError("Unsettled wire attempt in the dynamic Luna budget")
+        items = body.get("input")
+        self.inline = (
+            tuple(hashlib.sha256(json.dumps(item, ensure_ascii=False).encode()).digest() for item in items)
+            if isinstance(items, list)
+            else None
+        )
+        if self.balance + Budget.reserve <= self.cap:
+            return Budget.reserve
+        # For fully inline text, conservatively allow 2.5 tokens per serialized UTF-8 byte,
+        # including schemas and protocol framing. Always cover the full 128k output.
+        wire = json.dumps(body, ensure_ascii=False).encode()
+        external = ("previous_response_id", "conversation", "prompt", "file_ids")
+        media = (
+            b'"input_image"',
+            b'"input_audio"',
+            b'"input_file"',
+            b'"item_reference"',
+            b'"web_search"',
+            b'"file_search"',
+        )
+        if (
+            any(body.get(k) for k in external)
+            or any(tag in wire for tag in media)
+            or any(tool.get("type") != "function" for tool in body.get("tools", []))
+        ):
+            return Budget.reserve
+        bound = (5 * len(wire) + 1) // 2
+        if self.inline and meter.purpose in self.prefixes:
+            # A new turn may replace the previous tail. Charge all prior measured input for
+            # the shared prefix, plus the entire new envelope and a 64k token margin.
+            prior, used = self.prefixes[meter.purpose]
+            length = 0
+            for old, new in zip(prior, self.inline, strict=False):
+                if old != new:
+                    break
+                length += 1
+            if length:
+                tail = json.dumps(dict(body, input=items[length:]), ensure_ascii=False).encode()
+                bound = min(bound, used + 65_536 + (5 * len(tail) + 1) // 2)
+        for ceiling in (256_000, 384_000, 512_000, 640_000):
+            if bound <= ceiling:
+                # $0.125/M input, $0.50/M output and a further $0.001 margin.
+                return ceiling // 8 + 65_000
+        return Budget.reserve
 
     async def reserve_wire(self, meter, url, body):
         await self.wire.acquire()
         try:
+            self.reserve = self._reservation(meter, body)
             self.request(meter, url, body)
         except Exception:
             self.wire.release()
             raise
 
     def settle(self, meter, usage):
+        if self.reserve != Budget.reserve and (
+            usage.input_tokens > (self.reserve - 65_000) * 8 or usage.output_tokens > 128_000
+        ):
+            raise ValueError("Usage outside the reserved inline text limits")
         super().settle(meter, usage)
+        if self.inline:
+            self.prefixes[meter.purpose] = self.inline, usage.input_tokens
+            self.inline = None
         self.wire.release()
 
 

@@ -240,3 +240,44 @@ async def test_direct_budget_serializes_until_usage_settles(tmp_path):
     restart = live.DynamicBudget(tmp_path / "ledger")
     with pytest.raises(ValueError, match="budget"):
         await restart.reserve_wire(meter, url, {"model": spec.api_model})
+
+
+async def test_late_luna_reservation_requires_bounded_inline_text(tmp_path):
+    budget = live.DynamicBudget(tmp_path / "ledger")
+    budget.balance = 200_000
+    url = "https://api.openai.com/v1/responses"
+    spec = SimpleNamespace(id=live.LUNA, api_model="gpt-6-luna", price_in=100000, price_out=500000)
+    meter = SimpleNamespace(spec=spec, purpose="gm_turn")
+    body = {"model": spec.api_model, "input": "A short question"}
+    for context in [
+        {"input": "a" * 256_000},
+        {"input": [{"type": "input_image"}]},
+        {"previous_response_id": "another"},
+        {"tools": [{"type": "web_search"}]},
+    ]:
+        with pytest.raises(ValueError, match="budget"):
+            await budget.reserve_wire(meter, url, body | context)
+    await budget.reserve_wire(meter, url, body)
+    assert budget.balance == 297_000
+    budget.settle(meter, SimpleNamespace(input_tokens=1000, output_tokens=10, cache_read_tokens=500))
+    assert budget.balance == 200_060
+    # A fully reserved request can carry the balance over the late-campaign threshold.
+    budget.balance = 169_999
+    turn = [{"role": "user", "content": "a" * 222_000}]
+    await budget.reserve_wire(meter, url, body | {"input": turn})
+    assert budget.reserve == 180_000
+    budget.settle(meter, SimpleNamespace(input_tokens=30_000, output_tokens=10, cache_read_tokens=0))
+    long_turn = [*turn, {"role": "assistant", "content": "x" * 55_000}]
+    with pytest.raises(ValueError, match="budget"):
+        await budget.reserve_wire(meter, url, body | {"input": long_turn[::-1]})
+    await budget.reserve_wire(meter, url, body | {"input": long_turn})
+    assert budget.reserve == 97_000
+    budget.settle(meter, SimpleNamespace(input_tokens=42_000, output_tokens=10, cache_read_tokens=32_000))
+    # A turn may replace its ephemeral tail. Only the still identical leading items count.
+    replacement = [*turn, {"role": "user", "content": "y" * 50_000}]
+    await budget.reserve_wire(meter, url, body | {"input": replacement})
+    assert budget.reserve == 97_000
+    budget.settle(meter, SimpleNamespace(input_tokens=41_000, output_tokens=10, cache_read_tokens=30_000))
+    budget.balance = budget.cap - 96_999
+    with pytest.raises(ValueError, match="budget"):
+        await budget.reserve_wire(meter, url, body)

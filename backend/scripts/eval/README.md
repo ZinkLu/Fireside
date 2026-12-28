@@ -75,8 +75,12 @@ uv run --locked python -m scripts.eval audit-strategy --runs "$root/sol" --runs 
 ```
 
 Use one output directory for all Luna plays in a campaign. Dynamic Luna requires an explicit secrets file,
-keeps the key in the host's credential store in memory and uses a $0.35 ledger cap. Each $0.18 reservation
-lasts through stream settlement. Missing usage blocks further requests. Dynamic Sol always uses the stub
+keeps the key in the host's credential store in memory and uses a $0.35 ledger cap. Each reservation
+lasts through stream settlement. The full $0.18 reservation applies whenever it fits. Later fully inline
+text requests can reserve against their serialized byte bound with the full 128k output allowance.
+For an identical, previously settled input prefix, use the measured input and charge the entire new
+envelope again with a 64k token margin. No history is removed from the model request.
+Missing usage blocks further requests, including after a restart. Dynamic Sol always uses the stub
 Judge. Live dynamic runs require a ChatGPT Codex login, a POSIX lock, `shred` and `rm`. The evaluator leases
 a disposable login under an exclusive lock and filters the environment. Only the Luna host needs IP sockets
 in Python. The human player and the separate strategy auditor use fresh, tool-free Codex threads on
