@@ -60,6 +60,19 @@ def test_spring_pavilion_seats_the_characters_with_their_own_agency_and_leaves_t
     }
 
 
+def test_spring_pavilion_public_description_resolves_the_disguised_carters_card():
+    from fireside_authoring.markdown.module import parse_module_files
+    from tests.support.cjk import han
+
+    content = parse_module_files(load_play_sample("spring-pavilion").files).content
+    public_label = han(0x6BE1, 0x5E3D, 0x5916, 0x4E61, 0x4EBA)
+    nickname = han(0x8001, 0x9E5E)
+    (carter,) = [doc for doc in content.characters if public_label in doc.aliases]
+    assert carter.avatar_ref == "assets/C11-fur-carter.png"
+    assert nickname in carter.aliases
+    assert public_label in carter.body_markdown and nickname in carter.body_markdown
+
+
 def test_spring_pavilion_ties_its_heavy_snow_perception_penalty_to_being_out_in_the_snow():
     from fireside_authoring.markdown.module import parse_module_files
     from tests.support.cjk import DISADVANTAGE, HEAVY_SNOW, INDOORS, OUTDOORS, PERCEPTION
@@ -140,7 +153,7 @@ def test_spring_pavilion_binds_every_character_scene_and_title_page_image():
     assert len(characters) == len(expected_portraits)
     assert {entity.avatar_ref for entity in characters} == expected_portraits
     carter = next(doc for doc in characters if doc.avatar_ref == "assets/C11-fur-carter.png")
-    assert len(set(carter.aliases)) == 4  # Three individual names and one public occupation.
+    assert len(set(carter.aliases)) == 5  # Three names, the public occupation and the opening disguise.
 
     page = folder.content.entity(folder.content.front_page_id)
     assert page.avatar_ref == sample.spec.cover_ref == cover

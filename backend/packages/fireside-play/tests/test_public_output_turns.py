@@ -296,7 +296,7 @@ async def test_an_untagged_gm_beat_is_asked_for_its_narration_and_never_publishe
         with pytest.raises(ProviderError):
             await bench.turns.run(game.id, gm.id, on_draft=lambda *draft: drafts.append(draft))
     # The untagged answer was private: the completion check said nothing was public yet and asked for the block.
-    assert "Nothing in this beat is public yet" in requests[2]
+    assert "Your reply has no public narration yet" in requests[2]
     narrated = [e.text for e in await bench.visible(game.id, None) if e.kind == "narration"]
     if recovers:
         assert narrated == [line] and [d[2] for d in drafts][-1] == line

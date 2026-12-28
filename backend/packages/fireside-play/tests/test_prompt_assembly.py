@@ -162,6 +162,29 @@ def test_seats_and_voice_forks_keep_the_public_language_and_answer_in_scope():
     assert "save other facts for follow-up unless asked for a full briefing" in VOICE_TASK
 
 
+def test_private_knowledge_guides_rulings_and_voice_without_granting_disclosure():
+    assert "using only what everyone on scene can observe" in RULE_MODES["freeform"]
+    assert "same public description in the speak handoff" in NARRATOR_FRONT
+    assert "A direct question does not reveal a concealed identity" in VOICE_TASK
+    assert "deflect in character using their cover" in VOICE_TASK
+    assert "facts the figure can share" in VOICE_TASK
+
+
+def test_narrator_checks_gear_and_rolls_before_committing_an_outcome():
+    for instruction in (
+        "Allow harmless props",
+        "ask where it came from, offer an in-world source at a cost or adjudicate an improvised substitute",
+        "Never grant it with calculate",
+        "consequential uses of gear, read the relevant item, module and rule texts",
+        "Even without opposition, request any prescribed check and wait for the result",
+        "before narrating or recording the outcome",
+        "include the prior total in the roll formula and keep the original target",
+        "Never judge the die alone",
+    ):
+        assert instruction in NARRATOR_BASE
+        assert instruction not in DIRECTOR_BASE
+
+
 def test_narrator_keeps_paused_time_open_and_tiered_rolls_ungraded():
     assert "wait for their action before advancing time or completing any work" in NARRATOR_FRONT
     assert "For tiered outcomes, omit target unless the rules specify a single pass/fail threshold" in NARRATOR_FRONT

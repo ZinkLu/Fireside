@@ -81,7 +81,8 @@ def test_the_gm_improvises_flavor_freely_and_takes_every_canonical_fact_from_its
         "has not been met.",
         # A finding goes to exactly its audience; how give_clue links its source is the tool's own schema, below.
         "Give discoveries with give_clue, and a finding only one character could make to that character alone.",
-        "Public narration may use a private fact only after its holder has disclosed it in the scene.",
+        "Keep private traits and other private facts out of narration, dialogue and public tool fields "
+        "until their holder discloses them on scene.",
     ):
         assert rule in NARRATOR_BASE
 
@@ -93,8 +94,9 @@ def test_the_gm_checks_each_qualifier_against_the_scene_and_prefers_the_checks_t
         "Apply a situational modifier only when its condition holds in the current scene: check where the character "
         "actually is, when it happens and whom or what it concerns, so that a rule for those out in a storm never "
         "reaches someone sitting indoors.",
-        "Always fill in basis with how you set the roll and each situational modifier with the scene fact that "
-        "triggers it",
+        "Always fill in basis with public mechanics and observable scene conditions.",
+        "Explain each public situational modifier with the fact that triggers it",
+        "If a private trait affects the odds, apply its effect silently.",
         "Treat the brief as your plan and as an index to the material, not as text to read aloud and not as the "
         "rules themselves.",
         "It lists situational modifiers and module checks as [trigger] → effect (ref): apply one only after "
@@ -178,9 +180,9 @@ async def test_the_clue_and_roll_schemas_ask_for_a_verified_source_without_requi
     assert spec["required"] == ["seat", "formula", "basis"]
     check = {name: prop["description"] for name, prop in spec["properties"].items()}
     assert "the module's own target when one of its checks matches this situation" in check["target"]
-    assert "naming each situational modifier applied and the scene fact that triggers it" in check["basis"]
+    assert "Name the visible trigger of each public situational modifier" in check["basis"]
     direct = tools["roll_dice"].parameters
-    assert "what the player is attempting or trying to learn" in check["reason"]
+    assert "the attempt or question in public terms" in check["reason"]
     assert "Never preview what happens on success or failure" in check["reason"]
     assert "undisclosed names" in check["basis"] and "neutral labels" in check["basis"]
     assert "your own adjudication only" in check["private_outcome"]
@@ -339,7 +341,8 @@ async def test_a_roll_handoff_keeps_each_checks_target_and_basis_on_the_record_t
     listen = {
         "seat": "Quinn",
         "formula": "2d20kl1+1",
-        "reason": "Hear the cart in the yard; success: he hears where it stops",
+        "reason": "Hear the cart in the yard",
+        "private_outcome": "On success he hears where it stops.",
         "basis": "Wits +1; out in the blizzard: roll twice, keep the lower",
         "target": 15,
         "comparator": ">",
@@ -347,8 +350,9 @@ async def test_a_roll_handoff_keeps_each_checks_target_and_basis_on_the_record_t
     threaten = {
         "seat": "Mara",
         "formula": "1d20+2",
-        "reason": "Make the guard back down; success: he leaves",
-        "basis": "Presence +2 (recorded total)",
+        "reason": "Make the guard back down",
+        "basis": "Presence +2 (net modifier)",
+        "private_outcome": "Mara's concealed rank contributes to the total. On success the guard leaves.",
         "target": 12,
     }
     bench.dice.faces = [16, 9, 10]
@@ -410,10 +414,17 @@ async def test_a_roll_handoff_keeps_each_checks_target_and_basis_on_the_record_t
         ("Quinn", listen["reason"], 15, ">", False, listen["basis"]),
         ("Mara", threaten["reason"], 12, ">=", True, threaten["basis"]),
     ]
-    # The public replay keeps the same trail for anyone auditing the ruling afterwards.
+    # Other seats see the same mechanics, while the reasons for private modifiers stay in the GM conversation.
     replays = await bench.env.load(ReplayService)
     async with bench.env.read():
         public = await replays.export(game.id, view="public")
+        other = await replays.export(game.id, view="seat", seat_id=quinn.id)
+    for replay in (public, other):
+        assert "concealed rank" not in json.dumps(replay)
+        assert [e["detail"]["roll"]["basis"] for e in replay["events"] if e["kind"] == "roll"] == [
+            listen["basis"],
+            threaten["basis"],
+        ]
     recorded = [e["detail"] for e in public["events"]]
     assert [d["mechanics"]["requested_roll"] for d in recorded if "requested_roll" in d["mechanics"]] == expected
     assert [(d["roll"]["target"], d["roll"]["basis"]) for d in recorded if d.get("roll")] == [

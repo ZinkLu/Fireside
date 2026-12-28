@@ -114,6 +114,27 @@ def test_every_tool_advertises_one_portable_argument_schema(label, tool):
     assert_portable(tool)
 
 
+def test_public_roll_fields_and_speaker_labels_identify_their_audience():
+    handoff = _typed("gm", "handoff", DOC_TYPES).parameters
+    assert "never a concealed name or alias" in handoff["properties"]["speakers"]["description"]
+    for fields in (
+        handoff["$defs"]["RollSpec"]["properties"],
+        _typed("gm", "roll_dice", DOC_TYPES).parameters["properties"],
+    ):
+        for key in ("reason", "basis"):
+            description = fields[key]["description"]
+            assert "everyone on scene sees this before rolling" in description
+            assert "Omit private traits even when they affect the odds" in description
+        assert "only the net modifier or odds" in fields["basis"]["description"]
+        assert "private reasons for the odds" in fields["private_outcome"]["description"]
+
+
+def test_calculate_requires_item_checks_before_committing_the_effect():
+    manual = " ".join(_typed("gm", "calculate", DOC_TYPES).description.split())
+    assert "read the item's entry and resolve any required check" in manual
+    assert "even if the target offers no resistance" in manual
+
+
 def test_the_public_end_handoff_keeps_the_narration_language():
     outcome = _typed("gm", "handoff", DOC_TYPES).parameters["properties"]["outcome"]
     assert "published after your final narration" in outcome["description"]

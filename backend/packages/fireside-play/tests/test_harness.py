@@ -937,7 +937,7 @@ async def test_catalogues_match_the_settled_tool_surface(bench):
     formula = spec["properties"]["formula"]["description"]
     assert direct.parameters["properties"]["formula"]["description"] == formula
     assert "2d8kh1+2" in formula and "2d8kl1+2" in formula
-    # The public question for a seated player differs from the explanation of a GM roll.
+    # The scene sees the question for either kind of open roll.
     for properties in (spec["properties"], direct.parameters["properties"]):
         assert properties["reason"]["type"] == "string"
         assert properties["reason"]["default"] == ""
@@ -2202,7 +2202,7 @@ async def test_a_seat_that_leaves_the_scene_drops_out_of_the_declared_handoff(be
     assert "call handoff again" in emptied and tools.handoff_plan is None
     # With nobody left on scene the beat needs no handoff, only its narration; once someone enters, it needs both.
     assert await tools.check_beat(narrated=True) is None
-    assert "Nothing in this beat is public yet" in await tools.check_beat(narrated=False)
+    assert "Your reply has no public narration yet" in await tools.check_beat(narrated=False)
     await tools.update_scene(deps, add_members=["Oren"])
     assert "Call handoff once" in await tools.check_beat(narrated=True)
     await tools.handoff(deps, "roll", rolls=[_spec("Oren", "Spot the tail")])
