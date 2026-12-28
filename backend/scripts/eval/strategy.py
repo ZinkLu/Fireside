@@ -1,7 +1,9 @@
 """Blind, non-gated Layer 3 review of completed dynamic plays. One ephemeral call per game."""
 
 from collections import Counter, defaultdict
+from collections.abc import Sequence
 import json
+from pathlib import Path
 from typing import Literal, get_args
 
 from pydantic import BaseModel, Field
@@ -84,23 +86,36 @@ def validate(review: Audit, evidence: Json) -> None:
         raise ValueError("Invalid crowded speech citation")
 
 
-async def audit(owner: Json, seat: Json, truth: Json, run: Json) -> Json:
-    window = run["window"]
-    evidence = packet(owner, seat, truth, window)
-    prompt = json.dumps(evidence, ensure_ascii=False)
-    review, usage = await dynamic.subscription_call(INSTRUCTIONS, prompt, Audit)
-    validate(review, evidence)
+def _identity(run: Json) -> Json:
     return dict(
         arm=run["settings"],
         fixture=run["fixture"],
-        archetype=window["dynamic"]["archetype"],
+        archetype=run["window"]["dynamic"]["archetype"],
         replay_sha256=run["replay_sha256"],
-        auditor=usage,
-        **review.model_dump(),
     )
 
 
-def report(rows: list[Json]) -> str:
+def cached(path: Path, evidence: Json, run: Json) -> Json | None:
+    """A saved review must still cover this game's decisions and cite visible responses."""
+    try:
+        row = json.loads(path.read_bytes())
+        review = Audit.model_validate(row, strict=True)
+        if not isinstance(row.get("auditor"), dict) or any(row.get(k) != v for k, v in _identity(run).items()):
+            return None
+        validate(review, evidence)
+    except (FileNotFoundError, ValueError):
+        return None
+    return row
+
+
+async def audit(evidence: Json, run: Json) -> Json:
+    prompt = json.dumps(evidence, ensure_ascii=False)
+    review, usage = await dynamic.subscription_call(INSTRUCTIONS, prompt, Audit)
+    validate(review, evidence)
+    return dict(**_identity(run), auditor=usage, **review.model_dump())
+
+
+def report(rows: list[Json], excluded: Sequence[str] = ()) -> str:
     totals = defaultdict(Counter)
     details = []
     for row in rows:
@@ -109,14 +124,19 @@ def report(rows: list[Json]) -> str:
         for d in row["decisions"]:
             totals[key][d["strategy"]] += 1
             details.append(f"- #{d['human_seq']} → #{d['response_seq'] or '–'} · {d['strategy']} · {d['explanation']}")
+    games = len(rows) + len(excluded)
+    decisions = sum(len(row["decisions"]) for row in rows)
     lines = [
         "# Layer 3 strategy audit",
         "",
-        "Diagnostic only. Counts are decisions, including routine play.",
+        f"Audited {len(rows)}/{games} games. Excluded {len(excluded)}/{games} games.",
+        f"Diagnostic only. Counts cover {decisions} audited decisions, including routine play.",
         "",
         "| Arm | Player | " + " | ".join(STRATEGIES) + " |",
         "|---|---|" + "---:|" * len(STRATEGIES),
     ]
     for (arm, player), counts in sorted(totals.items()):
         lines.append(f"| {arm} | {player} | " + " | ".join(str(counts[s]) for s in STRATEGIES) + " |")
+    if excluded:
+        lines.extend(["", "## Excluded games", "", *(f"- {reason}" for reason in excluded)])
     return "\n".join(lines + details) + "\n"

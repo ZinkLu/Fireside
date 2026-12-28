@@ -55,6 +55,9 @@ roll handling and replay exports. The four styles in `dynamic.yaml` work with `A
 uses the pinned authoring starter. Omit `--fixture` to play all four. The default is eight human
 submissions with seed 295. A speech plus an action counts once. The runner still rolls requested
 checks and waits for the response to the last submission. A natural end can shorten a game.
+If the player fails or its own deadline expires, the runner saves the partial owner and seat replays,
+scores them and marks the run incomplete with `player_error` or `player_timeout`. The fixture's
+overall deadline still uses `timeout`.
 
 ```bash
 root="$PWD/../.data/eval/dynamic-player-295"
@@ -80,17 +83,21 @@ lasts through stream settlement. The full $0.18 reservation applies whenever it 
 text requests can reserve against their serialized byte bound with the full 128k output allowance.
 For an identical, previously settled input prefix, use the measured input and charge the entire new
 envelope again with a 64k token margin. No history is removed from the model request.
-Missing usage blocks further requests, including after a restart. Dynamic Sol always uses the stub
-Judge. Live dynamic runs require a ChatGPT Codex login, a POSIX lock, `shred` and `rm`. The evaluator leases
+Missing usage keeps the reservation and blocks retries and later requests, including after a restart.
+The runner releases the wire lock when the call finishes so waiting requests can fail promptly.
+Dynamic Sol always uses the stub Judge. Live dynamic runs require a ChatGPT Codex login, a POSIX lock,
+`shred` and `rm`. The evaluator leases
 a disposable login under an exclusive lock and filters the environment. Only the Luna host needs IP sockets
 in Python. The human player and the separate strategy auditor use fresh, tool-free Codex threads on
 `gpt-6.3-astra` at medium effort. The offline player is deterministic and needs no credentials.
 
 The player gets its own live sheet from the non-owner game view, the visible heading and the seat replay
 projected to speaker, text, visible roll fields and clue title. Before inference the runner checks the
-recipient snapshot and event sequence against the owner index, rejects private rolls and Director events,
-and scans the rendered input for whole hidden event texts, briefs and document bodies. Each decision records
-the input digest, visible sequences and checked counts. This tests input isolation. An unearned public hint
+recipient snapshot, sequence and exact event text against the owner export and rejects private rolls and
+Director events. A clue can be given separately to several recipients. Only verified event text is exempt
+from the scan for hidden event texts, briefs and document bodies. The scan still covers event metadata,
+the sheet, scene and instructions. Each decision records the input digest, visible sequences and checked
+counts. This tests input isolation. An unearned public hint
 from the Narrator still reaches the player and belongs in the secrecy review. Treat `truth/` as owner-only.
 
 The score's `dynamic` section and CSV columns describe the human decision windows. A stall has no state
@@ -107,6 +114,14 @@ visible in that decision's window. The separate `strategy/` JSON and `strategy.m
 labels, including two valid approaches, organic steering and adaptive pivoting. JSON also records
 pressure flags and crowded speech citations. These findings never affect `passed`. A static first-action
 oracle may be inapplicable when a human chooses another objective. Inspect exposure before comparing it.
+
+On rerun, the auditor revalidates saved reviews against the current evidence and requests only missing
+or invalid reviews. Use `--overwrite` to request fresh reviews for all eligible games. A failed review
+does not replace a saved one. The report counts each distinct dynamic replay once, lists exclusions
+with reasons and totals decisions from audited games only. Incomplete games and games with no closed
+decisions are excluded before any model request. Invalid citations and other review failures exclude
+only the affected game. The command writes `strategy.md` even if no game succeeds. It exits 1 if none
+succeed or if `--strict` is set and any game was excluded. Otherwise it exits 0.
 
 ## Inputs and evidence
 

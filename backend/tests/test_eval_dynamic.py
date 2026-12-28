@@ -5,13 +5,15 @@ from contextlib import nullcontext
 from dataclasses import replace
 import json
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
+import httpx2
 import pytest
 import fireside_play.offline as offline
 from fireside_llm.testing import TestProviderControl
 from fireside_models.llm import Purpose
 from scripts.eval import dynamic, live, strategy
-from scripts.eval.__main__ import main
+from scripts.eval.__main__ import _dump, _verified, main
 from scripts.eval.rubric import score
 from scripts.eval.suite import load_suite, play, window_json
 from scripts.eval.telemetry import _progress, telemetry
@@ -58,7 +60,7 @@ def test_projection_preserves_own_clue_and_excludes_unrelated_metadata():
 def test_prompt_preflight_rejects_injected_material(leak):
     owner = dict(
         events=[
-            event(1, "note", "earlier brief", mechanics={"document": "director_brief"}),
+            event(1, "note", "earlier brief", "me", mechanics={"document": "director_brief"}),
             event(2, "note", "private note"),
             event(3, "reveal", "private clue", "another"),
             event(4, "narration", "At dusk", "me"),
@@ -75,16 +77,36 @@ def test_prompt_preflight_rejects_injected_material(leak):
         events=[dict(seq=4, text="At dusk")],
     )
 
-    def verify(data):
-        return dynamic.verify_prompt("instructions", json.dumps(data), owner, truth, "me", "own")
+    def verify(data, instructions="instructions"):
+        return dynamic.verify_prompt(instructions, json.dumps(data), owner, truth, "me", "own")
 
     assert verify(payload)["hidden_events"] == 3
     with pytest.raises(ValueError, match="Private payload"):
-        verify({**payload, "character": {"body": leak}})
+        verify({**payload, "character": dict(payload["character"], body=leak)})
     with pytest.raises(ValueError, match="sequence"):
         verify({**payload, "events": [dict(seq=1)]})
     with pytest.raises(ValueError, match="fields"):
         verify({**payload, "oracle": ["not for players"]})
+
+    # The same clue is now delivered independently to the player.
+    owner["events"].append(event(5, "reveal", "private clue", "me"))
+    owner["seat_views"]["me"]["event_seqs"].append(5)
+    payload["events"].append(dict(seq=5, text="private clue"))
+    assert verify(payload)["hidden_events"] == 3
+    for field in ("title", "scene"):
+        with pytest.raises(ValueError, match="Private payload"):
+            verify({**payload, field: leak})
+    with pytest.raises(ValueError, match="Private payload"):
+        verify(payload, instructions=leak)
+    with pytest.raises(ValueError, match="Private payload"):
+        verify({**payload, "events": [payload["events"][0], dict(seq=5, text="private clue", title=leak)]})
+    with pytest.raises(ValueError, match="Seat event text mismatch"):
+        verify({**payload, "events": [dict(seq=4, text=leak), payload["events"][1]]})
+    # Even an owner index that incorrectly includes an internal event cannot authorize its text.
+    for seq in (1, 2, 3):
+        owner["seat_views"]["me"]["event_seqs"] = [seq]
+        with pytest.raises(ValueError, match="Private event in seat view"):
+            verify({**payload, "events": [dict(seq=seq, text=owner["events"][seq - 1]["text"])]})
 
 
 async def test_dynamic_human_rolls_on_the_real_floor_then_stops_at_end(monkeypatch):
@@ -218,6 +240,95 @@ def test_offline_loop_and_blind_audit_never_change_the_rubric(tmp_path, monkeypa
     assert path.read_bytes() == before
 
 
+def test_strategy_keeps_valid_reviews_and_accounts_for_exclusions(tmp_path, monkeypatch):
+    source = tmp_path / "plays"
+    out = tmp_path / "audit"
+    argv = ["audit-strategy", "--runs", str(source), "--out", str(out)]
+    # Minimal packets keep the batch test independent of the table. The full export is exercised above.
+    for name, stop in [("a", "ended"), ("b", "human_floor"), ("empty", "ended"), ("cut", "player_error")]:
+        path = f"{name}.json"
+        digest = _dump(source / path, {"name": name})
+        run = dict(
+            settings="offline",
+            fixture=name,
+            window=dict(dynamic=dict(archetype="passive"), stop=stop),
+            replay=path,
+            replay_sha256=digest,
+            seats=[dict(path=path, sha256=digest)],
+            truth=path,
+            truth_sha256=digest,
+        )
+        _dump(source / "scores" / path, {"run": run})
+
+    def packet(owner, seat, truth, window):
+        decisions = [] if owner["name"] == "empty" else [dict(human_seq=1, allowed=[2])]
+        return dict(player=owner["name"], seat=[], decisions=decisions)
+
+    calls = []
+
+    async def review(instructions, prompt, schema):
+        name = json.loads(prompt)["player"]
+        calls.append(name)
+        decision = strategy.Judgment(
+            human_seq=1,
+            response_seq=999 if name == "a" else 2,
+            strategy="adaptive_pivot",
+            pressure=True,
+            explanation="The table follows the new lead.",
+        )
+        return schema(decisions=[decision], crowded_speech=[]), {"provider": "offline"}
+
+    monkeypatch.setattr(strategy, "packet", packet)
+    monkeypatch.setattr(dynamic, "subscription_call", review)
+    monkeypatch.setattr(live, "dynamic_login", lambda *args, **kwargs: nullcontext())
+    assert main(argv) == 0 and calls == ["a", "b"]
+    report = (out / "strategy.md").read_text()
+    assert "Audited 1/4 games. Excluded 3/4 games." in report and "#1 → #2" in report
+    assert "Citation outside" in report and "No closed decisions" in report and "player_error" in report
+    (saved,) = (out / "strategy").glob("*.json")
+    before = saved.read_bytes()
+    assert main([*argv, "--strict"]) == 1 and calls == ["a", "b", "a"]
+    assert saved.read_bytes() == before
+    tampered = json.loads(before)
+    tampered["decisions"][0]["response_seq"] = 999
+    _dump(saved, tampered)
+    calls.clear()
+    assert main(argv) == 0 and calls == ["a", "b"] and saved.read_bytes() == before
+    calls.clear()
+    assert main([*argv, "--overwrite"]) == 0 and calls == ["a", "b"]
+    (source / "scores/b.json").unlink()
+    assert main(argv) == 1
+    assert "Audited 0/3 games. Excluded 3/3 games." in (out / "strategy.md").read_text()
+
+
+@pytest.mark.parametrize("error,stop", [(ValueError, "player_error"), (TimeoutError, "player_timeout")])
+def test_player_failure_saves_partial_replays(tmp_path, monkeypatch, error, stop):
+    original = dynamic.DynamicPlayer.step
+
+    async def fail_second_turn(self, *args):
+        if self.receipts:
+            raise error("Player interrupted")
+        return await original(self, *args)
+
+    monkeypatch.setattr(dynamic.DynamicPlayer, "step", fail_second_turn)
+    assert (
+        main(["run", "--arm", "offline", "--fixture", "A-glass", "--dynamic", "passive", "--out", str(tmp_path)]) == 1
+    )
+    (path,) = (tmp_path / "scores").rglob("*.json")
+    record = json.loads(path.read_bytes())
+    run = record["run"]
+    assert run["window"]["stop"] == record["health"]["stop"] == stop
+    assert "Player interrupted" in run["window"]["error"] and not record["passed"]
+    assert record["dynamic"]["turns_completed"] == len(run["window"]["dynamic"]["prompts"]) == 1
+    owner = _verified(tmp_path / run["replay"], run["replay_sha256"])
+    (ref,) = run["seats"]
+    seat = _verified(tmp_path / ref["path"], ref["sha256"])
+    truth = _verified(tmp_path / run["truth"], run["truth_sha256"])
+    assert len(strategy.packet(owner, seat, truth, run["window"])["decisions"]) == 1
+    report = json.loads((tmp_path / "run.json").read_bytes())
+    assert not report["skipped"] and report["incomplete"] == [f"{run['arm']}/{run['run']}"]
+
+
 async def test_direct_budget_serializes_until_usage_settles(tmp_path):
     budget = live.DynamicBudget(tmp_path / "ledger")
     assert budget.cap == 350_000
@@ -240,6 +351,44 @@ async def test_direct_budget_serializes_until_usage_settles(tmp_path):
     restart = live.DynamicBudget(tmp_path / "ledger")
     with pytest.raises(ValueError, match="budget"):
         await restart.reserve_wire(meter, url, {"model": spec.api_model})
+
+
+@pytest.mark.parametrize("status", [401, 429])
+async def test_unsettled_luna_attempt_refuses_later_requests_at_once(tmp_path, monkeypatch, status):
+    from fireside_bootstrap.config import load_settings
+    from fireside_kernel.errors import ProviderError
+    from fireside_models.llm import CallContext, DecisionRequest
+    from fireside_play.service.channel import DECISION_QUESTIONS
+    from fireside_server.container import ServerContainer
+
+    sent = []
+
+    async def reject(transport, request):
+        sent.append(request.url)
+        return httpx2.Response(status, json={"error": {"message": "Rejected"}})
+
+    monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", reject)
+    monkeypatch.setattr(live, "dynamic_login", lambda *args, **kwargs: nullcontext())
+    secrets = tmp_path / "providers.yaml"
+    secrets.write_text("providers: {openai: fixture-credential}")
+    settings = load_suite().arms["luna"]
+    with live.route("luna", settings, tmp_path, secrets, dynamic=True):
+        c = ServerContainer(load_settings([], home=tmp_path, overrides=settings))
+        await c.start()
+        try:
+            monkeypatch.setattr(c.gateway, "sleep", AsyncMock())
+            request = DecisionRequest(state={"turn": ["Hello"]}, questions=DECISION_QUESTIONS)
+            async with asyncio.timeout(20):
+                # A 429 retries on the same meter. A 401 ends it immediately.
+                with pytest.raises(ProviderError if status == 401 else ValueError):
+                    await c.gateway.decide(Purpose.channel_judge, request, ctx=CallContext())
+                with pytest.raises(ValueError, match="Unsettled wire attempt"):
+                    await c.gateway.decide(Purpose.channel_judge, request, ctx=CallContext())
+        finally:
+            await c.shutdown()
+    assert len(sent) == 1
+    budget = live.DynamicBudget(tmp_path / "luna.jsonl")
+    assert budget.balance == live.Budget.reserve and budget.prior_outstanding == 1
 
 
 async def test_late_luna_reservation_requires_bounded_inline_text(tmp_path):

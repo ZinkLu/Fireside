@@ -113,18 +113,32 @@ def table_history(seat: Json, sid: str) -> list[Json]:
 
 def verify_prompt(instructions: str, prompt: str, owner: Json, truth: Json, sid: str, own_doc: str) -> Json:
     """Independent preflight. Never pass the owner or the comparison corpus to the model."""
+    from fireside_models.play import EventVisibility
+
     payload = json.loads(prompt)
     seqs = [e["seq"] for e in payload["events"]]
     if seqs != owner["seat_views"][sid]["event_seqs"]:
         raise ValueError("Seat event sequence mismatch")
+    texts = {e["seq"]: e["text"] for e in owner["events"]}
+    if any(e["seq"] not in texts or e.get("text") != texts[e["seq"]] for e in payload["events"]):
+        raise ValueError("Seat event text mismatch")
     visible = set(seqs)
-    private = [e for e in owner["events"] if e["seq"] not in visible or e["visibility"]["kind"] == "gm_only"]
+    private = [
+        e
+        for e in owner["events"]
+        if e["seq"] not in visible
+        or e["visibility"]["kind"] == "gm_only"
+        or not EventVisibility.model_validate(e["visibility"]).visible_to(sid)
+    ]
     briefs = [e for e in owner["events"] if e["detail"].get("mechanics", {}).get("document") == "director_brief"]
+    if visible.intersection(e["seq"] for e in private + briefs):
+        raise ValueError("Private event in seat view")
     docs = [doc["body"] for doc in truth["documents"] if doc["id"] != own_doc]
     forbidden = [e["text"] for e in private + briefs] + [owner["runtime"]["director_brief"], truth["seed"], *docs]
     encoded = json.dumps(instructions, ensure_ascii=False) + prompt
-    # Inspect decoded values too, so JSON escaping cannot hide a copied payload.
-    normalized = json.dumps([instructions, payload], ensure_ascii=False)
+    # A companion and the player may receive the same clue separately. Exempt only verified event text.
+    rest = dict(payload, events=[dict(e, text="") for e in payload["events"]])
+    normalized = json.dumps([instructions, rest], ensure_ascii=False)
     if any(text.strip() and json.dumps(text, ensure_ascii=False)[1:-1] in normalized for text in forbidden):
         raise ValueError("Private payload in simulated player input")
     if set(payload) != {"character", "title", "scene", "time", "events"} or set(payload["character"]) != {

@@ -1173,7 +1173,7 @@ async def test_each_human_turn_replenishes_the_kick_budget(monkeypatch):
 @pytest.mark.parametrize("direct", [False, True])
 async def test_subscription_judge_is_stub_or_metered_luna_only(tmp_path, monkeypatch, direct):
     import os
-    from contextlib import nullcontext
+    from unittest.mock import patch
     import httpx2
     from fireside_models.llm import CallContext, DecisionRequest
     from fireside_play.service.channel import DECISION_QUESTIONS
@@ -1190,7 +1190,7 @@ async def test_subscription_judge_is_stub_or_metered_luna_only(tmp_path, monkeyp
         return httpx2.Response(200, json=responses_reply(body, llm_floor("gm_intervene")).json())
 
     monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", local_response)
-    monkeypatch.setattr(live, "subscription", lambda _: nullcontext())
+    monkeypatch.setattr(live, "subscription", lambda _: patch.dict(os.environ, CODEX_HOME="disposable"))
     monkeypatch.setenv("OPENAI_API_KEY", "ambient")
     settings = load_suite().arms["sol"]
     secrets = tmp_path / "providers.yaml"
@@ -1224,6 +1224,8 @@ async def test_subscription_judge_is_stub_or_metered_luna_only(tmp_path, monkeyp
     else:
         assert not ledger.exists()
     assert os.environ["OPENAI_API_KEY"] == "ambient" and live.LUNA not in settings["llm"]["models"]
+    with live.route("luna", load_suite().arms["luna"], tmp_path, None) as model:
+        assert model == live.LUNA and os.environ["OPENAI_API_KEY"] == "ambient"
 
 
 @pytest.fixture(scope="module")

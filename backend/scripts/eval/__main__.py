@@ -22,6 +22,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from contextlib import ExitStack
 from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from itertools import product
@@ -390,28 +391,43 @@ async def _audit(args: argparse.Namespace) -> int:
 
     out = args.out
     out.mkdir(parents=True, exist_ok=True)
-    rows = []
+    rows, excluded = [], []
     seen = set()
-    with route("sol", load_suite().arms["sol"], out, None, dynamic=True):
+    with ExitStack() as stack:
+        logged_in = False
         for source in args.runs:
             for path in sorted((source / "scores").rglob("*.json")):
-                run = json.loads(path.read_bytes())["run"]
-                window = run.get("window", {})
-                digest = run.get("replay_sha256")
-                if not window.get("dynamic") or window["stop"] not in COMPLETE_STOPS or digest in seen:
-                    continue
-                owner = _verified(source / run["replay"], digest)
-                (ref,) = run["seats"]
-                seat = _verified(source / ref["path"], ref["sha256"])
-                truth = _verified(source / run["truth"], run["truth_sha256"])
-                row = await strategy.audit(owner, seat, truth, run)
-                _dump(out / "strategy" / f"{digest}.json", row)
-                seen.add(digest)
-                rows.append(row)
-    if not rows:
-        raise ValueError("No completed dynamic games")
-    (out / "strategy.md").write_text(strategy.report(rows))
-    return 0
+                try:
+                    run = json.loads(path.read_bytes())["run"]
+                    window = run.get("window", {})
+                    if not window.get("dynamic") or run["replay_sha256"] in seen:
+                        continue
+                    digest = run["replay_sha256"]
+                    seen.add(digest)
+                    if window["stop"] not in COMPLETE_STOPS:
+                        raise ValueError(f"Incomplete game ({window['stop']})")
+                    owner = _verified(source / run["replay"], digest)
+                    (ref,) = run["seats"]
+                    seat = _verified(source / ref["path"], ref["sha256"])
+                    truth = _verified(source / run["truth"], run["truth_sha256"])
+                    evidence = strategy.packet(owner, seat, truth, window)
+                    if not evidence["decisions"]:
+                        raise ValueError("No closed decisions")
+                    target = out / "strategy" / f"{digest}.json"
+                    row = None if args.overwrite else strategy.cached(target, evidence, run)
+                    if row is None:
+                        if not logged_in:
+                            stack.enter_context(route("sol", load_suite().arms["sol"], out, None, dynamic=True))
+                            logged_in = True
+                        row = await strategy.audit(evidence, run)
+                        _dump(target, row)
+                    rows.append(row)
+                except Exception as error:
+                    reason = Redactor.redact(str(error)).partition("\n")[0]
+                    excluded.append(f"`{path}` — {type(error).__name__}: {reason}")
+                    print(f"Excluded {excluded[-1]}", file=sys.stderr)
+    (out / "strategy.md").write_text(strategy.report(rows, excluded), encoding="utf-8")
+    return int(not rows or (args.strict and bool(excluded)))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -452,6 +468,8 @@ def main(argv: list[str] | None = None) -> int:
     audit = sub.add_parser("audit-strategy", help="review completed dynamic games with a blinded subscription auditor")
     audit.add_argument("--runs", type=Path, required=True, action="append")
     audit.add_argument("--out", type=Path, required=True)
+    audit.add_argument("--overwrite", action="store_true", help="request fresh reviews even for valid saved results")
+    audit.add_argument("--strict", action="store_true", help="exit 1 if any dynamic game is excluded")
     args = parser.parse_args(argv)
     if args.command == "audit-strategy":
         return asyncio.run(_audit(args))

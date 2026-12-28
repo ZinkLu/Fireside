@@ -26,6 +26,7 @@ from unittest.mock import patch
 
 import yaml
 from fireside_dice import DieSize, parse_formula
+from fireside_kernel.redaction import Redactor
 
 from scripts.eval.dynamic import DynamicPlayer
 from scripts.eval.live import LUNA, SOL, STUB
@@ -353,7 +354,7 @@ class Window:
     said: list[str] = field(default_factory=list)
     rolled: int = 0
     verdict: bool | None = None
-    #: human_floor | ended | error | kicks_exhausted | timeout | unexposed
+    #: human_floor | ended | error | kicks_exhausted | timeout | unexposed | player_error | player_timeout
     stop: str = ""
     error: str | None = None
     seconds: float = 0.0
@@ -436,15 +437,17 @@ async def play(
         try:
             async with time_limit():
                 await _drive(c, game_id, humans, f, window, max_kicks, offset, player)
-                await _quiesce(c, game_id)
+                if window.stop not in ("player_error", "player_timeout"):
+                    await _quiesce(c, game_id)
+                    return
         except TimeoutError:
             window.stop = "timeout"
-            c.rooms.pause(game_id)
-            try:
-                async with asyncio.timeout(c.config.server.tasks.shutdown_grace_s):
-                    await _quiesce(c, game_id)
-            except TimeoutError:
-                window.error = "Table did not finish cancelling before export"
+        c.rooms.pause(game_id)
+        try:
+            async with asyncio.timeout(c.config.server.tasks.shutdown_grace_s):
+                await _quiesce(c, game_id)
+        except TimeoutError:
+            window.error = window.error or "Table did not finish cancelling before export"
 
     with (
         tempfile.TemporaryDirectory(prefix="fireside-eval-") as tmp,
@@ -669,7 +672,14 @@ async def _drive(
         elif head is not None and head.kind == "speak" and seat_id in humans:
             kicks = 0
             if player and len(window.said) < player.turns:
-                steps.append((len(window.said) + 1, await player.step(c, games, game_id, seat_id)))
+                try:
+                    move = await player.step(c, games, game_id, seat_id)
+                except Exception as error:
+                    # A fixture deadline cancels this task. Only a player's own timeout arrives here.
+                    window.stop = "player_timeout" if isinstance(error, TimeoutError) else "player_error"
+                    window.error = f"{type(error).__name__}: {Redactor.redact(str(error))}"
+                    return
+                steps.append((len(window.said) + 1, move))
             while steps and steps[0][1].get("when") not in (
                 None,
                 "rolled" if window.rolled else "no_roll",

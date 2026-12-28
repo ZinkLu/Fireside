@@ -169,6 +169,8 @@ class DynamicBudget(Budget):
         return Budget.reserve
 
     async def reserve_wire(self, meter, url, body):
+        if id(meter) in self.pending:
+            raise ValueError("Unsettled wire attempt in the dynamic Luna budget")
         await self.wire.acquire()
         try:
             self.reserve = self._reservation(meter, body)
@@ -187,6 +189,13 @@ class DynamicBudget(Budget):
             self.prefixes[meter.purpose] = self.inline, usage.input_tokens
             self.inline = None
         self.wire.release()
+
+    def close(self, meter):
+        """An unmetered attempt keeps its charge. Wake waiters so they can refuse the ledger."""
+        if id(meter) in self.pending:
+            self.pending.remove(id(meter))
+            self.prior_outstanding += 1
+            self.wire.release()
 
 
 @contextmanager
@@ -289,6 +298,7 @@ def route(arm, settings, out: Path, secrets: Path | None, *, dynamic=False):
     model = ModelPool.model
     send = httpx2.AsyncHTTPTransport.handle_async_request
     after = Metering.after_response
+    finish = Metering.finish
     record = UsageLedger.record
 
     def resolve(pool, spec):
@@ -315,6 +325,11 @@ def route(arm, settings, out: Path, secrets: Path | None, *, dynamic=False):
         budget.settle(meter, result.usage)
         return after(meter, result)
 
+    async def close(meter, outcome):
+        if isinstance(budget, DynamicBudget):
+            budget.close(meter)
+        return await finish(meter, outcome)
+
     async def usage(ledger, rec):
         if arm == "sol" and rec.purpose != Purpose.channel_judge:
             allowed = (SOL, "codex")
@@ -327,12 +342,13 @@ def route(arm, settings, out: Path, secrets: Path | None, *, dynamic=False):
         return await record(ledger, rec)
 
     with (
-        ExitStack() as stack,
         patch.dict(os.environ),
         patch.object(ModelPool, "model", resolve),
         patch.object(httpx2.AsyncHTTPTransport, "handle_async_request", wire),
         patch.object(Metering, "after_response", response),
+        patch.object(Metering, "finish", close),
         patch.object(UsageLedger, "record", usage),
+        ExitStack() as stack,
     ):
         if dynamic:
             stack.enter_context(dynamic_login(out / "cleanup.jsonl", direct=arm == "luna"))
