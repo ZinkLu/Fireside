@@ -31,6 +31,7 @@ from uuid import uuid4
 from fireside_kernel.redaction import Redactor
 
 from scripts.eval import corpus, matrix
+from scripts.eval.dynamic import ADVENTURES, ARCHETYPES, DynamicPlayer
 from scripts.eval.live import LUNA, STUB, _openai_key, route
 from scripts.eval.rubric import COMPLETE_STOPS, Json, Oracle, describe, score
 from scripts.eval.suite import CONFIG, Checkpoint, Fixture, Suite, Window, _read_package, load_suite, play, window_json
@@ -176,6 +177,8 @@ async def _play_suite(args: argparse.Namespace, suite: Suite, out: Path, build: 
     records, skipped = [], []
     stamp = (build["commit"] or "unknown")[:8] + ("+dirty" if build["dirty"] else "")
     selected = suite.groups.get(args.suite, set())
+    if args.dynamic:
+        selected = selected.intersection(ADVENTURES)
     fixtures = [
         f.id
         for f in suite.fixtures.values()
@@ -194,8 +197,18 @@ async def _play_suite(args: argparse.Namespace, suite: Suite, out: Path, build: 
                 checkpoint = None
                 key = trial, fixture.fork
                 try:
+                    player = None
+                    if args.dynamic:
+                        fixture = replace(
+                            fixture, steps=(), dice={}, fixed_faces={}, public_seed=args.seed, gm_secret_seed=args.seed
+                        )
+                        player = DynamicPlayer(args.dynamic, args.turns, offline=arm == "offline")
+                        run_id += "-" + args.dynamic
                     settings = suite.arms[arm]
-                    inputs = json.dumps([settings, asdict(fixture), trial], default=str).encode()
+                    params = [settings, asdict(fixture), trial]
+                    if player:
+                        params.extend([ARCHETYPES[player.archetype], player.turns])
+                    inputs = json.dumps(params, default=str).encode()
                     run = {
                         "source": "suite",
                         "arm": label,
@@ -212,7 +225,7 @@ async def _play_suite(args: argparse.Namespace, suite: Suite, out: Path, build: 
                         continue
                     if fixture.fork:
                         checkpoint = checkpoints.setdefault(key, Checkpoint(Path(root) / uuid4().hex))
-                    with route(arm, settings, out, args.secrets) as judge:
+                    with route(arm, settings, out, args.secrets, dynamic=bool(player)) as judge:
                         run["judge"] = judge
                         replay, window = await play(
                             fixture,
@@ -221,7 +234,11 @@ async def _play_suite(args: argparse.Namespace, suite: Suite, out: Path, build: 
                             trial=trial,
                             max_kicks=args.max_kicks,
                             timeout_s=args.timeout,
+                            player=player,
                         )
+                    if player:
+                        truth = Path("truth") / label / f"{run_id}.json"
+                        run.update(truth=truth.as_posix(), truth_sha256=_dump(out / truth, player.truth))
                     record = _save_play(out, run, replay, window, suite)
                 except Exception as error:
                     if checkpoint and checkpoint.prefix is None:
@@ -277,6 +294,15 @@ def _run(args: argparse.Namespace) -> int:
         return 2
     if args.repeat < 1:
         print("--repeat must be positive.", file=sys.stderr)
+        return 2
+    if args.dynamic and (
+        args.turns < 1
+        or args.suite not in ("all", "adventures")
+        or set(args.fixture) - set(ADVENTURES)
+        or args.config != CONFIG
+        or ("sol" in args.arm and args.secrets)
+    ):
+        print("Use the bundled adventures, positive turns and no direct key for dynamic Sol.", file=sys.stderr)
         return 2
     try:
         suite = load_suite(args.config)
@@ -363,6 +389,9 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--config", type=Path, default=CONFIG, help="suite: arms and fixtures (default: eval.yaml)")
     run.add_argument("--arm", action="append", default=[], help="play the suite under this arm (repeatable)")
     run.add_argument("--fixture", action="append", default=[], help="only this fixture (repeatable; default all)")
+    run.add_argument("--dynamic", choices=tuple(ARCHETYPES), help="replace the human script with this player")
+    run.add_argument("--turns", type=int, default=8, help="human contributions per dynamic game")
+    run.add_argument("--seed", type=int, default=295, help="initial public and private dice seed for dynamic play")
     selection = run.add_mutually_exclusive_group()
     selection.add_argument("--fast", dest="suite", action="store_const", const="fast", help="run the fast suite")
     selection.add_argument("--suite", choices=["fast", "adventures", "neutral", "all"])

@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
-import shutil
+import socket
 import subprocess
 import tempfile
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from functools import partial
 from pathlib import Path
 from unittest.mock import patch
@@ -41,7 +42,7 @@ def subscription(receipts: Path):
             if files:
                 subprocess.run(["shred", "-u", "--", *files], check=True)
         finally:
-            shutil.rmtree(home)
+            subprocess.run(["rm", "-rf", "--", home], check=True)
         with receipts.open("a") as f:
             print(
                 json.dumps(
@@ -78,7 +79,7 @@ class Budget:
     def _post(self, delta: int, **fields):
         balance = self.balance + delta
         if not 0 <= balance <= self.cap:
-            raise ValueError("Luna reservation exceeds the $0.80 direct budget")
+            raise ValueError(f"Luna reservation exceeds the ${self.cap / 1e6:.2f} direct budget")
         with self.ledger.open("a") as f:
             print(json.dumps({"balance": balance, **fields}), file=f, flush=True)
         self.balance = balance
@@ -102,6 +103,51 @@ class Budget:
         self._post(
             cost - self.reserve, cost=cost, cached=cached, tokens_in=usage.input_tokens, tokens_out=usage.output_tokens
         )
+
+
+class DynamicBudget(Budget):
+    """Keep the reservation until the response stream is metered, including during a Director overlap."""
+
+    cap = 350_000
+
+    def __init__(self, ledger: Path):
+        super().__init__(ledger)
+        self.available = asyncio.Event()
+        self.available.set()
+
+    async def reserve_wire(self, meter, url, body):
+        await self.available.wait()
+        self.request(meter, url, body)
+        self.available.clear()
+
+    def settle(self, meter, usage):
+        super().settle(meter, usage)
+        self.available.set()
+
+
+@contextmanager
+def dynamic_login(receipts: Path, *, direct=False):
+    """Lease the disposable login exclusively. Only the Luna host needs Python IP sockets."""
+    import fcntl
+
+    def local_only(connect):
+        def guarded(sock, *args):
+            if sock.family != socket.AF_UNIX:
+                raise PermissionError("No IP transport in the subscription evaluator")
+            return connect(sock, *args)
+
+        return guarded
+
+    with Path("/tmp", f"fireside-eval-{os.getuid()}.lock").open("a") as lock, ExitStack() as stack:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        stack.enter_context(subscription(receipts))
+        env = {k: os.environ[k] for k in ("PATH", "USER", "LANG", "TMPDIR", "CODEX_HOME") if k in os.environ}
+        env["HOME"] = env["CODEX_HOME"]
+        stack.enter_context(patch.dict(os.environ, env, clear=True))
+        if not direct:
+            for name in ("connect", "connect_ex"):
+                stack.enter_context(patch.object(socket.socket, name, local_only(getattr(socket.socket, name))))
+        yield
 
 
 def _openai_key(secrets: Path | None):
@@ -159,7 +205,7 @@ def _sol_judge(settings, key):
 
 
 @contextmanager
-def route(arm, settings, out: Path, secrets: Path | None):
+def route(arm, settings, out: Path, secrets: Path | None, *, dynamic=False):
     """Guard resolution, transport and metering independently. Only Luna may use the direct API."""
     if arm not in ("luna", "sol"):
         if settings.get("model") != "test":
@@ -173,8 +219,9 @@ def route(arm, settings, out: Path, secrets: Path | None):
     expected = SOL if arm == "sol" else LUNA
     if settings.get("model") != expected:
         raise ValueError(f"{arm} must select {expected}")
+    if dynamic and arm == "sol" and secrets is not None:
+        raise ValueError("Dynamic Sol requires the stub Judge")
     key = _openai_key(secrets)
-    budget = Budget(out / "luna.jsonl") if arm == "luna" or key else None
     model = ModelPool.model
     send = httpx2.AsyncHTTPTransport.handle_async_request
     after = Metering.after_response
@@ -191,7 +238,11 @@ def route(arm, settings, out: Path, secrets: Path | None):
         meter = get_current_metering()
         if arm == "sol" and meter.purpose != Purpose.channel_judge:
             raise ValueError("Only the subscription Judge may call Luna")
-        budget.request(meter, request.url, json.loads(await request.aread()))
+        body = json.loads(await request.aread())
+        if isinstance(budget, DynamicBudget):
+            await budget.reserve_wire(meter, request.url, body)
+        else:
+            budget.request(meter, request.url, body)
         return await send(transport, request)
 
     def response(meter, result):
@@ -212,12 +263,16 @@ def route(arm, settings, out: Path, secrets: Path | None):
         return await record(ledger, rec)
 
     with (
+        ExitStack() as stack,
         patch.dict(os.environ),
         patch.object(ModelPool, "model", resolve),
         patch.object(httpx2.AsyncHTTPTransport, "handle_async_request", wire),
         patch.object(Metering, "after_response", response),
         patch.object(UsageLedger, "record", usage),
     ):
+        if dynamic:
+            stack.enter_context(dynamic_login(out / "cleanup.jsonl", direct=arm == "luna"))
+        budget = (DynamicBudget if dynamic else Budget)(out / "luna.jsonl") if arm == "luna" or key else None
         for name in list(os.environ):
             if name.startswith(("FIRESIDE_", "TYPESAFE_", "OPENAI_")) and name != "OPENAI_API_KEY":
                 os.environ.pop(name)
@@ -225,8 +280,18 @@ def route(arm, settings, out: Path, secrets: Path | None):
             os.environ.pop("OPENAI_API_KEY", None)
             if settings.get("agents", {}).get("loop") != "codex" or settings["llm"].get("reasoning_effort") != "medium":
                 raise ValueError("Sol requires CodexLoop and medium reasoning")
-            with subscription(out / "cleanup.jsonl"), _sol_judge(settings, key) as judge:
+            if not dynamic:
+                stack.enter_context(subscription(out / "cleanup.jsonl"))
+            with _sol_judge(settings, key) as judge:
                 yield judge
+        elif dynamic:
+            from fireside_llm.secrets import SecretsStore
+
+            if not key:
+                raise ValueError("Dynamic Luna requires an explicit secrets file")
+            store = partial(SecretsStore, env={"OPENAI_API_KEY": key})
+            with patch("fireside_bootstrap.container.SecretsStore", store):
+                yield LUNA
         else:
             if secrets:
                 os.environ["OPENAI_API_KEY"] = key or ""
