@@ -18,6 +18,7 @@ import shutil
 import tempfile
 import zipfile
 from collections import deque
+from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -25,7 +26,9 @@ from unittest.mock import patch
 
 import yaml
 from fireside_dice import DieSize, parse_formula
+from fireside_kernel.redaction import Redactor
 
+from scripts.eval.dynamic import DynamicPlayer
 from scripts.eval.live import LUNA, SOL, STUB
 from scripts.eval.rubric import CheckOracle, Json, Oracle, ReplyOracle, infer_language, requested_language
 
@@ -351,7 +354,7 @@ class Window:
     said: list[str] = field(default_factory=list)
     rolled: int = 0
     verdict: bool | None = None
-    #: human_floor | ended | error | kicks_exhausted | timeout | unexposed
+    #: human_floor | ended | error | kicks_exhausted | timeout | unexposed | player_error | player_timeout
     stop: str = ""
     error: str | None = None
     seconds: float = 0.0
@@ -366,6 +369,7 @@ class Window:
     fork: str = "fresh"
     decisions: list[Json] = field(default_factory=list)
     seat_views: list[Json] = field(default_factory=list, repr=False)
+    dynamic: Json | None = None
 
 
 async def play(
@@ -376,6 +380,7 @@ async def play(
     trial: int = 1,
     max_kicks: int = 3,
     timeout_s: float = 1800.0,
+    player: DynamicPlayer | None = None,
 ) -> tuple[Json, Window]:
     """Checkpoints are created and destroyed within this invocation. Codex always replays the short prefix."""
     from fireside_bootstrap.config import load_settings
@@ -383,6 +388,8 @@ async def play(
     from fireside_models.llm import Purpose
     from fireside_server.container import ServerContainer
 
+    if player and (checkpoint or fixture.steps or len(fixture.humans) != 1):
+        raise ValueError("Dynamic play requires one human and no script or checkpoint")
     loop = asyncio.get_running_loop()
     window = Window(opening_request=requested_language(fixture.gm_persona))
     dice = ScopedDice(
@@ -424,25 +431,28 @@ async def play(
 
     async def open_table(c):
         async with time_limit():
-            return await _open(c, fixture, window)
+            return await _open(c, fixture, window, player)
 
     async def drive(c, game_id, humans, f, offset=0):
         try:
             async with time_limit():
-                await _drive(c, game_id, humans, f, window, max_kicks, offset)
-                await _quiesce(c, game_id)
+                await _drive(c, game_id, humans, f, window, max_kicks, offset, player)
+                if window.stop not in ("player_error", "player_timeout"):
+                    await _quiesce(c, game_id)
+                    return
         except TimeoutError:
             window.stop = "timeout"
-            c.rooms.pause(game_id)
-            try:
-                async with asyncio.timeout(c.config.server.tasks.shutdown_grace_s):
-                    await _quiesce(c, game_id)
-            except TimeoutError:
-                window.error = "Table did not finish cancelling before export"
+        c.rooms.pause(game_id)
+        try:
+            async with asyncio.timeout(c.config.server.tasks.shutdown_grace_s):
+                await _quiesce(c, game_id)
+        except TimeoutError:
+            window.error = window.error or "Table did not finish cancelling before export"
 
     with (
         tempfile.TemporaryDirectory(prefix="fireside-eval-") as tmp,
         patch("fireside_play.service.table.roll_check", dice.check),
+        player.observe_compactions() if player else nullcontext(),
     ):
         home = Path(tmp)
         started = loop.time()
@@ -489,6 +499,8 @@ async def play(
         finally:
             await c.shutdown()
     window.seconds = round(loop.time() - started + (checkpoint.seconds if checkpoint else 0), 2)
+    if player:
+        window.dynamic = player.summary(window.decisions)
     window.dice = {
         "public_seed": dice.public_seed,
         "gm_secret_seed": fixture.gm_secret_seed,
@@ -558,7 +570,7 @@ def _validate_card(check: CheckOracle, cards: dict[str, Json]) -> None:
         raise ValueError(f"{check.seat} {check.card_modifier} is {value:+}, fixture uses {modifier:+}")
 
 
-async def _open(c: Any, fixture: Fixture, window: Window) -> tuple[Any, dict[Any, str]]:
+async def _open(c: Any, fixture: Fixture, window: Window, player=None) -> tuple[Any, dict[Any, str]]:
     """Install the fixture's adventure, open its table with the human seats, and start the opening."""
     from fireside_authoring.service.modules import ModuleService
     from fireside_authoring.service.packages import ModulePackageService
@@ -581,6 +593,8 @@ async def _open(c: Any, fixture: Fixture, window: Window) -> tuple[Any, dict[Any
         else:
             installed = await (await c.load(SampleService)).install(fixture.sample)
             version = await (await c.load(ModuleService)).version(installed.module_version_id)
+        if player:
+            player.capture(version.content)
         entities = {entity.name: entity.id for entity in version.content.entities}
         if fixture.oracle.check:
             _validate_card(fixture.oracle.check, {e.name: e.attributes for e in version.content.characters})
@@ -608,7 +622,14 @@ async def _open(c: Any, fixture: Fixture, window: Window) -> tuple[Any, dict[Any
 
 
 async def _drive(
-    c: Any, game_id: Any, humans: dict[Any, str], fixture: Fixture, window: Window, max_kicks: int, offset: int = 0
+    c: Any,
+    game_id: Any,
+    humans: dict[Any, str],
+    fixture: Fixture,
+    window: Window,
+    max_kicks: int,
+    offset: int = 0,
+    player: DynamicPlayer | None = None,
 ):
     """Play the human seats until one holds the floor with nothing left to say, the game ends or the stage fails."""
     from fireside_play.service.games import GameService
@@ -623,6 +644,10 @@ async def _drive(
         window.stage_2_exposed = len(window.said) >= 2
     passes = kicks = 0
     room = c.rooms.room(game_id)
+    if player:
+        # A real viewer keeps the room alive while thinking. The eval has no realtime subscriber.
+        # Keep the same room through the export. Container shutdown closes it.
+        room.keep()
     while True:
         while room.main.active:
             await room.main.wait_idle()
@@ -646,6 +671,15 @@ async def _drive(
             kicks = 0
         elif head is not None and head.kind == "speak" and seat_id in humans:
             kicks = 0
+            if player and len(window.said) < player.turns:
+                try:
+                    move = await player.step(c, games, game_id, seat_id)
+                except Exception as error:
+                    # A fixture deadline cancels this task. Only a player's own timeout arrives here.
+                    window.stop = "player_timeout" if isinstance(error, TimeoutError) else "player_error"
+                    window.error = f"{type(error).__name__}: {Redactor.redact(str(error))}"
+                    return
+                steps.append((len(window.said) + 1, move))
             while steps and steps[0][1].get("when") not in (
                 None,
                 "rolled" if window.rolled else "no_roll",
@@ -710,7 +744,7 @@ async def _export(c: Any, game_id: Any, seat=None) -> Json:
 
 
 def window_json(window: Window) -> Json:
-    return {k: v for k, v in vars(window).items() if k != "seat_views"}
+    return {k: v for k, v in vars(window).items() if k != "seat_views" and (k != "dynamic" or v is not None)}
 
 
 __all__ = [

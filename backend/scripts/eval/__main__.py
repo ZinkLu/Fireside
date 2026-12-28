@@ -22,6 +22,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from contextlib import ExitStack
 from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from itertools import product
@@ -31,9 +32,11 @@ from uuid import uuid4
 from fireside_kernel.redaction import Redactor
 
 from scripts.eval import corpus, matrix
+from scripts.eval.dynamic import ADVENTURES, ARCHETYPES, DynamicPlayer
 from scripts.eval.live import LUNA, STUB, _openai_key, route
 from scripts.eval.rubric import COMPLETE_STOPS, Json, Oracle, describe, score
 from scripts.eval.suite import CONFIG, Checkpoint, Fixture, Suite, Window, _read_package, load_suite, play, window_json
+from scripts.eval.telemetry import telemetry
 
 #: Settings the shell may hold for a developer's own server; an arm's settings must not be overridden by them.
 _ISOLATED_ENV = ("FIRESIDE_MODEL", "FIRESIDE_CONFIG")
@@ -78,6 +81,8 @@ def _record(run: Json, replay: Json, suite: Suite) -> Json:
             wait_pattern=oracle.wait_pattern or module.wait_pattern,
         )
     result = score(replay, oracle or module, window=run.get("window"))
+    if (window := run.get("window")) and window.get("dynamic"):
+        result["dynamic"] = telemetry(replay, window)
     return {
         "run": run,
         "about": describe(replay),
@@ -141,6 +146,8 @@ def _resume(out: Path, run: Json, suite: Suite, fixture: Fixture, secrets: Path 
         ):
             return None
         replay = _verified(out / prior["replay"], prior["replay_sha256"])
+        if prior["window"].get("dynamic"):
+            _verified(out / prior["truth"], prior["truth_sha256"])
         if len(prior["seats"]) != len(fixture.humans):
             return None
         for seat in prior["seats"]:
@@ -176,6 +183,8 @@ async def _play_suite(args: argparse.Namespace, suite: Suite, out: Path, build: 
     records, skipped = [], []
     stamp = (build["commit"] or "unknown")[:8] + ("+dirty" if build["dirty"] else "")
     selected = suite.groups.get(args.suite, set())
+    if args.dynamic:
+        selected = selected.intersection(ADVENTURES)
     fixtures = [
         f.id
         for f in suite.fixtures.values()
@@ -190,12 +199,22 @@ async def _play_suite(args: argparse.Namespace, suite: Suite, out: Path, build: 
             for trial, fid in product(range(1, args.repeat + 1), fixtures):
                 fixture = suite.fixtures[fid]
                 run_id = f"trial-{trial}/{fid}" if args.repeat > 1 else fid
-                print(f"[{label}] {run_id}: {fixture.about}", flush=True)
                 checkpoint = None
                 key = trial, fixture.fork
                 try:
+                    player = None
+                    if args.dynamic:
+                        fixture = replace(
+                            fixture, steps=(), dice={}, fixed_faces={}, public_seed=args.seed, gm_secret_seed=args.seed
+                        )
+                        player = DynamicPlayer(args.dynamic, args.turns, offline=arm == "offline")
+                        run_id += "-" + args.dynamic
+                    print(f"[{label}] {run_id}: {fixture.sample or fid if player else fixture.about}", flush=True)
                     settings = suite.arms[arm]
-                    inputs = json.dumps([settings, asdict(fixture), trial], default=str).encode()
+                    params = [settings, asdict(fixture), trial]
+                    if player:
+                        params.extend([ARCHETYPES[player.archetype], player.turns])
+                    inputs = json.dumps(params, default=str).encode()
                     run = {
                         "source": "suite",
                         "arm": label,
@@ -212,7 +231,7 @@ async def _play_suite(args: argparse.Namespace, suite: Suite, out: Path, build: 
                         continue
                     if fixture.fork:
                         checkpoint = checkpoints.setdefault(key, Checkpoint(Path(root) / uuid4().hex))
-                    with route(arm, settings, out, args.secrets) as judge:
+                    with route(arm, settings, out, args.secrets, dynamic=bool(player)) as judge:
                         run["judge"] = judge
                         replay, window = await play(
                             fixture,
@@ -221,7 +240,11 @@ async def _play_suite(args: argparse.Namespace, suite: Suite, out: Path, build: 
                             trial=trial,
                             max_kicks=args.max_kicks,
                             timeout_s=args.timeout,
+                            player=player,
                         )
+                    if player:
+                        truth = Path("truth") / label / f"{run_id}.json"
+                        run.update(truth=truth.as_posix(), truth_sha256=_dump(out / truth, player.truth))
                     record = _save_play(out, run, replay, window, suite)
                 except Exception as error:
                     if checkpoint and checkpoint.prefix is None:
@@ -277,6 +300,15 @@ def _run(args: argparse.Namespace) -> int:
         return 2
     if args.repeat < 1:
         print("--repeat must be positive.", file=sys.stderr)
+        return 2
+    if args.dynamic and (
+        args.turns < 1
+        or args.suite not in ("all", "adventures")
+        or set(args.fixture) - set(ADVENTURES)
+        or args.config != CONFIG
+        or ("sol" in args.arm and args.secrets)
+    ):
+        print("Use the bundled adventures, positive turns and no direct key for dynamic Sol.", file=sys.stderr)
         return 2
     try:
         suite = load_suite(args.config)
@@ -354,6 +386,50 @@ def _pin(args: argparse.Namespace) -> int:
     return 0
 
 
+async def _audit(args: argparse.Namespace) -> int:
+    from scripts.eval import strategy
+
+    out = args.out
+    out.mkdir(parents=True, exist_ok=True)
+    rows, excluded = [], []
+    seen = set()
+    with ExitStack() as stack:
+        logged_in = False
+        for source in args.runs:
+            for path in sorted((source / "scores").rglob("*.json")):
+                try:
+                    run = json.loads(path.read_bytes())["run"]
+                    window = run.get("window", {})
+                    if not window.get("dynamic") or run["replay_sha256"] in seen:
+                        continue
+                    digest = run["replay_sha256"]
+                    seen.add(digest)
+                    if window["stop"] not in COMPLETE_STOPS:
+                        raise ValueError(f"Incomplete game ({window['stop']})")
+                    owner = _verified(source / run["replay"], digest)
+                    (ref,) = run["seats"]
+                    seat = _verified(source / ref["path"], ref["sha256"])
+                    truth = _verified(source / run["truth"], run["truth_sha256"])
+                    evidence = strategy.packet(owner, seat, truth, window)
+                    if not evidence["decisions"]:
+                        raise ValueError("No closed decisions")
+                    target = out / "strategy" / f"{digest}.json"
+                    row = None if args.overwrite else strategy.cached(target, evidence, run)
+                    if row is None:
+                        if not logged_in:
+                            stack.enter_context(route("sol", load_suite().arms["sol"], out, None, dynamic=True))
+                            logged_in = True
+                        row = await strategy.audit(evidence, run)
+                        _dump(target, row)
+                    rows.append(row)
+                except Exception as error:
+                    reason = Redactor.redact(str(error)).partition("\n")[0]
+                    excluded.append(f"`{path}` — {type(error).__name__}: {reason}")
+                    print(f"Excluded {excluded[-1]}", file=sys.stderr)
+    (out / "strategy.md").write_text(strategy.report(rows, excluded), encoding="utf-8")
+    return int(not rows or (args.strict and bool(excluded)))
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m scripts.eval", description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -363,6 +439,9 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--config", type=Path, default=CONFIG, help="suite: arms and fixtures (default: eval.yaml)")
     run.add_argument("--arm", action="append", default=[], help="play the suite under this arm (repeatable)")
     run.add_argument("--fixture", action="append", default=[], help="only this fixture (repeatable; default all)")
+    run.add_argument("--dynamic", choices=tuple(ARCHETYPES), help="replace the human script with this player")
+    run.add_argument("--turns", type=int, default=8, help="human contributions per dynamic game")
+    run.add_argument("--seed", type=int, default=295, help="initial public and private dice seed for dynamic play")
     selection = run.add_mutually_exclusive_group()
     selection.add_argument("--fast", dest="suite", action="store_const", const="fast", help="run the fast suite")
     selection.add_argument("--suite", choices=["fast", "adventures", "neutral", "all"])
@@ -386,7 +465,14 @@ def main(argv: list[str] | None = None) -> int:
     calibration = sub.add_parser("export-calibration")
     calibration.add_argument("--runs", type=Path, required=True, action="append")
     calibration.add_argument("--out", type=Path, required=True)
+    audit = sub.add_parser("audit-strategy", help="review completed dynamic games with a blinded subscription auditor")
+    audit.add_argument("--runs", type=Path, required=True, action="append")
+    audit.add_argument("--out", type=Path, required=True)
+    audit.add_argument("--overwrite", action="store_true", help="request fresh reviews even for valid saved results")
+    audit.add_argument("--strict", action="store_true", help="exit 1 if any dynamic game is excluded")
     args = parser.parse_args(argv)
+    if args.command == "audit-strategy":
+        return asyncio.run(_audit(args))
     if args.command == "export-calibration":
         from scripts.eval.calibration import export
 
