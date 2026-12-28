@@ -36,3 +36,9 @@ tower_subject: "elapsed:甲入塔"
 second_tower: ["乙入塔后 00:01", "乙入塔计时 00:00"]
 clear_sight: 视线通畅
 blizzard: 暴风雪
+
+# Initiative and ordinary attempts to act first.
+ambush_initiative: 在突袭中争取先手。
+combat_initiative: 在战斗中争取先手
+negotiation_advantage: 在谈判中争取先手。
+open_side_door: 在突袭中争取先手打开侧门。

@@ -1011,6 +1011,21 @@ def test_initiative_does_not_need_a_target():
 
 
 @pytest.mark.parametrize(
+    ("reason", "expected"),
+    [
+        ("ambush_initiative", []),
+        ("combat_initiative", []),
+        ("negotiation_advantage", [True]),
+        ("open_side_door", [True]),
+    ],
+)
+def test_only_combat_initiative_exempts_a_targetless_d20(replies, reason, expected):
+    roll = {"formula": "1d20+1", "reason": replies[reason], "basis": "Dexterity +1"}
+    event = _event(1, "roll", "", MARA, SCENE, roll=roll)
+    assert score(_replay([event], []))["measures"]["pricing_and_dice"]["targetless_d20"] == expected
+
+
+@pytest.mark.parametrize(
     ("fixture", "key", "value", "text", "expected"),
     [
         ("Free", "warned", False, "The blue pennant is raised.", False),

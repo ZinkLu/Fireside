@@ -1,5 +1,5 @@
 # Localized labels in replay text, shared by bundled fixtures and imported modules.
-initiative: '\binitiative\b|先攻'
+initiative: '\binitiative\b|先攻|(?:战斗|交战|突袭|伏击|遭遇战)中争取先手(?=$|[\s。！？，,.!?])'
 # A sentence boundary keeps verbs inside negations and player actions out of the match.
 language_switch: |-
   (?x)
