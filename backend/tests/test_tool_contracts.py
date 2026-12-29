@@ -125,14 +125,26 @@ def test_public_roll_fields_and_speaker_labels_identify_their_audience():
             description = fields[key]["description"]
             assert "everyone on scene sees this before rolling" in description
             assert "Omit private traits even when they affect the odds" in description
-        assert "only the net modifier or odds" in fields["basis"]["description"]
+        basis = fields["basis"]["description"]
+        assert basis.startswith("The public calculation behind the formula.")
+        assert "only the net modifier or odds" in basis
+        assert "hidden enemy or object stats" in basis
+        assert "the roller's own modifiers" not in basis
         assert "private reasons for the odds" in fields["private_outcome"]["description"]
+
+
+def test_secret_rolls_keep_the_full_calculation_with_the_host():
+    secret = _typed("gm", "roll_dice", DOC_TYPES).parameters["properties"]["secret"]["description"]
+    assert "Players learn only that you rolled" in secret
+    assert "reason and basis stay with the host" in secret
+    assert "full calculation" in secret and "audit the odds" in secret
 
 
 def test_calculate_requires_item_checks_before_committing_the_effect():
     manual = " ".join(_typed("gm", "calculate", DOC_TYPES).description.split())
     assert "read the item's entry and resolve any required check" in manual
     assert "even if the target offers no resistance" in manual
+    assert "An entry you have already read, or an item without one, needs no new lookup." in manual
 
 
 def test_the_public_end_handoff_keeps_the_narration_language():

@@ -333,6 +333,25 @@ async def test_only_an_empty_clue_is_refused(bench):
 # ---------------------------------------------------------------- checks on the record
 
 
+async def test_secret_roll_calculation_is_auditable_only_by_the_host(bench):
+    game = await bench.open(bench.me())
+    seats = await bench.seats(game.id)
+    tools = await _tools(bench, game.id)
+    reason = "Notice the decoy"
+    basis = "Sentry's hidden training +3, fog -1"
+    await tools.roll_dice(_deps(game.id, seats["GM"].id), "1d20+2", "Sentry", reason=reason, basis=basis, secret=True)
+    replays = await bench.env.load(ReplayService)
+    async with bench.env.read():
+        host = await replays.export(game.id, view="seat", seat_id=seats["GM"].id)
+        player = await replays.export(game.id, view="seat", seat_id=seats["Mara"].id)
+        public = await replays.export(game.id, view="public")
+    (roll,) = [e["detail"]["roll"] for e in host["events"] if e["kind"] == "roll"]
+    assert (roll["reason"], roll["basis"]) == (reason, basis)
+    for replay in (player, public):
+        assert any(e["detail"]["mechanics"].get("screen_roll") for e in replay["events"])
+        assert reason not in json.dumps(replay) and basis not in json.dumps(replay)
+
+
 async def test_a_roll_handoff_keeps_each_checks_target_and_basis_on_the_record_through_the_ruling(bench):
     game = await bench.open(bench.me("Mara"))
     seats = await bench.seats(game.id)
