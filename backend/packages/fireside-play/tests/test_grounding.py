@@ -373,6 +373,7 @@ async def test_a_roll_handoff_keeps_each_checks_target_and_basis_on_the_record_t
         "basis": "Presence +2 (net modifier)",
         "private_outcome": "Mara's concealed rank contributes to the total. On success the guard leaves.",
         "target": 12,
+        "comparator": ">=",
     }
     bench.dice.faces = [16, 9, 10]
     prompts: list[str] = []
