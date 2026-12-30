@@ -60,6 +60,25 @@ def test_spring_pavilion_seats_the_characters_with_their_own_agency_and_leaves_t
     }
 
 
+def test_spring_pavilion_cards_name_the_people_their_characters_already_know():
+    from fireside_authoring.markdown.module import parse_module_files
+
+    # A seat reads its own card and never the GM's documents, so whom it would recognize has to be on the card.
+    acquaintances = {
+        "ma-changshun": {"jiang-wenxiu", "feng-erniang"},
+        "fang-xiaoman": {"jiang-wenxiu"},
+        "feng-erniang": {"ma-changshun", "jiang-wenxiu"},
+        "jin-degui": {"jiang-wenxiu"},
+        "jiang-wenxiu": {"ma-changshun", "fang-xiaoman", "feng-erniang"},
+    }
+    content = parse_module_files(load_play_sample("spring-pavilion").files).content
+    cards = {doc.avatar_ref.partition("-")[2].removesuffix(".png"): doc for doc in content.characters}
+    for who, known in acquaintances.items():
+        for other in known:
+            names = (cards[other].name, *cards[other].aliases)
+            assert any(name in cards[who].body_markdown for name in names), f"{who} does not know {other}"
+
+
 def test_spring_pavilion_public_description_resolves_the_disguised_carters_card():
     from fireside_authoring.markdown.module import parse_module_files
     from tests.support.cjk import han
