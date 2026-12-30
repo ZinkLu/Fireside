@@ -186,7 +186,7 @@ class Gateway:
         return self.router.resolve(purpose, ctx)
 
     def reasoning_effort(self, purpose: Purpose | str, spec: ModelSpec) -> ReasoningEffort | None:
-        """Resolve the official OpenAI reasoning effort for a call, or None when omitted or unsupported."""
+        """Resolve the reasoning effort a call sends to an OpenAI API, or None when omitted or unsupported."""
         return openai_reasoning_effort(self.config, as_purpose(purpose), spec)
 
     def model(self, spec: ModelSpec) -> MeteredModel:

@@ -436,6 +436,80 @@ async def test_reasoning_effort_precedence_and_clamping_across_openai_profiles(m
     assert "reasoning" not in sent[1]
 
 
+async def test_compatible_endpoint_receives_only_the_effort_its_model_entry_declares(make_gateway):
+    """The entry opts its model in, a purpose may then override it, and nothing else about the request changes."""
+    sent: dict[str, dict[str, dict]] = {}
+
+    def handle(request):
+        body = json.loads(request.content)
+        sent.setdefault(body.pop("model"), {})[body["messages"][-1]["content"]] = body
+        return chat_reply({"model": "served"}, {"content": "Hi."})
+
+    cfg = LlmConfig(
+        reasoning_effort="max",
+        reasoning_efforts={Purpose.seat_turn: "none", Purpose.gm_prep: "high"},
+        prompt_cache=True,
+        providers={"local": ProviderConfig(kind="openai_compatible", base_url="http://127.0.0.1:8888/v1")},
+        models={
+            "local:declared": ModelConfig(provider="local", model="declared", thinking=False, reasoning_effort="low"),
+            "local:silent": ModelConfig(provider="local", model="silent"),
+        },
+        slots=ModelDefaults(default="local:declared"),
+    )
+    gw = make_gateway(cfg, secrets=InMemorySecretsStore({}), transport=httpx.MockTransport(handle))
+    efforts = {
+        Purpose.gm_turn: "low",
+        Purpose.gm_voice: "low",
+        Purpose.compact: "low",
+        Purpose.gm_prep: "high",
+        Purpose.seat_turn: "none",
+    }
+    for model_id in cfg.models:
+        for purpose in efforts:
+            ctx = CallContext(game_id="gam_1", seat_id="sea_1", model_override=model_id)
+            await run_metered(gw, purpose, purpose.value, ctx=ctx, max_tokens=64, temperature=0.5)
+
+    declared, silent = (gw.catalog.require(model_id) for model_id in cfg.models)
+    for purpose, effort in efforts.items():
+        assert gw.reasoning_effort(purpose, declared) == effort
+        assert gw.reasoning_effort(purpose, silent) is None
+        plain = sent["silent"][purpose.value]
+        assert "reasoning_effort" not in plain and "thinking" not in plain
+        assert sent["declared"][purpose.value] == {**plain, "reasoning_effort": effort}
+
+
+async def test_compatible_endpoint_receives_the_declared_effort_on_every_tool_round(make_gateway):
+    bodies = []
+
+    def handle(request):
+        body = json.loads(request.content)
+        bodies.append(body)
+        if len(bodies) > 1:
+            return chat_reply(body, {"content": "Locked."})
+        call = {"id": "call-1", "type": "function", "function": {"name": "check_door", "arguments": "{}"}}
+        return chat_reply(body, {"content": None, "tool_calls": [call]})
+
+    def check_door() -> str:
+        return "The door is locked."
+
+    cfg = LlmConfig(
+        providers={"proxy": ProviderConfig(kind="openai_compatible", base_url="https://proxy.example/v1", local=False)},
+        models={
+            "proxy:gpt-6-luna": ModelConfig(provider="proxy", model="gpt-6-luna", tools=True, reasoning_effort="low")
+        },
+        slots=ModelDefaults(default="proxy:gpt-6-luna"),
+    )
+    gw = make_gateway(
+        cfg, secrets=InMemorySecretsStore({"proxy": "test-proxy-key"}), transport=httpx.MockTransport(handle)
+    )
+    async with gw.metered(Purpose.gm_turn, CallContext()) as metering:
+        assert "thinking" not in metering.settings
+        agent = Agent(metering.model, tools=[check_door])
+        result = await agent.run("Check the door.", model_settings=metering.settings)
+    assert result.output == "Locked."
+    assert [body["reasoning_effort"] for body in bodies] == ["low", "low"]
+
+
 async def test_reasoning_effort_is_never_forwarded_to_non_openai_providers(make_gateway):
     sent: list[dict] = []
 

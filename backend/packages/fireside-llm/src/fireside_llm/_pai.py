@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any, Final, TypeVar, cast, overload, override
 import pydantic_ai
 from fireside_kernel.context import write_transaction
 from fireside_kernel.errors import DomainError, ErrorCode, ProviderError, ValidationError
-from fireside_llmkit.deepseek import DeepSeekBetaChatModel
+from fireside_llmkit.deepseek import DeepSeekBetaChatModel, is_deepseek_url
 from fireside_llmkit.errors import ProviderFailure, ProviderTransient, ProviderUnavailable
 from fireside_llmkit.pool import Endpoint, HttpClientPool, PooledClient
 from fireside_llmkit.retry import delay_for, pause, retry_schedule
@@ -125,6 +125,20 @@ def _clamp_openai_reasoning_effort(effort: ReasoningEffort, profile: Mapping[str
     return active[-1] if active else accepted[-1]
 
 
+def _declared_reasoning_effort(config: LlmConfig, purpose: Purpose, spec: ModelSpec) -> ReasoningEffort | None:
+    """The effort of a model on an OpenAI-compatible endpoint: what its entry declares, or this purpose's override.
+
+    The global effort and the play defaults alone never opt an endpoint in. A DeepSeek host never gets an effort: its
+    API takes the ``thinking`` switch.
+    """
+    if spec.reasoning_effort is None:
+        return None
+    endpoint = config.providers.get(spec.provider.partition(":")[2])
+    if endpoint is not None and is_deepseek_url(endpoint.base_url or ""):
+        return None
+    return config.reasoning_effort_for(purpose, spec)
+
+
 def openai_reasoning_effort(
     config: LlmConfig,
     purpose: Purpose,
@@ -132,11 +146,15 @@ def openai_reasoning_effort(
     *,
     profile: Mapping[str, Any] | None = None,
 ) -> ReasoningEffort | None:
-    """Resolve the official OpenAI Responses reasoning effort for one call, or None when omitted or unsupported.
+    """Resolve the reasoning effort one call sends to an OpenAI API, or None when omitted or unsupported.
 
-    Non-OpenAI providers and non-reasoning OpenAI models always resolve to None so unsupported parameters are never
-    forwarded.
+    An official model gets its configured or default effort, clamped to what its Responses profile accepts. Nothing
+    says what an OpenAI-compatible endpoint accepts, so a model there gets an effort only when its own ``llm.models``
+    entry declares one, sent as written. Every other provider and every non-reasoning OpenAI model resolves to None,
+    so unsupported parameters are never forwarded.
     """
+    if spec.provider.startswith("openai_compatible:"):
+        return _declared_reasoning_effort(config, purpose, spec)
     if spec.provider != "openai":
         return None
     requested = config.reasoning_effort_for(purpose, spec)
@@ -563,9 +581,9 @@ class MeteredModel(WrapperModel):
     def _request_settings(self, supplied: ModelSettings | None, messages: Sequence[ModelMessage] = ()) -> ModelSettings:
         from pydantic_ai.models.anthropic import AnthropicModelSettings
         from pydantic_ai.models.openai import (
+            OpenAIChatModel,
             OpenAIChatModelSettings,
             OpenAIResponsesModel,
-            OpenAIResponsesModelSettings,
         )
 
         m = get_current_metering()
@@ -573,12 +591,11 @@ class MeteredModel(WrapperModel):
         # The shared client's default applies to no call: each request carries its own call's timeout.
         settings.setdefault("timeout", m.timeout_s)
         cfg = m.gateway.config
-        effort = (
-            openai_reasoning_effort(cfg, m.purpose, m.spec) if isinstance(self.wrapped, OpenAIResponsesModel) else None
-        )
+        takes_effort = isinstance(self.wrapped, OpenAIResponsesModel | OpenAIChatModel)
+        effort = openai_reasoning_effort(cfg, m.purpose, m.spec) if takes_effort else None
         if effort is not None:
             if "openai_reasoning_effort" not in settings:
-                cast(OpenAIResponsesModelSettings, settings)["openai_reasoning_effort"] = effort
+                cast(OpenAIChatModelSettings, settings)["openai_reasoning_effort"] = effort
             settings.pop("thinking", None)
         else:
             thinking = m.spec.thinking if m.spec.thinking is not None else cfg.thinking

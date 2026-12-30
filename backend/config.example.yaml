@@ -133,6 +133,8 @@ llm:
       max_output_tokens: 4096
       tools: true                 # declare this only when the local server really supports tools
       json_schema: false
+      # reasoning_effort: low     # sent as reasoning_effort; none turns thinking off. Without it the server's default
+                                  # applies, which is high on some servers; reasoning_efforts refines it per purpose
 
   slots:
     default: anthropic:claude-sonnet-5-5  # required unless model forces one entry or model: test
@@ -182,7 +184,9 @@ llm:
   timeout_s: 300                    # one model request, tool calls included; a provider's timeout_s overrides it
   thinking: null                    # omit provider reasoning parameters unless needed; a model's thinking overrides it
   reasoning_effort: null            # OpenAI reasoning effort (none | low | medium | high | xhigh | max); overrides
-                                    # thinking at the same level; omitted on non-reasoning and non-OpenAI models
+                                    # thinking at the same level; omitted on non-reasoning and non-OpenAI models.
+                                    # A model on an openai_compatible endpoint gets an effort only when its own entry
+                                    # declares reasoning_effort, sent as written; a DeepSeek host only takes thinking
   reasoning_efforts: {}             # per-purpose OpenAI reasoning_effort overrides; play defaults on OpenAI reasoning
                                     # models are gm_turn/gm_voice: medium, gm_prep: low, seat_turn/channel_judge/compact: none
   prompt_cache: false               # per-model prompt_cache above overrides this default

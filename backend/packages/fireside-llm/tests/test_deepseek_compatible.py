@@ -61,13 +61,21 @@ def tool_response(model: str, name: str, arguments: dict, call_id: str) -> dict:
     }
 
 
-def compatible_gateway(make_gateway, base_url, model_name, handler, context_window=None, *, thinking=None):
+def compatible_gateway(
+    make_gateway, base_url, model_name, handler, context_window=None, *, thinking=None, reasoning_effort=None
+):
     model_id = f"custom-cloud:{model_name}"
     config = LlmConfig(
         thinking=thinking,
         providers={"custom-cloud": ProviderConfig(kind="openai_compatible", base_url=base_url, local=False)},
         models={
-            model_id: ModelConfig(provider="custom-cloud", model=model_name, tools=True, context_window=context_window)
+            model_id: ModelConfig(
+                provider="custom-cloud",
+                model=model_name,
+                tools=True,
+                context_window=context_window,
+                reasoning_effort=reasoning_effort,
+            )
         },
         slots=ModelDefaults(default=model_id),
     )
@@ -150,6 +158,29 @@ async def test_deepseek_forwards_thinking_only_when_explicitly_configured(make_g
     assert output == Reply(speech="Locked.")
     assert bodies[0]["thinking"] == {"type": "disabled"}
     assert "max_tokens" not in bodies[0] and "max_completion_tokens" not in bodies[0]
+
+
+@pytest.mark.parametrize("base_url", ["https://api.deepseek.com/v1", "https://api.deepseek.com/beta"])
+@pytest.mark.parametrize("thinking", [None, False, True])
+async def test_deepseek_never_receives_a_declared_reasoning_effort(make_gateway, base_url, thinking):
+    """DeepSeek's API takes the thinking switch: an effort on the entry leaves the request as it was."""
+    bodies = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        bodies.append(body)
+        tool = body["tools"][0]["function"]["name"]
+        return httpx.Response(200, json=tool_response("deepseek-flash", tool, {"speech": "Locked."}, "reply-1"))
+
+    for effort in (None, "none", "low"):
+        gateway = compatible_gateway(
+            make_gateway, base_url, "deepseek-flash", handler, thinking=thinking, reasoning_effort=effort
+        )
+        assert gateway.reasoning_effort(Purpose.gm_turn, gateway.catalog.require("custom-cloud:deepseek-flash")) is None
+        await run_metered(gateway, Purpose.gm_turn, "Check the door.", ctx=CallContext(), output_model=Reply)
+    assert bodies[0] == bodies[1] == bodies[2] and "reasoning_effort" not in bodies[0]
+    switch = {None: None, False: {"type": "disabled"}, True: {"type": "enabled"}}[thinking]
+    assert bodies[0].get("thinking") == switch
 
 
 def schema_nodes(value):
