@@ -508,7 +508,7 @@ async def test_a_judged_intervention_parks_a_human_head_until_the_gm_resumes_it(
     TestProviderControl.register_responder(
         Purpose.gm_turn,
         _reply(
-            _handoff("roll", rolls=[_check("Mara", "Strike first", formula="1d20+2", target=12)]),
+            _handoff("roll", rolls=[_check("Mara", "Strike first", formula="1d20+2", target=12, comparator=">=")]),
             "Steel flashes.",
             _handoff("speak", speakers=["Quinn"]),
             "The blade bites. Quinn, what do you do?",
@@ -927,6 +927,10 @@ async def test_catalogues_match_the_settled_tool_surface(bench):
     assert set(spec["properties"]) == {"seat", "formula", "reason", "private_outcome", "basis", "target", "comparator"}
     direct = next(t for t in gm_tools.catalogue() if t.name == "roll_dice")
     assert direct.parameters["required"] == ["formula", "actor"]
+    # No comparison is implied: both tools ask for one with a target, and neither schema carries a default to copy.
+    for comparator in (spec["properties"]["comparator"], direct.parameters["properties"]["comparator"]):
+        assert comparator["anyOf"] == [{"enum": [">=", "<=", ">", "<"], "type": "string"}, {"type": "null"}]
+        assert comparator["default"] is None and "whenever you give a target" in comparator["description"]
     # An unidentified extra keeps the same public label in every field the table sees.
     assert "name or description the players know" in direct.parameters["properties"]["actor"]["description"]
     assert "public labels" in direct.parameters["properties"]["basis"]["description"]
@@ -1202,12 +1206,56 @@ async def test_public_rolls_reject_internal_paths_citations_and_degenerate_keep_
     assert tools.handoff_plan is not None and tools.handoff_plan.kind == "roll"
 
 
+async def test_a_roll_with_a_target_states_how_it_is_compared(bench):
+    """An omitted comparator is refused: read as >=, it would turn a roll-under success into a failure."""
+    game = await bench.open(bench.me("Mara"))
+    seats = await bench.seats(game.id)
+    tools = await _tools(bench, game.id)
+    deps = _deps(game.id, seats["GM"].id)
+    recorded = len(await bench.visible(game.id, None))
+    due = "target 60 needs its comparator"
+    with pytest.raises(ValidationError, match=due):
+        await tools.roll_dice(deps, "1d100", "Sentry", "Spot", basis="Spot 60", target=60)
+    unstated = [_spec("Mara", "Listen"), _spec("Mara", "Spot", formula="1d100", target=60)]
+    with pytest.raises(ValidationError, match=due):
+        await tools.handoff(deps, "roll", rolls=unstated)
+    # No die was rolled and no check was requested, so a corrected call still goes through.
+    assert tools.handoff_plan is None and len(await bench.visible(game.id, None)) == recorded
+
+    prompts: list[str] = []
+    check = _check("Mara", "Spot", formula="1d100", target=60)
+    replies = iter(
+        [
+            _handoff("roll", rolls=[check]),
+            _handoff("roll", rolls=[check | {"comparator": "<="}]),
+            "Something moves in the fog.",
+        ]
+    )
+
+    def respond(messages, seed):
+        prompts.append(messages[-1].content)
+        reply = next(replies)
+        return narration(reply) if isinstance(reply, str) else json.dumps(reply)
+
+    TestProviderControl.register_responder(Purpose.gm_turn, respond)
+    bench.dice.faces = [37]
+    assert await bench.step(game.id) == "gm"
+    # The model reads the refusal as the failed call's result and states the comparison in the same beat.
+    assert due in prompts[1] and "<= or < when a low roll does" in prompts[1]
+    async with bench.env.write():
+        rolled = await bench.table.roll(game.id, seats["Mara"].id)
+    outcome = rolled.detail.roll
+    assert (outcome.value, outcome.comparator, outcome.target, outcome.success) == (37, "<=", 60, True)
+
+
 async def test_rolls_record_their_basis(bench):
     game = await bench.open(bench.me())
     seats = await bench.seats(game.id)
     tools = await _tools(bench, game.id)
     deps = _deps(game.id, seats["GM"].id)
-    hidden = json.loads(await tools.roll_dice(deps, "1d20+2", "Sentry", "Spot", basis="WIS 14 (+2)", target=12))
+    hidden = json.loads(
+        await tools.roll_dice(deps, "1d20+2", "Sentry", "Spot", basis="WIS 14 (+2)", target=12, comparator=">=")
+    )
     assert hidden["basis"] == "WIS 14 (+2)"
     receipt = await tools.handoff(
         deps,
@@ -1257,7 +1305,7 @@ async def test_roll_outcomes_stay_in_the_gm_conversation_across_adjudication(ben
     direct = "The ferryman recognizes the stolen seal."
     hidden = "There are three knocks behind the panel."
     reason = "Listen at the door"
-    check = {"formula": "1d20", "basis": "No modifier applies.", "target": 12}
+    check = {"formula": "1d20", "basis": "No modifier applies.", "target": 12, "comparator": ">="}
     TestProviderControl.register_responder(
         Purpose.gm_turn,
         _reply(
@@ -2237,7 +2285,7 @@ async def test_one_beat_gathers_two_human_rolls_before_the_gm_adjudicates_both(b
     seats = await bench.seats(game.id)
     mara, quinn, gm = seats["Mara"], seats["Quinn"], seats["GM"]
     bench.dice.faces = [4, 17]
-    save = {"formula": "1d20+1", "reason": "Dexterity save against the falling beam", "target": 12}
+    save = {"formula": "1d20+1", "reason": "Dexterity save against the falling beam", "target": 12, "comparator": ">="}
     prompts = []
     replies = iter(
         [

@@ -104,6 +104,10 @@ _PRIVATE_OUTCOME = (
     "For your own adjudication only. Record private reasons for the odds and what the possible results mean, "
     "including hidden findings or consequences. Reveal only what the actual result lets the characters learn."
 )
+_COMPARATOR = (
+    "How the total is compared with the target. State it whenever you give a target: >= or > when a high roll "
+    "succeeds, <= or < when a low roll does."
+)
 _REF_CITATION = re.compile(r"(?:[（(]\s*ref\s*[:：]|(?<![A-Za-z])ref\s*[:：]\s*\S)", re.IGNORECASE)
 
 
@@ -145,6 +149,16 @@ def _validate_roll_formula(formula: str) -> None:
             )
 
 
+def _stated_comparator(target: int | None, comparator: RollComparator | None) -> RollComparator:
+    """The comparison the model stated for its target. A roll without a target is ungraded and keeps the default."""
+    if target is not None and comparator is None:
+        raise ValidationError(
+            f"A roll with target {target} needs its comparator. Use >= or > when a high roll succeeds, "
+            "<= or < when a low roll does, as the check you are using says."
+        )
+    return comparator or ">="
+
+
 class RollSpec(BaseModel):
     """One check of a roll handoff, for an on-scene seated character whoever controls it."""
 
@@ -162,7 +176,7 @@ class RollSpec(BaseModel):
             "situation, otherwise one set from the rules. Omit it only when no fixed number decides the check."
         ),
     )
-    comparator: RollComparator = Field(default=">=", description="How the total is compared with the target.")
+    comparator: RollComparator | None = Field(default=None, description=_COMPARATOR)
 
 
 @dataclass(frozen=True)
@@ -538,7 +552,7 @@ class TurnTools:
         target: Annotated[
             int | None, Field(description="The number to compare the total with, if the roll has one.")
         ] = None,
-        comparator: Annotated[RollComparator, Field(description="How the total is compared with the target.")] = ">=",
+        comparator: Annotated[RollComparator | None, Field(description=_COMPARATOR)] = None,
         secret: Annotated[
             bool,
             Field(
@@ -555,6 +569,7 @@ class TurnTools:
         character's attack or damage with roll_dice by putting the target in actor.
         """
         _validate_roll_formula(formula)
+        compare = _stated_comparator(target, comparator)
         if not secret:
             _, matches, _ = await self._cast_matches(actor)
             if matches:
@@ -563,7 +578,7 @@ class TurnTools:
             _validate_public_roll_text(self.content, "reason", reason)
             _validate_public_roll_text(self.content, "basis", basis)
         # Rewording a private note on retry must not cause a second roll.
-        key = self.key("roll_dice", [formula, actor, reason, basis, target, comparator, secret])
+        key = self.key("roll_dice", [formula, actor, reason, basis, target, compare, secret])
         async with self.write():
             e = await self.tables.gm_roll(
                 self.game.id,
@@ -571,7 +586,7 @@ class TurnTools:
                 reason,
                 formula=formula,
                 target=target,
-                comparator=comparator,
+                comparator=compare,
                 secret=secret,
                 basis=basis,
                 client_key=key,
@@ -915,8 +930,10 @@ class TurnTools:
                 voiced = [a.name for a in plan.speakers if isinstance(a, VoiceAction)]
             elif kind == "roll":
                 specs = rolls or []
+                compares = []
                 for spec in specs:
                     _validate_roll_formula(spec.formula)
+                    compares.append(_stated_comparator(spec.target, spec.comparator))
                     _validate_public_roll_text(self.content, "reason", spec.reason)
                     _validate_public_roll_text(self.content, "basis", spec.basis)
                 rollers = [await self.resolve_seat(spec.seat, "roll") for spec in specs]
@@ -927,11 +944,11 @@ class TurnTools:
                         roller.id,
                         spec.reason,
                         formula=spec.formula,
-                        comparator=spec.comparator,
+                        comparator=compare,
                         target=spec.target,
                         basis=spec.basis,
                     )
-                    for spec, roller in zip(specs, rollers, strict=True)
+                    for spec, compare, roller in zip(specs, compares, rollers, strict=True)
                 ]
                 plan = Handoff(kind="roll", rolls=tuple(checks))
                 names = [

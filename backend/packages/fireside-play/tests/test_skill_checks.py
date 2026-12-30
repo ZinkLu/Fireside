@@ -219,6 +219,7 @@ async def test_a_derived_check_keeps_its_skill_ability_and_source_on_the_roll_an
         "reason": "Read where the blood trail leads; success finds the miller's tracks",
         "basis": basis,
         "target": 13,
+        "comparator": ">=",
     }
     prompts: list[str] = []
     steps = iter(
@@ -246,7 +247,7 @@ async def test_a_derived_check_keeps_its_skill_ability_and_source_on_the_roll_an
     read, handoff = beat.tool_calls
     assert read.args == {"ref": "Bai"}
     ((requested,), kind) = handoff.args["rolls"], handoff.args["kind"]
-    assert kind == "roll" and requested == {**check, "comparator": ">="}
+    assert kind == "roll" and requested == check
     assert handoff.error is None
     # The trace keeps a preview of what the GM read: the card's ability score and bonus, from the full read.
     full = await trail.tools.read_doc(trail.deps, "Bai")

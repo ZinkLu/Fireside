@@ -901,8 +901,8 @@ def test_an_ai_seats_check_is_rolled_and_adjudicated_in_the_same_kick(tmp_path, 
         roller = beat["scene"]["on_scene"][0]["name"]
         if any(event["kind"] == "roll" for event in beat["events"]):
             return {"kind": "speak", "speakers": [roller]}
-        check = {"seat": roller, "formula": "1d20+2", "reason": "Force the hatch", "target": 12, "basis": "STR +2"}
-        return {"kind": "roll", "rolls": [check]}
+        check = {"seat": roller, "formula": "1d20+2", "reason": "Force the hatch", "basis": "STR +2"}
+        return {"kind": "roll", "rolls": [check | {"target": 12, "comparator": ">="}]}
 
     with _server(tmp_path, monkeypatch, play={"max_ai_steps": 2}) as client:
         TestProviderControl.register_responder(Purpose.gm_turn, _scripted_gm(handoff, beats))
@@ -982,6 +982,7 @@ def test_two_players_roll_in_turn_before_the_gm_adjudicates_both(client):
             "formula": "1d20",
             "private_outcome": "The lantern goes out.",
             "target": 10,
+            "comparator": ">=",
             "basis": "No modifier applies.",
         }
         return {"kind": "roll", "rolls": [check | {"seat": name} for name in humans]}
