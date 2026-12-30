@@ -12,6 +12,10 @@ is published.
 Each seat, including the Narrator's host seat, receives its current private notebook after the turn prompt. The loop
 controls how long it retains this input. The seat's own notebook writes stay out of the stage events it receives.
 
+Once a human player has written in another script than the adventure, the last thing a turn reads names the script of
+the player's latest words and repeats them. The rule to follow the player's language stays in the frozen instructions,
+but the adventure's own text, in the other language, lies between that rule and the turn.
+
 Every role publishes only what it marks as public: the Narrator's narration blocks, a character's speech and action
 blocks. A turn's public blocks come from every model response it completes, before, between and after its tool calls,
 in the order the model wrote them; whatever else it writes stays in its own conversation.
@@ -23,7 +27,9 @@ commit hook. The table can reuse a long-lived agent or open a fresh one with the
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+import unicodedata
+from collections import Counter
+from collections.abc import Collection, Mapping, Sequence
 from typing import TYPE_CHECKING, Protocol
 
 from fireside_docs.body_images import project_images_for_play
@@ -62,6 +68,13 @@ if TYPE_CHECKING:
     from fireside_play.service.table import TableService
 
 
+#: What ends a turn once a human player has written in another script than the adventure. Quoting the player's words
+#: alone does not hold a model against pages in the adventure's language, so the reminder also names the script.
+TABLE_LANGUAGE = "The player's language, in {script} script, unless they asked for another: {words}"
+#: How many characters of the player's words the reminder repeats.
+TABLE_LANGUAGE_CHARS = 120
+
+
 class DraftSink(Protocol):
     """Receives the live draft of the turn in flight: whose it is, what it shows, its text and who may see it.
 
@@ -97,17 +110,59 @@ def event_message(event: GameEvent, names: dict[SeatId, str]) -> dict[str, objec
     }
 
 
+def _human_players(seats: Sequence[Seat]) -> set[SeatId]:
+    return {s.id for s in seats if not s.is_ai and s.role != "gm"}
+
+
+def _is_human_turn(event: GameEvent, humans: Collection[SeatId]) -> bool:
+    """Whether a human player spoke or acted on the stage with this event."""
+    return event.kind in ("speech", "action") and event.visibility.kind == "scene" and event.author_seat_id in humans
+
+
 def _turn_events(events: Sequence[GameEvent], seats: Sequence[Seat]) -> list[dict[str, object]]:
     """Mark player language cues only in the stage input already visible to this actor."""
     names = {s.id: s.name for s in seats}
-    humans = {s.id for s in seats if not s.is_ai and s.role != "gm"}
+    humans = _human_players(seats)
     messages = []
     for event in events:
         message = event_message(event, names)
-        if event.kind in ("speech", "action") and event.visibility.kind == "scene" and event.author_seat_id in humans:
+        if _is_human_turn(event, humans):
             message["human_turn"] = True
         messages.append(message)
     return messages
+
+
+def _scripts(text: str) -> Counter[str]:
+    """How much of a text each script holds, as Unicode names it (LATIN, CJK, CYRILLIC), in the UTF-8 length of its
+    letters: one Chinese character says about as much as a few Latin letters."""
+    weights: Counter[str] = Counter()
+    for char in text:
+        if char.isalpha():
+            weights[unicodedata.name(char, "").partition(" ")[0]] += len(char.encode())
+    return weights
+
+
+def _shows_language(text: str, home: str) -> bool:
+    """Whether a line tells which language its player writes. An exclamation in another script than the adventure's
+    must not turn a whole table around, so it takes a phrase; a short line in the adventure's own turns it back."""
+    weights = _scripts(text)
+    return weights.total() >= 12 or weights[home] >= 6
+
+
+def language_reminder(home: str, lines: Sequence[str]) -> str:
+    """The reminder for the players' telling lines, oldest first, or nothing while each holds some of `home`, the
+    script of the adventure.
+
+    A Chinese line with English rule terms is no English line, and a player who asked for another language but goes on
+    writing the adventure's needs no reminder: what they asked for is not what they write. From the first line in
+    another script on, the latest line is always named. The conversation keeps every earlier reminder, so a player who
+    returns to the adventure's language must be announced as well.
+    """
+    used = [_scripts(line) for line in lines]
+    if not home or all(home in scripts for scripts in used):
+        return ""
+    script = home if home in used[-1] else used[-1].most_common(1)[0][0]
+    return TABLE_LANGUAGE.format(script=script, words=" ".join(lines[-1].split())[:TABLE_LANGUAGE_CHARS])
 
 
 def is_director_note(event: GameEvent) -> bool:
@@ -285,6 +340,7 @@ class TurnService(BaseService):
         fresh: Sequence[GameEvent],
         session: SeatTurnCursor | None,
         brief: GameEvent | None,
+        language: Mapping[str, str],
     ) -> str:
         names = {s.id: s.name for s in seats}
         opening = session is None and not any(e.kind == "narration" for e in fresh)
@@ -302,7 +358,7 @@ class TurnService(BaseService):
         if brief is not None:
             delta["director_brief_update"] = project_images_for_play(brief.text)
         delta["events"] = _turn_events(stage_input(fresh, host_seat.id), seats)
-        return json.dumps(delta, ensure_ascii=False)
+        return json.dumps({**delta, **language}, ensure_ascii=False)
 
     async def _voice_prompt(
         self,
@@ -312,8 +368,10 @@ class TurnService(BaseService):
         voice: VoiceAction,
         fresh: Sequence[GameEvent],
         brief: GameEvent | None,
+        language: Mapping[str, str],
     ) -> str:
-        """The short tail of a voice fork: who speaks, the latest public stage and brief, its card and the task."""
+        """The short tail of a voice fork: who speaks, the latest public stage and brief, its card, the task and the
+        player's language."""
         delta: dict[str, object] = {"voice": voice.name, "scene": scene_view(game, seats, content)}
         if brief is not None:
             delta["director_brief_update"] = project_images_for_play(brief.text)
@@ -329,7 +387,7 @@ class TurnService(BaseService):
                 "body": project_images_for_play(character.body_markdown),
             }
         delta["task"] = VOICE_TASK
-        return json.dumps(delta, ensure_ascii=False)
+        return json.dumps({**delta, **language}, ensure_ascii=False)
 
     async def _fresh(
         self, game_id: GameId, seat_id: SeatId, session: SeatTurnCursor | None
@@ -355,8 +413,30 @@ class TurnService(BaseService):
         )
         return briefs[-1] if briefs else None
 
+    async def _table_language(
+        self, game_id: GameId, reader: SeatId, seats: Sequence[Seat], content: ModuleContent
+    ) -> dict[str, str]:
+        """`language_reminder` as the last field of a turn, for the lines of human players its reader saw. Empty while
+        they all write the adventure's script, so such a table sends what it always did."""
+        humans = _human_players(seats)
+        home = next((script for script, _ in _scripts(f"{content.title} {content.introduction}").most_common(1)), "")
+        spoken = await self.table_service.game_events.visible(
+            game_id,
+            reader,
+            kinds=("speech", "action"),
+            where=lambda e: _is_human_turn(e, humans) and _shows_language(e.text, home),
+        )
+        reminder = language_reminder(home, [e.text for e in spoken])
+        return {"table_language": reminder} if reminder else {}
+
     async def _seat_prompt(
-        self, game: Game, seat: Seat, seats: Sequence[Seat], content: ModuleContent, fresh: Sequence[GameEvent]
+        self,
+        game: Game,
+        seat: Seat,
+        seats: Sequence[Seat],
+        content: ModuleContent,
+        fresh: Sequence[GameEvent],
+        language: Mapping[str, str],
     ) -> str:
         place = content.play_entity(game.scene.place) if game.scene.place is not None else None
         scene: dict[str, object] = (
@@ -381,26 +461,28 @@ class TurnService(BaseService):
                 "scene": scene,
                 "my_live_attributes": live_attributes(character, overlay) if character else overlay.get(seat.id, {}),
                 "events": _turn_events(stage_input(fresh, seat.id), seats),
+                **language,
             },
             ensure_ascii=False,
         )
 
     @staticmethod
-    def _my_note(seat: Seat, live_state: dict[str, object] | None = None) -> str:
+    def _my_note(seat: Seat, live_state: dict[str, object] | None, language: Mapping[str, str]) -> str:
         """The seat's notebook (and, for the Narrator, changed runtime live_state) sent after its turn's prompt.
 
         An AI seat's turn and a Narrator beat send it alike, whoever wrote the notebook last: the seat's AI or, for
         the host seat, a human at the GM desk. It goes with this turn's requests only, behind a cache point. The
         stored session keeps the turn's prompt without it, so every turn reads one fresh copy and the next turn's
         cached prefix still reaches the end of this prompt. A voice fork sends none: it repeats the Narrator's stored
-        conversation and adds only its own tail.
+        conversation and adds only its own tail. The language reminder closes this text when there is any, and the
+        prompt otherwise: it never opens an ephemeral part of its own, which would end the cached prefix earlier.
         """
         payload: dict[str, object] = {}
         if seat.note.strip():
             payload["my_note"] = project_images_for_play(seat.note)
         if live_state:
             payload["live_state"] = live_state
-        return json.dumps(payload, ensure_ascii=False) if payload else ""
+        return json.dumps({**payload, **language}, ensure_ascii=False) if payload else ""
 
     async def run(
         self, game_id: GameId, seat_id: SeatId, *, on_draft: DraftSink | None = None, agent: LoopAgent | None = None
@@ -445,10 +527,17 @@ class TurnService(BaseService):
         )
         fresh, horizon = await self._fresh(game_id, seat.id, session)
         brief = await self._pending_brief(game_id, seat.id, briefed) if is_narrator else None
+        narrator_live_state: dict[str, object] | None = None
+        if is_narrator:
+            rows = await self.table_service.game_state.for_game(game_id)
+            narrator_live_state = dict(live_state_by_doc(content, seats, rows)) or None
+        language = await self._table_language(game_id, seat.id, seats, content)
+        my_note = self._my_note(seat, narrator_live_state, language)
+        last = {} if my_note else language
         prompt = (
-            await self._narrator_prompt(game, seat, seats, content, fresh, session, brief)
+            await self._narrator_prompt(game, seat, seats, content, fresh, session, brief, last)
             if is_narrator
-            else await self._seat_prompt(game, seat, seats, content, fresh)
+            else await self._seat_prompt(game, seat, seats, content, fresh, last)
         )
         # A seat's draft reaches exactly the audience its events will: the scene while it is present, otherwise only
         # the host seat and itself. The Narrator's narration follows the scene as its tools change it.
@@ -467,11 +556,6 @@ class TurnService(BaseService):
         async def check_beat() -> str | None:
             return await tools.check_beat(narrated=bool(output.blocks))
 
-        narrator_live_state: dict[str, object] | None = None
-        if is_narrator:
-            rows = await self.table_service.game_state.for_game(game_id)
-            narrator_live_state = dict(live_state_by_doc(content, seats, rows)) or None
-
         result = await instance.run(
             prompt=prompt,
             instructions=instructions,
@@ -483,7 +567,7 @@ class TurnService(BaseService):
             on_text=stream if on_draft is not None else None,
             on_response=output.add,
             append_template_prompt=not is_narrator,
-            ephemeral_prompt=self._my_note(seat, narrator_live_state),
+            ephemeral_prompt=my_note,
             refresh_on_compaction=("director_brief_update", project_images_for_play(game.director_brief))
             if is_narrator
             else None,
@@ -551,7 +635,8 @@ class TurnService(BaseService):
         )
         fresh, _ = await self._fresh(game_id, gm.id, session)
         brief = await self._pending_brief(game_id, gm.id, session.brief_seq if session else 0)
-        prompt = await self._voice_prompt(game, seats, content, voice, fresh, brief)
+        language = await self._table_language(game_id, gm.id, seats, content)
+        prompt = await self._voice_prompt(game, seats, content, voice, fresh, brief, language)
         output = TurnOutput(CHARACTER)
         draft = LiveDraft(output.kinds)
 
