@@ -29,8 +29,8 @@ from fireside_store.repos.samples import SampleInstallRepository
 
 logger = logging.getLogger(__name__)
 
-SAMPLE_VERSION = "18"
-# Catalogs 13–18 change only Spring Pavilion. Sunken Belfry keeps its v12 publication.
+SAMPLE_VERSION = "19"
+# Catalogs 13–19 change only Spring Pavilion. Sunken Belfry keeps its v12 publication.
 _EDITION_OVERRIDES = {
     ("13", "sunken-belfry"): "12",
     ("14", "sunken-belfry"): "12",
@@ -38,6 +38,7 @@ _EDITION_OVERRIDES = {
     ("16", "sunken-belfry"): "12",
     ("17", "sunken-belfry"): "12",
     ("18", "sunken-belfry"): "12",
+    ("19", "sunken-belfry"): "12",
 }
 # Only replace an editable rule that still matches a distributed edition.
 _PREVIOUS_DND_RULES = {
@@ -52,7 +53,9 @@ _PREVIOUS_DND_WORLDS = {
 }
 #: Bundled adventures whose installations from these earlier sample versions upgrade on service start.
 _UPGRADABLE = ("sunken-belfry", "spring-pavilion")
-_UPGRADE_FROM = frozenset({"2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17"})
+_UPGRADE_FROM = frozenset(
+    {"2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18"}
+)
 
 
 def _sample_version(name: str) -> str:
